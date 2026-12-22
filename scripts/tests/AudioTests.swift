@@ -6,10 +6,76 @@ import Network
 import UniformTypeIdentifiers
 import SwiftUI
 import CGoom
-import MacAmpObjC
-@testable import MacAmp
+import YarixAmpObjC
+import YarixAmpCore
+@testable import YarixAmp
 
 func audioTests() {
+    testGroup("Rust mixer: three buses and post-tap master") {
+        YarixAmpDSPUnit.register()
+        let graph = AVAudioEngine()
+        let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)!
+        try graph.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 512)
+        let sum = AVAudioUnitEffect(audioComponentDescription: YarixAmpDSPUnit.sumDescription)
+        graph.attach(sum)
+        let nodes = [AVAudioPlayerNode(), AVAudioPlayerNode(), AVAudioPlayerNode()]
+        for (bus, node) in nodes.enumerated() {
+            graph.attach(node)
+            graph.connect(node, to: sum, fromBus: 0, toBus: bus, format: format)
+        }
+        graph.connect(sum, to: graph.mainMixerNode, format: format)
+        try graph.start()
+        defer { graph.stop() }
+        for (bus, node) in nodes.enumerated() {
+            let input = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1024)!
+            input.frameLength = 1024
+            for ch in 0..<2 {
+                let sample = Float(1 << bus) / (ch == 0 ? 8 : -8)
+                input.floatChannelData![ch].initialize(repeating: sample, count: 1024)
+            }
+            node.scheduleBuffer(input)
+            node.play()
+        }
+        let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 512)!
+        let handle = OpaquePointer((sum.auAudioUnit as! YarixAmpDSPUnit).mixHandle)
+        for gain: Float in [0.5, 0] {
+            yarixamp_master(handle, gain)
+            let status = try graph.renderOffline(512, to: output)
+            assertTrue(status == .success, "Offline render succeeded")
+            for ch in 0..<2 {
+                let expected = gain * (ch == 0 ? 0.875 : -0.875)
+                assertTrue(abs(output.floatChannelData![ch][256] - expected) < 0.00001, "All three inputs reach channel \(ch) at gain \(gain)")
+            }
+        }
+    }
+
+    testGroup("Rust ID3v2 text and Swift MP3 round trip") {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mp3")
+        try FileManager.default.copyItem(at: fixtures.appendingPathComponent("tone.mp3"), to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        var metadata = AudioFileMetadata(url: url)
+        metadata.id3v2.hasTag = true
+        metadata.id3v2.title = "Ночь 🎵"
+        metadata.id3v2.artist = "Björk"
+        metadata.id3v2.trackNumber = "3/12"
+        metadata.id3v2.comment = "Test comment"
+        let cover = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
+        metadata.artwork = ArtworkInfo(imageData: cover, mimeType: "image/png")
+        let service = AudioMetadataService.shared
+        try service.writeMP3Tags(metadata, to: url)
+        let full = service.portable(url, artwork: true)
+        assertEqual(full?.artwork?.imageData, cover, "Rust returns the embedded front cover unchanged")
+        assertEqual(full?.artwork?.mimeType, "image/png", "Cover format")
+        assertTrue(full?.techInfo.isMPEG == true && (full?.techInfo.headerOffset ?? 0) > 0, "Audio header follows the ID3 tag")
+        assertTrue(service.portable(url)?.artwork == nil, "A playlist read omits the picture")
+        let frames = AudioMetadataService.id3v2Frames(from: url)
+        assertTrue(frames.contains { $0.key == "TIT2" && $0.string == "Ночь 🎵" }, "Rust reads the title without AVFoundation")
+        let row = awaitValue { await TrackItem.resolveArtistAndTitle(from: url) }
+        assertEqual([row.artist, row.title], ["Björk", "Ночь 🎵"])
+        let tags = awaitValue { await service.readMetadata(from: url) }.id3v2
+        assertEqual([tags.title, tags.artist, tags.trackNumber, tags.comment], ["Ночь 🎵", "Björk", "3/12", "Test comment"])
+    }
+
     // 3. ICY Streaming & Metadata Parsing Tests
     testGroup("ICY Streaming & Metadata Parser") {
         let dummyURL = URL(string: "http://streaming.somafm.com:80/groovesalad-128-mp3")!
@@ -209,7 +275,7 @@ func audioTests() {
         let engine = AudioEngine.shared
         defer { engine.detachPluginDSP(); engine.stop() }
         _ = try loadSync(engine, try makeTestWAV(named: "dsp-src.wav", seconds: 6))
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/dsp", isDirectory: true)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests/dsp", isDirectory: true)
         var info: [String: Any]?
         engine.attachPluginDSP(folder: folder) { info = $0 }
         engine.play()
@@ -261,7 +327,7 @@ func audioTests() {
                    "A hung plug-in: unprocessed sound, no stop (\(engine.currentTime - time) s)")
 
         engine.detachPluginDSP()
-        assertTrue(engine.pluginDSP == nil, "Out of the chain")
+        assertTrue(engine.pluginDSPUnit == nil, "Out of the chain")
         let after = engine.currentTime
         assertTrue(spinRunLoop(until: { engine.currentTime > after + 0.3 }, timeout: 3), "Plays on without it")
         assertTrue(spinRunLoop(until: { !FileManager.default.fileExists(atPath: path) }, timeout: 2), "Its ring file is gone")
@@ -408,7 +474,7 @@ func audioTests() {
         func checkMainActorIsolation() -> Bool { MainActor.assumeIsolated { true } }
         var isolatedChecked = false
         Task { @MainActor in
-            let ok = MacAmpObjC.raiseTestException("player did not see an IO cycle.")
+            let ok = YarixAmpObjC.raiseTestException("player did not see an IO cycle.")
             assertTrue(!ok, "Objective-C @try/@catch reports the caught NSException")
             isolatedChecked = checkMainActorIsolation()
         }
@@ -698,7 +764,7 @@ func audioTests() {
         let savedOutput = persistence.state.outputStorage
         defer { persistence.state.outputStorage = savedOutput; engine.stop() }
         // 1 s of silence, 2 s of tone, 0.5 s of silence
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/silence-edges.wav")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests/silence-edges.wav")
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? FileManager.default.removeItem(at: url)
         let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)!
@@ -729,14 +795,14 @@ func audioTests() {
         engine.onPlaybackFinished = { finished = true }
         defer { engine.onPlaybackFinished = savedFinished }
         engine.seek(to: 2.8)
-        assertTrue(spinRunLoop(until: { finished }, timeout: 1), "and ends after the last")
+        assertTrue(spinRunLoop(until: { finished }, timeout: 1), "and ends after the last (time \(engine.currentTime), status \(engine.status), HAL \(engine.hardware != nil))")
         assertTrue(engine.currentTime < 3.2, "before the trailing silence (\(engine.currentTime))")
     }
 
     testGroup("DSP: moving Pitch shift keeps the sound playing") {
         let engine = AudioEngine.shared
         defer { engine.stop(); engine.setDspEnabled(false); engine.resetDSP(); engine.onVisualizerFrame = nil }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/dsp-live.wav")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests/dsp-live.wav")
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try writeTestTone(to: url, seconds: 8)
         engine.isAnalysisEnabled = true
@@ -748,13 +814,18 @@ func audioTests() {
         engine.onVisualizerFrame = { frame in frame.read(spectrum: &spectrum, waveform: &waveform); loudest = max(loudest, waveform.map(abs).max() ?? 0) }
         @MainActor func heard() -> Float { loudest = 0; _ = spinRunLoop(until: { false }, timeout: 0.4); return loudest }
         assertTrue(heard() > 0.01, "Playing: the tone reaches the output")
+        assertTrue((engine.localFeeds[ObjectIdentifier(engine.playerNode)]?.decodedFrames ?? 0) > 0, "Rust supplied PCM")
+        assertTrue(engine.builtinUnit != nil, "Rust DSP unit is attached")
+        assertEqual(engine.playerNode.outputFormat(forBus: 0).sampleRate, engine.graphRate, "PCM arrives at graph rate")
         for semitones in [2.0, 3.0, 0.0, -1.0] {
-            engine.setPitchSemitones(semitones) // 0 → ±: TimePitch wired into the chain while playing, and out again
+            engine.setPitchSemitones(semitones)
             assertTrue(heard() > 0.01, "Still heard after Pitch shift \(semitones)")
         }
         engine.setReverbMix(30)
         assertTrue(heard() > 0.01, "Still heard after Reverb comes in")
         assertTrue(engine.currentTime > 2, "Playing on from where it was, not from the start (\(engine.currentTime))")
+        engine.setPlaybackRate(1.25)
+        assertTrue(heard() > 0.01, "Still heard after changing playback rate")
     }
 
     // 17. Resource usage gating (§1)
@@ -780,7 +851,7 @@ func audioTests() {
         assertTrue(!engine.isAnalysisTapInstalled, "No FFT tap while paused")
         engine.onVisualizerFrame = nil
 
-        // Visualizer tap sits before mainMixerNode: volume 0 still delivers non-zero spectrum/waveform, matching volume 100%
+        // Visualizer tap sits before the Rust master: volume 0 still delivers non-zero spectrum/waveform, matching volume 100%
         let savedVolume = engine.volume
         defer { engine.setVolume(savedVolume); engine.onVisualizerFrame = nil }
         let toneFixture = fixtures.appendingPathComponent("tone.flac")
@@ -852,6 +923,9 @@ func audioTests() {
     }
 
     testGroup("Internet Radio via AVAudioEngine (Decoder, ICY, Reconnect)") {
+        let previousNetwork = PersistenceManager.shared.state.networkOfflineStorage
+        PersistenceManager.shared.state.networkOffline = false
+        defer { PersistenceManager.shared.state.networkOfflineStorage = previousNetwork }
         // Decoder alone: ADTS AAC bytes in arbitrary chunks -> PCM of the right length
         let adts = try makeTestADTS(seconds: 3.0)
         assertTrue(adts.count > 2_000, "ADTS fixture encoded (\(adts.count) bytes)")
@@ -866,6 +940,13 @@ func audioTests() {
             try decoder.feed(adts.subdata(in: offset..<end))
             offset = end
         }
+        assertEqual(decoder.rustFrames, Int(decodedFrames), "Rust decoded the ADTS packets")
+        let mp3 = try StreamDecoder(contentType: "audio/mpeg")
+        let bytes = try Data(contentsOf: fixtures.appendingPathComponent("tone.mp3"))
+        for offset in stride(from: 0, to: bytes.count, by: 317) {
+            try mp3.feed(bytes.subdata(in: offset..<min(bytes.count, offset + 317)))
+        }
+        assertTrue(mp3.rustFrames > 0, "Rust decoded fragmented MP3")
         assertEqual(format?.sampleRate, 44100, "Decoder reports stream sample rate")
         assertEqual(format?.channelCount, 2, "Decoder reports stereo")
         let decodedSeconds = Double(decodedFrames) / 44100
@@ -886,9 +967,11 @@ func audioTests() {
             let opusSeconds = Double(opusFrames) / 48000
             assertTrue(opusSeconds > 0.9 && opusSeconds < 1.1, "Ogg Opus stream decodes in-engine (\(opusSeconds)s)")
             let vorbis = try StreamDecoder(contentType: "application/ogg")
-            var vorbisRejected = false
-            do { try vorbis.feed(try Data(contentsOf: fixtures.appendingPathComponent("tone.ogg"))) } catch { vorbisRejected = true }
-            assertTrue(vorbisRejected, "Ogg Vorbis stream is handed to the AVPlayer fallback (AVAudioConverter can't decode it)")
+            let ogg = try Data(contentsOf: fixtures.appendingPathComponent("tone.ogg"))
+            for offset in stride(from: 0, to: ogg.count, by: 317) {
+                try vorbis.feed(ogg.subdata(in: offset..<min(ogg.count, offset + 317)))
+            }
+            assertTrue((43000...46000).contains(vorbis.rustFrames), "Rust decoded Ogg Vorbis in the graph (\(vorbis.rustFrames) frames)")
         }
         let junk = try StreamDecoder(contentType: "application/ogg")
         var junkFailed = false
@@ -959,6 +1042,9 @@ func audioTests() {
     }
 
     testGroup("DSP: changing effects keeps internet radio playing") {
+        let previousNetwork = PersistenceManager.shared.state.networkOfflineStorage
+        PersistenceManager.shared.state.networkOffline = false
+        defer { PersistenceManager.shared.state.networkOfflineStorage = previousNetwork }
         let engine = AudioEngine.shared
         let adts = try makeTestADTS(seconds: 20)
         let server = try TestRadioServer(audio: adts, metaInt: 4096, title: "DSP - Live")
@@ -982,9 +1068,15 @@ func audioTests() {
         _ = spinRunLoop(until: { false }, timeout: 1.2)
         assertTrue(heard(), "Still heard after DSP is switched off")
         assertEqual(engine.status, .playing, "Still playing, no Stop / Play needed")
+        YarixAmpNetwork.setOffline(true)
+        assertTrue(!engine.isStreaming && engine.status == .stopped && engine.reconnectWorkItem == nil,
+                   "Going offline closes the station and prevents reconnects")
     }
 
     testGroup("Internet Radio over HLS (playlists, MPEG-TS, packed AAC) through the engine") {
+        let previousNetwork = PersistenceManager.shared.state.networkOfflineStorage
+        PersistenceManager.shared.state.networkOffline = false
+        defer { PersistenceManager.shared.state.networkOfflineStorage = previousNetwork }
         // Master playlists: audio rendition, best audio-only variant, else the lightest
         let base = URL(string: "https://radio.example/live/master.m3u8")!
         let master = HLSPlaylist.parse("""
@@ -1117,7 +1209,7 @@ func audioTests() {
             assertEqual(item.artist, artist, "\(file) artist tag")
         }
 
-        // MacAmp's own Vorbis comment reader (macOS 14): the same tags AVFoundation reads on macOS 15
+        // YarixAmp's own Vorbis comment reader (macOS 14): the same tags AVFoundation reads on macOS 15
         for (file, title) in [("tone.flac", "Test Tone"), ("tone.ogg", "Ogg Title"), ("tone.opus", "Opus Title"), ("replaygain.flac", "Test Tone")] {
             let url = fixtures.appendingPathComponent(file)
             let own = VorbisComments.metadata(of: url)
@@ -1131,7 +1223,7 @@ func audioTests() {
                 assertEqual(Set(own.map { "\($0.key)|\($0.commonKey?.rawValue ?? "")|\($0.string ?? "")" }), systemTags, "\(file): own reader matches AVFoundation")
             }
         }
-        let junk = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-junk-\(UUID().uuidString).flac")
+        let junk = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-junk-\(UUID().uuidString).flac")
         try Data("fLaC".utf8 + [0x84, 0xFF, 0xFF, 0xFF, 1, 2]).write(to: junk)
         defer { try? FileManager.default.removeItem(at: junk) }
         assertTrue(VorbisComments.metadata(of: junk).isEmpty, "A FLAC cut inside its comment block reads as no tags")
@@ -1162,7 +1254,7 @@ func audioTests() {
         assertEqual(AudioEngine.gainFactor(.nan), 1, "Not a number: as recorded")
         assertTrue(near(AudioEngine.gainFactor(-12), level(-12)), "-12 dB is a quarter of the amplitude")
 
-        // MacAmp asks before the file plays and applies the answer; the user's volume never moves
+        // YarixAmp asks before the file plays and applies the answer; the user's volume never moves
         var asked: [String] = []
         engine.trackGainFor = { url in
             asked.append(url.lastPathComponent)
@@ -1391,6 +1483,7 @@ func audioTests() {
     testGroup("Output Device: Back to System Default") {
         let engine = AudioEngine.shared
         defer { engine.stop() }
+        assertTrue(engine.hardware != nil, "Rust owns the live HAL output")
         func unitDevice() -> AudioDeviceID {
             var id: AudioDeviceID = 0
             var size = UInt32(MemoryLayout<AudioDeviceID>.size)
@@ -1476,7 +1569,7 @@ func audioTests() {
     }
 
     testGroup("Disk Writer (out_disk)") {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/diskwriter", isDirectory: true)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests/diskwriter", isDirectory: true)
         try? FileManager.default.removeItem(at: folder)
         let wav = try makeTestWAV(named: "dw-source.wav", seconds: 2.0)
         func length(_ url: URL) throws -> Double {
@@ -1588,7 +1681,7 @@ func audioTests() {
         assertTrue(AudioCD.parseTOC(["Sessions": [["Leadout Block": 30000, "Track Array": [["Point": Int.max, "Start Block": 0]]]]]) == nil, "Track number past 99")
 
         // A fake disc folder: two tracks plus the TOC
-        let disc = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/FakeCD", isDirectory: true)
+        let disc = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests/FakeCD", isDirectory: true)
         try? FileManager.default.removeItem(at: disc)
         try FileManager.default.createDirectory(at: disc, withIntermediateDirectories: true)
         let src = try makeTestWAV(named: "cd-src.wav", seconds: 1.0)

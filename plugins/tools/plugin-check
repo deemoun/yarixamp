@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Standalone validator for MacAmp plug-ins (.macampplugin).
+"""Standalone validator for YarixAmp plug-ins (.macampplugin).
 
 Checks bundle layout, Info.plist against plugins/contract.json, code signature,
 architectures, JSON Lines protocol compliance, shutdown, idle CPU, and optional
@@ -422,7 +422,7 @@ class StdoutValidator:
 class PluginRunner:
     """Spawns a general plug-in, validates every stdout line on a reader thread, and queues parsed commands."""
 
-    # --env KEY=VALUE pairs for every session; the rest of the environment is inherited, as in MacAmp, but for the home
+    # --env KEY=VALUE pairs for every session; the rest of the environment is inherited, as in YarixAmp, but for the home
     # folder: a throwaway one, so a check writes no history or files into the user's own (--env CFFIXED_USER_HOME=... overrides)
     extra_env = {}
     home = None
@@ -430,7 +430,7 @@ class PluginRunner:
     @classmethod
     def throwaway_home(cls):
         if cls.home is None:
-            cls.home = tempfile.mkdtemp(prefix="macamp-plugin-home-")
+            cls.home = tempfile.mkdtemp(prefix="yarixamp-plugin-home-")
             atexit.register(shutil.rmtree, cls.home, True)
         return cls.home
 
@@ -656,7 +656,7 @@ def validate_general_plist(bundle, info, contract, api_host, report):
         ok = False
 
     if incompatible_reasons and ok:
-        report.warn(f"Plug-in requires a newer MacAmp ({', '.join(incompatible_reasons)}); session checks skipped")
+        report.warn(f"Plug-in requires a newer YarixAmp ({', '.join(incompatible_reasons)}); session checks skipped")
 
     # Validate MacAmpPluginSettings
     settings_by_key = {}
@@ -769,7 +769,7 @@ def png_size(path):
 
 
 def validate_skin(bundle, settings_by_key, report, kind="general"):
-    """window.skin: Contents/Resources/skin.json checked as MacAmp checks it (PluginSkin.swift); True when absent"""
+    """window.skin: Contents/Resources/skin.json checked as YarixAmp checks it (PluginSkin.swift); True when absent"""
     resources = os.path.join(bundle, "Contents", "Resources")
     path = os.path.join(resources, "skin.json")
     if not os.path.exists(path):
@@ -928,7 +928,7 @@ def host_supports_list(contract, api_host, kind="general"):
 
 def run_standard_session(meta, contract, api_host, offline, report):
     shutdown_limit = float(contract["limits"]["shutdownTimeoutSeconds"])
-    with tempfile.TemporaryDirectory(prefix="macamp-plugin-check-") as work:
+    with tempfile.TemporaryDirectory(prefix="yarixamp-plugin-check-") as work:
         cache_dir = os.path.join(work, "cache")
         os.makedirs(cache_dir, exist_ok=True)
         dummy_track = os.path.join(work, "probe.mp3")
@@ -1019,7 +1019,7 @@ def run_standard_session(meta, contract, api_host, offline, report):
             report.ok(f"session: stdout contract valid ({validator.valid_count} command(s) checked)")
 
     # Second quick pass: stdin EOF shutdown check (<= 1s)
-    with tempfile.TemporaryDirectory(prefix="macamp-plugin-eof-") as work:
+    with tempfile.TemporaryDirectory(prefix="yarixamp-plugin-eof-") as work:
         cache_dir = os.path.join(work, "cache")
         os.makedirs(cache_dir, exist_ok=True)
         eof_validator = StdoutValidator(contract, meta["api"], api_host, meta["settings_by_key"], report, context="eof",
@@ -1103,7 +1103,7 @@ def run_script(script_path, meta, contract, api_host, fixtures_dir, report):
             return
 
     resolved_fixtures = fixtures_dir or os.path.dirname(os.path.abspath(script_path))
-    with tempfile.TemporaryDirectory(prefix="macamp-plugin-script-") as work:
+    with tempfile.TemporaryDirectory(prefix="yarixamp-plugin-script-") as work:
         cache_dir = os.path.join(work, "cache")
         os.makedirs(cache_dir, exist_ok=True)
         mapping = {
@@ -1246,7 +1246,7 @@ def main():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     default_contract = os.path.abspath(os.path.join(script_dir, "..", "contract.json"))
 
-    parser = argparse.ArgumentParser(description="Validate a MacAmp plug-in bundle (.macampplugin).")
+    parser = argparse.ArgumentParser(description="Validate a YarixAmp plug-in bundle (.macampplugin).")
     parser.add_argument("bundle", help="Path to .macampplugin bundle")
     parser.add_argument("--contract", default=default_contract, help="Path to contract.json")
     parser.add_argument("--script", action="append", default=[], help="JSON Lines scenario script (repeatable)")
@@ -1255,7 +1255,7 @@ def main():
                         help="Pass offline: false in the standard session (default is offline: true, no network)")
     parser.add_argument("--env", action="append", default=[], metavar="KEY=VALUE",
                         help="Extra environment variable for the plug-in process (repeatable)")
-    parser.add_argument("--api-host", type=int, default=None, help="Simulate MacAmp host General API version")
+    parser.add_argument("--api-host", type=int, default=None, help="Simulate YarixAmp host General API version")
     parser.add_argument("--file", default=None, help="Sample media file for converter --info / ffprobe check")
     args = parser.parse_args()
 

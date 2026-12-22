@@ -1,4 +1,4 @@
-// Draws the background of MacAmp's DMG window: a pixel arrow from the app icon to the Applications link and a
+// Draws the background of YarixAmp's DMG window: a pixel arrow from the app icon to the Applications link and a
 // hint line under them, as a 1x+2x TIFF. ./build.sh dmg runs it and passes the layout, so it lives in one place.
 //
 //   swift scripts/build_dmg_background.swift <out.tiff> <width> <height> <arrow center x> <arrow center y> <hint y> <hint>

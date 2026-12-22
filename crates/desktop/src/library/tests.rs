@@ -1,0 +1,131 @@
+use super::*;
+use std::fs;
+
+fn wave(path: &Path) -> Result<()> {
+    let mut wav=b"RIFF\x24\x01\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x80\x3e\x00\x00\x02\x00\x10\x00data\x00\x01\x00\x00".to_vec();
+    wav.resize(300, 0);
+    fs::write(path, wav)?;
+    Ok(())
+}
+
+#[test]
+fn scan_relocate_search_and_forget() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let base = tmp.path().join("portable");
+    let dir = base.join("Music");
+    let sub = dir.join("Disc 1");
+    fs::create_dir_all(&sub)?;
+    wave(&sub.join("Зима.wav"))?;
+    wave(&dir.join("Another.wav"))?;
+    wave(&dir.join(".hidden.wav"))?;
+    let run = |base: &Path, job| {
+        update(
+            &base.join("library.sqlite"),
+            Some(base),
+            job,
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .map(|(d, _)| d)
+    };
+    let data = run(&base, Job::Scan(vec![dir.clone()]))?;
+    assert_eq!(data.items.len(), 2);
+    let data = run(&base, Job::Scan(vec![sub.clone()]))?;
+    assert_eq!(data.items.len(), 2);
+    let raw = Library::open(&base.join("library.sqlite"))?.load()?;
+    assert!(raw.items.iter().all(|i| Path::new(&i.url).is_relative()));
+    let mut f = Filter {
+        search: "зИмА".into(),
+        ..Default::default()
+    };
+    let found = f.results(&data)?;
+    assert_eq!(found.len(), 1);
+    f.search = "?title HAS зима AND length < 10".into();
+    assert_eq!(f.results(&data)?, found);
+    run(&base, Job::Save(f.search.clone()))?;
+    assert!(run(&base, Job::Save("?year >".into())).is_err());
+    let moved = tmp.path().join("moved");
+    fs::rename(&base, &moved)?;
+    let data = run(&moved, Job::Open)?;
+    assert_eq!(data.views[0].query, f.search);
+    let b = Browser {
+        hits: f.results(&data)?,
+        data,
+        selected: [0].into(),
+        ..Default::default()
+    };
+    let row = b.tracks(false)[0].clone();
+    assert_eq!(row.track.path, moved.join("Music/Disc 1/Зима.wav"));
+    assert_ne!(row.id, b.tracks(false)[0].id);
+    let data = run(&moved, Job::Forget(text(&moved.join("Music"))?))?;
+    assert_eq!(data.items.len(), 1);
+    assert!(moved.join("Music/Another.wav").exists());
+    fs::rename(moved.join("Music"), moved.join("offline"))?;
+    assert_eq!(run(&moved, Job::Scan(vec![]))?.items.len(), 1);
+    fs::rename(moved.join("offline"), moved.join("Music"))?;
+    fs::remove_file(&row.track.path)?;
+    assert!(run(&moved, Job::Scan(vec![]))?.items.is_empty());
+    Ok(())
+}
+
+#[test]
+fn cancellation_and_unsafe_paths_leave_database_intact() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let db = root.path().join("library.sqlite");
+    wave(&root.path().join("track.wav"))?;
+    let cancel = AtomicBool::new(false);
+    assert!(
+        update(
+            &db,
+            None,
+            Job::Scan(vec![root.path().into()]),
+            &cancel,
+            |_| cancel.store(true, Ordering::Relaxed)
+        )
+        .is_err()
+    );
+    let mut library = Library::open(&db)?;
+    assert!(library.load()?.items.is_empty());
+    let mut data = Snapshot::default();
+    data.folders.push("https://example.invalid/tracks".into());
+    library.save(&data)?;
+    assert!(update(&db, None, Job::Open, &AtomicBool::new(false), |_| {}).is_err());
+    assert_eq!(library.load()?.folders, data.folders);
+    Ok(())
+}
+
+#[test]
+fn rescan_updates_tags_without_duplicate_rows() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let db = root.path().join("library.sqlite");
+    let path = root.path().join("first.wav");
+    wave(&path)?;
+    wave(&root.path().join("second.wav"))?;
+    File::options()
+        .write(true)
+        .open(&path)?
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000))?;
+    let run = |job| update(&db, None, job, &AtomicBool::new(false), |_| {}).map(|(d, _)| d);
+    run(Job::Scan(vec![root.path().into()]))?;
+    let mut row = (*list::load(vec![path.clone()])?[0]).clone();
+    row.track.title = "New title".into();
+    row.track.artist = "Тест".into();
+    list::write_tags(&row)?;
+    let data = run(Job::Scan(vec![]))?;
+    assert_eq!(data.items.len(), 2);
+    let mut filter = Filter {
+        search: "ТЕСТ title".into(),
+        ..Default::default()
+    };
+    let hits = filter.results(&data)?;
+    assert_eq!(hits.len(), 1);
+    assert_eq!(Path::new(&data.items[hits[0]].url), path);
+    filter.search.clear();
+    filter.column = 1;
+    let asc = filter.results(&data)?;
+    filter.reverse = true;
+    let desc = filter.results(&data)?;
+    assert_eq!(asc[0], desc[1]);
+    assert_eq!(asc[1], desc[0]);
+    Ok(())
+}

@@ -1,9 +1,9 @@
 import Foundation
 
-// Enhancer: a DSP/Effect plug-in (`audio.process`) in the spirit of DFX / Winamp's Enhancer. MacAmp writes every block
-// it plays into a shared ring; this program reads it, changes it and writes it back, and MacAmp plays the result
-// a tenth of a second later. When it falls behind MacAmp plays the block unchanged, so it can never stop the sound.
-// While MacAmp is paused or stopped it doesn't look at the ring at all.
+// Enhancer: a DSP/Effect plug-in (`audio.process`) in the spirit of DFX / Winamp's Enhancer. YarixAmp writes every block
+// it plays into a shared ring; this program reads it, changes it and writes it back, and YarixAmp plays the result
+// a tenth of a second later. When it falls behind YarixAmp plays the block unchanged, so it can never stop the sound.
+// While YarixAmp is paused or stopped it doesn't look at the ring at all.
 //
 //   Hyperbass      a low shelf at 150 Hz, up to +12 dB
 //   Fidelity       the highs above 3 kHz again, through a soft curve that adds overtones (an exciter)
@@ -44,7 +44,7 @@ private enum Constants {
     static let boostRelease = 0.2
     /// Below this the sound passes untouched; above it the soft limiter bends peaks towards full scale
     static let limiterThreshold = 0.8
-    /// How often the ring is looked at while playing: well inside MacAmp's 0.1 s delay
+    /// How often the ring is looked at while playing: well inside YarixAmp's 0.1 s delay
     static let pollMicroseconds: useconds_t = 2_000
     static let processStream = "process"
     static let capability = "audio.process"
@@ -70,8 +70,8 @@ private final class Output {
 
 // MARK: - The shared ring
 
-/// MacAmp's ring file mapped into this process: `in` and `out` halves of Float32 frames, interleaved, and two counters.
-/// MacAmp moves `written` after it fills `in`; this side moves `processed` after it fills `out` up to there.
+/// YarixAmp's ring file mapped into this process: `in` and `out` halves of Float32 frames, interleaved, and two counters.
+/// YarixAmp moves `written` after it fills `in`; this side moves `processed` after it fills `out` up to there.
 final class Ring {
     let channels: Int
     let frames: Int
@@ -107,7 +107,7 @@ final class Ring {
 
     deinit { munmap(base, size) }
 
-    /// Read after MacAmp's write of the samples before it
+    /// Read after YarixAmp's write of the samples before it
     var written: UInt64 {
         let value = base.load(fromByteOffset: Constants.writtenOffset, as: UInt64.self)
         OSMemoryBarrier()
@@ -312,7 +312,7 @@ func pass(_ ring: Ring, _ enhancer: inout Enhancer) -> Bool {
     let written = ring.written
     var from = ring.processed
     guard written > from else { return false }
-    // Fell a whole ring behind (the Mac slept): what's gone is gone, MacAmp played it unchanged
+    // Fell a whole ring behind (the Mac slept): what's gone is gone, YarixAmp played it unchanged
     if written - from > UInt64(ring.frames) { from = written - UInt64(ring.frames / 2) }
     let mask = UInt64(ring.frames - 1)
     for index in from..<written {
@@ -353,7 +353,7 @@ private final class Plugin {
             if supports.contains(Constants.capability) {
                 output.send(["cmd": "audio_subscribe", "stream": Constants.processStream])
             } else {
-                output.send(["cmd": "status", "text": "Enhancer needs MacAmp 0.16 or newer"])
+                output.send(["cmd": "status", "text": "Enhancer needs YarixAmp 0.16 or newer"])
             }
         case "settings":
             update(event["settings"])
@@ -394,7 +394,7 @@ private final class Plugin {
         }
     }
 
-    /// Looks at the ring only while MacAmp plays; otherwise sleeps on the condition
+    /// Looks at the ring only while YarixAmp plays; otherwise sleeps on the condition
     private func audioLoop() {
         var current: Ring?
         var enhancer: Enhancer?
@@ -419,7 +419,7 @@ private final class Plugin {
 
 // MARK: - Self-check (build.sh)
 
-/// A ring as MacAmp makes it, one pass, and the sums checked
+/// A ring as YarixAmp makes it, one pass, and the sums checked
 private func selfTest() -> Bool {
     let frames = 1024, channels = 2
     let path = NSTemporaryDirectory() + "dsp_enhancer-selftest.ring"

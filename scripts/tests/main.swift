@@ -1,7 +1,7 @@
 import Foundation
 
 // Safety: tests write session.json / playlist.json via PersistenceManager. Refuse to run against the real home.
-guard let testHome = ProcessInfo.processInfo.environment["MACAMP_TEST_HOME"],
+guard let testHome = ProcessInfo.processInfo.environment["YARIXAMP_TEST_HOME"],
       NSHomeDirectory() == testHome else {
     print("❌ Refusing to run: start the tests via ./build.sh test (isolated CFFIXED_USER_HOME), not directly.")
     exit(2)
@@ -10,7 +10,7 @@ guard let testHome = ProcessInfo.processInfo.environment["MACAMP_TEST_HOME"],
 hideTestWindows()
 
 print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
-print("⚡ MacAmp Test Runner — Phase 2 Verification Suite")
+print("⚡ YarixAmp Test Runner — Verification Suite")
 print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
 
 skinTests()
@@ -25,4 +25,9 @@ videoTests()
 libraryTests()
 snapshotTests()
 
-print("\n🎉 ALL PHASE 2 VERIFICATION TESTS PASSED SUCCESSFULLY! 🎉\n")
+for directory in ["Application Support", "Caches"] {
+    let original = URL(fileURLWithPath: testHome).appendingPathComponent("Library/\(directory)/MacAmp")
+    assertTrue(!FileManager.default.fileExists(atPath: original.path), "No writes to the MacAmp profile")
+}
+
+print("\nAll YarixAmp tests passed.\n")

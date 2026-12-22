@@ -1,0 +1,386 @@
+use yarixamp_core::{
+    playlist::{Format::*, *},
+    queue, tags,
+};
+
+#[test]
+fn extinf_and_encoding() {
+    assert_eq!(
+        parse_extinf("#EXTINF:2.5, Тест, two"),
+        Some((2.5, "Тест, two"))
+    );
+    assert_eq!(parse_extinf("#EXTINF:1e400,Radio"), Some((0., "Radio")));
+    assert_eq!(parse_extinf("file.mp3"), None);
+    let list = parse(b"\xef\xbb\xbf#EXTINF:3,Name\rfile.mp3\rsecond.mp3", M3u);
+    assert_eq!(list.entries[0].title, "Name");
+    assert_eq!(list.entries[1].duration, 0.);
+}
+
+#[test]
+fn round_trip() {
+    let mut list = parse(b"[playlist]\nFile2=b\nFile1=a\nTitle1=A\nLength1=3", Pls);
+    for format in [Pls, M3u] {
+        let text = export(&list.entries, format, true).unwrap();
+        let back = parse(text.as_bytes(), format);
+        assert_eq!(back.entries[0].location, "a");
+        assert_eq!(back.entries[0].duration, 3.);
+        assert_eq!(back.entries[1].location, "b");
+    }
+    list.entries[0].location.push_str("\nextra");
+    assert!(export(&list.entries, M3u, true).is_none());
+}
+
+#[test]
+fn xspf() {
+    let xml=br#"<playlist xmlns="http://xspf.org/ns/0/"><trackList><track><location>a</location><duration>2350</duration><title>A &amp; B</title></track></trackList></playlist>"#;
+    let list = parse(xml, Xspf);
+    assert_eq!(list.entries[0].duration, 2.35);
+    assert_eq!(list.entries[0].title, "A & B");
+    assert!(
+        parse(
+            b"<!DOCTYPE playlist [<!ENTITY e 'bad'>]><track><location>&e;</location></track>",
+            Xspf
+        )
+        .entries
+        .is_empty()
+    );
+}
+
+#[test]
+fn cue_boundaries() {
+    let list=parse(b"FILE \"an album.flac\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 03:02:15",Cue);
+    assert_eq!(list.files, ["an album.flac"]);
+    assert_eq!(list.entries[0].end, Some(182.2));
+    assert_eq!(list.entries[1].end, None);
+    assert_eq!(cue_seconds("00:00:75"), None);
+}
+
+#[test]
+fn navigation() {
+    assert_eq!(queue::step(0, None, false, true, false), None);
+    assert_eq!(queue::step(3, None, false, false, false), Some(0));
+    assert_eq!(queue::step(3, Some(2), false, false, false), None);
+    assert_eq!(queue::step(3, Some(2), false, true, false), Some(0));
+    assert_eq!(queue::step(3, Some(0), true, true, false), Some(2));
+    assert_eq!(queue::step(3, Some(0), true, true, true), Some(0));
+    let mut order = [0, 1, 2, 3, 4];
+    queue::shuffle(&mut order, 1., 123);
+    order.sort();
+    assert_eq!(order, [0, 1, 2, 3, 4]);
+}
+
+#[test]
+fn id3v11() {
+    let mut bytes = [0; 128];
+    assert!(tags::id3v1(&bytes).is_none());
+    bytes[..7].copy_from_slice(b"TAG\xd2\xe5\xf1\xf2");
+    bytes[33..38].copy_from_slice(b"Bj\xf6rk");
+    bytes[126] = 7;
+    let tag = tags::id3v1(&bytes).unwrap();
+    assert_eq!(tag.title, "Тест");
+    assert_eq!(tag.artist, "Björk");
+    assert_eq!(tag.track_number, 7);
+}
+
+#[cfg(feature = "local-playback")]
+#[test]
+fn local_playback() {
+    use yarixamp_core::playback::add;
+    let mut tracks = Vec::new();
+    for input in [
+        "https://example.org/song",
+        "//server/share/song",
+        r"\\server\share\song",
+        "file://server/song",
+    ] {
+        assert!(add(&mut tracks, input.into()).is_err());
+    }
+    add(
+        &mut tracks,
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../scripts/fixtures/tone.flac"
+        )
+        .into(),
+    )
+    .unwrap();
+    let track = &mut tracks[0];
+    assert!(track.display_name().ends_with("Test Tone"));
+    track.title = "Playlist title".into();
+    assert_eq!(track.display_name(), "Playlist title");
+    assert_eq!(track.decode().unwrap().count(), 8000);
+    track.start = 0.1;
+    track.end = Some(0.3);
+    let samples = track.decode().unwrap().count();
+    assert_eq!(samples, 1600);
+    use yarixamp_core::{
+        playback::Session,
+        player::{Event, Status},
+    };
+    let source = track.decode().unwrap();
+    let (bus, mut output) = rodio::mixer::mixer(source.channels(), source.sample_rate());
+    let mut session = Session::default();
+    session.load_track(&bus, track, 0.).unwrap();
+    let loaded = session.player().track();
+    assert!((loaded.duration - 0.2).abs() < 0.00001);
+    assert_eq!(session.player().poll_event(), Some(Event::Loaded(loaded)));
+    assert_eq!(
+        session.player().poll_event(),
+        Some(Event::Status(Status::Playing))
+    );
+    track.path.set_file_name("missing-fixture.flac");
+    assert!(session.load_track(&bus, track, 0.).is_err());
+    assert_eq!(session.player().track(), loaded);
+    assert_eq!(session.player().poll_event(), None);
+    session.player().pause();
+    assert_eq!(session.tick(0.), None);
+    assert_eq!(session.player().status(), Status::Paused);
+    session.player().play();
+    assert_eq!(session.tick(0.), None);
+    assert!(output.by_ref().take(2000).any(|sample| sample.abs() > 0.0));
+    output.take(2000).count();
+    assert_eq!(session.tick(0.), Some(0.));
+    assert_eq!(session.player().status(), Status::Stopped);
+    session.tick(0.);
+    let events: Vec<_> = std::iter::from_fn(|| session.player().poll_event()).collect();
+    assert_eq!(
+        events,
+        vec![
+            Event::Status(Status::Paused),
+            Event::Status(Status::Playing),
+            Event::Finished {
+                id: loaded.id,
+                overlap: 0.
+            },
+            Event::Status(Status::Stopped)
+        ]
+    );
+}
+
+#[test]
+fn batch_edits_preserve_source_order() {
+    use queue::{Edit::*, edit};
+    let mask = [0, 1, 1, 0, 1, 0];
+    assert_eq!(edit(&mask, Remove).unwrap(), [0, 3, 5]);
+    assert_eq!(edit(&mask, Crop).unwrap(), [1, 2, 4]);
+    assert_eq!(edit(&mask, Move(6)).unwrap(), [0, 3, 5, 1, 2, 4]);
+    assert_eq!(edit(&mask, Move(2)).unwrap(), [0, 1, 2, 4, 3, 5]);
+    assert_eq!(edit(&mask, Up).unwrap(), [1, 2, 0, 4, 3, 5]);
+    assert_eq!(edit(&mask, Down).unwrap(), [0, 3, 1, 2, 5, 4]);
+    assert!(edit(&mask, Move(7)).is_none());
+    assert!(edit(&mask[1..], Up).is_none());
+    assert!(edit(&mask[..5], Down).is_none());
+    assert!(edit(&[], Down).is_none());
+}
+
+#[test]
+fn vorbis_comments_in_local_containers() {
+    use yarixamp_core::vorbis;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/fixtures");
+    for (file, title) in [
+        ("tone.flac", "Test Tone"),
+        ("tone.ogg", "Ogg Title"),
+        ("tone.opus", "Opus Title"),
+        ("replaygain.flac", "Test Tone"),
+    ] {
+        let tags = vorbis::read(std::fs::File::open(root.join(file)).unwrap()).unwrap();
+        assert!(
+            tags.iter()
+                .any(|(key, value)| key == "TITLE" && value == title),
+            "{file}"
+        );
+    }
+    assert!(vorbis::read(std::io::Cursor::new(b"fLaC\x84\0\0\x08short")).is_none());
+    assert!(vorbis::entries(&[0xff; 8]).is_empty());
+}
+
+#[test]
+fn opus_comment_across_pages() {
+    use yarixamp_core::vorbis;
+    let mut packet = b"OpusTags".to_vec();
+    packet.extend(235u32.to_le_bytes());
+    packet.resize(247, b'x');
+    packet.extend(2u32.to_le_bytes());
+    for entry in ["title=A=B", "TITLE=Тест"] {
+        packet.extend((entry.len() as u32).to_le_bytes());
+        packet.extend(entry.as_bytes());
+    }
+    let mut pages = Vec::new();
+    for (sizes, body) in [
+        (&[1, 255][..], &packet[..255]),
+        (&[(packet.len() - 255) as u8][..], &packet[255..]),
+    ] {
+        pages.extend(b"OggS");
+        pages.extend([0; 22]);
+        pages.push(sizes.len() as u8);
+        pages.extend(sizes);
+        if sizes.len() == 2 {
+            pages.push(1);
+        }
+        pages.extend(body);
+    }
+    let tags = vorbis::read(std::io::Cursor::new(&pages)).unwrap();
+    assert_eq!(
+        tags,
+        [
+            ("TITLE".into(), "A=B".into()),
+            ("TITLE".into(), "Тест".into())
+        ]
+    );
+    pages.pop();
+    assert!(vorbis::read(std::io::Cursor::new(pages)).is_none());
+}
+
+#[test]
+fn insertion_sort_and_unique() {
+    assert_eq!(queue::insertion(3, Some(1), 1, 2), Some((1, 3)));
+    assert_eq!(queue::insertion(3, Some(1), 99, 2), Some((3, 1)));
+    assert_eq!(queue::insertion(0, None, 5, 3), Some((0, 0)));
+    assert_eq!(queue::insertion(usize::MAX, None, 0, 1), None);
+    assert_eq!(queue::insertion(1, None, 0, 0), None);
+    let keys = ["b", "a", "a", "c"];
+    let mut order = [0; 4];
+    queue::sort(&mut order, |a, b| keys[a].cmp(keys[b]));
+    assert_eq!(order, [1, 2, 0, 3]);
+    assert_eq!(
+        queue::unique(&["a#t=0".into(), "a#t=1".into(), "a#t=0".into()]),
+        [0, 1]
+    );
+}
+
+#[test]
+fn id3v2_versions_and_invalid_lengths() {
+    for version in 2..=4 {
+        let mut body = match version {
+            2 => b"TT2\0\0\x05".to_vec(),
+            _ => b"TIT2\0\0\0\x05\0\0".to_vec(),
+        };
+        body.extend(b"\x01\xff\xfe\x16\x04");
+        let mut data = b"ID3".to_vec();
+        data.extend([version, 0, 0, 0, 0, 0, body.len() as u8]);
+        data.extend(body);
+        assert_eq!(
+            tags::id3v2(data.as_slice()).unwrap(),
+            [("TIT2".into(), "Ж".into())]
+        );
+        data.pop();
+        assert!(tags::id3v2(data.as_slice()).is_none());
+    }
+    assert!(tags::id3v2(&b"ID3\x03\0\0\0\0\0\x0aTIT2\xff\xff\xff\xff\0\0"[..]).is_none());
+    assert!(tags::id3v2(&b"ID3\x04\0\0\xff\0\0\0"[..]).is_none());
+    assert!(tags::id3v2(&b"ID3\x04\0\0\x7f\x7f\x7f\x7f"[..]).is_none());
+}
+
+#[cfg(feature = "local-playback")]
+#[test]
+fn gapless_cue_preserves_every_sample_and_adopts_once() {
+    use yarixamp_core::{
+        playback::{Session, add},
+        player::Event,
+    };
+    let mut tracks = Vec::new();
+    add(
+        &mut tracks,
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../scripts/fixtures/tone.flac"
+        )
+        .into(),
+    )
+    .unwrap();
+    let track = &mut tracks[0];
+    let original = track.decode().unwrap();
+    let (bus, mut output) = rodio::mixer::mixer(original.channels(), original.sample_rate());
+    let expected: Vec<_> = original.collect();
+    let mut session = Session::default();
+    track.end = Some(0.5);
+    session.load_track(&bus, track, 0.).unwrap();
+    let first = session.player().track().id;
+    track.start = 0.5;
+    track.end = None;
+    session.prepare_next(track).unwrap();
+    session.prepare_next(track).unwrap();
+    let boundary = expected.len() / 2 + 16;
+    assert_eq!(
+        output.by_ref().take(boundary).collect::<Vec<_>>(),
+        expected[..boundary]
+    );
+    assert_eq!(session.tick(0.), Some(0.));
+    session.load_track(&bus, track, 0.).unwrap();
+    assert_ne!(session.player().track().id, first);
+    assert_eq!(
+        output
+            .by_ref()
+            .take(expected.len() - boundary)
+            .collect::<Vec<_>>(),
+        expected[boundary..]
+    );
+    output.next();
+    assert_eq!(session.tick(0.), Some(0.));
+    let finished = std::iter::from_fn(|| session.player().poll_event())
+        .filter(|e| matches!(e, Event::Finished { .. }))
+        .count();
+    assert_eq!(finished, 2);
+}
+
+#[cfg(feature = "local-playback")]
+#[test]
+fn fades_follow_stereo_frames() {
+    use yarixamp_core::playback::Session;
+    let rate = 8000.try_into().unwrap();
+    let channels = 2.try_into().unwrap();
+    let (bus, output) = rodio::mixer::mixer(channels, rate);
+    let mut session = Session::default();
+    session.set_fades(0.25, 0.25);
+    let source = rodio::buffer::SamplesBuffer::new(channels, rate, vec![1.; 16000]);
+    session.load(&bus, Box::new(source), false, 0.).unwrap();
+    let samples: Vec<_> = output.take(16000).collect();
+    assert!(
+        samples
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .all(|pair| pair[0] == pair[1])
+    );
+    assert_eq!(
+        (
+            samples[0],
+            samples[2000],
+            samples[8000],
+            samples[13999],
+            samples[15999]
+        ),
+        (0., 0.5, 1., 0.5, 0.)
+    );
+}
+
+#[cfg(feature = "local-playback")]
+#[test]
+fn deleting_preloaded_row_finishes_only_the_current_track() {
+    use yarixamp_core::playback::{Session, add};
+    let mut tracks = vec![];
+    add(
+        &mut tracks,
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../scripts/fixtures/tone.flac"
+        )
+        .into(),
+    )
+    .unwrap();
+    let track = &mut tracks[0];
+    track.end = Some(0.5);
+    let expected = track.decode().unwrap();
+    let (bus, mut output) = rodio::mixer::mixer(expected.channels(), expected.sample_rate());
+    let mut session = Session::default();
+    session.load_track(&bus, track, 0.).unwrap();
+    session.prepare_next(track).unwrap();
+    session.cancel_preload();
+    let samples: Vec<_> = expected.collect();
+    assert_eq!(
+        output.by_ref().take(samples.len()).collect::<Vec<_>>(),
+        samples
+    );
+    assert!(output.take(512).all(|s| s == 0.));
+    assert_eq!(session.tick(0.), Some(0.));
+}

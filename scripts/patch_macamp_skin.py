@@ -6,7 +6,7 @@ Modifies:
   - EQMAIN.BMP   (Equalizer active, Equalizer inactive)
   - PLEDIT.BMP   (Playlist active, Playlist inactive)
 
-Then repacks skin/base-2.91.wsz, MacAmp/base-2.91.wsz, and MacAmp/Resources/base-2.91.wsz.
+Then repacks skin/base-2.91.wsz, YarixAmp/base-2.91.wsz, and YarixAmp/Resources/base-2.91.wsz.
 """
 
 import os
@@ -265,8 +265,8 @@ def main():
     # 5. Repack base-2.91.wsz archives
     wsz_destinations = [
         "skin/base-2.91.wsz",
-        "MacAmp/base-2.91.wsz",
-        "MacAmp/Resources/base-2.91.wsz"
+        "YarixAmp/base-2.91.wsz",
+        "YarixAmp/Resources/base-2.91.wsz"
     ]
     
     files_to_pack = sorted(os.listdir(base_dir))

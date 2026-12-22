@@ -1,0 +1,342 @@
+//! Desktop coordinates in macOS points or physical pixels elsewhere. Skin coordinates are local to each window.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+impl Rect {
+    fn right(self) -> i32 {
+        self.x + self.w
+    }
+    fn bottom(self) -> i32 {
+        self.y + self.h
+    }
+    fn gaps(self, b: Self) -> (i32, i32) {
+        (
+            self.x.max(b.x) - self.right().min(b.right()),
+            self.y.max(b.y) - self.bottom().min(b.bottom()),
+        )
+    }
+    fn touches(self, b: Self) -> bool {
+        let (x, y) = self.gaps(b);
+        (x == 0 && y < 0) || (y == 0 && x < 0)
+    }
+}
+
+pub type Frames = [Option<Rect>; 3];
+
+/// Keep the original drag group stable even when it passes another window.
+pub fn drag(
+    start: Frames,
+    index: usize,
+    delta: (i32, i32),
+    threshold: i32,
+    screen: Option<Rect>,
+) -> Frames {
+    let mut group = [false; 3];
+    group[index] = true;
+    if index == 0 {
+        for _ in 0..2 {
+            for (i, a) in start.iter().enumerate() {
+                if let Some(a) = a
+                    && start
+                        .iter()
+                        .enumerate()
+                        .any(|(j, b)| group[j] && b.is_some_and(|b| a.touches(b)))
+                {
+                    group[i] = true;
+                }
+            }
+        }
+    }
+    let mut result = start;
+    let mut snap = [None::<i32>; 2];
+    let mut consider = |axis: usize, d: i32| {
+        if d.abs() <= threshold && snap[axis].is_none_or(|old| d.abs() < old.abs()) {
+            snap[axis] = Some(d);
+        }
+    };
+    for (i, a) in result.iter_mut().enumerate() {
+        let Some(a) = a else { continue };
+        if !group[i] {
+            continue;
+        }
+        a.x += delta.0;
+        a.y += delta.1;
+        if let Some(s) = screen {
+            consider(0, s.x - a.x);
+            consider(0, s.right() - a.right());
+            consider(1, s.y - a.y);
+            consider(1, s.bottom() - a.bottom());
+        }
+        for (j, b) in start.iter().enumerate() {
+            let Some(b) = b else { continue };
+            if group[j] {
+                continue;
+            }
+            let (gx, gy) = a.gaps(*b);
+            if gy <= threshold {
+                for x in [b.x, b.right()] {
+                    consider(0, x - a.x);
+                    consider(0, x - a.right());
+                }
+            }
+            if gx <= threshold {
+                for y in [b.y, b.bottom()] {
+                    consider(1, y - a.y);
+                    consider(1, y - a.bottom());
+                }
+            }
+        }
+    }
+    for (i, a) in result.iter_mut().enumerate() {
+        if group[i]
+            && let Some(a) = a
+        {
+            a.x += snap[0].unwrap_or(0);
+            a.y += snap[1].unwrap_or(0);
+        }
+    }
+    result
+}
+
+/// Rebuild connected components from their original seams after zoom or shade.
+pub fn reflow(old: Frames, mut new: Frames) -> Frames {
+    let mut placed = [false; 3];
+    for root in 0..3 {
+        if placed[root] {
+            continue;
+        }
+        placed[root] = true;
+        for _ in 0..2 {
+            for i in 0..3 {
+                let (Some(a), Some(anchor)) = (old[i], new[i]) else {
+                    continue;
+                };
+                if !placed[i] {
+                    continue;
+                }
+                for j in 0..3 {
+                    let (Some(b), Some(target)) = (old[j], &mut new[j]) else {
+                        continue;
+                    };
+                    if placed[j] || !a.touches(b) {
+                        continue;
+                    }
+                    placed[j] = true;
+                    target.x = anchor.x
+                        + if b.x == a.right() {
+                            anchor.w
+                        } else if b.right() == a.x {
+                            -target.w
+                        } else if b.x == a.x {
+                            0
+                        } else if b.right() == a.right() {
+                            anchor.w - target.w
+                        } else {
+                            b.x - a.x
+                        };
+                    target.y = anchor.y
+                        + if b.y == a.bottom() {
+                            anchor.h
+                        } else if b.bottom() == a.y {
+                            -target.h
+                        } else if b.y == a.y {
+                            0
+                        } else if b.bottom() == a.bottom() {
+                            anchor.h - target.h
+                        } else {
+                            b.y - a.y
+                        };
+                }
+            }
+        }
+    }
+    // A panel can share one seam with the player and another with its sibling.
+    for i in 0..2 {
+        let (Some(a), Some(anchor)) = (old[i], new[i]) else {
+            continue;
+        };
+        for j in i + 1..3 {
+            if let (Some(b), Some(target)) = (old[j], &mut new[j])
+                && a.touches(b)
+            {
+                if a.right() == b.x {
+                    target.x = anchor.right();
+                }
+                if b.right() == a.x {
+                    target.x = anchor.x - target.w;
+                }
+                if a.bottom() == b.y {
+                    target.y = anchor.bottom();
+                }
+                if b.bottom() == a.y {
+                    target.y = anchor.y - target.h;
+                }
+            }
+        }
+    }
+    new
+}
+
+#[test]
+fn dock_detach_move_and_fold() {
+    let r = |x, y| {
+        Some(Rect {
+            x,
+            y,
+            w: 275,
+            h: 116,
+        })
+    };
+    let start = [r(0, 0), r(0, 116), r(0, 232)];
+    let moved = drag(start, 0, (-300, 16), 10, None);
+    assert_eq!(moved, [r(-300, 16), r(-300, 132), r(-300, 248)]);
+    let away = drag(start, 2, (40, 25), 10, None);
+    assert_eq!(away, [r(0, 0), r(0, 116), r(40, 257)]);
+    assert_eq!(drag(away, 2, (-37, -21), 10, None), start);
+    let mut folded = start;
+    folded[0].as_mut().unwrap().h = 14;
+    let result = reflow(start, folded);
+    assert_eq!(result[2], r(0, 130));
+    assert_eq!(reflow(result, start), start);
+    assert_eq!(
+        drag([r(0, 0), None, r(500, 0)], 2, (-218, 2), 10, None)[2],
+        r(275, 0)
+    );
+}
+
+#[test]
+fn zoom_and_screen_edges() {
+    let frame = |x, y, w, h| Some(Rect { x, y, w, h });
+    let old = [
+        frame(-550, 100, 275, 116),
+        frame(-275, 100, 275, 116),
+        frame(-275, 216, 325, 145),
+    ];
+    let scaled = old.map(|r| {
+        r.map(|r| Rect {
+            w: r.w * 2,
+            h: r.h * 2,
+            ..r
+        })
+    });
+    let new = reflow(old, scaled);
+    assert_eq!(new[1], frame(0, 100, 550, 232));
+    assert_eq!(new[2], frame(0, 332, 650, 290));
+    let screen = frame(-1280, 0, 1280, 960);
+    assert_eq!(
+        drag(old, 0, (-723, -96), 10, screen)[0],
+        frame(-1280, 0, 275, 116)
+    );
+}
+
+/// Keep a usable piece of the title bar accessible after a display disappears.
+pub fn recover(frames: Frames, screens: &[Rect]) -> Frames {
+    let mut result = frames;
+    for (i, frame) in frames.iter().enumerate() {
+        let Some(mut f) = *frame else { continue };
+        if screens.iter().any(|s| {
+            f.x.max(s.x) + 48 <= f.right().min(s.right()) && f.y >= s.y && f.y + 14 <= s.bottom()
+        }) {
+            continue;
+        }
+        let Some(s) = screens
+            .iter()
+            .min_by_key(|s| s.x.abs_diff(f.x).saturating_add(s.y.abs_diff(f.y)))
+        else {
+            continue;
+        };
+        f.x = f.x.clamp(s.x, (s.right() - f.w).max(s.x));
+        f.y = f.y.clamp(s.y, (s.bottom() - f.h).max(s.y));
+        let others = || {
+            result
+                .iter()
+                .enumerate()
+                .filter_map(|(j, r)| if i == j { None } else { *r })
+        };
+        let free = |r: Rect| {
+            !others().any(|a| {
+                let (dx, dy) = r.gaps(a);
+                dx < 0 && dy < 0
+            })
+        };
+        if !free(f) {
+            for anchor in others() {
+                if let Some(candidate) = [
+                    Rect {
+                        x: anchor.x,
+                        y: anchor.bottom(),
+                        ..f
+                    },
+                    Rect {
+                        x: anchor.right(),
+                        y: anchor.y,
+                        ..f
+                    },
+                    Rect {
+                        x: anchor.x - f.w,
+                        y: anchor.y,
+                        ..f
+                    },
+                    Rect {
+                        x: anchor.x,
+                        y: anchor.y - f.h,
+                        ..f
+                    },
+                ]
+                .into_iter()
+                .find(|r| {
+                    r.x >= s.x
+                        && r.y >= s.y
+                        && r.right() <= s.right()
+                        && r.bottom() <= s.bottom()
+                        && free(*r)
+                }) {
+                    f = candidate;
+                    break;
+                }
+            }
+        }
+        result[i] = Some(f);
+    }
+    result
+}
+
+#[test]
+fn mixed_dpi_and_monitor_removal() {
+    let panel = |x, y, w, h| Some(Rect { x, y, w, h });
+    let screens = [
+        Rect {
+            x: -1920,
+            y: -60,
+            w: 1920,
+            h: 1080,
+        },
+        Rect {
+            x: 0,
+            y: 0,
+            w: 1600,
+            h: 900,
+        },
+    ];
+    let start = [
+        panel(-550, 40, 550, 232),
+        panel(0, 40, 275, 116),
+        panel(0, 156, 275, 116),
+    ];
+    assert_eq!(recover(start, &screens), start);
+    let mut scaled = start;
+    scaled[1] = panel(0, 40, 413, 174);
+    let adjusted = reflow(start, scaled);
+    assert_eq!(adjusted[2], panel(0, 214, 275, 116));
+    let recovered = recover(start, &screens[..1]);
+    assert_eq!(recovered[0], start[0]);
+    assert_eq!(recovered[1], panel(-550, 272, 275, 116));
+    assert_ne!(recovered[1], recovered[2]);
+    assert!(recovered.iter().flatten().all(|w| w.right() <= 0));
+    assert_eq!(recover(start, &[]), start);
+}

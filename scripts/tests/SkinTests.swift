@@ -6,7 +6,7 @@ import Network
 import UniformTypeIdentifiers
 import SwiftUI
 import CGoom
-@testable import MacAmp
+@testable import YarixAmp
 
 func skinTests() {
     testGroup("EQ curve colours come from the skin's EQMAIN column") {
@@ -119,12 +119,25 @@ func skinTests() {
         let manager = SkinManager.shared
         guard let hd = manager.baseHDSkinURL else { throw NSError(domain: "test", code: 1, userInfo: [NSLocalizedDescriptionKey: "base-2.91-hd.msz missing"]) }
         defer { manager.resetToBaseSkin() }
+        func checkTitle(_ x: Int) throws {
+            guard let skin = manager.currentSkin, let sheet = skin.images["TITLEBAR"] else {
+                throw NSError(domain: "Missing built-in title bar", code: 1)
+            }
+            let bitmap = NSBitmapImageRep(cgImage: sheet)
+            let y = 5 * skin.pixelScale
+            let firstRow = (x..<(x + 4)).map {
+                (bitmap.colorAt(x: $0 * skin.pixelScale, y: y)?.usingColorSpace(.sRGB)?.redComponent ?? 0) > 0.8
+            }
+            assertEqual(firstRow, [true, false, false, true], "The built-in title starts with Y")
+        }
         assertTrue(manager.loadSkin(from: hd) && manager.currentSkin?.pixelScale == AppConstants.Skins.hdScale, "<Base Skin HD> loads, 4x")
+        try checkTitle(144)
         assertTrue(manager.isBaseHDSkinActive && !manager.isBaseSkinActive, "Only <Base Skin HD> is checked")
-        assertEqual(manager.savedSkinURL("/Applications/Old Place/MacAmp.app/Contents/Resources/\(hd.lastPathComponent)"), hd,
+        assertEqual(manager.savedSkinURL("/Applications/Old Place/YarixAmp.app/Contents/Resources/\(hd.lastPathComponent)"), hd,
                     "Remembered across a move of the app (its path inside the bundle changes)")
         assertTrue(manager.savedSkinURL("/nowhere/Gone.wsz") == nil, "A skin that's gone is forgotten")
         manager.resetToBaseSkin()
+        try checkTitle(146)
         assertTrue(manager.isBaseSkinActive && !manager.isBaseHDSkinActive && manager.currentSkin?.pixelScale == 1, "<Base Skin> back, 1x")
 
         // The built-in names never show up as installed skins, even if someone drops a copy into the Skins folder
@@ -136,7 +149,7 @@ func skinTests() {
         assertTrue(!manager.installedSkins().contains { $0.lastPathComponent == hd.lastPathComponent }, "Built-in HD not listed twice")
 
         // A pack ("skins" kind): its skins go into the Skins folder, the same names replaced by a newer pack
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/skinpack-\(UUID().uuidString)")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests/skinpack-\(UUID().uuidString)")
         let pack = root.appendingPathComponent("HD.macampplugin")
         let resources = pack.appendingPathComponent("Contents/Resources/HD", isDirectory: true)
         try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
@@ -244,7 +257,7 @@ func skinTests() {
         assertEqual(main.seekSlider.skinCursorName, "POSBAR", "Seek bar cursor")
         assertEqual(main.marquee.skinCursorName, "SONGNAME", "Marquee cursor")
         assertEqual(main.skinCursorZones().map(\.name), ["TITLEBAR", "NORMAL"], "Main window zones")
-        // Library / Video / Minibrowser / Studio frame: the close button inside the title bar has the close cursor, not the title's
+        // Library / Video / Studio frame: the close button inside the title bar has the close cursor, not the title's
         let gen = GenWindowFrameView(title: "", content: NSView())
         let onClose = NSPoint(x: gen.closeRect.midX, y: gen.closeRect.midY)
         assertEqual(gen.skinCursorZones().last { $0.rect.contains(onClose) }?.name, "CLOSE", "Close button zone wins over TITLEBAR")
@@ -326,9 +339,9 @@ func skinTests() {
     }
 
     testGroup("RLE Skin Bitmaps (GEN.BMP rows)") {
-        // ImageIO shifted rows after RLE skip codes; MacAmp decodes RLE8 / RLE4 itself
-        let wsz = repositoryRoot.appendingPathComponent("MacAmp/Resources/base-2.91.wsz")
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/rle", isDirectory: true)
+        // ImageIO shifted rows after RLE skip codes; YarixAmp decodes RLE8 / RLE4 itself
+        let wsz = repositoryRoot.appendingPathComponent("YarixAmp/Resources/base-2.91.wsz")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests/rle", isDirectory: true)
         try? FileManager.default.removeItem(at: dir)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let unzip = Process()
@@ -336,7 +349,7 @@ func skinTests() {
         unzip.arguments = ["-q", "-o", wsz.path, "GEN.BMP", "-d", dir.path]
         try unzip.run(); unzip.waitUntilExit()
         let data = try Data(contentsOf: dir.appendingPathComponent("GEN.BMP"))
-        guard let image = BMPDecoder.decodeRLE(data) else { throw NSError(domain: "test", code: 1) }
+        guard let image = SkinLoader.shared.loadSkin(from: wsz)?.images["GEN"] else { throw NSError(domain: "test", code: 1) }
         assertEqual(image.width, 194, "GEN.BMP width")
 
         // One colour space for every sheet, however it was decoded: RLE (above), ImageIO, ImageIO + transparent colour.
@@ -356,6 +369,7 @@ func skinTests() {
         try bmp24([orange, magenta, orange, orange]).write(to: mixed.appendingPathComponent("MAIN.BMP"))
         try bmp24([orange, orange, orange, orange]).write(to: mixed.appendingPathComponent("TEXT.BMP"))
         try data.write(to: mixed.appendingPathComponent("GEN.BMP"))
+        try Data("not a bitmap".utf8).write(to: mixed.appendingPathComponent("VIDEO.BMP"))
         guard let loaded = SkinLoader.shared.loadSkin(from: mixed) else { throw NSError(domain: "test", code: 2) }
         assertEqual(Set(loaded.images.keys), ["MAIN", "TEXT", "GEN"], "All three sheets load")
         assertTrue(loaded.images.values.allSatisfy { $0.colorSpace?.name == CGColorSpace.sRGB }, "Every sheet is sRGB")
@@ -372,6 +386,6 @@ func skinTests() {
         assertEqual(rgb(3, 94), [41, 41, 64], "Active letters end at y 94 (frame colour)")
         assertEqual(rgb(3, 102), [41, 41, 64], "Inactive letters end at y 102")
         assertEqual(rgb(3, 95), rgb(193, 0), "Gap row between the letter strips is background")
-        assertTrue(BMPDecoder.decodeRLE(Data("not a bitmap".utf8)) == nil, "Non-RLE data goes to ImageIO")
+        assertTrue(loaded.images["VIDEO"] == nil, "Invalid bitmap skipped")
     }
 }

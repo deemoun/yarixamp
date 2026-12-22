@@ -1,6 +1,16 @@
-# MacAmp changelog
+# YarixAmp changelog
 
-What changed in each version, newest first. The README shows only the latest.
+## 1.0.0
+
+- Start the independent YarixAmp release series with separate settings and local data.
+- Share a Rust playback core, playlist engine, skin reader and media library across clients.
+- Include a cross-platform CLI and a native Rust desktop preview for macOS.
+  The Swift app remains the default macOS client.
+- Disable background network requests by default.
+
+## MacAmp history
+
+The entries below describe upstream releases before the fork.
 
 ## 0.20
 

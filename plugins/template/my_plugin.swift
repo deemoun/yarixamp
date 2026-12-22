@@ -1,9 +1,9 @@
 import Foundation
 
-// Minimal MacAmp General Purpose plug-in (no window).
+// Minimal YarixAmp General Purpose plug-in (no window).
 // Reads one JSON event per line from stdin and writes one JSON command per line to stdout.
 // Blocks in readLine() when idle (zero polling, zero timers, ~0% CPU).
-// Every event received and command sent is echoed to stderr, so MacAmp's Show Log shows the whole conversation.
+// Every event received and command sent is echoed to stderr, so YarixAmp's Show Log shows the whole conversation.
 
 func log(_ message: String) {
     fputs("[gen_myplugin] \(message)\n", stderr)

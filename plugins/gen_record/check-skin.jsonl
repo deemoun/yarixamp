@@ -1,5 +1,5 @@
-{"event":"hello","api":1,"version":"test","offline":true,"settings":{"folder":"/tmp/macamp-record-check","split":true,"record":false},"supports":["player","settings","window.skin"]}
+{"event":"hello","api":1,"version":"test","offline":true,"settings":{"folder":"/tmp/yarixamp-record-check","split":true,"record":false},"supports":["player","settings","window.skin"]}
 {"expect":{"cmd":"skin_text","id":"info","text":"STANDBY · PRESS REC TO RECORD"},"timeout":3.0}
-{"event":"settings","offline":true,"settings":{"folder":"/tmp/macamp-record-check","split":true,"record":true}}
+{"event":"settings","offline":true,"settings":{"folder":"/tmp/yarixamp-record-check","split":true,"record":true}}
 {"expect":{"cmd":"skin_text","id":"info","text":"OFFLINE: NOT RECORDING"},"timeout":3.0}
 {"event":"quit"}

@@ -1,5 +1,5 @@
-// openmpt-render: MacAmp's module plug-in tool (in_mod). Renders a tracker module (MOD, XM, S3M, IT...) once into a
-// 44.1 kHz 16-bit stereo WAV that MacAmp then plays like any file, with its EQ and visualizers.
+// openmpt-render: YarixAmp's module plug-in tool (in_mod). Renders a tracker module (MOD, XM, S3M, IT...) once into a
+// 44.1 kHz 16-bit stereo WAV that YarixAmp then plays like any file, with its EQ and visualizers.
 //
 //   openmpt-render <module> <output.wav>
 //   openmpt-render --info <module>      length and tags only, nothing rendered: "duration=", "title=", "artist=" lines

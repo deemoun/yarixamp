@@ -7,7 +7,7 @@ import Network
 import UniformTypeIdentifiers
 import SwiftUI
 import CGoom
-@testable import MacAmp
+@testable import YarixAmp
 
 func libraryTests() {
     testGroup("Media Library: Skinned Lists (gen_ml)") {
@@ -119,7 +119,10 @@ func libraryTests() {
         assertTrue(reloaded.libraryUsesPlaylistFontSize, "Library font matching survives saving and loading")
         assertTrue(!state.libraryRememberSearch && state.libraryPlayWholePlaylist && !state.libraryPlayWholeQuery, "2.95 defaults (General)")
         assertTrue(state.libraryOnLightningBolt && state.libraryTVButtonOpensVideo, "Bolt and TV button open the Library")
-        assertEqual(state.radioRefreshHours, 1, "Radio list refreshes hourly")
+        assertEqual(state.radioRefreshHours, 0, "Radio refresh is manual by default")
+        state.radioEnableRadioBrowser = false
+        state.radioEnableSomaFM = false
+        assertTrue(RadioProviders.enabledProviders(state: state).isEmpty, "Disabling all sources never falls back to Radio Browser")
         assertEqual(MainWindowView.lightningBolt, NSRect(x: 253, y: 91, width: 13, height: 15), "Lightning bolt hit area")
     }
 
@@ -137,7 +140,7 @@ func libraryTests() {
         let longer = try LibraryQuery.parse("length > 5")
         assertTrue(endless.length == 0 && LibraryActions.summary([endless]) == "1 item [0:00]" && !longer.matches(endless),
                    "Summary and queries survive it")
-        // Radio Browser JSON (fields MacAmp reads)
+        // Radio Browser JSON (fields YarixAmp reads)
         let json = #"[{"stationuuid":"u1","name":"Radio Paradise","url_resolved":"https://stream.radioparadise.com/mp3-192","tags":"eclectic, rock","bitrate":192,"clickcount":1500,"codec":"MP3","extra":1}]"#
         let stations = try JSONDecoder().decode([RadioStation].self, from: Data(json.utf8))
         assertEqual(stations.first?.genre, "eclectic", "Station genre: first tag")
@@ -175,8 +178,11 @@ func libraryTests() {
         assertTrue((try? LibraryQuery.parse("artist = \"air")) == nil, "Unterminated quote rejected")
         assertEqual(MediaLibrary.filter(all, search: "air sexy").map(\.title), ["Sexy Boy"], "Search: every word must match")
 
+        assertEqual(try run("TYPE=1 OR artist='air' AND NOT title LIKE 'S?xy*'"), ["La Femme d'Argent", "Teardrop"], "Saved view precedence")
+        assertTrue(MediaLibrary.filter(all, search: "Volumes").isEmpty, "Quick search excludes parent folders")
+
         // Scanning a folder, compact, persistence
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/library", isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests/library", isDirectory: true)
         try? FileManager.default.removeItem(at: dir)
         try FileManager.default.createDirectory(at: dir.appendingPathComponent("sub"), withIntermediateDirectories: true)
         let src = try makeTestWAV(named: "lib-src.wav", seconds: 1.0)
@@ -224,7 +230,16 @@ func libraryTests() {
         assertEqual(length(touched), 2, "Changed: read again")
         assertTrue(MediaLibrary(database: LibraryDatabase(url: store)).items.allSatisfy { $0.modified != nil }, "Modification times saved")
 
-        // An MP3 as the Library reads it: one Core Audio pass gives the same tags and length as the full read (issue #20)
+        let unchanged = MediaLibrary(database: LibraryDatabase(url: store))
+        awaitValue { await unchanged.rescan() }
+        assertEqual(unchanged.items, library.items, "Rescan after reopening keeps every item")
+        var replacement = unchanged.items[0]
+        replacement.title = "Updated"
+        unchanged.add([replacement, replacement])
+        assertEqual(unchanged.items.map(\.id), ids, "Direct additions update an existing index row once")
+        assertEqual(unchanged.items.first?.title, "Updated", "Replacement metadata kept")
+
+        // An MP3 as the Library reads it: the lightweight Rust read matches the full read (issue #20)
         let mp3 = dir.appendingPathComponent("tags.mp3")
         let frame = Data([0xFF, 0xFB, 0x90, 0x00]) + Data(count: 413) // MPEG-1 Layer III, 128 kbps, 44.1 kHz, silent
         try Data((0..<100).flatMap { _ in frame }).write(to: mp3)
@@ -243,10 +258,13 @@ func libraryTests() {
         }
         assertEqual(light.id3v1, full.id3v1, "Same ID3v1")
         assertTrue(abs(light.techInfo.duration - 2.61) < 0.1 && abs(light.techInfo.duration - full.techInfo.duration) < 0.05,
-                   "Length from Core Audio (\(light.techInfo.duration) s)")
+                   "Length from the library reader (\(light.techInfo.duration) s)")
     }
 
     testGroup("Subsonic: token, responses, subsonic:// tracks") {
+        let previousNetwork = PersistenceManager.shared.state.networkOfflineStorage
+        PersistenceManager.shared.state.networkOffline = false
+        defer { PersistenceManager.shared.state.networkOfflineStorage = previousNetwork }
         // Token example from the Subsonic API docs
         assertEqual(Subsonic.token(password: "sesame", salt: "c19b2d"), "26719a1196d2a940705a59634eb18eab", "md5(password + salt)")
         let url = Subsonic.requestURL("ping", server: "http://music.local:4533", user: "admin", password: "sesame", salt: "c19b2d")!.absoluteString
@@ -333,7 +351,7 @@ func libraryTests() {
         }
         defer { server.stop() }
         let base = "http://127.0.0.1:\(server.port)"
-        let cache = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/subsonic", isDirectory: true)
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests/subsonic", isDirectory: true)
         try? FileManager.default.removeItem(at: cache)
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         let got = awaitValue { try? await Subsonic.download(id: "78", to: cache.appendingPathComponent("78.wav"), server: base, user: "u", password: "p") }
@@ -414,6 +432,9 @@ func libraryTests() {
     }
 
     testGroup("Media servers (UPnP / DLNA): SSDP, description, Browse, upnp:// tracks") {
+        let previousNetwork = PersistenceManager.shared.state.networkOfflineStorage
+        PersistenceManager.shared.state.networkOffline = false
+        defer { PersistenceManager.shared.state.networkOfflineStorage = previousNetwork }
         assertEqual(UPnP.location(in: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nLocation: http://192.168.1.10:8200/rootDesc.xml\r\nST: urn:schemas-upnp-org:device:MediaServer:1\r\n\r\n"),
                     URL(string: "http://192.168.1.10:8200/rootDesc.xml"), "SSDP answer: LOCATION in any case")
         assertTrue(UPnP.location(in: "HTTP/1.1 200 OK\r\nST: x\r\n\r\n") == nil, "No LOCATION: ignored")
@@ -580,9 +601,21 @@ func libraryTests() {
         let metadata = artServer.requests.first { $0.hasPrefix("POST") } ?? ""
         assertTrue(metadata.contains("<BrowseFlag>BrowseMetadata</BrowseFlag>") && metadata.contains("<ObjectID>7</ObjectID>"), "Asked for the item itself")
         assertEqual(AppState().upnpEnabled, false, "Off by default: no multicast until turned on")
+        assertEqual(awaitValue { try? await UPnP.discover().count }, 0, "No discovery when online with UPnP disabled")
+    }
+
+    testGroup("Local secrets stay readable on this Mac") {
+        assertTrue(LocalSecret.key(uuid: nil) == nil && LocalSecret.key(uuid: " ") == nil && LocalSecret.key(uuid: "UUID-1") != nil,
+                   "Secrets have no key without this Mac's hardware UUID")
+        let key = "test-secret"
+        defer { LocalSecret.write("", for: key) }
+        assertTrue(LocalSecret.write("test", for: key) && LocalSecret.read(key) == "test", "Secret round trip")
     }
 
     testGroup("Network files: Range reads, seeking, nothing on disk") {
+        let previousNetwork = PersistenceManager.shared.state.networkOfflineStorage
+        PersistenceManager.shared.state.networkOffline = false
+        defer { PersistenceManager.shared.state.networkOfflineStorage = previousNetwork }
         assertEqual(RemoteByteSource.totalSize("bytes 0-262143/7056044"), 7056044, "Content-Range total")
         assertTrue(RemoteByteSource.totalSize("bytes 0-10/*") == nil, "Unknown total")
         assertEqual(RemoteByteSource.rangeStart("bytes 262144-524287/7056044"), 262144, "Content-Range start")
@@ -596,20 +629,41 @@ func libraryTests() {
             switch path {
             case "/endless.m3u": return raw("HTTP/1.0 200 OK\r\nContent-Type: audio/mpeg", blob)
             case "/list.m3u": return raw("HTTP/1.0 200 OK", Data("http://example.com/a.mp3\n".utf8))
-            case "/huge.xml": return raw("HTTP/1.0 200 OK\r\nContent-Length: \(MacAmpNetwork.maxReplyBytes + 1)", Data("<root/>".utf8))
+            case "/huge.xml": return raw("HTTP/1.0 200 OK\r\nContent-Length: \(YarixAmpNetwork.maxReplyBytes + 1)", Data("<root/>".utf8))
             case "/whole.mp3": return raw("HTTP/1.0 206 Partial Content\r\nContent-Range: bytes 0-\(block - 1)/\(blob.count)", blob)
             default: return raw("HTTP/1.0 206 Partial Content\r\nContent-Range: bytes 0-\(block - 1)/\(blob.count)", blob.prefix(block))
             }
         }
         defer { odd.stop() }
         let oddBase = "http://127.0.0.1:\(odd.port)"
+        let list = URL(string: oddBase + "/list.m3u")!
+        _ = awaitValue { await RadioProviders.sync(providers: [.custom], customURL: list.absoluteString,
+                                                   limit: 1, maxAgeHours: 0, force: false) }
+        assertTrue(odd.requests.isEmpty, "Never refresh also covers an empty radio cache")
+        YarixAmpNetwork.setOffline(true)
+        let offlineEntries = awaitValue { await PlaylistIO.loadEntries(from: list) }
+        let direct = ICYStreamSession(url: list)
+        var blocked = false
+        direct.onFinished = { blocked = ($0 as? URLError)?.code == .notConnectedToInternet }
+        direct.start()
+        assertTrue(blocked, "Direct ICY requests are refused offline")
+        do {
+            try RemoteByteSource(request: URLRequest(url: list)).open()
+            assertTrue(false, "Range reads must be refused offline")
+        } catch {
+            assertEqual((error as? URLError)?.code, .notConnectedToInternet, "Offline range request")
+        }
+        _ = awaitValue { await TrackItem.resolveDuration(from: list) }
+        _ = awaitValue { await AudioMetadataService.shared.readMetadata(from: list) }
+        assertTrue(offlineEntries.isEmpty && odd.requests.isEmpty, "No offline request reached the server")
+        YarixAmpNetwork.setOffline(false)
         let endless = URL(string: oddBase + "/endless.m3u")!
-        let bounded = awaitValue { (try? await MacAmpNetwork.data(for: URLRequest(url: endless), limit: MacAmpNetwork.maxPlaylistBytes)) == nil }
+        let bounded = awaitValue { (try? await YarixAmpNetwork.data(for: URLRequest(url: endless), limit: YarixAmpNetwork.maxPlaylistBytes)) == nil }
         assertTrue(bounded, "A playlist address serving endless audio stops at the limit")
         let huge = URLRequest(url: URL(string: oddBase + "/huge.xml")!)
         assertTrue(awaitValue { (try? await UPnP.fetch(huge)) == nil }, "A service answer bigger than its limit is refused before it is read")
         assertEqual(awaitValue { await ICYStreamSession.resolveStreamURL(from: endless) }, endless, "...and is played as the stream itself")
-        assertEqual(awaitValue { await PlaylistIO.loadEntries(from: URL(string: oddBase + "/list.m3u")!).count }, 1, "A small list without a length reads whole")
+        assertEqual(awaitValue { await PlaylistIO.loadEntries(from: list).count }, 1, "A small list without a length reads whole")
         do {
             try RemoteByteSource(request: URLRequest(url: URL(string: oddBase + "/whole.mp3")!)).open()
             assertTrue(false, "A 206 carrying the whole file is refused")
@@ -629,7 +683,7 @@ func libraryTests() {
 
         // Bytes over a server that answers Range requests, as media servers do
         let pattern = Data((0..<1_100_000).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 8) })
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests", isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests", isDirectory: true)
         let wavURL = try makeTestWAV(named: "remote-src.wav", seconds: 3)
         let wav = try Data(contentsOf: wavURL)
         // The same audio as AAC: a compressed file seeks through its packet table
@@ -764,77 +818,8 @@ func libraryTests() {
         engine.stop()
     }
 
-    testGroup("Last.fm Scrobbler: signature, Last.fm's rule, queue") {
-        assertEqual(LastFM.signature(["api_key": "K", "method": "auth.getSession", "token": "T"], secret: "S"),
-                    "a9b7c596842f7f7bf14e3f42ba211de8", "md5 of sorted name+value pairs, then the secret")
-        assertTrue(Scrobbler.threshold(for: 30) == nil, "30 s and shorter never count")
-        assertEqual(Scrobbler.threshold(for: 100), 50, "Half of the track...")
-        assertEqual(Scrobbler.threshold(for: 600), 240, "...or 4 minutes, whichever comes first")
-
-        var reply = #"{"scrobbles":{"@attr":{"accepted":1,"ignored":0}}}"#
-        let server = try TestHTTPServer { _ in ("application/json", Data(reply.utf8)) }
-        defer { server.stop() }
-        let saved = (LastFM.apiURL, LastFM.apiKey, LastFM.sharedSecret)
-        LastFM.apiURL = URL(string: "http://127.0.0.1:\(server.port)/2.0/")!
-        LastFM.apiKey = "K"; LastFM.sharedSecret = "S"
-        defer { (LastFM.apiURL, LastFM.apiKey, LastFM.sharedSecret) = saved }
-        let state = PersistenceManager.shared
-        let scrobbler = Scrobbler.shared
-        var clock = Date(timeIntervalSince1970: 1_000)
-        scrobbler.now = { clock }
-        defer { scrobbler.now = Date.init; scrobbler.disconnect(); scrobbler.setEnabled(false); state.state.lastFMQueue = [] }
-        state.state.lastFMQueue = []
-        assertTrue(LocalSecret.key(uuid: nil) == nil && LocalSecret.key(uuid: " ") == nil && LocalSecret.key(uuid: "UUID-1") != nil,
-                   "Secrets have no key without this Mac's hardware UUID, never one shared by such Macs")
-        assertTrue(LocalSecret.write("SK", for: LastFM.sessionSecretName) && LocalSecret.read(LastFM.sessionSecretName) == "SK",
-                   "...and with it a secret reads back")
-        scrobbler.setEnabled(true)
-        func waitForQueue(_ count: Int) -> Bool { spinRunLoop(until: { state.state.lastFMQueue.count == count }, timeout: 5) }
-        func scrobbleRequests() -> [String] { server.requests.filter { $0.contains("method=track.scrobble") } }
-
-        scrobbler.trackStarted(artist: "Artist", title: "Song & Co", duration: 100)
-        scrobbler.playbackChanged(playing: true)
-        clock += 30; scrobbler.playbackChanged(playing: false)
-        clock += 500; scrobbler.playbackChanged(playing: true)  // paused time doesn't count
-        clock += 15; scrobbler.checkPlayed()
-        assertTrue(state.state.lastFMQueue.isEmpty && scrobbleRequests().isEmpty, "45 of 50 s played: not yet")
-        clock += 5; scrobbler.checkPlayed()
-        assertTrue(spinRunLoop(until: { !scrobbleRequests().isEmpty }, timeout: 5) && waitForQueue(0), "50 s played: scrobbled and sent")
-        let sent = scrobbleRequests()[0]
-        assertTrue(sent.hasPrefix("POST ") && sent.contains("artist%5B0%5D=Artist") && sent.contains("track%5B0%5D=Song%20%26%20Co")
-                   && sent.contains("timestamp%5B0%5D=1000") && sent.contains("sk=SK") && sent.contains("api_sig="),
-                   "POST with the track, its start time and the session, signed")
-        assertTrue(spinRunLoop(until: { server.requests.contains { $0.contains("method=track.updateNowPlaying") } }, timeout: 5),
-                   "Now Playing went out when the track started")
-        clock += 100; scrobbler.checkPlayed()
-        assertEqual(scrobbleRequests().count, 1, "A track counts once")
-
-        scrobbler.trackStarted(artist: "Artist", title: "Jingle", duration: 20)
-        scrobbler.playbackChanged(playing: true)
-        clock += 20; scrobbler.checkPlayed()
-        assertTrue(state.state.lastFMQueue.isEmpty, "Tracks of 30 s or less are skipped")
-        assertEqual(scrobbler.status, "Not scrobbled: 30 seconds or shorter", "The plug-in page says why")
-        scrobbler.trackStarted(artist: "", title: "Song [F5Tb8BGwmgk]", duration: 189)
-        assertEqual(scrobbler.status, "Not scrobbled: “Song [F5Tb8BGwmgk]” has no artist or title tag")
-        scrobbler.trackStarted(artist: "Station", title: "Show", duration: 0, isStream: true)
-        assertEqual(scrobbler.status, "Not scrobbled: radio isn't scrobbled")
-
-        reply = #"{"error":11,"message":"Service Offline"}"#
-        scrobbler.trackStarted(artist: "Artist", title: "Later", duration: 300)
-        assertEqual(scrobbler.status, "", "A track that counts clears the reason")
-        scrobbler.playbackChanged(playing: true)
-        clock += 150; scrobbler.checkPlayed()
-        assertTrue(spinRunLoop(until: { scrobbleRequests().count == 2 }, timeout: 5), "Tried to send")
-        assertTrue(spinRunLoop(until: { scrobbler.status.contains("Service Offline") }, timeout: 5) && state.state.lastFMQueue.count == 1,
-                   "Last.fm down: the scrobble waits in the queue")
-
-        reply = #"{"error":9,"message":"Invalid session key"}"#
-        _ = awaitValue { await scrobbler.flush(); return true }
-        assertTrue(!scrobbler.isConnected && state.state.lastFMQueue.count == 1, "Session revoked: disconnected, scrobble kept for later")
-    }
-
     testGroup("SQLite Media Library, Migrations, and Multi-Source Radio (0.15)") {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/sqlite-\(UUID().uuidString)", isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests/sqlite-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
 
@@ -858,11 +843,11 @@ func libraryTests() {
         ))
         try legacyData.write(to: legacyJSON)
 
-        let db = LibraryDatabase(url: dbURL, legacyJSONURL: legacyJSON)
-        assertEqual(db.schemaVersion, LibraryDatabase.currentSchemaVersion, "SQLite initialized to current schema version")
-        assertTrue(!db.isReadOnly, "Writable database")
+        let original = LibraryDatabase(url: dbURL, legacyJSONURL: legacyJSON)
+        assertEqual(original.schemaVersion, LibraryDatabase.currentSchemaVersion, "SQLite initialized to current schema version")
+        assertTrue(!original.isReadOnly, "Writable database")
         assertTrue(FileManager.default.fileExists(atPath: legacyJSON.path), "Legacy library.json preserved on disk for safe downgrade")
-        let snap = db.loadLibrary()
+        let snap = original.loadLibrary()
         assertEqual(snap.items.map(\.title), ["Track"], "Legacy library items imported into SQLite")
         assertEqual(snap.folders.map(\.path), ["/Music"], "Legacy folders imported")
         assertEqual(snap.playlists.map(\.name), ["Favs"], "Legacy playlists imported")
@@ -871,10 +856,11 @@ func libraryTests() {
         // 2. A schema upgrade creates a backup of the old version, and the older build opens the newer database read-only
         let (current, next) = (LibraryDatabase.currentSchemaVersion, LibraryDatabase.currentSchemaVersion + 1)
         let nextMigrations = LibraryDatabase.defaultMigrations + [(next, "ALTER TABLE library_items ADD COLUMN rating INTEGER NOT NULL DEFAULT 0;")]
-        let upgraded = LibraryDatabase(url: dbURL, migrations: nextMigrations)
-        assertEqual(upgraded.schemaVersion, next, "Migrated to the next version")
+        let db = LibraryDatabase(url: dbURL, migrations: nextMigrations)
+        assertEqual(db.schemaVersion, next, "Migrated to the next version")
         let backup = dir.appendingPathComponent("library.sqlite.v\(current).bak")
         assertTrue(FileManager.default.fileExists(atPath: backup.path), "Pre-migration backup created")
+        assertTrue(!original.saveLibrary(items: [], folders: [], views: [], playlists: []), "A stale handle cannot replace a newer library")
         let olderReader = LibraryDatabase(url: dbURL, migrations: LibraryDatabase.defaultMigrations)
         assertTrue(olderReader.isReadOnly && olderReader.schemaVersion == next, "Older build refuses destructive changes on newer DB")
 
@@ -886,7 +872,7 @@ func libraryTests() {
         assertEqual(sqlite3_exec(sqlite, "ALTER TABLE library_items DROP COLUMN modified; PRAGMA user_version = 1;", nil, nil, nil), SQLITE_OK, "Made a schema 1 file")
         sqlite3_close(sqlite)
         let migrated = LibraryDatabase(url: oldURL)
-        assertEqual(migrated.schemaVersion, current, "Schema 1 upgraded")
+        assertEqual(migrated.schemaVersion, current, "Schema 1 db")
         assertTrue(migrated.loadLibrary().items.map(\.modified) == [nil], "Old tracks keep their tags, no modification time")
 
         // 3. Multi-source radio parsers: SomaFM, Icecast yp.xml, Custom M3U/PLS
@@ -960,6 +946,17 @@ func libraryTests() {
         sqlite3_open(dbURL.path, &raw); sqlite3_exec(raw, "DROP TABLE library_views;", nil, nil, nil); sqlite3_close(raw)
         assertTrue(!db.saveLibrary(items: [], folders: [], views: [], playlists: []), "Save fails without its table")
         assertEqual(db.loadLibrary().items.map(\.title), ["Track"], "Failed save rolled back: items kept")
+        sqlite3_open(oldURL.path, &raw)
+        assertEqual(sqlite3_exec(raw, "ALTER TABLE library_items RENAME COLUMN title TO missing;", nil, nil, nil),
+                    SQLITE_OK, "Simulate an unreadable snapshot")
+        sqlite3_close(raw)
+        assertTrue(migrated.loadLibrary().items.isEmpty, "Invalid snapshot rejected")
+        sqlite3_open(oldURL.path, &raw)
+        assertEqual(sqlite3_exec(raw, "ALTER TABLE library_items RENAME COLUMN missing TO title;", nil, nil, nil),
+                    SQLITE_OK, "Repair the library schema")
+        sqlite3_close(raw)
+        assertTrue(!migrated.saveLibrary(items: [], folders: [], views: [], playlists: []), "An unreadable snapshot cannot be overwritten")
+        assertEqual(migrated.loadLibrary().items.map(\.title), ["A"], "Retry recovers the original tracks")
     }
 
 }

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the General Purpose Radio Recorder: build/MacAmp-Radio-Recorder-1.2.zip.
+# Builds the General Purpose Radio Recorder: build/YarixAmp-Radio-Recorder-1.2.zip.
 set -euo pipefail
 
 VERSION="1.2"
@@ -7,9 +7,9 @@ MIN_MACOS="14.0"
 TOOL="gen_record"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$DIR/../.." && pwd)"
-PLUGIN_CHECK="${MACAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/macamp-gen-record.XXXXXX")"
-PLUGIN="$ROOT/build/plugins/MacAmp Radio Recorder.macampplugin"
+PLUGIN_CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-gen-record.XXXXXX")"
+PLUGIN="$ROOT/build/plugins/YarixAmp Radio Recorder.macampplugin"
 SDK="$(xcrun --show-sdk-path)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -30,12 +30,12 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key><string>com.macamp.plugin.recorder</string>
-    <key>CFBundleName</key><string>MacAmp Radio Recorder</string>
+    <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.recorder</string>
+    <key>CFBundleName</key><string>YarixAmp Radio Recorder</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>MacAmpPluginKind</key><string>general</string>
     <key>MacAmpPluginTool</key><string>$TOOL</string>
-    <key>MacAmpPluginTitle</key><string>MacAmp Radio Recorder $VERSION [gen_record]</string>
+    <key>MacAmpPluginTitle</key><string>YarixAmp Radio Recorder $VERSION [gen_record]</string>
     <key>MacAmpPluginAPI</key><integer>1</integer>
     <key>MacAmpPluginNetwork</key><true/>
     <!-- Most stations stream over plain http, which App Transport Security blocks by default -->
@@ -55,7 +55,7 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
             <key>key</key><string>folder</string>
             <key>title</key><string>Save to folder</string>
             <key>type</key><string>text</string>
-            <key>default</key><string>~/Music/MacAmp Radio</string>
+            <key>default</key><string>~/Music/YarixAmp Radio</string>
         </dict>
         <dict>
             <key>key</key><string>split</string>
@@ -71,7 +71,7 @@ codesign --force --deep --sign - "$PLUGIN"
 
 "$PLUGIN_CHECK" "$PLUGIN" --script "$DIR/check.jsonl" --script "$DIR/check-skin.jsonl"
 
-ZIP="$ROOT/build/MacAmp-Radio-Recorder-$VERSION.zip"
+ZIP="$ROOT/build/YarixAmp-Radio-Recorder-$VERSION.zip"
 rm -f "$ZIP"
 (cd "$(dirname "$PLUGIN")" && ditto -c -k --norsrc --noextattr --noacl --keepParent "$(basename "$PLUGIN")" "$ZIP")
 du -sh "$PLUGIN" "$ZIP"

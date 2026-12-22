@@ -1,4 +1,4 @@
-{"event":"hello","api":1,"version":"test","offline":true,"settings":{"folder":"/tmp/macamp-record-check","split":true},"supports":["player","settings"]}
+{"event":"hello","api":1,"version":"test","offline":true,"settings":{"folder":"/tmp/yarixamp-record-check","split":true},"supports":["player","settings"]}
 {"event":"state","state":"stopped","position":0}
 {"event":"track","url":"http://radio.example.test/live","title":"Station","artist":"","duration":0,"index":1,"stream":true}
 {"event":"state","state":"playing","position":0}

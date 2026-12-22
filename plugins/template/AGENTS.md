@@ -1,6 +1,6 @@
-# AGENTS.md — MacAmp Plug-in Developer Rules
+# AGENTS.md — YarixAmp Plug-in Developer Rules
 
-Follow these rules when building or modifying a MacAmp plug-in in this folder.
+Follow these rules when building or modifying a YarixAmp plug-in in this folder.
 
 ## 1. Read First (in order)
 
@@ -30,7 +30,7 @@ A plug-in is ready only when:
 
 ## 5. Do Not
 
-- Do not inject code, dylibs, or hooks into MacAmp.
-- Do not read or modify MacAmp's app bundle or private folders; store temporary/cache data only under `hello.cache` or explicit user-configured paths.
+- Do not inject code, dylibs, or hooks into YarixAmp.
+- Do not read or modify YarixAmp's app bundle or private folders; store temporary/cache data only under `hello.cache` or explicit user-configured paths.
 - Do not store passwords, API tokens, or secrets in `Info.plist`, settings, `stdout`, or `stderr`.
 - Do not add external Swift packages or third-party Python dependencies unless strictly required and bundled inside the `.macampplugin`.

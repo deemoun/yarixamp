@@ -1,6 +1,6 @@
 # Album Art (gen_albumart)
 
-**Built into MacAmp** since 0.12 · General Purpose plug-in, off by default
+**Built into YarixAmp** since 0.12 · General Purpose plug-in, off by default
 
 The playing track's cover in a skinned window, docked to the player like the others.
 

@@ -1,11 +1,11 @@
-# MacAmp Plug-in Developer Kit
+# YarixAmp Plug-in Developer Kit
 
-MacAmp plug-ins are standalone macOS `.macampplugin` bundles. MacAmp never loads third-party code into its own process:
+YarixAmp plug-ins are standalone macOS `.macampplugin` bundles. YarixAmp never loads third-party code into its own process:
 executable plug-ins run as child processes and communicate over UTF-8 JSON Lines on stdin/stdout (or via CLI arguments
 for audio/video converters).
 
-Everything you need to design, build, test, and package a plug-in lives in this folder — you do not need MacAmp's source
-code or a running MacAmp instance to develop and verify a plug-in.
+Everything you need to design, build, test, and package a plug-in lives in this folder — you do not need YarixAmp's source
+code or a running YarixAmp instance to develop and verify a plug-in.
 
 ## What plug-ins can do
 
@@ -23,8 +23,8 @@ code or a running MacAmp instance to develop and verify a plug-in.
   capabilities, limits, debugging, `converter` contract, and `plugin-check` script format)
 - [contract.json](contract.json) — machine-readable contract (capabilities, manifest keys, events, commands, fields,
   types, ranges, limits, error codes)
-- [tools/plugin-check](tools/plugin-check) — standalone validator ("MacAmp in a box", Python 3 standard library only)
-- [tools/figcraft_skin.py](tools/figcraft_skin.py) — the drawing kit MacAmp's own plug-in window skins share (FigCraft vectors to `skin.png` / `skin@2x.png` / `skin@4x.png` / `skin.json`); optional, any PNG editor works
+- [tools/plugin-check](tools/plugin-check) — standalone validator ("YarixAmp in a box", Python 3 standard library only)
+- [tools/figcraft_skin.py](tools/figcraft_skin.py) — the drawing kit YarixAmp's own plug-in window skins share (FigCraft vectors to `skin.png` / `skin@2x.png` / `skin@4x.png` / `skin.json`); optional, any PNG editor works
 - [template/](template/) — ready-to-build Swift starter plug-in (`my_plugin.swift`, `build.sh`, `AGENTS.md`)
 - [gen_sleep/](gen_sleep/) — complete small example (Sleep Timer: settings, a minute-by-minute countdown, transport commands, a skinned window with `skin_text`)
 - [gen_jellyfin/](gen_jellyfin/) — Jellyfin music and playlists in the Library tree (`library.source`), selected song actions in the Playlist Editor (`menu.items`), playback through `track.resolve` and a playlist editor. See the [guide](../guide/plugins/jellyfin.md).
@@ -33,9 +33,9 @@ code or a running MacAmp instance to develop and verify a plug-in.
 - [gen_notify/](gen_notify/) — smallest complete example (Notifications: `notify` on track and radio song changes)
 - [gen_discord/](gen_discord/) — Discord Now Playing: the playing track as Discord Rich Presence over Discord's local socket (`track`, `state`, `seek`, `offline`, a self-test and a fake Discord in `build.sh`)
 - [gen_record/](gen_record/) — Radio Recorder: saves the playing radio stream to a file per song (own `URLSession` connection, splits on `track` title changes, `text` and `checkbox` settings, a skinned window with REC and a live `skin_text` display)
-- [gen_remote/](gen_remote/) — Remote: a web page on the local network to see and control MacAmp from a phone (HTTP server, Server-Sent Events, access code, optional Tailscale access, `player.options`, `player.eq`, `playlist.read`, links and QR codes in Configure)
+- [gen_remote/](gen_remote/) — Remote: a web page on the local network to see and control YarixAmp from a phone (HTTP server, Server-Sent Events, access code, optional Tailscale access, `player.options`, `player.eq`, `playlist.read`, links and QR codes in Configure)
 - [gen_replaygain/](gen_replaygain/) — ReplayGain: answers `prepare` with each file's level from its tags or an EBU R128 measurement, album gain for untagged albums (`track.gain`, `playlist.read`, `hello.cache`, background work)
-- [dsp_enhancer/](dsp_enhancer/) — Enhancer: a DSP/Effect plug-in (`dsp`, `audio.process`) that changes the sound MacAmp plays through a shared ring, with its own skinned window (`window.skin`, drawn in FigCraft)
+- [dsp_enhancer/](dsp_enhancer/) — Enhancer: a DSP/Effect plug-in (`dsp`, `audio.process`) that changes the sound YarixAmp plays through a shared ring, with its own skinned window (`window.skin`, drawn in FigCraft)
 - [dsp_sc/](dsp_sc/) — SHOUTcast Source: reads the `audio.process` ring without changing the sound, encodes MP3 with LAME (static, LGPL) and streams to SHOUTcast 1 / Icecast 2 with titles (`settings.secret` password, `settings.qr` status, fake servers in `build.sh`)
 - [dsp_sps/](dsp_sps/) — Signal Processing Studio: a DSP/Effect plug-in that runs scripted presets (EEL2, linked in statically) over the `audio.process` ring, reads Winamp's `.sps` files, a skinned window whose labels come from the preset (`skin_text`), only the sliders a preset uses, centred, and its unused trigger keys turned off (`skin_set`), momentary keys (checkboxes the plug-in sets back) and a lines window listing the presets (`window.lines`, `window.controls`)
 - [gen_autotag/](gen_autotag/) — Auto-Tag: fixes the playlist files' tags from MusicBrainz after the user checks what was found (`playlist.read`, `window.controls`, `tags.reread`, writes ID3v2, FLAC and M4A tags, a self-test)
@@ -60,17 +60,17 @@ code or a running MacAmp instance to develop and verify a plug-in.
    `MacAmpPluginSettings` (if needed).
 3. **Write your plug-in logic** in `my_plugin.swift` (keep the `readLine()` loop, JSON output flushing, and `quit`
    handling).
-4. **Build and verify without MacAmp:**
+4. **Build and verify without YarixAmp:**
    ```sh
-   MACAMP_PLUGIN_CHECK=/path/to/plugins/tools/plugin-check ./build.sh
+   YARIXAMP_PLUGIN_CHECK=/path/to/plugins/tools/plugin-check ./build.sh
    ```
    (If you keep your copy inside `plugins/`, `../tools/plugin-check` is found automatically.)
-5. **Install in MacAmp:** double-click the generated `.macampplugin` (or unzip from `build/`), confirm installation,
+5. **Install in YarixAmp:** double-click the generated `.macampplugin` (or unzip from `build/`), confirm installation,
    and enable it in **Preferences ▸ Plug-ins ▸ General Purpose ▸ Configure**.
 
 ## For AI agents
 
-If you are an AI coding agent asked to build a MacAmp plug-in:
+If you are an AI coding agent asked to build a YarixAmp plug-in:
 
 1. Read in this order:
    1. This `README.md`

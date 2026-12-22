@@ -16,10 +16,10 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
 from figcraft_skin import AMBER, build, chassis, close_key, close_rect, hline, key, sheet, skin_doc, svg, text, well  # noqa: E402
 
-NAME = "MacAmp Sleep Timer"
+NAME = "YarixAmp Sleep Timer"
 W, H = 275, 58  # the playlist's height steps (58 + 29·n), as Radio Recorder
 SHEET_H = H + 27
-TITLE = "MACAMP SLEEP TIMER"  # the nameplate
+TITLE = "YARIXAMP SLEEP TIMER"  # the nameplate
 
 # Layout (1x points). skin.json and the plug-in read these places.
 LCD = (6, 18, 86, 36)
@@ -77,7 +77,7 @@ def sprites():
 
 
 def preview():
-    """The window as MacAmp shows it: 30 minutes running, fade out, the time left as the plug-in writes it"""
+    """The window as YarixAmp shows it: 30 minutes running, fade out, the time left as the plug-in writes it"""
     out = [background(), key(*timer_rect(2), TIMERS[2][1], on=True, size=KEY_TEXT), key(*action_rect(0), ACTIONS[0][1], on=True, size=KEY_TEXT)]
     out.append(text(LEFT_TEXT[0] + LEFT_TEXT[2] / 2, LEFT_TEXT[1] + 16, "23", 16, AMBER, "middle", 0.2))
     out.append(text(UNIT_TEXT[0] + UNIT_TEXT[2] / 2, UNIT_TEXT[1] + 8, "MIN LEFT", 7, "#c8861c", "middle", 0.4))

@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""Builds the MilkDrop preset pack: build/plugins/MacAmp MilkDrop Presets.macampplugin and, for the site and the
-release, build/MacAmp-MilkDrop-Presets-CreamOfTheCrop.zip (named as MacAmp-AVS-Presets-Winamp295.zip).
+"""Builds the MilkDrop preset pack: build/plugins/YarixAmp MilkDrop Presets.macampplugin and, for the site and the
+release, build/YarixAmp-MilkDrop-Presets-CreamOfTheCrop.zip (named as YarixAmp-AVS-Presets-Winamp295.zip).
 
 projectM's default pack, "Cream of the Crop" by ISOSCELES (github.com/projectM-visualizer/presets-cream-of-the-crop):
 9,795 presets in theme folders, public domain by its LICENSE.md, which goes into the pack with the README.
-Taken from a local copy of that repository, by default the one MacAmp reads (~/Library/Application Support/MacAmp/Milkdrop).
+Taken from a local copy of that repository, by default the one YarixAmp reads (~/Library/Application Support/YarixAmp/Milkdrop).
 
 Usage: python3 scripts/build_milkdrop_presets.py [path to presets-cream-of-the-crop]
 """
 import os, plistlib, shutil, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SOURCE = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/Library/Application Support/MacAmp/Milkdrop')
+SOURCE = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/Library/Application Support/YarixAmp/Milkdrop')
 OUT = os.path.join(ROOT, 'build', 'plugins')
-PACK = os.path.join(OUT, 'MacAmp MilkDrop Presets.macampplugin')
-ARCHIVE = os.path.join(ROOT, 'build', 'MacAmp-MilkDrop-Presets-CreamOfTheCrop.zip')
+PACK = os.path.join(OUT, 'YarixAmp MilkDrop Presets.macampplugin')
+ARCHIVE = os.path.join(ROOT, 'build', 'YarixAmp-MilkDrop-Presets-CreamOfTheCrop.zip')
 TITLE_MARK = 'Cream of the Crop'
 EXPECTED = 9795
 NOTES = ['LICENSE.md', 'README.md']
@@ -36,8 +36,8 @@ for note in NOTES:
     shutil.copyfile(os.path.join(SOURCE, note), os.path.join(resources, note))
 
 with open(os.path.join(PACK, 'Contents', 'Info.plist'), 'wb') as f:
-    plistlib.dump({'CFBundleIdentifier': 'alexrel.MacAmp.milkdrop-presets.cream-of-the-crop',
-                   'CFBundleName': 'MacAmp MilkDrop Presets',
+    plistlib.dump({'CFBundleIdentifier': 'com.deemoun.YarixAmp.milkdrop-presets.cream-of-the-crop',
+                   'CFBundleName': 'YarixAmp MilkDrop Presets',
                    'MacAmpPluginKind': 'milkdrop-presets',
                    'MacAmpPluginTitle': f'MilkDrop presets: {TITLE_MARK} ({EXPECTED:,})'}, f)
 if os.path.exists(ARCHIVE):

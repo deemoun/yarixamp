@@ -1,0 +1,143 @@
+use std::{
+    fs::{self, File},
+    io::Write,
+    path::Path,
+};
+use yarixamp_core::skin;
+use zip::{ZipWriter, write::SimpleFileOptions};
+
+#[test]
+fn swift_reference_pixels() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../YarixAmp/Resources");
+    // All 18 sheets concatenated in key order after the original Swift chroma key pass.
+    for (name, scale, crc) in [
+        ("base-2.91.wsz", 1, 0xedd4cc00),
+        ("base-2.91-hd.msz", 4, 0xd6e7d112),
+    ] {
+        let skin = skin::load(&root.join(name)).unwrap();
+        assert_eq!(skin.scale, scale);
+        assert_eq!(skin.images.len(), 18);
+        assert_eq!(skin.images["MAIN"].dimensions(), (275 * scale, 116 * scale));
+        let mut hasher = crc32fast::Hasher::new();
+        for sheet in skin.images.values() {
+            hasher.update(sheet.as_raw());
+        }
+        assert_eq!(hasher.finalize(), crc, "{name}");
+        assert_eq!(skin.colors["NORMAL"], 0x00ff00);
+        assert_eq!(skin.palette.len(), 24);
+        assert!(skin.cursors.contains_key("CLOSE"));
+        assert!(
+            skin.masks.is_empty(),
+            "The bundled REGION.TXT contains only commented examples"
+        );
+    }
+}
+
+#[test]
+fn sprite_and_font_tables() {
+    let sprites = skin::sprites::catalog();
+    let unique: std::collections::HashSet<_> = sprites.iter().map(|s| (s.sheet, &s.name)).collect();
+    assert_eq!(unique.len(), 264);
+    let last = sprites
+        .iter()
+        .find(|s| s.name == "EQ_SLIDER_BG_27")
+        .unwrap();
+    assert_eq!(
+        (last.x, last.y, last.width, last.height),
+        (208, 229, 14, 63)
+    );
+    let font = skin::font::bitmap_font();
+    assert_eq!(font.cells[&'А'], font.cells[&'A']);
+    assert_eq!(font.cells[&'З'], [1, 3]);
+    assert_eq!(font.cells[&'#'], [1, 30]);
+    assert_eq!(font.tall[&'Б'], [30, 16, 28, 18, 18, 28]);
+    assert_eq!(font.short[&'Б'], [30, 16, 28, 18, 30, 0]);
+}
+
+#[test]
+fn region_preserves_complete_polygons() {
+    let masks = skin::regions(
+        "[Normal]\rNumPoints=3,4,9999999999999999999999\rPointList=0,0,10,0 ; corner\rPointList=5,5,0,0,0,4,4,4,4,0\n[WindowShade]\nNumPoints=3\nPointList=0,0,NaN,4,3,0",
+    );
+    assert_eq!(masks["normal"].len(), 2);
+    assert_eq!(masks["normal"][0][2], [5., 5.]);
+    assert!(!masks.contains_key("windowshade"));
+}
+
+fn rle4() -> Vec<u8> {
+    let mut bmp = vec![0; 62];
+    bmp[..2].copy_from_slice(b"BM");
+    bmp[10] = 62;
+    bmp[14] = 40;
+    bmp[18] = 5;
+    bmp[22] = 2;
+    bmp[26] = 1;
+    bmp[28] = 4;
+    bmp[30] = 2;
+    bmp[46] = 2;
+    bmp[60] = 255;
+    // Bottom absolute run with a pad byte. Top row skips the first two pixels.
+    bmp.extend([0, 5, 0x10, 0x10, 0x10, 0, 0, 0, 0, 2, 2, 0, 3, 0x11, 0, 1]);
+    bmp
+}
+
+#[test]
+fn rle4_delta_padding_and_limits() {
+    let mut bmp = rle4();
+    let image = skin::bitmap(&bmp, 10).unwrap();
+    assert_eq!(
+        image.pixels().map(|p| p[0]).collect::<Vec<_>>(),
+        [0, 0, 255, 255, 255, 255, 0, 255, 0, 255]
+    );
+    assert!(skin::bitmap(&bmp, 9).is_none());
+    assert!(skin::bitmap(&bmp[..71], 10).is_none());
+    bmp[18..22].copy_from_slice(&8192u32.to_le_bytes());
+    assert!(skin::bitmap(&bmp, 1 << 20).is_none());
+}
+
+#[test]
+fn archives_are_bounded_and_never_extracted() {
+    let folder = std::env::temp_dir().join(format!("yarixamp-skin-{}", std::process::id()));
+    fs::create_dir(&folder).unwrap();
+    let path = folder.join("skin.wsz");
+    let archive = |name: &str, data: &[u8]| {
+        let mut zip = ZipWriter::new(File::create(&path).unwrap());
+        zip.start_file("Theme/mAiN.Bmp", SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(&rle4()).unwrap();
+        zip.start_file(name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(data).unwrap();
+        zip.finish().unwrap();
+    };
+    archive("Theme/PLEDIT.txt", b"Font=Test\r\nNormal=#aabbcc");
+    let loaded = skin::load(&path).unwrap();
+    assert_eq!(loaded.font.as_deref(), Some("Test"));
+    assert_eq!(loaded.colors["NORMAL"], 0xaabbcc);
+    assert_eq!(loaded.images["MAIN"].width(), 5);
+    assert!(!folder.join("Theme").exists());
+    archive("../escape.txt", b"unsafe");
+    assert!(skin::load(&path).is_none());
+    archive("Theme/REGION.txt", &vec![0; (1 << 20) + 1]);
+    assert!(skin::load(&path).is_none());
+    fs::write(&path, b"not a zip").unwrap();
+    assert!(skin::load(&path).is_none());
+    fs::remove_file(path).unwrap();
+    fs::remove_dir(folder).unwrap();
+}
+
+#[test]
+fn font_profile_uses_visible_strokes() {
+    let mut cells = [0u8; 360];
+    for y in 0..5 {
+        let p = 120 + y * 20;
+        cells[p..p + 4].copy_from_slice(&[0, 100 + y as u8, 0, 255]);
+        cells[p + 4..p + 8].copy_from_slice(&[255, 255, 255, 0]);
+    }
+    let (colors, short) = skin::font::profile(&cells);
+    assert!(short);
+    assert_eq!(colors, [0x6400, 0x6500, 0x6600, 0x6700, 0x6800, 0x6800]);
+    cells[340..344].copy_from_slice(&[255, 0, 0, 255]);
+    let (colors, short) = skin::font::profile(&cells);
+    assert!(!short);
+    assert_eq!(colors[5], 0xff0000);
+}

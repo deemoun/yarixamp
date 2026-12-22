@@ -1,0 +1,367 @@
+//! Playlist snapshots are shared with the playback worker. Row identity survives edits.
+use std::{
+    fs::{self, File},
+    io::Write,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+};
+use tempfile::NamedTempFile;
+use yarixamp_core::{
+    library::scan,
+    metadata,
+    playback::{self, Track},
+    playlist::{self, Entry, Format},
+    queue,
+};
+
+pub type Rows = Arc<Vec<Arc<Row>>>;
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+pub fn next_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Row {
+    #[serde(skip, default = "next_id")]
+    pub id: u64,
+    pub track: Track,
+    pub duration: f64,
+}
+impl Row {
+    pub fn new(mut track: Track) -> Self {
+        let info = track
+            .path
+            .is_file()
+            .then(|| File::open(&track.path).ok())
+            .flatten()
+            .and_then(|f| metadata::read(f, false))
+            .unwrap_or_default();
+        if track.title.is_empty() {
+            (track.title, track.artist) = info.title_artist();
+            if track.title.is_empty() {
+                track.title = track
+                    .path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+            }
+        }
+        let duration = (track.end.unwrap_or(info.duration) - track.start).max(0.);
+        Self {
+            id: next_id(),
+            track,
+            duration,
+        }
+    }
+    pub fn label(&self) -> String {
+        self.track.display_name()
+    }
+    pub fn segment(&self) -> bool {
+        self.track.start != 0. || self.track.end.is_some()
+    }
+    fn location(&self) -> Result<String> {
+        let path = std::path::absolute(&self.track.path)?;
+        let mut url = url::Url::from_file_path(path).map_err(|_| "Invalid file path")?;
+        if self.segment() {
+            let end = self.track.end.map(|n| n.to_string()).unwrap_or_default();
+            url.set_fragment(Some(&format!("t={},{}", self.track.start, end)));
+        }
+        Ok(url.into())
+    }
+}
+pub const AUDIO_EXTENSIONS: [&str; 4] = ["wav", "mp3", "flac", "ogg"];
+pub fn load(paths: Vec<PathBuf>) -> Result<Vec<Arc<Row>>> {
+    let mut tracks = vec![];
+    for path in paths {
+        let name = path.to_str().ok_or("Invalid path")?;
+        let local = playback::local_path(name)?;
+        if local.is_dir() {
+            let mut files = vec![];
+            let extensions = AUDIO_EXTENSIONS.map(String::from).into();
+            scan::scan(
+                &local,
+                &extensions,
+                &Default::default(),
+                || false,
+                |batch| {
+                    files.extend(batch.iter().map(|f| f.path.clone()));
+                    true
+                },
+            )?;
+            files.sort();
+            for file in files {
+                playback::add(&mut tracks, file)?;
+            }
+        } else {
+            playback::add(&mut tracks, name.to_owned())?;
+        }
+    }
+    if tracks.is_empty() {
+        return Err("No local tracks found".into());
+    }
+    Ok(tracks.into_iter().map(|t| Arc::new(Row::new(t))).collect())
+}
+pub fn export(rows: &Rows, path: &Path) -> Result<()> {
+    let format = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .and_then(Format::from_extension)
+        .filter(|f| matches!(f, Format::M3u | Format::Pls))
+        .ok_or("Choose .m3u, .m3u8 or .pls")?;
+    if rows.is_empty() {
+        return Err("The playlist is empty".into());
+    }
+    let entries = rows
+        .iter()
+        .map(|r| {
+            Ok(Entry {
+                location: r.location()?,
+                title: r.label(),
+                duration: r.duration,
+                ..Default::default()
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let text = playlist::export(&entries, format, true).ok_or("Invalid playlist data")?;
+    let mut tmp = NamedTempFile::new_in(path.parent().ok_or("Invalid destination")?)?;
+    tmp.write_all(text.as_bytes())?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(path)?;
+    Ok(())
+}
+
+pub fn write_tags(row: &Row) -> Result<()> {
+    use lofty::{prelude::*, tag::Tag};
+    if row.segment() {
+        return Err("Edit segment titles in the playlist only".into());
+    }
+    let path = &row.track.path;
+    let stat = fs::symlink_metadata(path)?;
+    if !stat.is_file() || stat.permissions().readonly() {
+        return Err("Choose a writable regular file".into());
+    }
+    #[cfg(unix)]
+    if std::os::unix::fs::MetadataExt::nlink(&stat) > 1 {
+        return Err("Cannot replace a hard-linked file".into());
+    }
+    let mut tmp = NamedTempFile::new_in(path.parent().ok_or("Missing parent directory")?)?;
+    fs::copy(path, tmp.path())?;
+    let mut file = lofty::read_from(&mut tmp.reopen()?)?;
+    if file.primary_tag().is_none() {
+        file.insert_tag(Tag::new(file.primary_tag_type()));
+    }
+    let tag = file.primary_tag_mut().ok_or("Unsupported tag format")?;
+    tag.set_title(row.track.title.clone());
+    if row.track.artist.is_empty() {
+        tag.remove_artist()
+    } else {
+        tag.set_artist(row.track.artist.clone())
+    }
+    tag.save_to(tmp.as_file_mut(), Default::default())?;
+    tmp.as_file().sync_all()?;
+    let check = lofty::read_from(&mut tmp.reopen()?)?;
+    let tags = check.primary_tag().ok_or("Could not verify tags")?;
+    if tags.title().as_deref() != Some(&row.track.title)
+        || tags.artist().as_deref().unwrap_or_default() != row.track.artist
+    {
+        return Err("Tag verification failed".into());
+    }
+    let now = fs::symlink_metadata(path)?;
+    if !now.is_file() || stat.modified()? != now.modified()? || stat.len() != now.len() {
+        return Err("File changed during edit".into());
+    }
+    tmp.persist(path)?;
+    Ok(())
+}
+
+#[derive(Default)]
+pub struct List {
+    pub rows: Rows,
+    pub selected: Vec<u8>,
+    pub focus: usize,
+    anchor: usize,
+}
+impl List {
+    pub fn insert(&mut self, rows: Vec<Arc<Row>>, replace: bool) {
+        if replace {
+            *self = Self::default();
+        }
+        let start = self.rows.len();
+        Arc::make_mut(&mut self.rows).extend(rows);
+        self.selected.resize(self.rows.len(), 0);
+        self.select(start, false, false);
+    }
+    pub fn select(&mut self, i: usize, extend: bool, toggle: bool) {
+        if i >= self.rows.len() {
+            return;
+        }
+        self.focus = i;
+        if !toggle {
+            self.selected.fill(0);
+        }
+        if extend {
+            self.selected[self.anchor.min(i)..=self.anchor.max(i)].fill(1);
+        } else {
+            self.anchor = i;
+            self.selected[i] ^= 1;
+        }
+    }
+    pub fn apply(&mut self, order: Vec<usize>) {
+        let old = self.focus;
+        let rows = order.iter().map(|&i| self.rows[i].clone()).collect();
+        self.selected = order.iter().map(|&i| self.selected[i]).collect();
+        self.rows = Arc::new(rows);
+        self.focus = order
+            .iter()
+            .position(|&i| i == old)
+            .or_else(|| self.selected.iter().position(|&s| s != 0))
+            .unwrap_or(old.min(order.len().saturating_sub(1)));
+        self.anchor = self.focus;
+        if !self.selected.contains(&1) {
+            self.select(self.focus, false, false);
+        }
+    }
+    pub fn edit(&mut self, action: queue::Edit) {
+        if self.selected.contains(&1)
+            && let Some(order) = queue::edit(&self.selected, action)
+        {
+            self.apply(order);
+        }
+    }
+    pub fn sort(&mut self) {
+        let keys: Vec<_> = self.rows.iter().map(|r| r.label().to_lowercase()).collect();
+        let mut order = vec![0; keys.len()];
+        queue::sort(&mut order, |a, b| keys[a].cmp(&keys[b]));
+        self.apply(order);
+    }
+    pub fn dedup(&mut self, current: u64) {
+        let keys: Vec<_> = self
+            .rows
+            .iter()
+            .map(|r| {
+                format!(
+                    "{}\0{}\0{:?}",
+                    r.track.path.display(),
+                    r.track.start,
+                    r.track.end
+                )
+            })
+            .collect();
+        let mut order = queue::unique(&keys);
+        if let Some(i) = self.rows.iter().position(|r| r.id == current)
+            && let Some(slot) = order.iter_mut().find(|j| keys[**j] == keys[i])
+        {
+            *slot = i;
+        }
+        self.apply(order);
+    }
+    pub fn find(&self, text: &str, start: usize) -> Option<usize> {
+        let query = text.to_lowercase();
+        (0..self.rows.len())
+            .map(|n| (n + start) % self.rows.len())
+            .find(|&i| {
+                let r = &self.rows[i];
+                let haystack = format!("{} {}", r.label(), r.track.path.display()).to_lowercase();
+                query.split_whitespace().all(|word| haystack.contains(word))
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn fixture(ext: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../scripts/fixtures/tone.{ext}"))
+    }
+    #[test]
+    fn selection_move_crop_sort_and_dedup() {
+        let mut l = List::default();
+        l.insert(
+            load(
+                ["Z.mp3", "a.wav", "b.flac", "Z.mp3", "c.ogg"]
+                    .map(PathBuf::from)
+                    .into(),
+            )
+            .unwrap(),
+            true,
+        );
+        let current = l.rows[3].id;
+        l.select(1, false, false);
+        l.select(2, true, false);
+        l.select(4, false, true);
+        l.edit(queue::Edit::Move(0));
+        assert_eq!(l.selected, [1, 1, 1, 0, 0]);
+        assert_eq!(l.rows[0].label(), "a.wav");
+        l.dedup(current);
+        assert_eq!(l.rows.len(), 4);
+        assert_eq!(l.rows[3].id, current);
+        l.sort();
+        assert_eq!(l.find("FLAC b", 0), Some(1));
+        l.edit(queue::Edit::Crop);
+        assert_eq!(l.rows.len(), 3);
+        l.edit(queue::Edit::Remove);
+        assert!(l.rows.is_empty());
+        assert_eq!(l.find("", 0), None);
+    }
+    #[test]
+    fn folder_and_segment_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("Диск 1");
+        fs::create_dir(&sub).unwrap();
+        let path = sub.join("100% #1.flac");
+        fs::copy(fixture("flac"), &path).unwrap();
+        fs::write(sub.join("skip.txt"), "").unwrap();
+        let mut rows = load(vec![dir.path().into()]).unwrap();
+        assert_eq!(rows.len(), 1);
+        let mut segment = (*rows[0]).clone();
+        segment.track.start = 0.25;
+        segment.track.end = Some(0.75);
+        segment.track.title = "Тест".into();
+        rows.push(Arc::new(segment));
+        let mut l = List::default();
+        l.insert(rows, true);
+        l.dedup(0);
+        assert_eq!(l.rows.len(), 2);
+        for ext in ["m3u", "m3u8", "pls"] {
+            let out = dir.path().join(format!("list.{ext}"));
+            export(&l.rows, &out).unwrap();
+            let imported = load(vec![out]).unwrap();
+            assert_eq!(imported[0].track.path, path);
+            assert_eq!(imported[1].track.path, path);
+            assert_eq!(imported[1].track.start, 0.25);
+            assert_eq!(imported[1].track.end, Some(0.75));
+            assert_eq!(imported[1].label(), l.rows[1].label());
+        }
+        let original = fs::read(&path).unwrap();
+        assert!(export(&l.rows, &path).is_err());
+        assert!(write_tags(&l.rows[1]).is_err());
+        assert_eq!(original, fs::read(path).unwrap());
+    }
+    #[test]
+    fn tags_on_disposable_audio() {
+        let dir = tempfile::tempdir().unwrap();
+        for ext in ["flac", "mp3", "ogg", "wav"] {
+            let path = dir.path().join(format!("copy.{ext}"));
+            if ext == "wav" {
+                let mut wav=b"RIFF\x24\x01\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x80\x3e\x00\x00\x02\x00\x10\x00data\x00\x01\x00\x00".to_vec();
+                wav.resize(300, 0);
+                fs::write(&path, wav).unwrap();
+            } else {
+                fs::copy(fixture(ext), &path).unwrap();
+            }
+            let mut row = (*load(vec![path.clone()]).unwrap()[0]).clone();
+            let samples: Vec<_> = row.track.decode().unwrap().collect();
+            row.track.title = "Песня".into();
+            row.track.artist = "Artist".into();
+            write_tags(&row).unwrap();
+            let edited = load(vec![path]).unwrap();
+            assert_eq!(edited[0].label(), "Artist - Песня", "{ext}");
+            assert_eq!(row.track.decode().unwrap().collect::<Vec<_>>(), samples);
+        }
+    }
+}

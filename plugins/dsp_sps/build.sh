@@ -1,7 +1,7 @@
 #!/bin/bash
-# Builds the DSP/Effect Signal Processing Studio: build/MacAmp-Signal-Processing-Studio-1.0.zip.
+# Builds the DSP/Effect Signal Processing Studio: build/YarixAmp-Signal-Processing-Studio-1.0.zip.
 # EEL2 (Cockos WDL, zlib licence), the expression language its presets are written in, is the copy AVS uses
-# (MacAmp/Vendor/AVS), compiled portable (no code generation at run time) and linked in statically.
+# (YarixAmp/Vendor/AVS), compiled portable (no code generation at run time) and linked in statically.
 set -euo pipefail
 
 VERSION="1.0"
@@ -9,10 +9,10 @@ MIN_MACOS="14.0"
 TOOL="dsp_sps"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$DIR/../.." && pwd)"
-EEL="$ROOT/MacAmp/Vendor/AVS/avs/3rdparty/WDL-EEL2"
-PLUGIN_CHECK="${MACAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/macamp-dsp-sps.XXXXXX")"
-PLUGIN="$ROOT/build/plugins/MacAmp Signal Processing Studio.macampplugin"
+EEL="$ROOT/YarixAmp/Vendor/AVS/avs/3rdparty/WDL-EEL2"
+PLUGIN_CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-dsp-sps.XXXXXX")"
+PLUGIN="$ROOT/build/plugins/YarixAmp Signal Processing Studio.macampplugin"
 SDK="$(xcrun --show-sdk-path)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -28,7 +28,7 @@ for arch in arm64 x86_64; do
         "$DIR/$TOOL.swift" "$DIR/$TOOL+Presets.swift" -o "$WORK/$TOOL-$arch"
 done
 lipo -create "$WORK/$TOOL-arm64" "$WORK/$TOOL-x86_64" -output "$WORK/$TOOL"
-"$WORK/$TOOL" --selftest # the presets, a .sps file and a ring as MacAmp makes it
+"$WORK/$TOOL" --selftest # the presets, a .sps file and a ring as YarixAmp makes it
 
 rm -rf "$PLUGIN"
 mkdir -p "$PLUGIN/Contents/MacOS" "$PLUGIN/Contents/Resources"
@@ -45,12 +45,12 @@ cat > "$PLUGIN/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key><string>com.macamp.plugin.sps</string>
-    <key>CFBundleName</key><string>MacAmp Signal Processing Studio</string>
+    <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.sps</string>
+    <key>CFBundleName</key><string>YarixAmp Signal Processing Studio</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>MacAmpPluginKind</key><string>dsp</string>
     <key>MacAmpPluginTool</key><string>$TOOL</string>
-    <key>MacAmpPluginTitle</key><string>MacAmp Signal Processing Studio $VERSION [dsp_sps]</string>
+    <key>MacAmpPluginTitle</key><string>YarixAmp Signal Processing Studio $VERSION [dsp_sps]</string>
     <key>MacAmpPluginAPI</key><integer>1</integer>
     <key>MacAmpPluginNetwork</key><false/>
     <key>MacAmpPluginRequires</key>
@@ -71,7 +71,7 @@ codesign --force --deep --sign - "$PLUGIN"
 
 "$PLUGIN_CHECK" "$PLUGIN" --script "$DIR/check.jsonl" --fixtures "$ROOT/scripts/fixtures"
 
-ZIP="$ROOT/build/MacAmp-Signal-Processing-Studio-$VERSION.zip"
+ZIP="$ROOT/build/YarixAmp-Signal-Processing-Studio-$VERSION.zip"
 rm -f "$ZIP"
 (cd "$(dirname "$PLUGIN")" && ditto -c -k --norsrc --noextattr --noacl --keepParent "$(basename "$PLUGIN")" "$ZIP")
 du -sh "$PLUGIN" "$ZIP"

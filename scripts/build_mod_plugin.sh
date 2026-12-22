@@ -1,9 +1,9 @@
 #!/bin/bash
 # ==============================================================================
-# Builds MacAmp's module plug-in (in_mod): build/plugins/MacAmp Modules.macampplugin
+# Builds YarixAmp's module plug-in (in_mod): build/plugins/YarixAmp Modules.macampplugin
 #
 # Tracker modules (MOD, XM, S3M, IT and their relatives) through libopenmpt (BSD 3-clause), universal arm64 + x86_64,
-# linked statically into one small tool, scripts/in_mod/openmpt-render.c. MacAmp runs it as a separate program to
+# linked statically into one small tool, scripts/in_mod/openmpt-render.c. YarixAmp runs it as a separate program to
 # render a module once into a WAV it plays as usual. Only macOS system libraries are linked (no Homebrew).
 #
 # Usage: scripts/build_mod_plugin.sh   (downloads the source once into build/mod-plugin, ~3 min)
@@ -19,7 +19,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$ROOT/build/mod-plugin"
 TARBALL="$WORK/download/libopenmpt-$VERSION+release.autotools.tar.gz"
 SRC="$WORK/src-$VERSION"
-PLUGIN="$ROOT/build/plugins/MacAmp Modules.macampplugin"
+PLUGIN="$ROOT/build/plugins/YarixAmp Modules.macampplugin"
 TOOL="openmpt-render"
 
 mkdir -p "$WORK/download"
@@ -62,7 +62,7 @@ cp "$SRC/LICENSE" "$PLUGIN/Contents/Resources/LICENSE.libopenmpt.txt"
 cat > "$PLUGIN/Contents/Resources/SOURCE.txt" <<EOF
 libopenmpt $VERSION (https://lib.openmpt.org), BSD 3-clause license (LICENSE.libopenmpt.txt).
 Source: https://lib.openmpt.org/files/libopenmpt/src/libopenmpt-$VERSION+release.autotools.tar.gz (SHA-256 $SHA256)
-Built by MacAmp's scripts/build_mod_plugin.sh; no source changes. The tool: scripts/in_mod/$TOOL.c.
+Built by YarixAmp's scripts/build_mod_plugin.sh; no source changes. The tool: scripts/in_mod/$TOOL.c.
 EOF
 EXTENSIONS=(mod xm s3m it mptm mtm 669 stm ult med okt far amf dmf psm umx)
 cat > "$PLUGIN/Contents/Info.plist" <<EOF
@@ -70,12 +70,12 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key><string>com.macamp.plugin.modules</string>
-    <key>CFBundleName</key><string>MacAmp Modules</string>
+    <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.modules</string>
+    <key>CFBundleName</key><string>YarixAmp Modules</string>
     <key>CFBundleShortVersionString</key><string>1.0</string>
     <key>MacAmpPluginKind</key><string>converter</string>
     <key>MacAmpPluginRenderer</key><string>$TOOL</string>
-    <key>MacAmpPluginTitle</key><string>MacAmp Module Decoder 1.0 (libopenmpt $VERSION) [in_mod]</string>
+    <key>MacAmpPluginTitle</key><string>YarixAmp Module Decoder 1.0 (libopenmpt $VERSION) [in_mod]</string>
     <key>MacAmpPluginAudioExtensions</key>
     <array>$(printf '<string>%s</string>' "${EXTENSIONS[@]}")</array>
 </dict>
@@ -83,7 +83,7 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
 EOF
 codesign --force --sign - "$PLUGIN/Contents/MacOS/$TOOL"
 # The release asset (docs/RELEASE.md): the bundle zipped as Finder would
-ZIP="$ROOT/build/MacAmp-Modules-$VERSION.zip"
+ZIP="$ROOT/build/YarixAmp-Modules-$VERSION.zip"
 rm -f "$ZIP" && (cd "$(dirname "$PLUGIN")" && ditto -c -k --norsrc --noextattr --noacl --keepParent "$(basename "$PLUGIN")" "$ZIP")
 du -sh "$PLUGIN" "$ZIP"
 echo "Built: $PLUGIN"

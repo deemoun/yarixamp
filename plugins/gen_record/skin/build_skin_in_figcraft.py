@@ -16,10 +16,10 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
 from figcraft_skin import AMBER, build, chassis, close_key, close_rect, hline, key, sheet, skin_doc, svg, text, well  # noqa: E402
 
-NAME = "MacAmp Radio Recorder"
+NAME = "YarixAmp Radio Recorder"
 W, H = 275, 58
 SHEET_H = 77
-TITLE = "MACAMP RADIO RECORDER"  # the nameplate
+TITLE = "YARIXAMP RADIO RECORDER"  # the nameplate
 
 # Layout (1x points). skin.json and the plug-in read these places.
 LCD = (6, 18, 198, 36)
@@ -52,7 +52,7 @@ def sprites():
 
 
 def preview():
-    """The window as MacAmp shows it while a song is being recorded"""
+    """The window as YarixAmp shows it while a song is being recorded"""
     out = [background(), key(*REC, "REC", on=True, size=8.6, red=True), key(*SPLIT, "SPLIT SONGS", on=True, size=6.4)]
     out.append(text(SONG_TEXT[0] + SONG_TEXT[2] / 2, SONG_TEXT[1] + 11.5, "Daft Punk - One More Time", 10, AMBER, "middle", 0.2))
     out.append(text(INFO_TEXT[0] + INFO_TEXT[2] / 2, INFO_TEXT[1] + 8.5, "REC  3:12  ·  4.6 MB", 7, CAPTION, "middle", 0.4))

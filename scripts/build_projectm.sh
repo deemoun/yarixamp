@@ -1,7 +1,8 @@
 #!/bin/bash
-# Builds libprojectM (Milkdrop engine, LGPL-2.1) as a universal dylib: build/projectm/install/{lib,include}
+# Builds libprojectM (Milkdrop engine, LGPL-2.1) as a macOS dylib: build/projectm/install/{lib,include}
 # Xcode runs this before linking. The copy in the shipped source archive builds that source directly.
 set -euo pipefail
+ARCHS="${ARCHS:-$(uname -m)}"
 
 VERSION="4.1.8"
 # sha256 of the GitHub release tarball, taken from a first download (not an upstream-published checksum)
@@ -19,13 +20,13 @@ build_library() {
     export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:/Applications/CMake.app/Contents/bin"
     command -v cmake >/dev/null || { echo "error: projectM requires CMake 3.21 or later." >&2; exit 1; }
     cmake -S "$source_dir" -B "$output_dir/cmake" -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
+        -DCMAKE_OSX_ARCHITECTURES="${ARCHS// /;}" -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
         -DCMAKE_INSTALL_PREFIX="$prefix" -DENABLE_SYSTEM_PROJECTM_EVAL=OFF -DENABLE_PLAYLIST=OFF \
         -DBUILD_TESTING=OFF -DENABLE_SDL_UI=OFF -DBUILD_SHARED_LIBS=ON >/dev/null
     cmake --build "$output_dir/cmake" -j"$(sysctl -n hw.ncpu)" >/dev/null
     cmake --install "$output_dir/cmake" --prefix "$output_dir/install" >/dev/null
     # One arch per call: Xcode 27's lipo rejects -verify_arch with two
-    for arch in arm64 x86_64; do lipo "$output_dir/install/lib/libprojectM-4.4.dylib" -verify_arch "$arch"; done
+    for arch in $ARCHS; do lipo "$output_dir/install/lib/libprojectM-4.4.dylib" -verify_arch "$arch"; done
 }
 
 if [ -f "$SCRIPT_DIR/CMakeLists.txt" ]; then
@@ -37,7 +38,7 @@ mkdir -p "$WORK"
 if [ "${1:-}" != --locked ]; then
     exec /usr/bin/lockf -k "$WORK/build.lock" /bin/bash "$0" --locked
 fi
-if [ "$LIBRARY" -nt "$0" ] && [ -f "$WORK/install/lib/libprojectM-4.dylib" ] \
+if [ "$LIBRARY" -nt "$0" ] && [ "$(lipo -archs "$LIBRARY")" = "$ARCHS" ] && [ -f "$WORK/install/lib/libprojectM-4.dylib" ] \
     && [ "$SOURCE_ARCHIVE" -nt "$0" ] && [ "$LICENSE" -nt "$0" ]; then
     exit 0
 fi
@@ -70,4 +71,4 @@ mkdir -p "$WORK/install"
 cp -R "$STAGING/install/." "$WORK/install/"
 cp "$SRC/LICENSE.txt" "$LICENSE"
 mv -f "$STAGING/projectM-source.tar.gz" "$SOURCE_ARCHIVE"
-echo "[FIX] Built projectM $VERSION for arm64 and x86_64 and packaged its corresponding source."
+echo "[FIX] Built projectM $VERSION for $ARCHS and packaged its corresponding source."

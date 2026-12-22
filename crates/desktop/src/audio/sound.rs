@@ -1,0 +1,209 @@
+use super::*;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Visual {
+    #[default]
+    Spectrum,
+    Waveform,
+    Off,
+}
+impl Visual {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Spectrum => Self::Waveform,
+            Self::Waveform => Self::Off,
+            Self::Off => Self::Spectrum,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Sound {
+    pub visual: Visual,
+    pub speed_percent: u16,
+    pub pitch_semitones: i8,
+    pub reverb_percent: u8,
+    pub room: u8,
+    pub fade_in: f64,
+    pub fade_out: f64,
+    pub crossfade: f64,
+}
+impl Default for Sound {
+    fn default() -> Self {
+        Self {
+            visual: Visual::Spectrum,
+            speed_percent: 100,
+            pitch_semitones: 0,
+            reverb_percent: 0,
+            room: 0,
+            fade_in: 0.,
+            fade_out: 0.,
+            crossfade: 0.,
+        }
+    }
+}
+impl Sound {
+    pub fn valid(self) -> bool {
+        (50..=200).contains(&self.speed_percent)
+            && (-24..=24).contains(&self.pitch_semitones)
+            && self.reverb_percent <= 100
+            && self.room <= 6
+            && [self.fade_in, self.fade_out, self.crossfade]
+                .iter()
+                .all(|s| (0.0..=60.).contains(s))
+    }
+    fn apply(self, session: &mut Session) {
+        session.set_fades(self.fade_in, self.fade_out);
+        let p = session.player();
+        p.set_speed(
+            self.speed_percent as f32 / 100.,
+            self.pitch_semitones as f32,
+        );
+        p.set_reverb(self.reverb_percent as f32, self.room as u32);
+    }
+    fn transitions(self) -> [f64; 3] {
+        [self.fade_in, self.fade_out, self.crossfade]
+    }
+}
+
+impl Audio {
+    pub(super) fn sound(&mut self, sound: Sound) {
+        if !sound.valid() {
+            return;
+        }
+        if self.ui.sound.transitions() != sound.transitions() {
+            self.session.cancel_preload();
+        }
+        sound.apply(&mut self.session);
+        self.ui.sound = sound;
+    }
+    pub(super) fn overlap(&self) -> f64 {
+        if self.queue.has_next() {
+            self.ui.sound.crossfade
+        } else {
+            0.
+        }
+    }
+    pub(super) fn switch_output(&mut self, id: Option<String>) -> Result<()> {
+        let status = self.session.player().status();
+        if status != Status::Stopped {
+            let mut sink = playback::open_output(id.as_deref())?;
+            sink.log_on_drop(false);
+            let i = self.queue.current().ok_or("No active track")?;
+            // Prepare a muted replacement before releasing the working device.
+            let mut session = Session::default();
+            session.enable_scope();
+            self.ui.sound.apply(&mut session);
+            let p = session.player();
+            p.set_volume(0.);
+            p.set_balance(self.ui.balance);
+            p.enable_eq(self.ui.eq);
+            p.set_preamp(self.ui.gains[0]);
+            for (band, gain) in self.ui.gains[1..].iter().enumerate() {
+                p.set_eq_band(band, *gain);
+            }
+            session.load_track(sink.mixer(), &self.tracks[i].track, 0.)?;
+            let position = self.session.position();
+            if position > 0. {
+                session.seek(position)?;
+            }
+            if status == Status::Paused {
+                session.player().pause();
+            }
+            session.player().set_volume(self.ui.volume);
+            self.session = session;
+            self.output = Some(sink);
+        }
+        self.ui.output = id;
+        Ok(())
+    }
+
+    pub(super) fn visualize(&mut self) {
+        if self.ui.status == Status::Stopped {
+            self.ui.bars.fill(0.);
+            self.ui.peaks.fill(0.);
+            self.ui.wave.fill(0.);
+            return;
+        }
+        match self.ui.sound.visual {
+            Visual::Spectrum => {
+                let bars = self.session.spectrum();
+                for (i, level) in bars.into_iter().enumerate() {
+                    self.ui.bars[i] = level.max(self.ui.bars[i] - 0.085);
+                    self.ui.peaks[i] = level.max(self.ui.peaks[i] - 0.025);
+                }
+            }
+            Visual::Waveform => self.ui.wave = self.session.waveform(),
+            Visual::Off => {}
+        }
+    }
+}
+
+#[test]
+fn controls_stay_silent_until_play() {
+    let mut a = Audio::default();
+    let sound = Sound {
+        speed_percent: 150,
+        pitch_semitones: 4,
+        reverb_percent: 30,
+        room: 3,
+        crossfade: 2.,
+        ..Default::default()
+    };
+    a.handle(Command::Effects(sound)).unwrap();
+    assert_eq!(a.session.player().rate(), 1.5);
+    assert_eq!(a.overlap(), 0.);
+    a.handle(Command::CycleVisual).unwrap();
+    assert_eq!(a.ui.sound.visual, Visual::Waveform);
+    a.handle(Command::Output(Some("test".into()))).unwrap();
+    assert!(a.output.is_none());
+    assert_eq!(a.ui.output.as_deref(), Some("test"));
+}
+
+#[test]
+#[ignore = "Requires YARIXAMP_TEST_OUTPUT and a silent WAV longer than 45 seconds"]
+fn device_switch_and_crossfade() -> Result<()> {
+    let file = std::env::var_os("YARIXAMP_SILENT_AUDIO").unwrap();
+    let rows: Rows = crate::list::load(vec![file.clone().into(), file.into()])?.into();
+    let mut a = Audio::default();
+    a.handle(Command::Volume(0.))?;
+    a.handle(Command::Effects(Sound {
+        speed_percent: 125,
+        crossfade: 2.,
+        ..Default::default()
+    }))?;
+    a.handle(Command::Restore(rows.clone(), 0, 42., vec![]))?;
+    a.handle(Command::Play)?;
+    std::thread::sleep(Duration::from_millis(100));
+    a.tick()?;
+    assert!(
+        (42.0..43.).contains(&a.session.position()),
+        "{}",
+        a.session.position()
+    );
+    a.handle(Command::Pause)?;
+    a.tick()?;
+    a.handle(Command::Output(Some("invalid".into())))?;
+    assert!(a.ui.error.is_some());
+    assert_eq!(a.session.player().status(), Status::Paused);
+    let id = std::env::var("YARIXAMP_TEST_OUTPUT")?;
+    assert!(playback::outputs()?.iter().any(|d| d.0 == id));
+    a.switch_output(Some(id.clone()))?;
+    a.tick()?;
+    assert_eq!(a.ui.output, Some(id));
+    assert_eq!(a.session.player().status(), Status::Paused);
+    assert!((42.0..43.).contains(&a.session.position()));
+    a.switch_output(None)?;
+    a.tick()?;
+    a.handle(Command::Play)?;
+    a.tick()?;
+    let duration = a.session.player().duration();
+    a.session.seek(duration - 1.5)?;
+    a.tick()?;
+    assert_eq!(a.ui.current, rows[1].id);
+    assert_eq!(a.session.player().status(), Status::Playing);
+    Ok(())
+}

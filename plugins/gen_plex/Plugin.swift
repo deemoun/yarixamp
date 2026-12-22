@@ -1,11 +1,11 @@
 import AppKit
 
-/// Plex in MacAmp's Library (`library.source`), its tracks played through `track.resolve`
+/// Plex in YarixAmp's Library (`library.source`), its tracks played through `track.resolve`
 @main @MainActor
 final class Plugin {
-    /// MacAmp waits 10 s for an answer
+    /// YarixAmp waits 10 s for an answer
     private static let answerTime: Duration = .seconds(9)
-    /// MacAmp drops the 21st line of a second
+    /// YarixAmp drops the 21st line of a second
     private static let lineTime: Duration = .milliseconds(55)
     private var offline = true
     private var shownStatus: String?

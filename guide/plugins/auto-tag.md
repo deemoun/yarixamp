@@ -1,7 +1,6 @@
 # Auto-Tag (gen_autotag)
 
-**Version 1.0** · General Purpose plug-in · needs MacAmp 0.19 · uses the network ·
-[download](https://github.com/alexrel/macamp/releases/download/plugins-0.20/MacAmp-Auto-Tag-1.0.zip) ·
+**Version 1.0** · General Purpose plug-in · needs YarixAmp 0.19 · uses the network ·
 [source](../../plugins/gen_autotag/)
 
 Fixes the tags of the files in your playlist from [MusicBrainz](https://musicbrainz.org): artist, title, album, year
@@ -47,7 +46,7 @@ With **Preferences ▸ Setup ▸ No Internet connection available**, Look up doe
 - **FLAC:** Vorbis comments.
 - **M4A:** iTunes tags; AVFoundation copies the audio into a new file without re-encoding it.
 
-When the new tags fit in the space the old ones left, only the start of the file changes. Otherwise MacAmp writes a
+When the new tags fit in the space the old ones left, only the start of the file changes. Otherwise YarixAmp writes a
 copy next to the file and puts it in the file's place, so the file is never half-written. A read-only file, or one
 with an unusual tag, shows "not written" and the reason.
 

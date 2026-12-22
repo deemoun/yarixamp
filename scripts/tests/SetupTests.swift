@@ -6,10 +6,20 @@ import Network
 import UniformTypeIdentifiers
 import SwiftUI
 import CGoom
-import UpdaterCore
-@testable import MacAmp
+@testable import YarixAmp
 
 func setupTests() {
+    testGroup("YarixAmp owns its profile and caches") {
+        let profile = PersistenceManager.shared.baseDir
+        assertEqual(profile.lastPathComponent, "YarixAmp", "Independent profile")
+        assertEqual(PluginManager.folder.deletingLastPathComponent().path, profile.path, "Private plug-in folder")
+        for cache in CacheStore.folders {
+            assertEqual(cache.deletingLastPathComponent().lastPathComponent, "YarixAmp", "Private cache root")
+        }
+        let app = Bundle(url: repositoryRoot.appendingPathComponent("DerivedData/Build/Products/Debug/YarixAmp.app"))
+        assertEqual(app?.bundleIdentifier, "com.deemoun.YarixAmp", "Separate defaults and Launch Services identity")
+    }
+
     // 5. Global Hotkeys Controller Tests
     testGroup("Number fields: typing through a range") {
         let sizes = AppState.fontSizeRange
@@ -40,24 +50,24 @@ func setupTests() {
     }
 
     testGroup("File Type Associations") {
-        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/apps", isDirectory: true)
-        let vlc = tmp.appendingPathComponent("VLC.app"), music = tmp.appendingPathComponent("Music.app"), macamp = tmp.appendingPathComponent("MacAmp.app")
-        for app in [vlc, music, macamp] { try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true) }
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests/apps", isDirectory: true)
+        let vlc = tmp.appendingPathComponent("VLC.app"), music = tmp.appendingPathComponent("Music.app"), yarixamp = tmp.appendingPathComponent("YarixAmp.app")
+        for app in [vlc, music, yarixamp] { try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true) }
         let mp3 = UTType(filenameExtension: "mp3")!.identifier, aiff = UTType(filenameExtension: "aiff")!.identifier
         let fake = FakeLaunchServices()
         fake.defaults = [mp3: vlc, aiff: music]
-        fake.installed = [macamp, music, vlc]
+        fake.installed = [yarixamp, music, vlc]
         PersistenceManager.shared.state.fileAssociations = []
         PersistenceManager.shared.state.fileAssociationPrevious = [:]
 
         runMain {
-            let manager = FileAssociationManager(provider: fake, appURL: macamp, bundleIdentifier: "test.macamp")
+            let manager = FileAssociationManager(provider: fake, appURL: yarixamp, bundleIdentifier: "test.yarixamp")
             assertTrue(manager.entries.contains { $0.ext == "mp3" } && manager.entries.contains { $0.ext == "wsz" } && manager.entries.contains { $0.ext == "msz" }, "List covers audio, playlists, skins and HD skins")
             assertTrue(!manager.entries.contains { $0.ext == "alac" }, "'alac' is not a real file extension and is not listed")
             assertTrue(!manager.isAssociated("mp3"), "mp3 starts with VLC")
 
             await manager.setAssociated("mp3", true)
-            assertEqual(fake.defaults[mp3]?.path, macamp.path, "MacAmp becomes the default app for .mp3")
+            assertEqual(fake.defaults[mp3]?.path, yarixamp.path, "YarixAmp becomes the default app for .mp3")
             assertTrue(manager.isAssociated("mp3"), "List shows mp3 as associated")
             assertEqual(PersistenceManager.shared.state.fileAssociationPrevious[mp3], vlc.path, "Previous handler (VLC) remembered")
 
@@ -82,11 +92,11 @@ func setupTests() {
             assertEqual(fake.defaults[mp3]?.path, vlc.path, "No re-registration when the option is off")
             PersistenceManager.shared.state.registerFileTypesOnStart = true
             await manager.reapplyOnLaunchIfNeeded()
-            assertEqual(fake.defaults[mp3]?.path, macamp.path, "Re-registered on launch")
+            assertEqual(fake.defaults[mp3]?.path, yarixamp.path, "Re-registered on launch")
 
             // Plug-in formats: listed while their plug-in is installed, given back when it's gone
             var installedFormats: Set<String> = ["xm", "nsf", "foo"]
-            let plugged = FileAssociationManager(provider: fake, appURL: macamp, bundleIdentifier: "test.macamp",
+            let plugged = FileAssociationManager(provider: fake, appURL: yarixamp, bundleIdentifier: "test.yarixamp",
                                                  pluginExtensions: { installedFormats })
             assertTrue(plugged.entries.contains { $0.ext == "xm" } && plugged.entries.contains { $0.ext == "nsf" },
                        "Installed plug-ins' formats are offered")
@@ -95,13 +105,13 @@ func setupTests() {
             let xm = UTType(filenameExtension: "xm")!.identifier
             fake.defaults[xm] = vlc
             await plugged.setAssociated("xm", true)
-            assertEqual(fake.defaults[xm]?.path, macamp.path, "A plug-in format can open in MacAmp")
+            assertEqual(fake.defaults[xm]?.path, yarixamp.path, "A plug-in format can open in YarixAmp")
             installedFormats = []
             await plugged.reapplyOnLaunchIfNeeded()
             assertEqual(fake.defaults[xm]?.path, vlc.path, "Its plug-in removed: the format goes back to the app that had it")
             assertTrue(!plugged.entries.contains { $0.ext == "xm" } && !PersistenceManager.shared.state.fileAssociations.contains("xm"),
                        "...and leaves the list and the saved choice")
-            assertEqual(fake.defaults[mp3]?.path, macamp.path, "Built-in types stay")
+            assertEqual(fake.defaults[mp3]?.path, yarixamp.path, "Built-in types stay")
         }
 
         // Old session.json without the new keys still decodes with defaults
@@ -115,7 +125,7 @@ func setupTests() {
 
     testGroup("Info.plist: ATS, Document Types, Services") {
         let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-        let plistURL = root.appendingPathComponent("MacAmp/Info.plist")
+        let plistURL = root.appendingPathComponent("YarixAmp/Info.plist")
         let plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: plistURL), format: nil) as! [String: Any]
         let ats = plist["NSAppTransportSecurity"] as? [String: Any]
         assertEqual(ats?["NSAllowsArbitraryLoads"] as? Bool, true, "http:// radio allowed (ATS)")
@@ -123,8 +133,8 @@ func setupTests() {
         for doc in docs {
             let icon = doc["CFBundleTypeIconFile"] as? String
             assertTrue(icon != nil, "\(doc["CFBundleTypeName"]!) has an icon")
-            assertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("MacAmp/Resources/DocumentIcons/\(icon!).icns").path), "Icon \(icon!).icns exists")
-            assertTrue((doc["LSHandlerRank"] as? String) != "Default", "MacAmp never claims types without the user's choice")
+            assertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("YarixAmp/Resources/DocumentIcons/\(icon!).icns").path), "Icon \(icon!).icns exists")
+            assertTrue((doc["LSHandlerRank"] as? String) != "Default", "YarixAmp never claims types without the user's choice")
         }
         let types = docs.flatMap { ($0["LSItemContentTypes"] as? [String]) ?? [] }
         for ext in ["mp3", "m4a", "flac", "wav", "aiff", "m3u", "pls"] {
@@ -135,16 +145,16 @@ func setupTests() {
             .flatMap { ($0["CFBundleTypeExtensions"] as? [String]) ?? [] })
         assertEqual(PluginManager.declaredFormats.subtracting(alternateExtensions), [], "Every plug-in format is claimed, as Alternate")
         let services = (plist["NSServices"] as! [[String: Any]]).compactMap { $0["NSMessage"] as? String }
-        assertEqual(services, ["playFiles", "enqueueFiles"], "Finder services: Play / Enqueue in MacAmp")
-        assertTrue(types.contains("public.folder"), "Folders open in MacAmp: dropped on the Dock icon or Open With")
+        assertEqual(services, ["playFiles", "enqueueFiles"], "Finder services: Play / Enqueue in YarixAmp")
+        assertTrue(types.contains("public.folder"), "Folders open in YarixAmp: dropped on the Dock icon or Open With")
         // Icons are the original Winamp pixel art at every size
-        let icon = NSImage(contentsOf: root.appendingPathComponent("MacAmp/Resources/DocumentIcons/WinampAudioFile.icns"))!
+        let icon = NSImage(contentsOf: root.appendingPathComponent("YarixAmp/Resources/DocumentIcons/WinampAudioFile.icns"))!
         assertTrue(icon.representations.count >= 8, "Audio file icon has all icns sizes (\(icon.representations.count))")
     }
 
     testGroup("Document Icon Chooser (File icon / Playlist icon sliders)") {
-        let built = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("DerivedData/Build/Products/Debug/MacAmp.app")
-        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/IconTest/MacAmp.app")
+        let built = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("DerivedData/Build/Products/Debug/YarixAmp.app")
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests/IconTest/YarixAmp.app")
         try? FileManager.default.removeItem(at: copy)
         try FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: built, to: copy)
@@ -183,8 +193,8 @@ func setupTests() {
         }
         // build.sh used to drop a symlink inside the bundle root: codesign refuses to sign such a bundle.
         // The icon change must fail cleanly and leave the old icon and a valid signature behind.
-        let stray = copy.appendingPathComponent("MacAmp.app")
-        try FileManager.default.createSymbolicLink(atPath: stray.path, withDestinationPath: "build/MacAmp.app")
+        let stray = copy.appendingPathComponent("YarixAmp.app")
+        try FileManager.default.createSymbolicLink(atPath: stray.path, withDestinationPath: "build/YarixAmp.app")
         runMain {
             let manager = DocumentIconManager(bundleURL: copy, installer: installer, canModifyBundle: true)
             let before = try! Data(contentsOf: copy.appendingPathComponent("Contents/Resources/WinampPlaylist.icns"))
@@ -227,7 +237,7 @@ func setupTests() {
 
     testGroup("Document Icons Use the 256-Color Frames") {
         // Each .icns's 32 px image must be exactly the 256-color source frame, not the 16-color one
-        let dir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("MacAmp/Resources/DocumentIcons")
+        let dir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("YarixAmp/Resources/DocumentIcons")
         func pixels(_ image: CGImage) -> [UInt8] {
             let ctx = CGContext(data: nil, width: 32, height: 32, bitsPerComponent: 8, bytesPerRow: 128, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
             ctx.interpolationQuality = .none
@@ -275,47 +285,9 @@ func setupTests() {
         win.orderOut(nil)
     }
 
-    testGroup("Setup: Check for New Versions") {
-        assertTrue(UpdateChecker.isNewer("0.9", than: "0.8") && UpdateChecker.isNewer("0.10", than: "0.9") && UpdateChecker.isNewer("1.0", than: "0.10"), "Newer by number, not by text")
-        assertTrue(UpdateChecker.isNewer("0.8.1", than: "0.8"), "A fix release is newer")
-        assertTrue(!UpdateChecker.isNewer("0.8", than: "0.8") && !UpdateChecker.isNewer("0.8", than: "0.9") && !UpdateChecker.isNewer("0.8", than: "0.8.0"), "Same or older is not")
-        func reply(_ link: String) -> Data {
-            try! JSONSerialization.data(withJSONObject: ["tag_name": "v0.9", "body": "Fixes\r\nand more", "assets": [
-                ["browser_download_url": "https://github.com/alexrel/macamp/releases/download/v0.9/MacAmp-0.9.zip"],
-                ["browser_download_url": link]]])
-        }
-        let release = UpdateChecker.parse(reply("https://github.com/alexrel/macamp/releases/download/v0.9/MacAmp-0.9.dmg"))
-        assertEqual(release?.version, "0.9", "Version from the tag")
-        assertEqual(release?.notes, "Fixes\nand more", "Release notes")
-        assertEqual(release?.dmg.lastPathComponent, "MacAmp-0.9.dmg", "The disk image, not the zip")
-        assertTrue(UpdateChecker.parse(reply("https://example.com/alexrel/macamp/releases/download/v0.9/MacAmp-0.9.dmg")) == nil, "A file from elsewhere is not offered")
-        assertTrue(UpdateChecker.parse(Data("{\"message\":\"Not Found\"}".utf8)) == nil, "No release, no offer")
-        assertTrue(UpdateChecker.fallsBackToDiskImage(UpdateError.badResponse(404)), "A release without update.json falls back to its disk image")
-        assertTrue(!UpdateChecker.fallsBackToDiskImage(UpdateError.badResponse(500)) && !UpdateChecker.fallsBackToDiskImage(UpdateError.badSignature)
-                   && !UpdateChecker.fallsBackToDiskImage(URLError(.notConnectedToInternet)), "Server errors, bad signatures and no network do not")
-        let now = Date()
-        assertTrue(UpdateChecker.isDue(last: nil, now: now) && UpdateChecker.isDue(last: now.addingTimeInterval(-90_000), now: now), "Never checked or a day ago: check")
-        assertTrue(!UpdateChecker.isDue(last: now.addingTimeInterval(-3_600), now: now), "Checked an hour ago: don't")
-        assertTrue(AppState().checkForUpdates, "On by default, as in Winamp")
-
-        // The download lands at the target, over an older copy, and reports its progress
-        let source = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-update-source.dmg")
-        let target = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-update-target.dmg")
-        try Data(repeating: 7, count: 300_000).write(to: source)
-        try Data("old".utf8).write(to: target)
-        var percents: [Int] = []
-        var finished = false
-        Task { @MainActor in
-            try? await UpdateChecker.download(source, to: target) { percents.append($0) }
-            finished = true
-        }
-        _ = spinRunLoop(until: { finished && percents.last == 100 }, timeout: 5)
-        assertEqual((try? Data(contentsOf: target))?.count, 300_000, "Downloaded file replaces the old one")
-        assertEqual(percents.last, 100, "Progress reaches 100% (\(percents))")
-
-        // AppUpdater decides what is newer by CFBundleVersion: major·10000 + minor·100 + patch of the version
+    testGroup("Project version and build numbers") {
         let project = try String(contentsOf: URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            .appendingPathComponent("MacAmp.xcodeproj/project.pbxproj"), encoding: .utf8)
+            .appendingPathComponent("YarixAmp.xcodeproj/project.pbxproj"), encoding: .utf8)
         func settings(_ key: String) -> [String] {
             let regex = try! NSRegularExpression(pattern: "\(key) = ([0-9.]+);")
             return regex.matches(in: project, range: NSRange(project.startIndex..., in: project))
@@ -327,58 +299,30 @@ func setupTests() {
             let parts = version.split(separator: ".").map { Int($0) ?? 0 } + [0, 0]
             assertEqual(build, String(parts[0] * 10_000 + parts[1] * 100 + parts[2]), "Build number of \(version)")
         }
-
-        // MacAmp replaces itself only with the update key in Info.plist and a folder that takes the new copy
-        let apps = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-selfupdate-\(UUID().uuidString)")
-        defer {
-            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: apps.path)
-            try? FileManager.default.removeItem(at: apps)
-        }
-        func fakeApp(_ name: String, key: String) throws -> Bundle {
-            let app = apps.appendingPathComponent("\(name).app")
-            try FileManager.default.createDirectory(at: app.appendingPathComponent("Contents"), withIntermediateDirectories: true)
-            let info: [String: Any] = ["CFBundleIdentifier": "alexrel.MacAmp", "CFBundlePackageType": "APPL",
-                                       "CFBundleShortVersionString": "0.12.2", "CFBundleVersion": "1202",
-                                       UpdateConfiguration.feedKey: "https://raw.githubusercontent.com/alexrel/macamp/updates/update.json",
-                                       UpdateConfiguration.publicKeyKey: key]
-            try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
-                .write(to: app.appendingPathComponent("Contents/Info.plist"))
-            return Bundle(url: app)!
-        }
-        let key = Data(repeating: 1, count: 32).base64EncodedString()
-        assertTrue(UpdateChecker.selfUpdate(bundle: try fakeApp("NoKey", key: "")) == nil, "No key: the disk image way")
-        let keyed = try fakeApp("Keyed", key: key)
-        assertEqual(UpdateChecker.selfUpdate(bundle: keyed)?.build, "1202", "With the key in a writable folder: self-update")
-        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: apps.path)
-        assertTrue(UpdateChecker.selfUpdate(bundle: keyed) == nil, "A folder it can't write to: the disk image way")
-
-        // publish_update.sh writes update.json as the only file of the `updates` branch that Info.plist points at
-        let plist = NSDictionary(contentsOfFile: "MacAmp/Info.plist")
-        assertEqual(plist?[UpdateConfiguration.feedKey] as? String, "https://raw.githubusercontent.com/alexrel/macamp/updates/update.json",
-                    "MacAmp reads updates from update.json on the updates branch")
-        let publish = Process()
-        publish.executableURL = URL(fileURLWithPath: "scripts/publish_update.sh")
-        publish.arguments = ["--self-test"]
-        publish.standardOutput = FileHandle.nullDevice
-        try publish.run()
-        publish.waitUntilExit()
-        assertEqual(publish.terminationStatus, 0, "publish_update.sh --self-test: the updates branch holds only update.json")
     }
 
     testGroup("Setup: Internet Settings") {
-        assertTrue(MacAmpNetwork.parseProxy("") == nil, "Blank proxy = none")
-        assertTrue(MacAmpNetwork.parseProxy("proxy.example.com:8080")! == ("proxy.example.com", 8080), "server:port")
-        assertTrue(MacAmpNetwork.parseProxy("http://10.0.0.1:3128/")! == ("10.0.0.1", 3128), "Tolerates http:// and trailing slash")
-        assertTrue(MacAmpNetwork.parseProxy("host:99999") == nil, "Invalid port rejected")
+        assertTrue(YarixAmpNetwork.parseProxy("") == nil, "Blank proxy = none")
+        assertTrue(YarixAmpNetwork.parseProxy("proxy.example.com:8080")! == ("proxy.example.com", 8080), "server:port")
+        assertTrue(YarixAmpNetwork.parseProxy("http://10.0.0.1:3128/")! == ("10.0.0.1", 3128), "Tolerates http:// and trailing slash")
+        assertTrue(YarixAmpNetwork.parseProxy("host:99999") == nil, "Invalid port rejected")
         PersistenceManager.shared.state.httpProxy = "proxy.example.com:8080"
-        let dict = MacAmpNetwork.configuration().connectionProxyDictionary
+        let dict = YarixAmpNetwork.configuration().connectionProxyDictionary
         assertEqual(dict?["HTTPProxy"] as? String, "proxy.example.com", "Proxy host applied to stream sessions")
         assertEqual(dict?["HTTPPort"] as? Int, 8080, "Proxy port applied")
         PersistenceManager.shared.state.httpProxy = ""
-        assertTrue(MacAmpNetwork.configuration().connectionProxyDictionary == nil, "No proxy -> system settings")
+        assertTrue(YarixAmpNetwork.configuration().connectionProxyDictionary == nil, "No proxy -> system settings")
 
-        PersistenceManager.shared.state.networkOffline = true
-        defer { PersistenceManager.shared.state.networkOffline = false }
+        var defaults = AppState()
+        for address in ["https://radio.test/live", "https://user:pass@radio.test/", "https://radio.test/?token=secret", "https://radio.test/#secret"] {
+            defaults.rememberLocation(URL(string: address)!)
+        }
+        assertEqual(defaults.recentLocations, ["https://radio.test/live"], "Skip potentially sensitive addresses in location history")
+        assertTrue(defaults.networkOffline && defaults.musicBrainzCDLookup != true && !defaults.upnpEnabled,
+                   "No network, disc lookups or LAN discovery on a fresh profile")
+        let previousNetwork = PersistenceManager.shared.state.networkOfflineStorage
+        defer { PersistenceManager.shared.state.networkOfflineStorage = previousNetwork }
+        YarixAmpNetwork.setOffline(true)
         var thrown: Error?
         Task { @MainActor in
             do { _ = try await AudioEngine.shared.load(url: URL(string: "http://radio.example.com/stream")!) } catch { thrown = error }
@@ -388,11 +332,13 @@ func setupTests() {
     }
 
     testGroup("Test runs are silent") {
-        assertTrue(AudioEngine.isTestRun, "Runner sets MACAMP_TEST_HOME")
+        assertTrue(AudioEngine.isTestRun, "Runner sets YARIXAMP_TEST_HOME")
         let engine = AudioEngine.shared
         defer { engine.stop() }
         _ = try loadSync(engine, try makeTestWAV(named: "silent.wav", seconds: 0.5))
         engine.play()
+        YarixAmpNetwork.setOffline(true)
+        assertEqual(engine.status, .playing, "Going offline keeps local audio playing")
         var gain: AudioUnitParameterValue = 1
         if let unit = engine.engineOutputUnit { AudioUnitGetParameter(unit, kHALOutputParam_Volume, kAudioUnitScope_Global, 0, &gain) }
         assertEqual(gain, 0, "Output unit muted while tests play")
@@ -401,7 +347,7 @@ func setupTests() {
 
     testGroup("Settings from older versions still load") {
         // A session.json saved before any of this release's settings existed: every new setting must be optional,
-        // or the whole file fails to decode and MacAmp would start (and then save) with default settings
+        // or the whole file fails to decode and YarixAmp would start (and then save) with default settings
         var old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(AppState())) as! [String: Any]
         for key in old.keys where key.hasSuffix("Storage") || ["skinsDirectoryPath"].contains(key) { old.removeValue(forKey: key) }
         old["isShuffle"] = true
@@ -426,7 +372,7 @@ func setupTests() {
     }
 
     testGroup("File types: Associate with audio CDs") {
-        assertTrue(!AppState().playInsertedAudioCDs, "Off by default: inserting a CD doesn't start MacAmp playback")
+        assertTrue(!AppState().playInsertedAudioCDs, "Off by default: inserting a CD doesn't start YarixAmp playback")
         // A volume that isn't an audio CD is ignored even with the option on
         let before = PlayerCoordinator.shared.playlist.tracks.count
         PersistenceManager.shared.state.playInsertedAudioCDs = true

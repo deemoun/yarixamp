@@ -1,9 +1,9 @@
 {"event":"hello","api":1,"version":"test","offline":true,"settings":{"port":18095,"access":"Control","codeMode":"Keep the same","code":"","link":""},"supports":["player","settings","settings.number","settings.qr","playlist.read","player.options","player.eq"]}
 {"expect":{"cmd":"setting","key":"code","value":{"$any":true}},"timeout":3.0}
-{"expect":{"cmd":"setting","key":"link","value":{"$any":true}},"timeout":3.0}
+{"expect":{"cmd":"setting","key":"link","value":"Offline: enable Internet in Setup"},"timeout":3.0}
 {"expect":{"cmd":"setting","key":"tailscaleLink","value":"Off: turn on Allow Tailscale"},"timeout":3.0}
 {"event":"settings","offline":true,"settings":{"port":18095,"access":"Control","codeMode":"Keep the same","code":"testcode","link":"old","tailscale":false,"tailscaleLink":"Off: turn on Allow Tailscale"}}
-{"expect":{"cmd":"setting","key":"link","value":{"$any":true}},"timeout":3.0}
+{"expect":{"cmd":"setting","key":"link","value":"Offline: enable Internet in Setup"},"timeout":3.0}
 {"event":"settings","offline":true,"settings":{"port":18095,"access":"Control","codeMode":"Keep the same","code":"testcode","link":"old","tailscale":true,"tailscaleLink":"Off: turn on Allow Tailscale"}}
 {"expect":{"cmd":"setting","key":"tailscaleLink","value":{"$ne":"Off: turn on Allow Tailscale"}},"timeout":3.0}
 {"event":"track","url":"/Music/Song A.mp3","file":"/Music/Song A.mp3","title":"Song A","artist":"Artist A","duration":200,"index":1,"stream":false,"bitrate":192,"sampleRate":44100,"channels":2}

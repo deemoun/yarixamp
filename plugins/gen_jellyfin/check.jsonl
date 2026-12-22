@@ -10,8 +10,8 @@
 {"expect":{"cmd":"items","request":1,"error":"Sign in to Jellyfin under Plug-ins > General Purpose > Configure."}}
 {"event":"search","request":2,"query":"fixture","offset":0}
 {"expect":{"cmd":"items","request":2,"error":"Sign in to Jellyfin under Plug-ins > General Purpose > Configure."}}
-{"event":"resolve","url":"plugin://com.macamp.plugin.jellyfin/invalid"}
-{"expect":{"cmd":"resolved","url":"plugin://com.macamp.plugin.jellyfin/invalid","error":"Jellyfin is offline."}}
+{"event":"resolve","url":"plugin://com.yarixamp.plugin.jellyfin/invalid"}
+{"expect":{"cmd":"resolved","url":"plugin://com.yarixamp.plugin.jellyfin/invalid","error":"Jellyfin is offline."}}
 {"event":"button","key":"quick"}
 {"expect":{"cmd":"setting","key":"status","value":"Enter your Jellyfin HTTPS address."}}
 {"event":"quit"}

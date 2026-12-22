@@ -1,0 +1,9 @@
+[package]
+name = "yarixamp"
+version.workspace = true
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+yarixamp-core = { path = "../core", features = ["playback"] }

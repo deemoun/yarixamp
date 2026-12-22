@@ -20,7 +20,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
 from figcraft_skin import AMBER, DIM, LABEL, build, chassis, close_key, close_rect, f, hline, key, sheet, skin_doc, svg, text, vline, well  # noqa: E402
 
-NAME = "MacAmp Listening Stats"
+NAME = "YarixAmp Listening Stats"
 W, H = 275, 319  # the playlist's height steps: 58 + 29·n
 TITLE = "LISTENING STATS"
 KEY_TEXT = 6.2
@@ -72,7 +72,7 @@ SHEET_H = H + 13 + BAR_H + 1
 
 
 def column(x, y, w, h):
-    """A chart column, solid: amber deepening towards the base, a light edge on top and down its left side. MacAmp shows
+    """A chart column, solid: amber deepening towards the base, a light edge on top and down its left side. YarixAmp shows
     its lower part up to the level, so a tall column ends brighter than a short one"""
     gid = f"col{int(x)}_{int(y)}"
     return "\n".join([
@@ -172,7 +172,7 @@ def sprites():
 
 
 def lit(x, y, w, h, fraction, vertical):
-    """A bar as MacAmp draws it: the rail (level bars), the lit sprite up to its level"""
+    """A bar as YarixAmp draws it: the rail (level bars), the lit sprite up to its level"""
     out = [] if vertical else [level_bar(x, y, w, h, False)]
     if fraction > 0:
         clip = (f'<rect x="{f(x)}" y="{f(y + h * (1 - fraction))}" width="{f(w)}" height="{f(h * fraction)}"/>' if vertical
@@ -184,7 +184,7 @@ def lit(x, y, w, h, fraction, vertical):
 
 
 def preview():
-    """The window as MacAmp assembles it: Tracks over a week, a demo Top 10 (covers left empty)"""
+    """The window as YarixAmp assembles it: Tracks over a week, a demo Top 10 (covers left empty)"""
     out = [background()]
     for (setting, value, label, (x, y, w, h)) in KEYS:
         if value in ("Tracks", "Week"):

@@ -1,17 +1,17 @@
-// Builds MacAmp's document icons (Preferences ▸ Setup ▸ File types) from the original Winamp 2.95 icons.
+// Builds YarixAmp's document icons (Preferences ▸ Setup ▸ File types) from the original Winamp 2.95 icons.
 //
 //   swiftc scripts/build_document_icons.swift -o /tmp/build_document_icons && /tmp/build_document_icons
 //
-// Input:  MacAmp/Resources/DocumentIcons/Source/winamp-icon-<ID>.png — the 256-color 32 px frame of each
+// Input:  YarixAmp/Resources/DocumentIcons/Source/winamp-icon-<ID>.png — the 256-color 32 px frame of each
 //         RT_GROUP_ICON in winamp.exe 2.95 (decoded to RGBA). Use these, not the .ico files: ImageIO returns
 //         the frames of a multi-frame .ico in its own order and easily hands out the 16-color one instead.
 // Output: Choices/winamp-icon-<ID>.icns for every source, plus WinampAudioFile.icns (#131),
 //         WinampPlaylist.icns (#102) and WinampSkin.icns (#164) as the Info.plist defaults, and WinampSkinHD.icns
-//         (#162, the same bolt on a light diamond, with pixel letters "HD") for MacAmp's own .msz HD skins.
+//         (#162, the same bolt on a light diamond, with pixel letters "HD") for YarixAmp's own .msz HD skins.
 import Cocoa
 
 let root = FileManager.default.currentDirectoryPath
-let dir = "\(root)/MacAmp/Resources/DocumentIcons"
+let dir = "\(root)/YarixAmp/Resources/DocumentIcons"
 let sources = try! FileManager.default.contentsOfDirectory(atPath: "\(dir)/Source").filter { $0.hasSuffix(".png") }.sorted()
 
 func context(_ px: Int) -> CGContext {

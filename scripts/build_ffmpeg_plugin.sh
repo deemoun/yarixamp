@@ -1,10 +1,10 @@
 #!/bin/bash
 # ==============================================================================
-# Builds MacAmp's FFmpeg plug-in (in_ffmpeg): build/plugins/MacAmp FFmpeg.macampplugin
+# Builds YarixAmp's FFmpeg plug-in (in_ffmpeg): build/plugins/YarixAmp FFmpeg.macampplugin
 #
 # A trimmed, LGPL-only FFmpeg (ffmpeg + ffprobe, universal arm64 + x86_64, static): demuxers and decoders for
 # MKV/WebM/AVI/WMV/FLV/MPEG and WMA/APE/WavPack/TTA/AC3/DTS/DSF/DFF, muxers for MP4 and FLAC, the Mac's hardware H.264
-# encoder. MacAmp runs it as a separate program to convert such files once into MP4/FLAC it can play.
+# encoder. YarixAmp runs it as a separate program to convert such files once into MP4/FLAC it can play.
 # Also the encoders CD Ripping offers with the plug-in installed: MP3 (LAME, LGPL) and Ogg Vorbis (libvorbis + libogg, BSD),
 # built from source and linked in statically.
 # Only macOS system libraries are linked (no Homebrew): the plug-in runs on any Mac with macOS 14+.
@@ -28,7 +28,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$ROOT/build/ffmpeg-plugin"
 TARBALL="$WORK/download/ffmpeg-$VERSION.tar.xz"
 SRC="$WORK/src-$VERSION"
-PLUGIN="$ROOT/build/plugins/MacAmp FFmpeg.macampplugin"
+PLUGIN="$ROOT/build/plugins/YarixAmp FFmpeg.macampplugin"
 
 mkdir -p "$WORK/download"
 if [ ! -f "$TARBALL" ]; then
@@ -141,7 +141,7 @@ FFmpeg $VERSION (https://ffmpeg.org), licensed under the LGPL v2.1 or later.
 Source: https://ffmpeg.org/releases/ffmpeg-$VERSION.tar.xz (SHA-256 $SHA256)
 With LAME $LAME_VERSION (MP3 encoder, LGPL, https://lame.sourceforge.io), libogg $OGG_VERSION and libvorbis $VORBIS_VERSION
 (Ogg Vorbis encoder, BSD, https://xiph.org) linked in statically.
-Built by MacAmp's scripts/build_ffmpeg_plugin.sh with only LGPL / BSD components. No source changes, except that
+Built by YarixAmp's scripts/build_ffmpeg_plugin.sh with only LGPL / BSD components. No source changes, except that
 libvorbis's configure has its -force_cpusubtype_ALL flag removed (today's Apple linker rejects it).
 EOF
 cat > "$PLUGIN/Contents/Info.plist" <<EOF
@@ -149,11 +149,11 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key><string>com.macamp.plugin.ffmpeg</string>
-    <key>CFBundleName</key><string>MacAmp FFmpeg</string>
+    <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.ffmpeg</string>
+    <key>CFBundleName</key><string>YarixAmp FFmpeg</string>
     <key>CFBundleShortVersionString</key><string>1.2</string>
     <key>MacAmpPluginKind</key><string>converter</string>
-    <key>MacAmpPluginTitle</key><string>MacAmp FFmpeg Decoder 1.2 (FFmpeg $VERSION) [in_ffmpeg]</string>
+    <key>MacAmpPluginTitle</key><string>YarixAmp FFmpeg Decoder 1.2 (FFmpeg $VERSION) [in_ffmpeg]</string>
     <key>MacAmpPluginEncoders</key>
     <array><string>ogg</string><string>mp3</string></array>
     <key>MacAmpPluginAudioExtensions</key>
@@ -165,7 +165,7 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
 EOF
 codesign --force --sign - "$PLUGIN/Contents/Frameworks/"*.dylib "$PLUGIN/Contents/MacOS/ffmpeg" "$PLUGIN/Contents/MacOS/ffprobe"
 # The release asset (docs/RELEASE.md): the bundle zipped as Finder would
-ZIP="$ROOT/build/MacAmp-FFmpeg-$VERSION.zip"
+ZIP="$ROOT/build/YarixAmp-FFmpeg-$VERSION.zip"
 rm -f "$ZIP" && (cd "$(dirname "$PLUGIN")" && ditto -c -k --norsrc --noextattr --noacl --keepParent "$(basename "$PLUGIN")" "$ZIP")
 du -sh "$PLUGIN" "$ZIP"
 echo "Built: $PLUGIN"

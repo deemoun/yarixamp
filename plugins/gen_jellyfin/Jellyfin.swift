@@ -2,7 +2,7 @@ import Foundation
 import CryptoKit
 import Security
 
-let pluginID = "com.macamp.plugin.jellyfin"
+let pluginID = "com.yarixamp.plugin.jellyfin"
 typealias JSON = [String: Any]
 
 struct Failure: Error {
@@ -147,10 +147,10 @@ final class Jellyfin: @unchecked Sendable {
         if !query.isEmpty { url.append(queryItems: query.map { URLQueryItem(name: $0.key, value: $0.value) }) }
         var request = URLRequest(url: url)
         request.httpMethod = method
-        var auth = "MediaBrowser Client=\"MacAmp\", Device=\"Mac\", DeviceId=\"\(account.deviceID.uuidString)\", Version=\"0.20\""
+        var auth = "MediaBrowser Client=\"YarixAmp\", Device=\"Mac\", DeviceId=\"\(account.deviceID.uuidString)\", Version=\"1.0.0\""
         if !token.isEmpty { auth += ", Token=\"\(token)\"" }
         request.setValue(auth, forHTTPHeaderField: "Authorization")
-        request.setValue("MacAmp/0.20 Jellyfin", forHTTPHeaderField: "User-Agent")
+        request.setValue("YarixAmp/1.0.0 Jellyfin", forHTTPHeaderField: "User-Agent")
         if let body {
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")

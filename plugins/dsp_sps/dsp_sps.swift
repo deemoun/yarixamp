@@ -2,12 +2,12 @@ import Foundation
 
 // Signal Processing Studio: a DSP/Effect plug-in (`audio.process`) after Winamp's own (dsp_sps). A preset is a small
 // program in the expression language Winamp's SPS and AVS used, run here by EEL2 (Cockos, zlib licence, linked in),
-// with four sliders and four trigger keys it reads. Winamp's `.sps` preset files load from ~/Music/MacAmp SPS.
+// with four sliders and four trigger keys it reads. Winamp's `.sps` preset files load from ~/Music/YarixAmp SPS.
 //
-// MacAmp writes every block it plays into a shared ring; this program runs the preset over it frame by frame and
-// writes it back. When it falls behind MacAmp plays the block unchanged, so a slow preset can't stop the sound.
+// YarixAmp writes every block it plays into a shared ring; this program runs the preset over it frame by frame and
+// writes it back. When it falls behind YarixAmp plays the block unchanged, so a slow preset can't stop the sound.
 // As in Winamp: `spl0` / `spl1` the samples (-1...1, mono gives both the same), `nch`, `srate`, `slider1`...`slider4`
-// (0...1), `trig1`...`trig4` set to 1 by a trigger key (the preset sets them back). MacAmp's ring passes every frame
+// (0...1), `trig1`...`trig4` set to 1 by a trigger key (the preset sets them back). YarixAmp's ring passes every frame
 // through in place, so `skip` and `repeat` (a preset changing the tempo) do nothing here.
 
 enum Constants {
@@ -23,14 +23,14 @@ enum Constants {
     static let sliderMax = 1000
     /// ~/Music/<this>: the folder for `.sps` files. A fixed place, not a setting: Configure opens the window, and the
     /// plug-in only reads there (Open Folder creates it)
-    static let presetsFolder = "MacAmp SPS"
+    static let presetsFolder = "YarixAmp SPS"
     /// In `hello.cache`: the current preset's id, so it comes back after a restart (Clear cache: the first one)
     static let currentPresetFile = "preset.txt"
     /// Each preset's own memory (`buf[i]`), in values: 16 MB, a few seconds of stereo at any rate
     static let scriptMemory: Int32 = 1 << 21
     /// Skin text controls (skin/build_skin_in_figcraft.py)
     static let presetText = "preset"
-    /// Under MacAmp's limit of 20 command lines a second, with room for lines a reader takes in bunches
+    /// Under YarixAmp's limit of 20 command lines a second, with room for lines a reader takes in bunches
     static let linesPerSecond = 16
     static let labelTexts = ["name", "top", "bottom"]
     /// The list of presets: a lines window, a click picks one; Open Folder in its bottom bar
@@ -38,14 +38,14 @@ enum Constants {
     static let presetsWindowTitle = "SPS Presets"
     /// Twice the studio's height, on Winamp's 29-point grid
     static let presetsWindowHeight = 232
-    /// MacAmp's limit for a lines window
+    /// YarixAmp's limit for a lines window
     static let maxLines = 2_000
     static let folderButton = "folder"
     static let folderButtonTitle = "Open Folder"
     static let linesCapability = "window.lines"
     static let controlsCapability = "window.controls"
 
-    /// How often the ring is looked at while playing: well inside MacAmp's 0.1 s delay
+    /// How often the ring is looked at while playing: well inside YarixAmp's 0.1 s delay
     static let pollMicroseconds: useconds_t = 2_000
     static let processStream = "process"
     static let capability = "audio.process"
@@ -67,7 +67,7 @@ private final class Output {
     /// When the last lines went out, oldest first
     private var sent: [TimeInterval] = []
 
-    /// MacAmp takes `linesPerSecond` lines a second and drops the rest, and a new preset is up to 18 (its sliders and
+    /// YarixAmp takes `linesPerSecond` lines a second and drops the rest, and a new preset is up to 18 (its sliders and
     /// labels): past that, this waits for the second to end instead
     func send(_ object: [String: Any]) {
         guard JSONSerialization.isValidJSONObject(object),
@@ -89,8 +89,8 @@ private final class Output {
 
 // MARK: - The shared ring
 
-/// MacAmp's ring file mapped into this process: `in` and `out` halves of Float32 frames, interleaved, and two counters.
-/// MacAmp moves `written` after it fills `in`; this side moves `processed` after it fills `out` up to there.
+/// YarixAmp's ring file mapped into this process: `in` and `out` halves of Float32 frames, interleaved, and two counters.
+/// YarixAmp moves `written` after it fills `in`; this side moves `processed` after it fills `out` up to there.
 final class Ring {
     let channels: Int
     let frames: Int
@@ -126,7 +126,7 @@ final class Ring {
 
     deinit { munmap(base, size) }
 
-    /// Read after MacAmp's write of the samples before it
+    /// Read after YarixAmp's write of the samples before it
     var written: UInt64 {
         let value = base.load(fromByteOffset: Constants.writtenOffset, as: UInt64.self)
         OSMemoryBarrier()
@@ -224,7 +224,7 @@ func pass(_ ring: Ring, _ script: Script?) -> Bool {
     let written = ring.written
     var from = ring.processed
     guard written > from else { return false }
-    // Fell a whole ring behind (the Mac slept): what's gone is gone, MacAmp played it unchanged
+    // Fell a whole ring behind (the Mac slept): what's gone is gone, YarixAmp played it unchanged
     if written - from > UInt64(ring.frames) { from = written - UInt64(ring.frames / 2) }
     let mask = UInt64(ring.frames - 1)
     for index in from..<written {
@@ -296,7 +296,7 @@ private final class Plugin {
             if supports.contains(Constants.capability) {
                 output.send(["cmd": "audio_subscribe", "stream": Constants.processStream])
             } else {
-                output.send(["cmd": "status", "text": "Signal Processing Studio needs MacAmp 0.19 or newer"])
+                output.send(["cmd": "status", "text": "Signal Processing Studio needs YarixAmp 0.19 or newer"])
             }
         case "settings":
             guard started else { break }
@@ -424,7 +424,7 @@ private final class Plugin {
         try? open.run()
     }
 
-    /// Looks at the ring only while MacAmp plays; otherwise sleeps on the condition
+    /// Looks at the ring only while YarixAmp plays; otherwise sleeps on the condition
     private func audioLoop() {
         var started: (ring: Ring, script: Script)?
         var applied: [Int] = []
@@ -484,7 +484,7 @@ private func spsFile(_ code: String) -> Data {
     return Data(lines.joined(separator: "\r\n").utf8)
 }
 
-/// A ring as MacAmp makes it, the sums checked
+/// A ring as YarixAmp makes it, the sums checked
 private func selfTest() -> Bool {
     NSEEL_init()
     // .sps: the values, the code up to its zero byte, nothing from elsewhere in the file
@@ -586,7 +586,7 @@ private func selfTest() -> Bool {
     var samples = Data()
     for _ in 0..<512 { for value: Float in [1, 0] { withUnsafeBytes(of: value) { samples.append(contentsOf: $0) } } }
     handle.write(samples)
-    /// MacAmp's side: more frames written (the same file, mapped shared, sees it)
+    /// YarixAmp's side: more frames written (the same file, mapped shared, sees it)
     func write(_ count: UInt64) {
         handle.seek(toFileOffset: UInt64(Constants.writtenOffset))
         withUnsafeBytes(of: count) { handle.write(Data($0)) }

@@ -6,9 +6,16 @@ import Network
 import UniformTypeIdentifiers
 import SwiftUI
 import CGoom
-@testable import MacAmp
+@testable import YarixAmp
 
 func playlistTests() {
+    testGroup("Rust EXTINF bridge preserves UTF-8 ranges and finite durations") {
+        let text = "#EXTINF:12.5, Björk, live 🎵\na.mp3\n#EXTINF:inf, Радио\nb.mp3\n#EXTINF:42\nc.mp3"
+        let tracks = PlaylistIO.parseM3U(content: text, baseURL: fixtures)
+        assertEqual(tracks.map(\.duration), [12.5, 0, 42], "Unknown durations are zero")
+        assertEqual(tracks.map(\.title), ["Björk, live 🎵", "Радио", "c"], "Titles use the original UTF-8 bytes")
+    }
+
     testGroup("Batch metadata reads preserve playlist order and identity") {
         let entries = (0..<(AppConstants.Audio.metadataReaderLimit * 3)).map { index in
             TrackItem.entry(url: URL(string: "https://example.test/\(index)")!, title: "Song \(index)")
@@ -33,7 +40,7 @@ func playlistTests() {
 
     testGroup("Large playlist scrolling and duration totals") {
         let playlist = PlaylistModel()
-        let url = URL(fileURLWithPath: "/tmp/macamp-long-playlist.mp3")
+        let url = URL(fileURLWithPath: "/tmp/yarixamp-long-playlist.mp3")
         playlist.add(tracks: (0..<5_000).map { TrackItem(url: url, title: "Track \($0)", duration: 60) })
         playlist.selectAll()
         assertEqual(playlist.runningTimeMessage, "83:20:00/83:20:00")
@@ -104,6 +111,9 @@ func playlistTests() {
         Version=2
         """
 
+        let remote = PlaylistIO.parseM3U(content: "file:///tmp/private.mp3\nmix.mp3\nhttps://example.org/list/mix.mp3",
+                                         baseURL: URL(string: "https://example.org/list/")!)
+        assertEqual(remote.map { $0.url.absoluteString }, ["https://example.org/list/mix.mp3"], "Remote playlists cannot open local files")
         let plsTracks = PlaylistIO.parsePLS(content: samplePLS, baseURL: URL(string: "http://somafm.com")!)
         assertEqual(plsTracks.count, 2, "PLS parser should extract 2 tracks")
         assertEqual(plsTracks[0].title, "SomaFM: Groove Salad", "First track title matches")
@@ -121,6 +131,59 @@ func playlistTests() {
         assertEqual(m3uTracks.count, 2, "M3U parser should extract 2 tracks")
         assertEqual(m3uTracks[0].title, "SomaFM: Secret Agent", "First M3U title matches")
         assertEqual(m3uTracks[0].url.absoluteString, "http://ice1.somafm.com/secretagent-128-mp3", "First M3U URL matches")
+    }
+
+    testGroup("Rust batch edits preserve row identity and update selection once") {
+        let model = PlaylistModel()
+        let rows = (0..<6).map { TrackItem(url: fixtures.appendingPathComponent("tone.mp3"), title: String($0)) }
+        model.add(tracks: rows)
+        model.currentIndex = 3
+        model.moveTracks(from: [1, 3], to: 6)
+        assertEqual(model.tracks.map(\.title), ["0", "2", "4", "5", "1", "3"])
+        assertEqual(model.selectedIndices, [4, 5])
+        model.moveSelected(by: -1)
+        assertEqual(model.currentIndex, 4)
+        assertEqual(model.currentTrack?.id, rows[3].id)
+        var changes = 0
+        model.onTracksChanged = { changes += 1 }
+        model.removeSelected()
+        assertEqual(changes, 1)
+        assertEqual(model.currentTrack?.id, rows[5].id)
+        model.selectedIndices = [1, 3]
+        model.remove(rows: [0, 2])
+        assertEqual(model.selectedIndices, [0, 1])
+        model.selectedIndices = [1]
+        model.crop()
+        assertEqual(model.tracks.map(\.id), [rows[5].id])
+        model.moveTracks(from: [99], to: 0)
+        assertEqual(model.currentIndex, 0)
+        model.remove(at: 0)
+        assertTrue(model.tracks.isEmpty && model.currentIndex == nil, "Empty after last removal")
+    }
+
+    testGroup("Stable Rust sorting and URL deduplication follow the playing row") {
+        let model = PlaylistModel()
+        let file = fixtures.appendingPathComponent("tone.flac")
+        let rows = ["Z", "a", "A", "B"].enumerated().map { i, title in
+            TrackItem(url: file.withPlaybackRange(start: Double(i % 3), end: nil), title: title, duration: 1)
+        }
+        model.add(tracks: rows)
+        model.currentIndex = 0
+        model.selectedIndices = [0, 2]
+        model.sortByTitle()
+        assertEqual(model.tracks.map(\.title), ["a", "A", "B", "Z"])
+        assertEqual(model.currentTrack?.id, rows[0].id)
+        assertEqual(model.selectedIndices, [1, 3])
+        assertEqual(model.removeDuplicates(), 1, "CUE ranges remain distinct")
+        assertEqual(model.currentTrack?.id, rows[3].id, "Playing duplicate follows the first matching URL")
+        let first = TrackItem(url: fixtures.appendingPathComponent("aaa.mp3"), title: "first", duration: 1)
+        model.insert(tracks: [first], at: -5)
+        assertEqual(model.currentIndex, 3)
+        assertEqual(model.selectedIndices, [0])
+        model.reverse()
+        model.sortByFilename()
+        assertEqual(model.tracks.first?.id, first.id)
+        assertEqual(model.currentTrack?.id, rows[3].id)
     }
 
     // 13. Shuffle order consistency
@@ -245,7 +308,7 @@ func playlistTests() {
 
         // M3U written by an old Windows player in CP1251
         let m3u = "#EXTM3U\r\n#EXTINF:240,Кино - Звезда по имени Солнце\r\nhttp://example.com/kino.mp3\r\n"
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests", isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let m3uURL = dir.appendingPathComponent("cp1251.m3u")
         try m3u.data(using: TextEncoding.windows1251)!.write(to: m3uURL)
@@ -377,7 +440,7 @@ func playlistTests() {
         assertEqual(pl.tracks.map { $0.url.lastPathComponent }, ["9.mp3", "10.mp3", "02.mp3"], "Path sort is folder-first and numeric-aware")
         assertEqual(pl.currentTrack?.id, currentID, "Current track follows the sort")
 
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests", isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let tracks = [
             TrackItem(url: URL(fileURLWithPath: "/Music/Кино - Кукушка.mp3"), title: "Кукушка", artist: "Кино", duration: 401),
@@ -401,7 +464,7 @@ func playlistTests() {
     }
 
     testGroup("Playlist Paths: Absolute, Relative, VLC, Windows") {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/paths", isDirectory: true)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests/paths", isDirectory: true)
         try? FileManager.default.removeItem(at: root)
         let music = root.appendingPathComponent("Music/Кино", isDirectory: true)
         let other = root.appendingPathComponent("Other", isDirectory: true)
@@ -459,7 +522,7 @@ func playlistTests() {
     }
 
     testGroup("VLC Playlists: XSPF and M3U8") {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/vlc", isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests/vlc", isDirectory: true)
         try? FileManager.default.removeItem(at: dir)
         try FileManager.default.createDirectory(at: dir.appendingPathComponent("mp3"), withIntermediateDirectories: true)
         let abs = dir.appendingPathComponent("Кино - Звезда.mp3"), rel = dir.appendingPathComponent("mp3/#2 Песня [y].mp3")
@@ -596,7 +659,7 @@ func playlistTests() {
     }
 
     testGroup("CUE Sheets") {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/cue/Альбом", isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests/cue/Альбом", isDirectory: true)
         try? FileManager.default.removeItem(at: dir)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let wav = try makeTestWAV(named: "cue-album.wav", seconds: 4.0)
@@ -705,7 +768,7 @@ func playlistTests() {
 
     testGroup("Big folders go in at once; one saved-frame format; dialogs measured once") {
         let fm = FileManager.default
-        let dir = fm.temporaryDirectory.appendingPathComponent("macamp-big-folder-\(UUID().uuidString)")
+        let dir = fm.temporaryDirectory.appendingPathComponent("yarixamp-big-folder-\(UUID().uuidString)")
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: dir) }
         // Name order (Album 2 before Album 10), a batch per directory

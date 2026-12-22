@@ -1,6 +1,6 @@
 import AVFoundation
 
-// ReplayGain decides each track's level; MacAmp only applies it. Before a file plays MacAmp sends `prepare` and waits
+// ReplayGain decides each track's level; YarixAmp only applies it. Before a file plays YarixAmp sends `prepare` and waits
 // 0.3 s for the `gain` answer, so the track starts at its level, crossfades included. The level comes from the file's
 // ReplayGain tags or, for a file without them, from a loudness measurement (EBU R128 / ITU-R BS.1770) kept in
 // `hello.cache`. Files are never written. The playlist (`playlist.read`) gives the order to measure ahead in and, in
@@ -16,14 +16,14 @@ private enum Constants {
     static let referenceLUFS = -18.0
     /// A full measurement that differs less from the quick estimate is not worth a step in volume
     static let correctionDB = 0.5
-    /// The quick estimate MacAmp gets in time: this many pieces of this length spread over the file
+    /// The quick estimate YarixAmp gets in time: this many pieces of this length spread over the file
     static let estimatePieces = 10
     static let estimatePieceSeconds = 3.0
     /// Files after the asked one that are measured ahead: in the playlist, or in its folder in Finder order
     static let lookahead = 20
     /// Block loudness is kept per file in steps of 1/10 LU, enough to gate an album's blocks together
     static let binsPerLU = 10.0
-    /// Files the last answers are kept for, as MacAmp keeps them: re-answered when a setting changes
+    /// Files the last answers are kept for, as YarixAmp keeps them: re-answered when a setting changes
     static let recentFiles = 8
     static let audioExtensions: Set<String> = ["mp3", "m4a", "m4b", "aac", "flac", "wav", "aif", "aiff", "aifc", "caf"]
 }
@@ -58,7 +58,7 @@ private struct Biquad {
 }
 
 /// BS.1770 channel weights: surrounds 1.41, LFE left out, the rest 1. A mono file plays on both speakers: dual mono,
-/// as rsgain counts it. A layout MacAmp can't read weighs every channel 1.
+/// as rsgain counts it. A layout YarixAmp can't read weighs every channel 1.
 private func channelWeights(_ format: AVAudioFormat) -> [Double] {
     let count = Int(format.channelCount)
     if count == 1 { return [2] }
@@ -176,7 +176,7 @@ private func loudness(of path: String, pieces: [(start: Double, length: Double)]
     return (integrated, peak, counts)
 }
 
-/// A quick estimate from pieces spread over the file, made within MacAmp's 0.3 s wait
+/// A quick estimate from pieces spread over the file, made within YarixAmp's 0.3 s wait
 private func estimatedLoudness(of path: String) -> Loudness? {
     guard let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)), file.processingFormat.sampleRate > 0 else { return nil }
     let duration = Double(file.length) / file.processingFormat.sampleRate
@@ -290,13 +290,13 @@ private func fileStamp(_ path: String) -> (size: Int, modified: Double)? {
 final class ReplayGain {
     private let state = DispatchQueue(label: "replaygain.state")
     private let scanner = DispatchQueue(label: "replaygain.scanner", qos: .utility)
-    /// Tags and quick estimates run side by side: a burst of skipped tracks is answered within MacAmp's wait
+    /// Tags and quick estimates run side by side: a burst of skipped tracks is answered within YarixAmp's wait
     private let answering = DispatchQueue(label: "replaygain.answering", qos: .userInitiated, attributes: .concurrent)
     private var album = false
     private var measure = false
     private var cacheURL: URL?
     private var measured: [String: Measurement] = [:]
-    /// Files MacAmp asked about, newest last, with their tags and the last answer sent
+    /// Files YarixAmp asked about, newest last, with their tags and the last answer sent
     private var recent: [(path: String, tags: [String: String], answer: Double)] = []
     private var queue: [String] = []
     private var busy = false
@@ -405,7 +405,7 @@ final class ReplayGain {
         return entry
     }
 
-    /// Answers a file MacAmp still keeps; one it dropped would only get `not_found`
+    /// Answers a file YarixAmp still keeps; one it dropped would only get `not_found`
     private func send(_ path: String, _ level: Double) {
         guard let index = recent.firstIndex(where: { $0.path == path }) else { return }
         recent[index].answer = level

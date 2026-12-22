@@ -7,17 +7,17 @@ def generate_id(name):
     # Deterministic 24-character hex ID based on name
     return "AA" + uuid.uuid5(uuid.NAMESPACE_DNS, name).hex[:22].upper()
 
-project_path = "MacAmp.xcodeproj/project.pbxproj"
+project_path = "YarixAmp.xcodeproj/project.pbxproj"
 with open(project_path, "r") as f:
     pbx = f.read()
 
-# Collect all swift files in MacAmp
+# Collect all swift files in YarixAmp
 swift_files = []
-for root, dirs, files in os.walk("MacAmp"):
+for root, dirs, files in os.walk("YarixAmp"):
     for file in sorted(files):
         if file.endswith(".swift"):
             full_path = os.path.join(root, file)
-            rel_path = os.path.relpath(full_path, "MacAmp")
+            rel_path = os.path.relpath(full_path, "YarixAmp")
             swift_files.append((file, rel_path, full_path))
 
 print(f"Found {len(swift_files)} Swift source files:")
@@ -66,7 +66,7 @@ pbx = re.sub(r'(/\* Resources \*/ = \{[\s\S]*?files = \()([\s\S]*?)(\);)', r'\1\
 # Insert into Sources section
 pbx = re.sub(r'(/\* Sources \*/ = \{[\s\S]*?files = \()[\s\S]*?(\);)', r'\1\n' + "\n".join(sources_entries) + r'\n\t\t\t\2', pbx)
 
-# 4. Build PBXGroup hierarchy for MacAmp
+# 4. Build PBXGroup hierarchy for YarixAmp
 # Groups: Core, Skin, Audio, Playlist, Windowing, UI (with Components, MainWindow, EqualizerWindow, PlaylistWindow), State, Resources
 def make_group(group_id, name, path, children_entries):
     children_str = "\n".join([f"\t\t\t\t{c}," for c in children_entries])
@@ -134,13 +134,13 @@ if m:
         f"{g_ui_vis_id} /* VisualizerStudio */",
     ]
     
-    macamp_app_file_id = f"{generate_id('FILE_MacAmpApp.swift')} /* MacAmpApp.swift */"
+    yarixamp_app_file_id = f"{generate_id('FILE_YarixAmpApp.swift')} /* YarixAmpApp.swift */"
     
     new_groups = f"""/* Begin PBXGroup section */
 \t\tBDC069372B887D8B0009C001 = {{
 \t\t\tisa = PBXGroup;
 \t\t\tchildren = (
-\t\t\t\tBDC069422B887D8B0009C001 /* MacAmp */,
+\t\t\t\tBDC069422B887D8B0009C001 /* YarixAmp */,
 \t\t\t\tBDC069412B887D8B0009C001 /* Products */,
 \t\t\t);
 \t\t\tsourceTree = "<group>";
@@ -148,12 +148,12 @@ if m:
 \t\tBDC069412B887D8B0009C001 /* Products */ = {{
 \t\t\tisa = PBXGroup;
 \t\t\tchildren = (
-\t\t\t\tBDC069402B887D8B0009C001 /* MacAmp.app */,
+\t\t\t\tBDC069402B887D8B0009C001 /* YarixAmp.app */,
 \t\t\t);
 \t\t\tname = Products;
 \t\t\tsourceTree = "<group>";
 \t\t}};
-\t\tBDC069422B887D8B0009C001 /* MacAmp */ = {{
+\t\tBDC069422B887D8B0009C001 /* YarixAmp */ = {{
 \t\t\tisa = PBXGroup;
 \t\t\tchildren = (
 \t\t\t\t{g_core_id} /* Core */,
@@ -163,13 +163,13 @@ if m:
 \t\t\t\t{g_windowing_id} /* Windowing */,
 \t\t\t\t{g_ui_id} /* UI */,
 \t\t\t\t{g_state_id} /* State */,
-\t\t\t\t{macamp_app_file_id},
+\t\t\t\t{yarixamp_app_file_id},
 \t\t\t\t{wsz_file_id} /* base-2.91.wsz */,
 \t\t\t\tBDC069472B887D910009C001 /* Assets.xcassets */,
-\t\t\t\tBDC0694C2B887D910009C001 /* MacAmp.entitlements */,
+\t\t\t\tBDC0694C2B887D910009C001 /* YarixAmp.entitlements */,
 \t\t\t\tBDC069492B887D910009C001 /* Preview Content */,
 \t\t\t);
-\t\t\tpath = MacAmp;
+\t\t\tpath = YarixAmp;
 \t\t\tsourceTree = "<group>";
 \t\t}};
 \t\tBDC069492B887D910009C001 /* Preview Content */ = {{

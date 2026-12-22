@@ -6,7 +6,7 @@ import Network
 import UniformTypeIdentifiers
 import SwiftUI
 import CGoom
-@testable import MacAmp
+@testable import YarixAmp
 
 func interfaceTests() {
     // 8. ClutterBar (O, A, I, D, V) Controls Tests
@@ -146,13 +146,13 @@ func interfaceTests() {
 
         // Order and names as in docs/UI-screens/menu*.png
         let menu = c.buildWinampMenu()
-        assertEqual(titles(menu), ["MacAmp...", "-", "Play", "View file info", "Bookmarks", "-", "Main Window", "Playlist Editor", "Equalizer",
-                                   "Library", "Minibrowser", "Video", "-", "Options", "Playback", "Visualization", "Skins", "-", "Exit"], "Main menu order")
+        assertEqual(titles(menu), ["YarixAmp...", "-", "Play", "View file info", "Bookmarks", "-", "Main Window", "Playlist Editor", "Equalizer",
+                                   "Library", "Video", "-", "Options", "Playback", "Visualization", "Skins", "-", "Exit"], "Main menu order")
         assertEqual(Array(titles(sub(menu, "Play")).prefix(4)), ["File...", "Location...", "Directory...", "-"], "Play menu")
         assertTrue(titles(sub(menu, "Play")).contains("Bookmark"), "Play ▸ Bookmark")
         assertEqual(titles(sub(menu, "Options")), ["Preferences...", "Skins", "-", "Time elapsed (⌃T toggles)", "Time remaining (⌃T toggles)", "-",
                                                    "Always On Top", "Double Size", "EasyMove", "-", "Repeat", "Shuffle", "-", "Audio Output"],
-                    "Options menu (Audio Output = MacAmp addition at the end)")
+                    "Options menu (Audio Output = YarixAmp addition at the end)")
         assertEqual(titles(sub(menu, "Playback")), ["Previous", "Play", "Pause", "Stop", "Next", "-", "Stop w/ fadeout", "Stop after current",
                                                     "Back 5 seconds", "Fwd 5 seconds", "Start of list", "10 tracks back", "10 tracks fwd", "-",
                                                     "Jump to time", "Jump to file"], "Playback menu")
@@ -498,7 +498,7 @@ func interfaceTests() {
     testGroup("Preferences ▸ Skins (2.95 page)") {
         assertTrue(SkinManager.skinDescription(of: nil).contains("base skin"), "Base skin described")
         // A skin archive with its author's readme and a config .txt
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/skins-\(UUID().uuidString)", isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests/skins-\(UUID().uuidString)", isDirectory: true)
         let src = dir.appendingPathComponent("src", isDirectory: true)
         try FileManager.default.createDirectory(at: src, withIntermediateDirectories: true)
         try "Cool Skin v1.0 by Someone".write(to: src.appendingPathComponent("README.TXT"), atomically: true, encoding: .utf8)
@@ -558,6 +558,8 @@ func interfaceTests() {
             scrollWindow.isReleasedWhenClosed = false
             scrollWindow.contentView = scroll // a scroll view only scrolls in a window
             defer { scrollWindow.close() }
+            // AppKit can discard the first wheel event before the window finishes setup.
+            _ = spinRunLoop(until: { false }, timeout: 0.02)
             func moved(by event: NSEvent?) -> CGFloat {
                 scroll.contentView.scroll(to: NSPoint(x: 0, y: 1000))
                 scroll.reflectScrolledClipView(scroll.contentView)
@@ -740,7 +742,7 @@ func interfaceTests() {
     }
 
     testGroup("Preferences ▸ Skins follows the skins folder while open") {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/skins-watch-\(UUID().uuidString)", isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests/skins-watch-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let previous = PersistenceManager.shared.state.skinsDirectoryPath
         PersistenceManager.shared.state.skinsDirectoryPath = dir.path
@@ -756,13 +758,13 @@ func interfaceTests() {
 
     testGroup("About: Keyboard shortcuts tab") {
         let all = AboutShortcuts.sections.flatMap(\.rows)
-        assertEqual(AboutShortcuts.sections.count, 7, "2.95 sections plus Library and Video")
-        for keys in ["⌥L", "⌥T", "⌥V", "⌃Tab", "F1", "⌥3"] { assertTrue(all.contains { $0.keys == keys || $0.keys.hasPrefix(keys + " ") }, "\(keys) listed") }
+        assertEqual(AboutShortcuts.sections.count, 6, "2.95 sections plus Library and Video")
+        for keys in ["⌥L", "⌥V", "⌃Tab", "F1", "⌥3"] { assertTrue(all.contains { $0.keys == keys || $0.keys.hasPrefix(keys + " ") }, "\(keys) listed") }
         assertTrue(!all.contains { $0.keys.contains("Ctrl") || $0.keys.contains("Alt+") }, "Mac notation only")
     }
 
-    testGroup("MacAmp page links, CD Ripping AAC bitrate") {
-        assertEqual(AppConstants.App.pluginsPage.absoluteString, "https://alexrel.com/macamp#plugins", "Get plug-ins goes to the MacAmp page")
+    testGroup("YarixAmp page links, CD Ripping AAC bitrate") {
+        assertEqual(AppConstants.App.pluginsPage.absoluteString, "https://github.com/deemoun/yarixamp/tree/main/plugins", "Get plug-ins goes to the YarixAmp page")
 
         // CD Ripping ▸ AAC bitrate: a lower bitrate gives a smaller file
         let wav = try makeTestWAV(named: "aac-src.wav", seconds: 3.0)
@@ -826,7 +828,7 @@ func interfaceTests() {
         assertEqual(loaded(), ["a9.wav", "a10.wav", "b.wav"], "On: by name, numbers as numbers")
     }
 
-    testGroup("Options: Equalizer doublesize linked, Single-click playlist buttons; Display: Show MacAmp in") {
+    testGroup("Options: Equalizer doublesize linked, Single-click playlist buttons; Display: Show YarixAmp in") {
         let state = PersistenceManager.shared.state
         defer { PersistenceManager.shared.state = state }
 
@@ -887,7 +889,7 @@ func interfaceTests() {
         pl.applyMenuButtonMode()
         assertTrue(pl.addButton.dragAfterPress == nil && pl.listButton.dragAfterPress == nil, "Old-school: click to open, click to pick")
 
-        // Show MacAmp in: Dock and menu bar by default (what MacAmp did before the option)
+        // Show YarixAmp in: Dock and menu bar by default (what YarixAmp did before the option)
         assertTrue(state.showDockIcon && PersistenceManager.shared.state.showMenuBarIcon, "Dock and menu bar by default")
     }
 
@@ -927,7 +929,7 @@ func interfaceTests() {
         assertEqual(AboutBannerWarp.rootTable, bytes, "The computed table is the original's, byte for byte")
         assertEqual([AboutBannerWarp.root(0x100), AboutBannerWarp.root(10_000), AboutBannerWarp.root(40_000), AboutBannerWarp.root(70_000)], [16, 99, 199, 262],
                     "Integer roots as Winamp takes them")
-        // The original's area is 452 x 289 px (dialog 120, 301 x 178 dialog units); MacAmp's is 392 x 218 points, at 2 px a point
+        // The original's area is 452 x 289 px (dialog 120, 301 x 178 dialog units); YarixAmp's is 392 x 218 points, at 2 px a point
         assertEqual([AboutBannerWarp.width, AboutBannerWarp.height], [784, 436], "The banner area")
         assertEqual([AboutBannerWarp.stepX, AboutBannerWarp.stepY], [90, 88], "Fixed-point steps for that area")
         assertEqual([0, 16, 32, 48, 63].map { AboutBannerWarp.strength(phase: $0) }, [0, 384, 768, 384, 24], "Strength rises to the middle of the cycle and falls")
@@ -964,7 +966,7 @@ func interfaceTests() {
     testGroup("Album Art plug-in (General Purpose)") {
         assertTrue(!AppState().albumArtEnabled, "Off by default, like any extra plug-in")
         // Folder images: Winamp-era names, any case, folder.jpg before cover.png
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/albumart", isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests/albumart", isDirectory: true)
         try? FileManager.default.removeItem(at: dir)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let png = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,

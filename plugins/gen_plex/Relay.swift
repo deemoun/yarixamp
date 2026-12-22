@@ -1,7 +1,7 @@
 import Foundation
 import Network
 
-/// MacAmp plays addresses only, with no headers, and its log can show them. So it gets one on this Mac for each play,
+/// YarixAmp plays addresses only, with no headers, and its log can show them. So it gets one on this Mac for each play,
 /// and the relay passes its requests on to the server with the token in a header.
 @MainActor
 final class Relay {
@@ -31,7 +31,7 @@ final class Relay {
         connections.values.forEach { $0.cancel() }
     }
 
-    /// The stream and cover for MacAmp; the path can't be guessed by other programs
+    /// The stream and cover for YarixAmp; the path can't be guessed by other programs
     func add(_ track: PlexTrack, on server: PlexServer) async throws -> JSON {
         guard let key = track.partKey else { throw PlexError.notFound }
         let port = try await port()
@@ -74,7 +74,7 @@ final class Relay {
             try await Task.sleep(for: .milliseconds(10))
         }
         stop()
-        throw PlexError(message: "Can't pass the track to MacAmp")
+        throw PlexError(message: "Can't pass the track to YarixAmp")
     }
 
     private func serve(_ connection: NWConnection) async {
@@ -116,11 +116,11 @@ final class Relay {
             if let value = response.value(forHTTPHeaderField: name) { head += "\(name): \(value)\r\n" }
         }
         guard await Self.send(connection, Data((head + "\r\n").utf8)) else { return }
-        // Cut short, the connection ends before its Content-Length and MacAmp asks for that part again
+        // Cut short, the connection ends before its Content-Length and YarixAmp asks for that part again
         do { try await Self.pass(bytes, to: connection) } catch { note("Stream: \(PlexError.describe(error))") }
     }
 
-    /// Each part waits until MacAmp took the one before, so a long track isn't held in memory
+    /// Each part waits until YarixAmp took the one before, so a long track isn't held in memory
     private nonisolated static func pass(_ bytes: URLSession.AsyncBytes, to connection: NWConnection) async throws {
         var part = Data(capacity: chunk)
         for try await byte in bytes {

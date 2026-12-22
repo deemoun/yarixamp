@@ -3,7 +3,7 @@ import Foundation
 private enum Constants {
     /// A new track must stay current this long: skipping through tracks or a station's first title updates notify once
     static let settleSeconds = 1.0
-    /// MacAmp truncates longer `notify` text; trimming here keeps stdout within the contract
+    /// YarixAmp truncates longer `notify` text; trimming here keeps stdout within the contract
     static let textLimit = 200
 }
 
@@ -27,7 +27,7 @@ private struct Track: Equatable {
 }
 
 private final class Notifier {
-    private let queue = DispatchQueue(label: "MacAmpNotifications")
+    private let queue = DispatchQueue(label: "YarixAmpNotifications")
     private let output = Output()
     private var track: Track?
     private var playing = false

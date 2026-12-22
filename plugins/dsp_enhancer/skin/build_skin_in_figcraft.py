@@ -2,7 +2,7 @@
 """Enhancer's window skin (window.skin, plugins/SDK.md) as editable FigCraft vectors.
 
 Imports the sprite sheet and an assembled preview into a new FigCraft tab, exports skin.png (1x) and skin@2x.png
-next to this script, writes skin.json, and saves the editable "MacAmp Enhancer.figcraft". FigCraft must run with
+next to this script, writes skin.json, and saves the editable "YarixAmp Enhancer.figcraft". FigCraft must run with
 local automation and this folder as a write root:
 
   /Applications/FigCraft.app/Contents/MacOS/FigCraft --control 19876 \\
@@ -22,10 +22,10 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
 from figcraft_skin import AMBER, AMBER_HOT, DIM, LABEL, build, chassis, close_key, close_rect, f, hline, key, screw, sheet, skin_doc, svg, text, vline, well  # noqa: E402
 
-NAME = "MacAmp Enhancer"
+NAME = "YarixAmp Enhancer"
 W, H = 275, 116
 SHEET_H = 142
-TITLE = "MACAMP ENHANCER"  # the nameplate
+TITLE = "YARIXAMP ENHANCER"  # the nameplate
 
 # Layout (1x points). skin.json and the code read these places.
 SLIDER_X, SLIDER_W, SLIDER_H = 72, 120, 11  # labels and sliders centred in the well, ~19 pt free each side (88 left 30 on the left, 3 on the right)
@@ -140,7 +140,7 @@ def sprites():
 
 
 def preview(values):
-    """The window as MacAmp assembles it: lit tracks up to each thumb, power on, Speakers picked"""
+    """The window as YarixAmp assembles it: lit tracks up to each thumb, power on, Speakers picked"""
     out = [background()]
     for ((setting, _), y) in zip(KNOBS, ROWS):
         frac = values[setting] / 100

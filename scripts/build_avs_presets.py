@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Builds the Winamp 2.95 AVS preset pack: build/plugins/MacAmp AVS Presets.macampplugin and, for the site and
-the release, build/MacAmp-AVS-Presets-Winamp295.zip (named as MacAmp-FFmpeg-<version>.zip).
+"""Builds the Winamp 2.95 AVS preset pack: build/plugins/YarixAmp AVS Presets.macampplugin and, for the site and
+the release, build/YarixAmp-AVS-Presets-Winamp295.zip (named as YarixAmp-FFmpeg-<version>.zip).
 
 The 112 presets Winamp 2.95 installs into Plugins\\avs\\newpicks, taken from the installer as extracted by
 scripts/extract_nsis1.py into docs/winamp295-extracted/raw (local only, docs/ is not in git). The script header
@@ -14,8 +14,8 @@ import os, plistlib, re, shutil, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, 'docs', 'winamp295-extracted', 'raw')
 OUT = os.path.join(ROOT, 'build', 'plugins')
-PACK = os.path.join(OUT, 'MacAmp AVS Presets.macampplugin')
-ARCHIVE = os.path.join(ROOT, 'build', 'MacAmp-AVS-Presets-Winamp295.zip')
+PACK = os.path.join(OUT, 'YarixAmp AVS Presets.macampplugin')
+ARCHIVE = os.path.join(ROOT, 'build', 'YarixAmp-AVS-Presets-Winamp295.zip')
 FOLDER = 'newpicks'
 FIRST_BLOCK = 29
 SHARED = {'mig-new4.avs': 27}  # deduplicated by the installer, see above
@@ -47,8 +47,8 @@ for name in names:
     open(os.path.join(target, name), 'wb').write(data)
 
 with open(os.path.join(PACK, 'Contents', 'Info.plist'), 'wb') as f:
-    plistlib.dump({'CFBundleIdentifier': 'alexrel.MacAmp.avs-presets.winamp295',
-                   'CFBundleName': 'MacAmp AVS Presets',
+    plistlib.dump({'CFBundleIdentifier': 'com.deemoun.YarixAmp.avs-presets.winamp295',
+                   'CFBundleName': 'YarixAmp AVS Presets',
                    'MacAmpPluginKind': 'avs-presets',
                    'MacAmpPluginTitle': 'Winamp 2.95 AVS presets (newpicks)'}, f)
 if os.path.exists(ARCHIVE):

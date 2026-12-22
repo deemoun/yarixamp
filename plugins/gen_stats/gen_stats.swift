@@ -11,10 +11,10 @@ enum Constants {
     static let periodKey = "period"
     /// Configure ▸ Reset statistics... (a `button` setting, its warning accepted)
     static let resetKey = "reset"
-    /// ~/Library/Application Support/<this>/stats.sqlite; `MACAMP_STATS_DB` points elsewhere (`:memory:` for the check)
-    static let dataFolder = "MacAmp/Plugins/com.macamp.plugin.stats"
+    /// ~/Library/Application Support/<this>/stats.sqlite; `YARIXAMP_STATS_DB` points elsewhere (`:memory:` for the check)
+    static let dataFolder = "YarixAmp/Plugins/com.yarixamp.plugin.stats"
     static let databaseFile = "stats.sqlite"
-    static let databaseEnvironment = "MACAMP_STATS_DB"
+    static let databaseEnvironment = "YARIXAMP_STATS_DB"
     /// A play shorter than this (skipped at once) isn't kept
     static let minSeconds = 1.0
     /// Changes in a burst (skipping through tracks) draw the window once
@@ -85,7 +85,7 @@ func log(_ text: String) {
     FileHandle.standardError.write(Data("gen_stats: \(text)\n".utf8))
 }
 
-/// Text measured in the font MacAmp draws skin text in, to cut a name right before the value beside it
+/// Text measured in the font YarixAmp draws skin text in, to cut a name right before the value beside it
 enum Fit {
     static func width(_ text: String, size: CGFloat, bold: Bool = true) -> CGFloat {
         NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: size, weight: bold ? .bold : .regular)]).size().width
@@ -123,7 +123,7 @@ enum Format {
 
 final class StatsPlugin: @unchecked Sendable {
     let output: Output
-    let queue = DispatchQueue(label: "MacAmpListeningStats")
+    let queue = DispatchQueue(label: "YarixAmpListeningStats")
     private var store: Store?
     /// Monotonic seconds for how long something played, the wall clock for when
     private let clock: () -> TimeInterval
@@ -226,7 +226,7 @@ final class StatsPlugin: @unchecked Sendable {
         if stream, artist.isEmpty, stationNames[url] == nil { stationNames[url] = title }
         let next = Track(title: title, artist: artist, album: event["album"] as? String ?? "", url: url, stream: stream,
                          station: stream ? stationNames[url] ?? URL(string: url)?.host ?? url : "")
-        guard next.key != current?.key || next.url != current?.url else { return } // MacAmp repeats an unchanged track
+        guard next.key != current?.key || next.url != current?.url else { return } // YarixAmp repeats an unchanged track
         finish()
         current = next
         duration = (event["duration"] as? NSNumber)?.doubleValue ?? 0

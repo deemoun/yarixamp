@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the DSP/Effect Enhancer: build/MacAmp-Enhancer-1.1.zip.
+# Builds the DSP/Effect Enhancer: build/YarixAmp-Enhancer-1.1.zip.
 set -euo pipefail
 
 VERSION="1.1"
@@ -7,16 +7,16 @@ MIN_MACOS="14.0"
 TOOL="dsp_enhancer"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$DIR/../.." && pwd)"
-PLUGIN_CHECK="${MACAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/macamp-dsp-enhancer.XXXXXX")"
-PLUGIN="$ROOT/build/plugins/MacAmp Enhancer.macampplugin"
+PLUGIN_CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-dsp-enhancer.XXXXXX")"
+PLUGIN="$ROOT/build/plugins/YarixAmp Enhancer.macampplugin"
 SDK="$(xcrun --show-sdk-path)"
 trap 'rm -rf "$WORK"' EXIT
 
 xcrun swiftc -O -target "arm64-apple-macos$MIN_MACOS" -sdk "$SDK" "$DIR/$TOOL.swift" -o "$WORK/$TOOL-arm64"
 xcrun swiftc -O -target "x86_64-apple-macos$MIN_MACOS" -sdk "$SDK" "$DIR/$TOOL.swift" -o "$WORK/$TOOL-x86_64"
 lipo -create "$WORK/$TOOL-arm64" "$WORK/$TOOL-x86_64" -output "$WORK/$TOOL"
-"$WORK/$TOOL" --selftest # a ring as MacAmp makes it, one pass
+"$WORK/$TOOL" --selftest # a ring as YarixAmp makes it, one pass
 
 rm -rf "$PLUGIN"
 mkdir -p "$PLUGIN/Contents/MacOS"
@@ -30,12 +30,12 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key><string>com.macamp.plugin.enhancer</string>
-    <key>CFBundleName</key><string>MacAmp Enhancer</string>
+    <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.enhancer</string>
+    <key>CFBundleName</key><string>YarixAmp Enhancer</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>MacAmpPluginKind</key><string>dsp</string>
     <key>MacAmpPluginTool</key><string>$TOOL</string>
-    <key>MacAmpPluginTitle</key><string>MacAmp Enhancer $VERSION [dsp_enhancer]</string>
+    <key>MacAmpPluginTitle</key><string>YarixAmp Enhancer $VERSION [dsp_enhancer]</string>
     <key>MacAmpPluginAPI</key><integer>1</integer>
     <key>MacAmpPluginNetwork</key><false/>
     <key>MacAmpPluginRequires</key>
@@ -104,7 +104,7 @@ codesign --force --deep --sign - "$PLUGIN"
 
 "$PLUGIN_CHECK" "$PLUGIN" --script "$DIR/check.jsonl" --fixtures "$ROOT/scripts/fixtures"
 
-ZIP="$ROOT/build/MacAmp-Enhancer-$VERSION.zip"
+ZIP="$ROOT/build/YarixAmp-Enhancer-$VERSION.zip"
 rm -f "$ZIP"
 (cd "$(dirname "$PLUGIN")" && ditto -c -k --norsrc --noextattr --noacl --keepParent "$(basename "$PLUGIN")" "$ZIP")
 du -sh "$PLUGIN" "$ZIP"

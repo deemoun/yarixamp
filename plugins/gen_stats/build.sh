@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the General Purpose Listening Stats plug-in: build/MacAmp-Listening-Stats-1.0.zip.
+# Builds the General Purpose Listening Stats plug-in: build/YarixAmp-Listening-Stats-1.0.zip.
 set -euo pipefail
 
 VERSION="1.0"
@@ -7,10 +7,10 @@ MIN_MACOS="14.0"
 TOOL="gen_stats"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$DIR/../.." && pwd)"
-PLUGIN_CHECK="${MACAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/macamp-gen-stats.XXXXXX")"
-PLUGIN="$ROOT/build/plugins/MacAmp Listening Stats.macampplugin"
-ZIP="$ROOT/build/MacAmp-Listening-Stats-$VERSION.zip"
+PLUGIN_CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-gen-stats.XXXXXX")"
+PLUGIN="$ROOT/build/plugins/YarixAmp Listening Stats.macampplugin"
+ZIP="$ROOT/build/YarixAmp-Listening-Stats-$VERSION.zip"
 SDK="$(xcrun --show-sdk-path)"
 SOURCES=("$DIR/$TOOL.swift" "$DIR/$TOOL+Store.swift" "$DIR/$TOOL+Art.swift" "$DIR/$TOOL+SelfTest.swift")
 trap 'rm -rf "$WORK"' EXIT
@@ -32,13 +32,13 @@ cat > "$PLUGIN/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key><string>com.macamp.plugin.stats</string>
-    <key>CFBundleName</key><string>MacAmp Listening Stats</string>
+    <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.stats</string>
+    <key>CFBundleName</key><string>YarixAmp Listening Stats</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleExecutable</key><string>$TOOL</string>
     <key>MacAmpPluginKind</key><string>general</string>
     <key>MacAmpPluginTool</key><string>$TOOL</string>
-    <key>MacAmpPluginTitle</key><string>MacAmp Listening Stats $VERSION [gen_stats]</string>
+    <key>MacAmpPluginTitle</key><string>YarixAmp Listening Stats $VERSION [gen_stats]</string>
     <key>MacAmpPluginAPI</key><integer>1</integer>
     <key>MacAmpPluginNetwork</key><false/>
     <key>MacAmpPluginRequires</key>
@@ -79,7 +79,7 @@ PLIST
 codesign --force --deep --sign - "$PLUGIN"
 
 # Not the user's history: each session of the check keeps one in memory
-"$PLUGIN_CHECK" "$PLUGIN" --env "MACAMP_STATS_DB=:memory:" --script "$DIR/check.jsonl"
+"$PLUGIN_CHECK" "$PLUGIN" --env "YARIXAMP_STATS_DB=:memory:" --script "$DIR/check.jsonl"
 
 rm -f "$ZIP"
 (cd "$(dirname "$PLUGIN")" && ditto -c -k --norsrc --noextattr --noacl --keepParent "$(basename "$PLUGIN")" "$ZIP")

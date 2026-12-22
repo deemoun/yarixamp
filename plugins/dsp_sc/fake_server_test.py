@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs dsp_sc on a ring like MacAmp's against fake Icecast 2 and SHOUTcast 1 servers on this Mac and checks what
+"""Runs dsp_sc on a ring like YarixAmp's against fake Icecast 2 and SHOUTcast 1 servers on this Mac and checks what
 reaches them: the source login, MP3 frames while playing and while paused, the track title, and the status line.
 Usage: fake_server_test.py <path to dsp_sc>"""
 import base64, json, math, mmap, os, socket, struct, subprocess, sys, tempfile, threading, time
@@ -54,7 +54,7 @@ def main(tool):
     stop = threading.Event()
 
     def write_ring():
-        """MacAmp's side: a tone in real time, 10 ms at a time"""
+        """YarixAmp's side: a tone in real time, 10 ms at a time"""
         written, block = 0, RATE // 100
         while not stop.is_set():
             for n in range(written, written + block):

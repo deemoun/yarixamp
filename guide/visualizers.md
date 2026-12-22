@@ -1,6 +1,6 @@
 # Visualizers
 
-Besides the spectrum analyzer and oscilloscope in the main window, MacAmp has the
+Besides the spectrum analyzer and oscilloscope in the main window, YarixAmp has the
 **Visualizer Studio**: one window with four groups of visualizations. It docks to the player windows like Winamp's AVS
 window and opens again where it was left.
 
@@ -15,14 +15,14 @@ The same in all four groups:
 
 | Key | Does |
 |---|---|
-| Space or Tab | The next group: MacAmp's own → MilkDrop → What A Goom! → AVS |
+| Space or Tab | The next group: YarixAmp's own → MilkDrop → What A Goom! → AVS |
 | , and . | Previous / next preset (the physical keys, so Б / Ю on a Russian layout too) |
 | Right-click | The menu: the window's commands, then the presets, then the shown one's settings |
 | F or ⌥Return | Full screen |
 | Esc | Close |
 | C, ← →, ↑ ↓ | Play / pause, previous / next track, volume |
 
-## MacAmp's own
+## YarixAmp's own
 
 Fire Spectrum & Peak Glow, Retro Phosphor CRT Oscilloscope, Neon Cyber City Spectrum, Matrix Digital Rain, Solar
 Radial Orb, Spectrogram (scrolling) and Waveform. Pick one in the right-click menu or step through with , and .
@@ -34,7 +34,7 @@ Radial Orb, Spectrogram (scrolling) and Waveform. Pick one in the right-click me
 <img src="images/studio-milkdrop.jpg" width="820" alt="A MilkDrop preset in the Visualizer Studio">
 
 MilkDrop presets through [projectM](https://github.com/projectM-visualizer/projectm). Presets live in
-`~/Library/Application Support/MacAmp/Milkdrop`; the [Cream of the Crop pack](plugins/milkdrop-presets.md) adds 9,795. The right-click menu lists presets by folder, and
+`~/Library/Application Support/YarixAmp/Milkdrop`; the [Cream of the Crop pack](plugins/milkdrop-presets.md) adds 9,795. The right-click menu lists presets by folder, and
 **Find Preset** searches all of them.
 
 <p align="center"><img src="images/milkdrop-menu.jpg" width="600" alt="The MilkDrop right-click menu: Fullscreen, Find Preset and the preset folders, with one folder open"></p>

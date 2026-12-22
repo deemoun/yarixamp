@@ -1,8 +1,8 @@
 import Foundation
 
-// SHOUTcast Source: a DSP/Effect plug-in, like Winamp's dsp_sc. It reads what MacAmp plays from the shared ring
-// (`audio.process`) without changing it (MacAmp plays `in` when `processed` doesn't move), encodes it to MP3 with
-// LAME and sends it to a SHOUTcast 1 or Icecast 2 server, with the playing track's title. While MacAmp is paused or
+// SHOUTcast Source: a DSP/Effect plug-in, like Winamp's dsp_sc. It reads what YarixAmp plays from the shared ring
+// (`audio.process`) without changing it (YarixAmp plays `in` when `processed` doesn't move), encodes it to MP3 with
+// LAME and sends it to a SHOUTcast 1 or Icecast 2 server, with the playing track's title. While YarixAmp is paused or
 // stopped it sends silence, so listeners stay connected. A slow server or a lost connection never touches the sound.
 
 private enum Constants {
@@ -29,7 +29,7 @@ private enum Constants {
 
     /// How often the ring is looked at while playing: its half holds over a second
     static let pollMicroseconds: useconds_t = 20_000
-    /// Silence is sent in blocks this long while MacAmp is paused or stopped
+    /// Silence is sent in blocks this long while YarixAmp is paused or stopped
     static let silenceSeconds = 0.1
     /// MP3 sample rates; anything else is resampled to the first
     static let mp3Rates = [44_100, 48_000, 32_000]
@@ -42,7 +42,7 @@ private enum Constants {
     /// A track change must stay this long before the title goes to the server
     static let titleSettleSeconds = 1.0
     static let replyLimit = 4096
-    static let userAgent = "MacAmp SHOUTcast Source/1.0"
+    static let userAgent = "YarixAmp SHOUTcast Source/1.0"
 }
 
 private final class Output {
@@ -58,7 +58,7 @@ private final class Output {
 
 // MARK: - The shared ring (read only)
 
-/// MacAmp's ring file mapped into this process; only `in` and `written` are read
+/// YarixAmp's ring file mapped into this process; only `in` and `written` are read
 final class Ring {
     let channels: Int
     let frames: Int
@@ -166,7 +166,7 @@ struct Server: Equatable {
     var mount = "/stream"
     var user = "source"
     var password = ""
-    var name = "MacAmp"
+    var name = "YarixAmp"
     var bitrate = 128
     var listed = false
 
@@ -312,7 +312,7 @@ private final class Plugin {
     // Guarded by `condition`
     private var ring: Ring?
     private var playing = false
-    private var offline = false
+    private var offline = true
     private var server = Server()
     private var title = ""
     /// Bumped on every settings change: the connection starts again with the new ones
@@ -322,7 +322,7 @@ private final class Plugin {
     private var backlogBytes = 0
     private var shownStatus = ""
     private var sentTitle = ""
-    private let titleQueue = DispatchQueue(label: "MacAmpShoutcastTitle")
+    private let titleQueue = DispatchQueue(label: "YarixAmpShoutcastTitle")
     private var titleWork: DispatchWorkItem?
 
     func run() {
@@ -343,7 +343,7 @@ private final class Plugin {
             if (event["supports"] as? [String] ?? []).contains(Constants.capability) {
                 output.send(["cmd": "audio_subscribe", "stream": Constants.processStream])
             } else {
-                output.send(["cmd": "status", "text": "SHOUTcast Source needs MacAmp 0.18 or newer"])
+                output.send(["cmd": "status", "text": "SHOUTcast Source needs YarixAmp 0.18 or newer"])
             }
         case "settings":
             update(event)
@@ -385,7 +385,7 @@ private final class Plugin {
         new.name = values[Constants.nameKey] as? String ?? new.name
         new.bitrate = (values[Constants.bitrateKey] as? String).flatMap { Int($0.prefix { $0.isNumber }) } ?? new.bitrate
         new.listed = values[Constants.publicKey] as? Bool ?? false
-        let offline = event["offline"] as? Bool ?? false
+        let offline = event["offline"] as? Bool ?? true
         condition.withLock {
             guard new != server || offline != self.offline else { return }
             server = new
@@ -406,7 +406,7 @@ private final class Plugin {
 
     // MARK: Sound to MP3
 
-    /// Reads the ring while MacAmp plays, makes silence while it doesn't, and queues MP3 while on air
+    /// Reads the ring while YarixAmp plays, makes silence while it doesn't, and queues MP3 while on air
     private func audioLoop() {
         var encoder: Encoder?
         var current: Ring?

@@ -2,7 +2,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-// build.sh runs this: plays counted as MacAmp's events tell them, the Top 10, the chart, the window's lines, the play
+// build.sh runs this: plays counted as YarixAmp's events tell them, the Top 10, the chart, the window's lines, the play
 // keys and the covers, on a database in memory
 
 func selfTest() -> Bool {
@@ -41,7 +41,7 @@ func selfTest() -> Bool {
           && StatsPlugin.chartEnd(now: afternoon, slotHours: 24, calendar: utc) == 1_766_102_400,
           "the last column ends at the next 6-hour mark or midnight")
 
-    // A session as MacAmp tells it
+    // A session as YarixAmp tells it
     guard let store = Store(path: ":memory:") else { log("selftest FAILED: no database in memory"); return false }
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("gen_stats-selftest-\(UUID().uuidString)")
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

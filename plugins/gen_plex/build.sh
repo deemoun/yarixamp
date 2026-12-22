@@ -1,14 +1,14 @@
 #!/bin/bash
-# Builds and checks MacAmp Plex: build/plugins/MacAmp Plex.macampplugin and build/MacAmp-Plex-<version>.zip
+# Builds and checks YarixAmp Plex: build/plugins/YarixAmp Plex.macampplugin and build/YarixAmp-Plex-<version>.zip
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
-CHECK="${MACAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
+CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
 OUT="$DIR/../../build"
-PLUGIN="$OUT/plugins/MacAmp Plex.macampplugin"
+PLUGIN="$OUT/plugins/YarixAmp Plex.macampplugin"
 VERSION="1.0"
-ZIP="$OUT/MacAmp-Plex-$VERSION.zip"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/macamp-plex.XXXXXX")"
+ZIP="$OUT/YarixAmp-Plex-$VERSION.zip"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-plex.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 SDK="$(xcrun --show-sdk-path)"
 
@@ -28,13 +28,13 @@ cat > "$PLUGIN/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key><string>com.macamp.plugin.plex</string>
-    <key>CFBundleName</key><string>MacAmp Plex</string>
+    <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.plex</string>
+    <key>CFBundleName</key><string>YarixAmp Plex</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleExecutable</key><string>gen_plex</string>
     <key>MacAmpPluginKind</key><string>general</string>
     <key>MacAmpPluginTool</key><string>gen_plex</string>
-    <key>MacAmpPluginTitle</key><string>MacAmp Plex $VERSION [gen_plex]</string>
+    <key>MacAmpPluginTitle</key><string>YarixAmp Plex $VERSION [gen_plex]</string>
     <key>MacAmpPluginAPI</key><integer>1</integer>
     <key>MacAmpPluginNetwork</key><true/>
     <key>MacAmpPluginRequires</key>
@@ -67,6 +67,6 @@ cat > "$PLUGIN/Contents/Info.plist" <<PLIST
 PLIST
 codesign --force --deep --sign - "$PLUGIN"
 # Signed out, also on a Mac that is signed in
-"$CHECK" "$PLUGIN" --script "$DIR/check.jsonl" --env MACAMP_PLEX_KEYCHAIN=com.macamp.plugin.plex.check
+"$CHECK" "$PLUGIN" --script "$DIR/check.jsonl" --env YARIXAMP_PLEX_KEYCHAIN=com.yarixamp.plugin.plex.check
 (cd "$(dirname "$PLUGIN")" && ditto -c -k --norsrc --noextattr --noacl --keepParent "$(basename "$PLUGIN")" "$ZIP")
 du -sh "$PLUGIN" "$ZIP"

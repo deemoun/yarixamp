@@ -6,7 +6,7 @@ import Network
 import UniformTypeIdentifiers
 import SwiftUI
 import CGoom
-@testable import MacAmp
+@testable import YarixAmp
 
 func videoTests() {
     testGroup("Video: audio tracks and subtitles (1.1)") {
@@ -38,7 +38,7 @@ func videoTests() {
         assertEqual(cues, [SubtitleCue(start: 1, end: 2.5, text: "Привет\nмир"), SubtitleCue(start: 3, end: 4, text: "Пока")], "SRT parsed")
         assertEqual(SRT.text(at: 2.0, in: cues), "Привет\nмир", "Cue at a time")
         assertTrue(SRT.text(at: 2.7, in: cues) == nil, "Nothing between cues")
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/srt-\(UUID().uuidString)", isDirectory: true)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests/srt-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let film = folder.appendingPathComponent("Film.mp4")
         try FileManager.default.copyItem(at: dual, to: film)
@@ -56,9 +56,12 @@ func videoTests() {
         video.trackLoaded(film)
         _ = spinRunLoop(until: { MainActor.assumeIsolated { !video.subtitleChoices.isEmpty } }, timeout: 5)
         assertEqual(video.audioTracks.count, 2, "Window knows both audio tracks")
-        assertEqual(video.subtitleChoices.map(\.title), ["Russian", "Russian (.srt)", "Subtitles (.srt)"], "Embedded and .srt subtitles offered")
+        // AVFoundation can add automatically transcribed options alongside the fixture's track.
+        let embedded = video.subtitleChoices.first { $0.option != nil && VideoController.sameLanguage($0.language, "ru") }
+        assertEqual(embedded?.title, "Russian", "Embedded Russian subtitles offered")
+        assertEqual(video.subtitleChoices.compactMap(\.file), files.map(\.url), "Both sidecar subtitles offered in order")
         assertTrue(video.currentSubtitle == nil, "Subtitles off by default")
-        video.selectSubtitle(video.subtitleChoices[0])
+        video.selectSubtitle(embedded)
         video.player.play()
         _ = spinRunLoop(until: { MainActor.assumeIsolated { video.subtitleText != nil } }, timeout: 3)
         video.player.pause()
@@ -73,7 +76,7 @@ func videoTests() {
         assertTrue(VideoController.sameLanguage("rus", "ru-RU") && !VideoController.sameLanguage("en", "ru"), "Language codes compared loosely")
     }
 
-    testGroup("Video and Minibrowser windows") {
+    testGroup("Video windows") {
         let clip = fixtures.appendingPathComponent("clip.mp4")
         assertTrue(VideoController.isVideo(clip) && !VideoController.isVideo(fixtures.appendingPathComponent("tone.mp2")), "Video by extension")
         assertTrue(AppConstants.Audio.supportedExtensions.contains("mp4"), "MP4 is playable")
@@ -123,55 +126,5 @@ func videoTests() {
         let menu = NSMenu(); menu.addItem(withTitle: "Fullscreen", action: nil, keyEquivalent: "")
         let origin = frame.menuOrigin(menu, button: 4)
         assertEqual(origin, NSPoint(x: 69, y: 203 - menu.size.height), "Menu sits on top of the ▼ button")
-
-        // Minibrowser
-        assertEqual(BrowserController.address(from: "skins.webamp.org")?.absoluteString, "https://skins.webamp.org", "Typed address gets https")
-        assertEqual(BrowserController.address(from: "http://example.com/a")?.absoluteString, "http://example.com/a", "Full address kept")
-        assertTrue(BrowserController.isMedia(URL(string: "https://example.com/stream.mp3")!), "Audio link plays in MacAmp")
-        assertTrue(BrowserController.isMedia(URL(string: "http://example.com/radio.pls")!), "Playlist link plays in MacAmp")
-        assertTrue(!BrowserController.isMedia(URL(string: "https://example.com/page.html")!), "Pages stay in the browser")
-        assertTrue(BrowserController.startPage.contains("radio-browser.info") && BrowserController.startPage.contains("skins.webamp.org"), "Start page links")
-
-        // Back returns to the start page (it has its own address, macamp://start)
-        let browser = BrowserController(rect: NSRect(x: 0, y: 0, width: 350, height: 348))
-        @MainActor func settle() { _ = spinRunLoop(until: { MainActor.assumeIsolated { !browser.webView.isLoading } }, timeout: 10); _ = spinRunLoop(until: { false }, timeout: 0.3) }
-        settle()
-        assertEqual(browser.webView.url, BrowserController.startURL, "Start page loads at macamp://start")
-        browser.webView.load(URLRequest(url: URL(string: "data:text/html,<p>elsewhere</p>")!))
-        settle()
-        assertTrue(browser.webView.canGoBack, "History has the start page")
-        browser.webView.goBack()
-        settle()
-        assertEqual(browser.webView.url, BrowserController.startURL, "Back reaches the start page")
-        assertEqual(browser.frameView.info, "MacAmp Minibrowser", "Info line on the start page")
-        let html = awaitValue { (try? await browser.webView.evaluateJavaScript("document.body.innerText")) as? String ?? "" }
-        assertTrue(html.contains("Welcome to the Minibrowser"), "Start page content is back")
-        // A page's own player (a radio site's play button) hands the stream to MacAmp
-        var handed: URL?
-        browser.onMedia = { handed = $0 }
-        browser.webView.loadHTMLString("<audio src='http://radio.example/stream.mp3'></audio>", baseURL: nil)
-        settle()
-        // Without a click or a key just before, the page's script alone can't replace the playlist
-        browser.userJustActed = { false }
-        _ = awaitValue { _ = try? await browser.webView.evaluateJavaScript("document.querySelector('audio').dispatchEvent(new Event('play')); 1"); return 1 }
-        _ = awaitValue { _ = try? await browser.webView.evaluateJavaScript("location.href = 'http://radio.example/list.pls'; 1"); return 1 }
-        _ = spinRunLoop(until: { false }, timeout: 0.5)
-        assertTrue(handed == nil, "No media handed over without the user")
-        assertTrue(browser.frameView.info.hasPrefix("Click to play in MacAmp"), "The info line says why")
-        browser.userJustActed = { true }
-        // The play event a click on the page's player fires (a script can't start audio: WebKit wants a real click)
-        _ = awaitValue { _ = try? await browser.webView.evaluateJavaScript("document.querySelector('audio').dispatchEvent(new Event('play')); 1"); return 1 }
-        _ = spinRunLoop(until: { handed != nil }, timeout: 5)
-        assertEqual(handed?.absoluteString, "http://radio.example/stream.mp3", "Page audio goes to the player")
-        let paused = awaitValue { (try? await browser.webView.evaluateJavaScript("document.querySelector('audio').paused")) as? Bool ?? false }
-        assertTrue(paused, "The page itself stays silent")
-        var blob: URL?
-        browser.onMedia = { blob = $0 }
-        _ = awaitValue { _ = try? await browser.webView.evaluateJavaScript("var a = document.querySelector('audio'); a.src = 'blob:https://youtube.example/1'; a.dispatchEvent(new Event('play')); 1"); return 1 }
-        _ = spinRunLoop(until: { false }, timeout: 0.3)
-        assertTrue(blob == nil, "Streams a page builds itself (blob:) stay in the page")
-        assertTrue(BrowserController.startPage.contains("macamp://radio"), "Start page radio link opens the Library")
-        assertTrue(BrowserController.isInterruption(NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)), "-999 is not shown as an error")
-        assertTrue(!BrowserController.isInterruption(NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)), "Real errors are")
     }
 }

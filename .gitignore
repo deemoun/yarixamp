@@ -4,15 +4,41 @@
 xcuserdata/
 DerivedData/
 *.xcarchive
+*.xcresult
 *.dmg
 
 # Build
+/target/
 /build/
+/dist/
+/YarixAmp-CLI-*.tar.gz
+/YarixAmp-macOS.zip
+/YarixAmp-Desktop-macOS.zip
 plugins/*/build/
 *.app
 *.ipa
 *.dSYM.zip
 *.dSYM
+
+# Portable player state
+YarixAmp.portable
+YarixAmp Desktop Data/
+
+# Local credentials and signing material
+.env
+.env.*
+!.env.example
+*.p12
+*.p8
+*.key
+*.pem
+*.mobileprovision
+*.provisionprofile
+
+# Local network captures and performance traces
+*.pcap
+*.pcapng
+*.trace/
 
 # IDE
 .idea/
@@ -35,7 +61,7 @@ ehthumbs.db
 .codex
 .ai-factory
 .ai-factory.json
-.mcp.json   
+.mcp.json
 
 # CocoaPods
 Pods/
@@ -43,7 +69,7 @@ Pods/
 # Carthage
 Carthage/Build/
 
-# Swift Package Manager (the Xcode project's Package.resolved is committed: it pins AppUpdater)
+# Swift Package Manager
 .build/
 
 # Fastlane

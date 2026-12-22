@@ -1,7 +1,6 @@
 # Plex (gen_plex)
 
-**Version 1.0** · General Purpose plug-in · needs MacAmp 0.19 · uses the network ·
-[download](https://github.com/alexrel/macamp/releases/download/plugins-0.20/MacAmp-Plex-1.0.zip) ·
+**Version 1.0** · General Purpose plug-in · needs YarixAmp 0.19 · uses the network ·
 [source](../../plugins/gen_plex/)
 
 Plays the music on your [Plex Media Server](https://www.plex.tv) from the Media Library: its music libraries, playlists and search.
@@ -10,16 +9,16 @@ Plays the music on your [Plex Media Server](https://www.plex.tv) from the Media 
 
 ## Turning it on and signing in
 
-1. Open **Preferences → Plug-ins → General Purpose**, select **MacAmp Plex** and press **Configure**.
+1. Open **Preferences → Plug-ins → General Purpose**, select **YarixAmp Plex** and press **Configure**.
 
-   <img src="../images/plex-enable.png" width="480" alt="Preferences, Plug-ins, General Purpose with MacAmp Plex 1.0 [gen_plex] selected, and the Configure button">
+   <img src="../images/plex-enable.png" width="480" alt="Preferences, Plug-ins, General Purpose with YarixAmp Plex 1.0 [gen_plex] selected, and the Configure button">
 
-2. Check **Enable MacAmp Plex** and press **Sign in...**. Plex's page opens in your browser: sign in there and allow MacAmp.
+2. Check **Enable YarixAmp Plex** and press **Sign in...**. Plex's page opens in your browser: sign in there and allow YarixAmp.
 3. Configure then shows `Signed in: <your server>`.
 
-   <img src="../images/plex-configure.png" width="400" alt="MacAmp Plex Configuration: enabled, Signed in: Living Room Server, with the Sign in and Sign out buttons">
+   <img src="../images/plex-configure.png" width="400" alt="YarixAmp Plex Configuration: enabled, Signed in: Living Room Server, with the Sign in and Sign out buttons">
 
-MacAmp never sees your password. What Plex gives the plug-in is kept in the macOS Keychain. **Sign out...** forgets it on this Mac; to revoke it, remove MacAmp from the authorized devices of your Plex account.
+YarixAmp never sees your password. What Plex gives the plug-in is kept in the macOS Keychain. **Sign out...** forgets it on this Mac; to revoke it, remove YarixAmp from the authorized devices of your Plex account.
 
 ## Browse and play
 
@@ -36,6 +35,6 @@ The plug-in gets the server's addresses from plex.tv and uses the first that ans
 ## Good to know
 
 - The original file is played, seekable and not converted: MP3, AAC / M4A, FLAC, WAV, AIFF and CAF. Other types, such as Ogg and WMA, show a message instead.
-- **File info** (⌥3) shows the tags, cover and file details the server has, from MacAmp 0.20. They can't be edited from MacAmp.
+- **File info** (⌥3) shows the tags, cover and file details the server has, from YarixAmp 0.20. They can't be edited from YarixAmp.
 - With several servers on the account, the first one you own is used.
 - What you play isn't reported to Plex.

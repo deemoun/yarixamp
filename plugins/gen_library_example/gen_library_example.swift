@@ -1,6 +1,6 @@
 import Foundation
 
-// Library Example: a plug-in's own section in MacAmp's Library (`library.source`) whose tracks play through
+// Library Example: a plug-in's own section in YarixAmp's Library (`library.source`) whose tracks play through
 // `track.resolve`. The catalog here is a fixed list; a music server's plug-in (Plex, Jellyfin...) asks its server
 // for the same folders and tracks and builds each stream URL with its token in `resolve`.
 //
@@ -9,7 +9,7 @@ import Foundation
 //
 // Blocks in readLine() when idle (~0% CPU). Every event and command is echoed to stderr for Show Log.
 
-let pluginID = "com.example.macamp.library"
+let pluginID = "com.example.yarixamp.library"
 /// Small on purpose, so the example shows paging (`more`, `offset`); a server's page is a few hundred
 let pageSize = 2
 
@@ -60,7 +60,7 @@ func entry(_ track: Track) -> [String: Any] {
      "duration": track.duration]
 }
 
-/// One page of a folder's or a search's items: MacAmp asks again with `offset` while `more` is true
+/// One page of a folder's or a search's items: YarixAmp asks again with `offset` while `more` is true
 func answer(_ request: Int, _ all: [[String: Any]], offset: Int) {
     let start = min(max(offset, 0), all.count)
     let end = min(start + pageSize, all.count)
@@ -80,7 +80,7 @@ while let line = readLine() {
         applySettings(obj["settings"])
 
     case "browse":
-        // Folder ids come back from MacAmp as given, but treat them as untrusted all the same
+        // Folder ids come back from YarixAmp as given, but treat them as untrusted all the same
         guard let folder = folders[obj["folder"] as? String ?? ""] else {
             send(["cmd": "items", "request": request, "error": "No such folder"])
             continue

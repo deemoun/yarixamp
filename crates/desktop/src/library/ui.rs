@@ -1,0 +1,345 @@
+use super::*;
+use render::{FOOT, ROW, SIDE, TOP, columns};
+use winit::event::Ime;
+impl Browser {
+    pub fn side_len(&self) -> usize {
+        self.data.folders.len() + self.data.views.len() + 3
+    }
+    fn select(&mut self, n: usize, toggle: bool, extend: bool, rows: usize) {
+        if n >= self.hits.len() {
+            return;
+        }
+        self.focus = n;
+        if self.job.is_none() {
+            self.status.clear();
+        }
+        if !toggle {
+            self.selected.clear()
+        }
+        if extend {
+            self.selected
+                .extend(n.min(self.anchor)..=n.max(self.anchor));
+        } else {
+            self.anchor = n;
+            if !self.selected.insert(n) {
+                self.selected.remove(&n);
+            }
+        }
+        self.scroll = self.scroll.min(n).max((n + 1).saturating_sub(rows));
+        self.select_text = false;
+    }
+    fn edit(&mut self, text: &str) {
+        if self.select_text {
+            self.filter.search.clear();
+        }
+        self.select_text = false;
+        let q = &mut self.filter.search;
+        q.extend(
+            text.chars()
+                .filter(|c| !c.is_control())
+                .take(512usize.saturating_sub(q.chars().count())),
+        );
+        if self.job.is_none() {
+            self.status.clear()
+        }
+    }
+}
+impl App {
+    pub fn open_library(&mut self, el: &ActiveEventLoop) {
+        if let Some(d) = &self.library.display {
+            d.window.set_minimized(false);
+            d.window.focus_window();
+            return;
+        }
+        if self.profile.is_none() {
+            profile::warn("Media library requires a writable desktop profile.");
+            return;
+        }
+        if self.library.font.is_none() {
+            self.library.font = crate::controls::font();
+        }
+        if self.library.font.is_none() {
+            profile::warn("No supported system font found.");
+            return;
+        }
+        let attrs = Window::default_attributes()
+            .with_title("YarixAmp Media Library")
+            .with_inner_size(LogicalSize::new(920, 510))
+            .with_min_inner_size(LogicalSize::new(740, 340));
+        let d = Display::new(el, attrs);
+        d.window.set_ime_allowed(true);
+        self.library.display = Some(d);
+        if self.smoke && self.files.len() == 1 && self.files[0].is_dir() {
+            let folder = std::path::absolute(self.files.pop().unwrap()).unwrap();
+            self.library_job(Job::Scan(vec![folder]));
+        } else {
+            self.library_job(Job::Open);
+        }
+    }
+    pub(super) fn library_play(&mut self, replace: bool, all: bool) {
+        if self.view.editor.busy {
+            profile::warn("Wait for the playlist import to finish.");
+            return;
+        }
+        let tracks = self.library.tracks(all);
+        if !tracks.is_empty() {
+            self.imported(Ok(tracks), replace);
+        }
+    }
+    fn forget(&mut self) {
+        let b = &self.library;
+        let (job, msg) = if let Some(f) = &b.filter.folder {
+            (
+                Job::Forget(f.clone()),
+                format!(
+                    "Remove {f} from the library? Audio files and the playback queue will stay unchanged."
+                ),
+            )
+        } else if let Some(v) = b.data.views.iter().find(|v| v.query == b.filter.search) {
+            (
+                Job::Delete(v.id.clone()),
+                format!("Remove saved search {}?", v.name),
+            )
+        } else {
+            return;
+        };
+        if rfd::MessageDialog::new()
+            .set_title("YarixAmp Media Library")
+            .set_description(msg)
+            .set_buttons(rfd::MessageButtons::OkCancel)
+            .show()
+            == rfd::MessageDialogResult::Ok
+        {
+            self.library_job(job);
+        }
+    }
+
+    fn library_click(&mut self, x: usize, y: usize, w: usize, h: usize, rows: usize) {
+        let b = &mut self.library;
+        b.select_text = false;
+        if (8..32).contains(&y) {
+            if (7..95).contains(&x) && b.job.is_none() {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_title("Add music folder")
+                    .pick_folders()
+                {
+                    self.library_job(Job::Scan(path))
+                }
+            } else if (99..171).contains(&x) {
+                if let Some(cancel) = &b.job {
+                    cancel.store(true, Ordering::Relaxed);
+                    b.dropped.clear();
+                } else {
+                    self.library_job(Job::Scan(vec![]))
+                }
+            } else if (w - 128..w - 72).contains(&x) {
+                b.filter.search.clear();
+                b.edit("");
+                self.search();
+            } else if (w - 68..w - 7).contains(&x) && !b.filter.search.trim().is_empty() {
+                let q = b.filter.search.clone();
+                self.library_job(Job::Save(q))
+            } else if (SIDE + 58..w - 132).contains(&x) {
+                b.select_text = true
+            }
+        } else if (h - FOOT + 6..h - FOOT + 30).contains(&y) {
+            if x < SIDE && b.job.is_none() {
+                self.forget()
+            } else if (SIDE..SIDE + 408).contains(&x) {
+                let i = (x - SIDE) / 102;
+                self.library_play(i.is_multiple_of(2), i >= 2);
+            }
+        } else if (42..h - FOOT).contains(&y) && x < SIDE {
+            let i = b.sidebar + (y - 42) / ROW;
+            let n = b.data.folders.len();
+            if i == 0 {
+                b.filter.folder = None;
+                b.filter.search.clear();
+            } else if (2..n + 2).contains(&i) {
+                b.filter.folder = Some(b.data.folders[i - 2].clone());
+                b.filter.search.clear();
+            } else if i >= n + 3 && i < b.side_len() {
+                b.filter.search = b.data.views[i - n - 3].query.clone();
+                b.filter.folder = None;
+            } else {
+                return;
+            }
+            if b.job.is_none() {
+                b.status = b.filter.folder.clone().unwrap_or_default();
+            }
+            self.search()
+        } else if (42..TOP).contains(&y)
+            && let Some(i) = columns(w)
+                .windows(2)
+                .position(|v| (v[0]..v[1]).contains(&x))
+        {
+            b.filter.reverse = b.filter.column == i && !b.filter.reverse;
+            b.filter.column = i;
+            self.search()
+        } else if (TOP..h - FOOT).contains(&y) && x >= SIDE {
+            if x >= w - 12 {
+                b.drag_scroll = true;
+                b.scroll = (y - TOP) * b.hits.len().saturating_sub(rows) / (h - FOOT - TOP - 1);
+                return;
+            }
+            let n = b.scroll + (y - TOP) / ROW;
+            if n >= b.hits.len() || n >= b.scroll + rows {
+                return;
+            }
+            let double = b
+                .last
+                .is_some_and(|(j, t)| n == j && t.elapsed().as_millis() < 400);
+            b.select(
+                n,
+                b.mods.control_key() || b.mods.super_key(),
+                b.mods.shift_key(),
+                rows,
+            );
+            b.last = Some((n, std::time::Instant::now()));
+            if double {
+                b.last = None;
+                self.library_play(true, false)
+            }
+        }
+    }
+
+    pub fn library_event(&mut self, event: WindowEvent) {
+        let b = &mut self.library;
+        let d = b.display.as_mut().unwrap();
+        let dpi = d.window.scale_factor();
+        let size = d.window.inner_size().to_logical::<u32>(dpi);
+        let (w, h) = (size.width.max(640) as usize, size.height.max(200) as usize);
+        let rows = (h - TOP - FOOT) / ROW;
+        let pos = d.cursor.to_logical::<f64>(dpi);
+        let (x, y) = (pos.x as usize, pos.y as usize);
+        let ctrl = b.mods.control_key() || b.mods.super_key();
+        match event {
+            WindowEvent::RedrawRequested => {
+                if let Err(e) = b.draw(&self.canvas) {
+                    eprintln!("Library draw failed: {e}");
+                }
+                return;
+            }
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                b.scroll = b.scroll.min(b.hits.len().saturating_sub(rows));
+                b.sidebar = b.sidebar.min(b.side_len().saturating_sub(rows + 1));
+            }
+            WindowEvent::CloseRequested => b.display = None,
+            WindowEvent::Focused(false) => {
+                b.mods = Default::default();
+                b.drag_scroll = false;
+            }
+            WindowEvent::ModifiersChanged(m) => b.mods = m.state(),
+            WindowEvent::CursorMoved { position, .. } => {
+                d.cursor = position;
+                if !b.drag_scroll {
+                    return;
+                }
+                let offset = (position.to_logical::<f64>(dpi).y as usize).saturating_sub(TOP);
+                let range = h - FOOT - TOP - 1;
+                b.scroll = offset.min(range) * b.hits.len().saturating_sub(rows) / range;
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let dy = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y,
+                    MouseScrollDelta::PixelDelta(p) => p.y as f32,
+                };
+                if dy == 0. {
+                    return;
+                }
+                let step = if dy < 0. { 3 } else { -3 };
+                if x < SIDE {
+                    b.sidebar = b
+                        .sidebar
+                        .saturating_add_signed(step)
+                        .min(b.side_len().saturating_sub(rows + 1))
+                } else {
+                    b.scroll = b
+                        .scroll
+                        .saturating_add_signed(step)
+                        .min(b.hits.len().saturating_sub(rows))
+                }
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+                ..
+            } => self.library_click(x, y, w, h, rows),
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: MouseButton::Left,
+                ..
+            } => b.drag_scroll = false,
+            WindowEvent::DroppedFile(path) => b.dropped.push(path),
+            WindowEvent::Ime(Ime::Commit(text)) => {
+                b.edit(&text);
+                self.search()
+            }
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                use NamedKey::*;
+                let last = b.hits.len().saturating_sub(1);
+                match event.logical_key.as_ref() {
+                    Key::Named(Escape) if b.filter.search.is_empty() => b.display = None,
+                    Key::Named(Escape | Backspace | Delete) => {
+                        if b.select_text || event.logical_key != Key::Named(Backspace) {
+                            b.filter.search.clear();
+                        } else {
+                            b.filter.search.pop();
+                        }
+                        b.edit("");
+                        self.search()
+                    }
+                    Key::Named(Enter) if !event.repeat => {
+                        let replace = !b.mods.shift_key();
+                        self.library_play(replace, ctrl)
+                    }
+                    Key::Named(F5) if !event.repeat => self.library_job(Job::Scan(vec![])),
+                    Key::Named(k @ (ArrowUp | ArrowDown | Home | End | PageUp | PageDown)) => {
+                        let n = match k {
+                            ArrowUp => b.focus.saturating_sub(1),
+                            ArrowDown => b.focus + 1,
+                            PageUp => b.focus.saturating_sub(rows),
+                            PageDown => b.focus + rows,
+                            Home => 0,
+                            _ => last,
+                        };
+                        b.select(n.min(last), false, b.mods.shift_key(), rows);
+                    }
+                    Key::Character("a" | "A") if ctrl => {
+                        b.selected.extend(0..b.hits.len());
+                    }
+                    Key::Character("f" | "F") if ctrl => b.select_text = true,
+                    Key::Character("w" | "W") if ctrl => b.display = None,
+                    Key::Character(s) if !ctrl => {
+                        b.edit(s);
+                        self.search()
+                    }
+                    Key::Named(Space) if !ctrl => {
+                        b.edit(" ");
+                        self.search()
+                    }
+                    _ => return,
+                }
+            }
+            _ => return,
+        }
+        self.library.redraw()
+    }
+}
+
+#[test]
+fn selection_keyboard_and_search_replacement() {
+    let mut browser = Browser {
+        hits: (0..20).collect(),
+        ..Default::default()
+    };
+    browser.select(2, false, false, 5);
+    browser.select(8, false, true, 5);
+    browser.select(4, true, false, 5);
+    assert_eq!(browser.selected, BTreeSet::from([2, 3, 5, 6, 7, 8]));
+    assert_eq!(browser.scroll, 4);
+    browser.edit("first");
+    browser.select_text = true;
+    browser.edit("Новый запрос");
+    assert_eq!(browser.filter.search, "Новый запрос");
+}

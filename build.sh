@@ -1,12 +1,12 @@
 #!/bin/bash
 # ==============================================================================
-# MacAmp Build & Run Script
+# YarixAmp Build & Run Script
 # ==============================================================================
 # Usage:
 #   ./build.sh              # Fast Debug build (default)
-#   ./build.sh run          # Build Debug and launch MacAmp.app
+#   ./build.sh run          # Build Debug and launch YarixAmp.app
 #   ./build.sh release      # Build Release configuration
-#   ./build.sh run-release  # Build Release and launch MacAmp.app
+#   ./build.sh run-release  # Build Release and launch YarixAmp.app
 #   ./build.sh clean        # Clean build artifacts (DerivedData & build)
 #   ./build.sh dmg          # Build Release and generate DMG installer
 #   ./build.sh help         # Show help and available options
@@ -14,14 +14,14 @@
 
 set -euo pipefail
 
-APP_NAME="MacAmp"
-SCHEME="MacAmp"
+APP_NAME="YarixAmp"
+SCHEME="YarixAmp"
 
 BUILD_DIR="build"
 DERIVED_DATA="DerivedData"
 DEBUG_APP="$DERIVED_DATA/Build/Products/Debug/$APP_NAME.app"
 RELEASE_APP="$DERIVED_DATA/Build/Products/Release/$APP_NAME.app"
-# No version in the name: the site links releases/latest/download/MacAmp.dmg (the version is inside the app)
+# No version in the name: the site links releases/latest/download/YarixAmp.dmg (the version is inside the app)
 DMG_PATH="$BUILD_DIR/$APP_NAME.dmg"
 # DMG window (Finder points, from the top left): the app on the left, an arrow, the Applications link on the right
 DMG_WINDOW_LEFT=200
@@ -56,7 +56,7 @@ log_err()   { echo -e "${RED}❌ $1${NC}" >&2; }
 
 print_banner() {
     echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-    echo -e "${BOLD}${CYAN}   MacAmp macOS — Build Tool${NC}"
+    echo -e "${BOLD}${CYAN}   YarixAmp macOS — Build Tool${NC}"
     echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
 }
 
@@ -68,7 +68,7 @@ clean_artifacts() {
 
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
-# build/MacAmp.app and ./MacAmp.app point at the built bundle instead of being copies of it: macOS indexes every
+# build/YarixAmp.app and ./YarixAmp.app point at the built bundle instead of being copies of it: macOS indexes every
 # copy, marks duplicates launch-disabled and, with stale ones around, opens files in another app instead.
 link_and_register() {
     local app bundle_id
@@ -78,7 +78,7 @@ link_and_register() {
     ln -sfn "$app" "$BUILD_DIR/$APP_NAME.app"
     ln -sfn "$BUILD_DIR/$APP_NAME.app" "./$APP_NAME.app" # -n: replace the link, never write inside the bundle
 
-    # Forget every other MacAmp copy Launch Services knows (deleted builds, the other configuration, DMG volumes)
+    # Forget every other YarixAmp copy Launch Services knows (deleted builds, the other configuration, DMG volumes)
     bundle_id="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist")"
     "$LSREGISTER" -dump 2>/dev/null | awk -v id="$bundle_id" '
         /^-{20,}/ { if (found && path != "") print path; found = 0; path = ""; next }
@@ -92,9 +92,9 @@ link_and_register() {
 
 # An ad-hoc signature names the app by its hash, so after every build the Keychain asked again for the Subsonic
 # password. A free Apple Development certificate names it by Team ID instead (docs: logstalgia keychain-signing.md).
-# MACAMP_SIGN_IDENTITY picks the certificate ("-": stay ad-hoc); without one the build stays ad-hoc.
+# YARIXAMP_SIGN_IDENTITY picks the certificate ("-": stay ad-hoc); without one the build stays ad-hoc.
 signing_identity() {
-    if [ -n "${MACAMP_SIGN_IDENTITY:-}" ]; then echo "$MACAMP_SIGN_IDENTITY"; return; fi
+    if [ -n "${YARIXAMP_SIGN_IDENTITY:-}" ]; then echo "$YARIXAMP_SIGN_IDENTITY"; return; fi
     local found
     found=$(security find-identity -v -p codesigning 2>/dev/null | grep -m1 '"Apple Development' | awk '{print $2}')
     echo "${found:--}"
@@ -106,6 +106,9 @@ sign_app() {
     # Always signed here, ad-hoc included: Xcode skips an unchanged build, which would keep an earlier certificate
     # signature (and its e-mail) in a published DMG
     # Nested code first, the bundle last
+    for lib in "$app"/Contents/Helpers/*PluginHost; do
+        codesign --force --sign "$identity" --preserve-metadata=identifier,entitlements "$lib"
+    done
     for lib in "$app"/Contents/Frameworks/*.dylib "$app"/Contents/MacOS/*.dylib; do
         [ -e "$lib" ] && codesign --force --sign "$identity" "$lib"
     done
@@ -134,7 +137,6 @@ build_debug() {
 
 build_release() {
     log_step "Building Release configuration"
-    # generic destination: Apple Silicon + Intel in one binary (not just this Mac's architecture)
     # DEPLOYMENT_POSTPROCESSING: a plain build skips STRIP_INSTALLED_PRODUCT (archive turns it on); symbols stay in the dSYM
     # A build that skips the link reruns dsymutil on the stripped binary and leaves an empty dSYM: always link anew
     rm -rf "$RELEASE_APP" "$RELEASE_APP.dSYM"
@@ -142,7 +144,7 @@ build_release() {
                -configuration Release \
                -destination "generic/platform=macOS" \
                -derivedDataPath "$DERIVED_DATA" \
-               DEPLOYMENT_POSTPROCESSING=YES \
+               ARCHS="${ARCHS:-$(uname -m)}" ONLY_ACTIVE_ARCH=NO DEPLOYMENT_POSTPROCESSING=YES \
                build
     
     if [ -d "$RELEASE_APP" ]; then
@@ -162,20 +164,20 @@ run_app() {
         exit 1
     fi
     
-    log_step "Closing any existing MacAmp instance"
-    # SIGTERM makes MacAmp quit normally (it saves the playlist and session); wait for it, kill only if it hangs
+    log_step "Closing any existing YarixAmp instance"
+    # SIGTERM makes YarixAmp quit normally (it saves the playlist and session); wait for it, kill only if it hangs
     pkill -x "$APP_NAME" 2>/dev/null || true
     for _ in $(seq 50); do pgrep -x "$APP_NAME" >/dev/null || break; sleep 0.1; done
     pkill -9 -x "$APP_NAME" 2>/dev/null || true
     
     log_step "Launching $target_app"
     open "$target_app"
-    log_ok "MacAmp launched successfully!"
+    log_ok "YarixAmp launched successfully!"
 }
 
 build_dmg() {
     # Published builds stay ad-hoc unless asked: a certificate signature shows the Apple ID's e-mail to anyone
-    MACAMP_SIGN_IDENTITY="${MACAMP_SIGN_IDENTITY:--}" build_release
+    YARIXAMP_SIGN_IDENTITY="${YARIXAMP_SIGN_IDENTITY:--}" build_release
     
     log_step "Creating DMG package"
     mkdir -p "$BUILD_DIR"
@@ -208,7 +210,7 @@ build_dmg() {
     [ -d "$mount_dir" ] && hdiutil detach -force "$mount_dir" 2>/dev/null || true
     
     # Visible to Finder (no -nobrowse) so it can lay out the window; the layout is kept in the volume's .DS_Store.
-    # Finder resolves the volume by its name, which is why other mounted MacAmp images are detached above.
+    # Finder resolves the volume by its name, which is why other mounted YarixAmp images are detached above.
     hdiutil attach "$dmg_temp" -mountpoint "$mount_dir" -noautoopen >/dev/null
     osascript - "$mount_dir" >/dev/null <<EOF
 on run argv
@@ -256,18 +258,20 @@ run_tests() {
     build_debug
     log_step "Compiling & executing verification test suite"
     mkdir -p "$DERIVED_DATA/ModuleCache"
-    local obj_files
-    obj_files=$(ls "$DERIVED_DATA"/Build/Intermediates.noindex/MacAmp.build/Debug/MacAmp.build/Objects-normal/arm64/*.o | grep -v 'MacAmpApp.o')
-    # Swift packages (AppUpdater's UpdaterCore) come as one prelinked object each
-    obj_files="$obj_files $DERIVED_DATA/Build/Products/Debug/UpdaterCore.o"
+    # Xcode can leave stale objects from deleted sources in an incremental build.
+    local obj_files=() object
+    while IFS= read -r object; do
+        if [[ "$object" != */YarixAmpApp.o ]]; then obj_files+=("$object"); fi
+    done < "$DERIVED_DATA/Build/Intermediates.noindex/YarixAmp.build/Debug/YarixAmp.build/Objects-normal/arm64/YarixAmp.LinkFileList"
     swiftc -module-cache-path "$DERIVED_DATA/ModuleCache" \
            -target arm64-apple-macos14.0 \
            -DDEBUG -Xcc -DDEBUG=1 \
            -I "$DERIVED_DATA/Build/Products/Debug/" \
-           -I MacAmp/Vendor/GOOM \
-           -I MacAmp/Vendor/AVS \
-           -I MacAmp/Audio/ObjCBridge \
-           -framework Cocoa -framework AVFoundation -framework AppKit -framework WebKit -framework Carbon \
+           -I crates/core/include "$DERIVED_DATA/Build/Products/Debug/libyarixamp_core.a" \
+           -I YarixAmp/Vendor/GOOM \
+           -I YarixAmp/Vendor/AVS \
+           -I YarixAmp/Audio/ObjCBridge \
+           -framework Cocoa -framework AVFoundation -framework AppKit -framework Carbon \
            -framework OpenGL -framework SceneKit -lsqlite3 \
            -L "$PWD/$BUILD_DIR/projectm/install/lib" -lprojectM-4 \
            -L "$PWD/$BUILD_DIR/goom" -lgoom \
@@ -275,17 +279,32 @@ run_tests() {
            -Xlinker -rpath -Xlinker "$PWD/$BUILD_DIR/projectm/install/lib" \
            -Xlinker -rpath -Xlinker "$PWD/$BUILD_DIR/goom" \
            -Xlinker -rpath -Xlinker "$PWD/$BUILD_DIR/avs" \
-           $obj_files scripts/tests/*.swift -o "$BUILD_DIR/run_all_tests"
+           "${obj_files[@]}" scripts/tests/*.swift -o "$BUILD_DIR/run_all_tests"
     
     # Run against a throwaway home directory: tests save session/playlist/skins through
-    # PersistenceManager and must never touch the user's real ~/Library/Application Support/MacAmp.
+    # PersistenceManager and must never touch the user's real ~/Library/Application Support/YarixAmp.
     local test_home
-    test_home=$(mktemp -d -t macamp-test-home)
+    test_home=$(mktemp -d -t yarixamp-test-home)
     local status=0
-    CFFIXED_USER_HOME="$test_home" MACAMP_TEST_HOME="$test_home" "$BUILD_DIR/run_all_tests" || status=$?
+    # Test tools write fixtures only inside the disposable profile.
+    local physical_home
+    physical_home=$(cd "$test_home" && pwd -P)
+    local name rights
+    for name in PluginHost NetworkPluginHost; do
+        cp "$DEBUG_APP/Contents/Helpers/$name" "$test_home/$name"
+        rights="$test_home/$name.plist"
+        codesign -d --entitlements - --xml "$test_home/$name" > "$rights"
+        /usr/libexec/PlistBuddy -c "Add :com.apple.security.temporary-exception.files.absolute-path.read-write array" \
+            -c "Add :com.apple.security.temporary-exception.files.absolute-path.read-write:0 string $physical_home/" \
+            -c "Add :com.apple.security.temporary-exception.files.absolute-path.read-only array" \
+            -c "Add :com.apple.security.temporary-exception.files.absolute-path.read-only:0 string $PWD/build/plugins/" \
+            -c "Add :com.apple.security.temporary-exception.files.absolute-path.read-only:1 string $PWD/scripts/fixtures/" "$rights"
+        codesign -fs - --entitlements "$rights" "$test_home/$name"
+    done
+    CFFIXED_USER_HOME="$test_home" YARIXAMP_TEST_HOME="$test_home" "$BUILD_DIR/run_all_tests" || status=$?
     rm -rf "$test_home"
     return $status
-    log_ok "All MacAmp tests passed successfully!"
+    log_ok "All YarixAmp tests passed successfully!"
 }
 
 show_help() {
@@ -294,10 +313,10 @@ show_help() {
     echo ""
     echo "Commands:"
     echo "  (none) / build   Fast incremental Debug build (default)"
-    echo "  run              Build Debug and launch MacAmp"
+    echo "  run              Build Debug and launch YarixAmp"
     echo "  test             Run test suite and verification checks"
     echo "  release          Build optimized Release configuration"
-    echo "  run-release      Build Release and launch MacAmp"
+    echo "  run-release      Build Release and launch YarixAmp"
     echo "  clean            Remove DerivedData and build directories"
     echo "  dmg              Build Release and create distributable DMG"
     echo "  help             Show this help message"

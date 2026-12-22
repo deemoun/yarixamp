@@ -6,12 +6,12 @@ import Network
 import UniformTypeIdentifiers
 import SwiftUI
 import CGoom
-@testable import MacAmp
+@testable import YarixAmp
 
 /// The checkout these tests were compiled from (this file is scripts/tests/Support.swift).
 let repositoryRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 let fixtures = repositoryRoot.appendingPathComponent("scripts/fixtures")
-/// macOS 14 (MacAmp's minimum) has no Ogg reader, it came with macOS 15; there the FFmpeg plug-in converts Ogg
+/// macOS 14 (YarixAmp's minimum) has no Ogg reader, it came with macOS 15; there the FFmpeg plug-in converts Ogg
 let osReadsOgg: Bool = { if #available(macOS 15, *) { return true }; return false }()
 
 /// The tests' windows are shown (docking, levels and focus need them ordered in) but fully transparent: they would sit
@@ -82,7 +82,7 @@ func spinRunLoop(until condition: () -> Bool, timeout: TimeInterval) -> Bool {
 }
 
 func makeTestWAV(named name: String, seconds: Double) throws -> URL {
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests", isDirectory: true)
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests", isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let url = dir.appendingPathComponent(name)
     try? FileManager.default.removeItem(at: url)
@@ -162,7 +162,7 @@ final class TestRadioServer {
 }
 
 func makeTestADTS(seconds: Double) throws -> Data {
-    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests", isDirectory: true)
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests", isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     let url = dir.appendingPathComponent("radio.aac")
     try? FileManager.default.removeItem(at: url)
@@ -213,7 +213,7 @@ final class FakeDrop: NSObject, NSDraggingInfo {
     let pasteboard: NSPasteboard
     let location: NSPoint
     init(urls: [URL], location: NSPoint) {
-        pasteboard = NSPasteboard(name: NSPasteboard.Name("macamp-test-\(UUID().uuidString)"))
+        pasteboard = NSPasteboard(name: NSPasteboard.Name("yarixamp-test-\(UUID().uuidString)"))
         pasteboard.clearContents()
         pasteboard.writeObjects(urls as [NSURL])
         self.location = location

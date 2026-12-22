@@ -1,16 +1,15 @@
 # Listening Stats (gen_stats)
 
-**Version 1.0** · General Purpose plug-in · needs MacAmp 0.19 · no network ·
-[download](https://github.com/alexrel/macamp/releases/download/plugins-0.20/MacAmp-Listening-Stats-1.0.zip) ·
+**Version 1.0** · General Purpose plug-in · needs YarixAmp 0.19 · no network ·
 [source](../../plugins/gen_stats/)
 
 Counts what you play and shows it in a window of its own: your Top 10 songs, artists or radio stations of the last
 3 days, week or month, a chart of how much you listened, each song's cover and a key to play it again. Everything
-stays on this Mac; nothing is sent anywhere (Last.fm is the built-in scrobbler's job).
+stays on this Mac; nothing is sent anywhere.
 
 ## Turning it on
 
-Install the plug-in and turn it on in **Preferences ▸ Plug-ins ▸ General Purpose ▸ Configure** (**Enable MacAmp
+Install the plug-in and turn it on in **Preferences ▸ Plug-ins ▸ General Purpose ▸ Configure** (**Enable YarixAmp
 Listening Stats**). From then on every play is counted, with the window open or not. Open the window from the main
 menu, with the other plug-in windows.
 
@@ -37,6 +36,6 @@ menu, with the other plug-in windows.
 
 ## Where it's kept
 
-`~/Library/Application Support/MacAmp/Plugins/com.macamp.plugin.stats/stats.sqlite`, a SQLite file you can open with
+`~/Library/Application Support/YarixAmp/Plugins/com.yarixamp.plugin.stats/stats.sqlite`, a SQLite file you can open with
 any SQLite tool. **Clear cache** in Preferences doesn't touch it. To start over, press **Reset statistics...** in the
 plug-in's Configure and confirm: every play, song and cover is deleted, and what plays now counts from that moment.

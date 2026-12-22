@@ -4,8 +4,8 @@
 {"expect":{"cmd":"items","request":1,"error":"Sign in first: Preferences, Plug-ins, General Purpose, Configure"}}
 {"event":"search","request":2,"query":"beatles","offset":0}
 {"expect":{"cmd":"items","request":2,"error":"Sign in first: Preferences, Plug-ins, General Purpose, Configure"}}
-{"event":"resolve","url":"plugin://com.macamp.plugin.plex/0011223344556677/42"}
-{"expect":{"cmd":"resolved","url":"plugin://com.macamp.plugin.plex/0011223344556677/42","error":"Sign in first: Preferences, Plug-ins, General Purpose, Configure"}}
+{"event":"resolve","url":"plugin://com.yarixamp.plugin.plex/0011223344556677/42"}
+{"expect":{"cmd":"resolved","url":"plugin://com.yarixamp.plugin.plex/0011223344556677/42","error":"Sign in first: Preferences, Plug-ins, General Purpose, Configure"}}
 {"event":"button","key":"signin"}
-{"expect":{"cmd":"setting","key":"status","value":"MacAmp is offline"}}
+{"expect":{"cmd":"setting","key":"status","value":"YarixAmp is offline"}}
 {"event":"quit"}

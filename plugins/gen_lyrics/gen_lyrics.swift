@@ -15,7 +15,7 @@ private enum Constants {
     static let noLyrics = "No lyrics found"
     static let streamMessage = "No lyrics for streams"
     static let loadingMessage = "Loading lyrics..."
-    static let userAgent = "MacAmp Lyrics/1.1"
+    static let userAgent = "YarixAmp Lyrics/1.1"
     static let baseURL = URL(string: "https://lrclib.net")!
     static let getPath = "/api/get"
     static let searchPath = "/api/search"
@@ -384,10 +384,10 @@ private enum LyricsFinder {
 }
 
 private final class LyricsPlugin: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "MacAmpLyrics")
+    private let queue = DispatchQueue(label: "YarixAmpLyrics")
     private let output = Output()
 
-    private var offline = false
+    private var offline = true
     private var cacheURL: URL?
     private var style = StyleState()
     private var windowVisible = false
@@ -418,7 +418,7 @@ private final class LyricsPlugin: @unchecked Sendable {
     private func handle(_ event: [String: Any]) -> Bool {
         switch event["event"] as? String {
         case "hello":
-            offline = (event["offline"] as? Bool) ?? false
+            offline = (event["offline"] as? Bool) ?? true
             if let path = event["cache"] as? String, !path.isEmpty {
                 cacheURL = URL(fileURLWithPath: path, isDirectory: true)
             }
@@ -443,7 +443,7 @@ private final class LyricsPlugin: @unchecked Sendable {
                     sendStyle()
                 }
             }
-            if wasOffline, !offline, windowVisible, document == nil, track != nil {
+            if wasOffline != offline, windowVisible, document == nil, track != nil {
                 startLookup()
             }
 

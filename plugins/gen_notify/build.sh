@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the General Purpose Notifications example: build/MacAmp-Notifications-1.0.zip.
+# Builds the General Purpose Notifications example: build/YarixAmp-Notifications-1.0.zip.
 set -euo pipefail
 
 VERSION="1.0"
@@ -7,9 +7,9 @@ MIN_MACOS="14.0"
 TOOL="gen_notify"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$DIR/../.." && pwd)"
-PLUGIN_CHECK="${MACAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/macamp-gen-notify.XXXXXX")"
-PLUGIN="$ROOT/build/plugins/MacAmp Notifications.macampplugin"
+PLUGIN_CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-gen-notify.XXXXXX")"
+PLUGIN="$ROOT/build/plugins/YarixAmp Notifications.macampplugin"
 SDK="$(xcrun --show-sdk-path)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -26,12 +26,12 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key><string>com.macamp.plugin.notifications</string>
-    <key>CFBundleName</key><string>MacAmp Notifications</string>
+    <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.notifications</string>
+    <key>CFBundleName</key><string>YarixAmp Notifications</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>MacAmpPluginKind</key><string>general</string>
     <key>MacAmpPluginTool</key><string>$TOOL</string>
-    <key>MacAmpPluginTitle</key><string>MacAmp Notifications $VERSION [gen_notify]</string>
+    <key>MacAmpPluginTitle</key><string>YarixAmp Notifications $VERSION [gen_notify]</string>
     <key>MacAmpPluginAPI</key><integer>1</integer>
     <key>MacAmpPluginNetwork</key><false/>
     <key>MacAmpPluginRequires</key>
@@ -43,7 +43,7 @@ codesign --force --deep --sign - "$PLUGIN"
 
 "$PLUGIN_CHECK" "$PLUGIN" --script "$DIR/check.jsonl"
 
-ZIP="$ROOT/build/MacAmp-Notifications-$VERSION.zip"
+ZIP="$ROOT/build/YarixAmp-Notifications-$VERSION.zip"
 rm -f "$ZIP"
 (cd "$(dirname "$PLUGIN")" && ditto -c -k --norsrc --noextattr --noacl --keepParent "$(basename "$PLUGIN")" "$ZIP")
 du -sh "$PLUGIN" "$ZIP"

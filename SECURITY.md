@@ -5,13 +5,13 @@
 Please do not report security problems in public issues, pull requests or discussions.
 
 Report them privately through GitHub:
-[Report a vulnerability](https://github.com/alexrel/macamp/security/advisories/new)
+[Report a vulnerability](https://github.com/deemoun/yarixamp/security/advisories/new)
 (repository **Security** tab → **Report a vulnerability**). Only the maintainers can see
 the report.
 
 Include what you can of:
 
-- the MacAmp and macOS versions, and whether a plug-in is involved (which one, and its version);
+- the YarixAmp and macOS versions, and whether a plug-in is involved (which one, and its version);
 - steps to reproduce, or a proof of concept;
 - the impact you expect, and any fix you suggest.
 

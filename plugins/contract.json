@@ -15,14 +15,14 @@
     "kinds": {
       "general": {
         "MacAmpPluginTool": { "type": "string", "required": true, "rule": "Non-empty executable filename in Contents/MacOS; must not contain '/'" },
-        "MacAmpPluginAPI": { "type": "integer", "required": true, "min": 1, "rule": "1 supported today; higher values install as 'needs a newer MacAmp'" },
+        "MacAmpPluginAPI": { "type": "integer", "required": true, "min": 1, "rule": "1 supported today; higher values install as 'needs a newer YarixAmp'" },
         "MacAmpPluginNetwork": { "type": "boolean", "required": false, "default": false, "rule": "Whether the process accesses the network; shown during install and in About" },
         "MacAmpPluginRequires": { "type": "array<string>", "required": false, "rule": "Non-empty capability names required to run; missing names mark plug-in incompatible" },
         "MacAmpPluginSettings": { "type": "array<object>", "required": false, "rule": "Setting descriptors drawn in Preferences Configure; keys must be non-empty and unique" }
       },
       "dsp": {
         "MacAmpPluginTool": { "type": "string", "required": true, "rule": "Non-empty executable filename in Contents/MacOS; must not contain '/'" },
-        "MacAmpPluginAPI": { "type": "integer", "required": true, "min": 1, "rule": "1 supported today; higher values install as 'needs a newer MacAmp'" },
+        "MacAmpPluginAPI": { "type": "integer", "required": true, "min": 1, "rule": "1 supported today; higher values install as 'needs a newer YarixAmp'" },
         "MacAmpPluginNetwork": { "type": "boolean", "required": false, "default": false, "rule": "Whether the process accesses the network; shown during install and in About" },
         "MacAmpPluginRequires": { "type": "array<string>", "required": false, "rule": "Non-empty capability names required to run; missing names mark plug-in incompatible" },
         "MacAmpPluginSettings": { "type": "array<object>", "required": false, "rule": "Setting descriptors drawn in Preferences Configure; keys must be non-empty and unique" }
@@ -74,13 +74,13 @@
       "valueType": "string",
       "requiredKeys": ["key", "title", "type", "default"],
       "capability": "settings.secret",
-      "rule": "A password: default must be empty; MacAmp keeps the value encrypted for this Mac, never in session.json, and Configure shows dots"
+      "rule": "A password: default must be empty; YarixAmp keeps the value encrypted for this Mac, never in session.json, and Configure shows dots"
     },
     "button": {
       "valueType": "none",
       "requiredKeys": ["key", "title", "type"],
       "capability": "settings.button",
-      "rule": "No value (not in hello or settings; the setting command refuses it): Configure shows a push button; confirm, an optional non-empty string, is a warning MacAmp asks to accept first; the running plug-in hears the button event (since 0.19)"
+      "rule": "No value (not in hello or settings; the setting command refuses it): Configure shows a push button; confirm, an optional non-empty string, is a warning YarixAmp asks to accept first; the running plug-in hears the button event (since 0.19)"
     }
   },
   "capabilities": [
@@ -280,14 +280,14 @@
     },
     "prepare": {
       "capability": "track.gain",
-      "rule": "Sent before a local file loads, only to plug-ins that list track.gain in MacAmpPluginRequires; MacAmp waits up to prepareTimeoutSeconds for their gain answers. Also sent without waiting for the local file expected next when a track starts",
+      "rule": "Sent before a local file loads, only to plug-ins that list track.gain in MacAmpPluginRequires; YarixAmp waits up to prepareTimeoutSeconds for their gain answers. Also sent without waiting for the local file expected next when a track starts",
       "fields": {
         "url": { "type": "string", "required": true, "rule": "Path of the local file (a CUE track's whole file; the original of a converted file)" }
       }
     },
     "resolve": {
       "capability": "track.resolve",
-      "rule": "Sent each time one of the plug-in's own plugin:// entries is about to play, only to plug-ins that list track.resolve in MacAmpPluginRequires; MacAmp waits up to resolveTimeoutSeconds for the resolved answer",
+      "rule": "Sent each time one of the plug-in's own plugin:// entries is about to play, only to plug-ins that list track.resolve in MacAmpPluginRequires; YarixAmp waits up to resolveTimeoutSeconds for the resolved answer",
       "fields": {
         "url": { "type": "string", "required": true, "rule": "The plugin:// entry" }
       }
@@ -302,7 +302,7 @@
     },
     "browse": {
       "capability": "library.source",
-      "rule": "Sent when the user opens the plug-in's section of the Library or one of its folders, only to plug-ins that list library.source and track.resolve in MacAmpPluginRequires; MacAmp waits up to libraryTimeoutSeconds for the items answer, then asks for the next page while more is true, up to libraryItemLimit items",
+      "rule": "Sent when the user opens the plug-in's section of the Library or one of its folders, only to plug-ins that list library.source and track.resolve in MacAmpPluginRequires; YarixAmp waits up to libraryTimeoutSeconds for the items answer, then asks for the next page while more is true, up to libraryItemLimit items",
       "fields": {
         "request": { "type": "integer", "required": true, "rule": "Give it back in items" },
         "folder": { "type": "string", "required": true, "rule": "A folder id from an earlier items answer; empty for the top of the section" },
@@ -398,7 +398,7 @@
         "channels": { "type": "integer", "required": true, "min": 1, "max": 8 },
         "format": { "type": "string", "required": true, "enum": ["f32"] },
         "frames": { "type": "integer", "required": true, "rule": "Frames in each half of the ring, a power of two" },
-        "latency": { "type": "integer", "required": true, "rule": "Frames between MacAmp writing a block and playing it" }
+        "latency": { "type": "integer", "required": true, "rule": "Frames between YarixAmp writing a block and playing it" }
       }
     },
     "audio_flush": {
@@ -533,7 +533,7 @@
     },
     "reread": {
       "capability": "tags.reread",
-      "rule": "After the plug-in wrote a file's tags: MacAmp reads them again into every playlist entry that plays the file (a CUE track keeps its name)",
+      "rule": "After the plug-in wrote a file's tags: YarixAmp reads them again into every playlist entry that plays the file (a CUE track keeps its name)",
       "fields": {
         "url": { "type": "string", "required": true, "minLength": 1, "rule": "Absolute file path, as track.file; not_found when no playlist entry plays it" }
       }
@@ -549,7 +549,7 @@
       "capability": "track.resolve",
       "rule": "Answers resolve with either stream or error",
       "fields": {
-        "url": { "type": "string", "required": true, "minLength": 1, "rule": "The url of the resolve MacAmp is waiting on, else not_found" },
+        "url": { "type": "string", "required": true, "minLength": 1, "rule": "The url of the resolve YarixAmp is waiting on, else not_found" },
         "stream": { "type": "string", "required": false, "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^/]", "rule": "http(s):// URL of the sound; with Range requests it plays like a file" },
         "error": { "type": "string", "required": false, "minLength": 1, "maxLength": 200, "rule": "Why the entry can't play, shown to the user" },
         "art": { "type": "string", "required": false, "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^/]", "rule": "With stream: http(s):// URL of the track's cover, for the Album Art window (since 0.19)" }
@@ -559,7 +559,7 @@
       "capability": "track.info",
       "rule": "Answers track_info with what the plug-in knows; a field left out isn't shown, or stays as the playlist has it (since 0.20)",
       "fields": {
-        "request": { "type": "integer", "required": true, "rule": "The request of the track_info MacAmp is waiting on, else not_found" },
+        "request": { "type": "integer", "required": true, "rule": "The request of the track_info YarixAmp is waiting on, else not_found" },
         "title": { "type": "string", "required": false, "maxLength": 200 },
         "artist": { "type": "string", "required": false, "maxLength": 200 },
         "album": { "type": "string", "required": false, "maxLength": 200 },
@@ -582,7 +582,7 @@
       "capability": "library.source",
       "rule": "Answers browse or search with either items or error; one bad item refuses the whole answer",
       "fields": {
-        "request": { "type": "integer", "required": true, "rule": "The request of the browse or search MacAmp is waiting on, else not_found" },
+        "request": { "type": "integer", "required": true, "rule": "The request of the browse or search YarixAmp is waiting on, else not_found" },
         "items": {
           "type": "array<object>", "required": false,
           "rule": "This page, in the order shown: folders above tracks",
@@ -595,13 +595,13 @@
             "duration": { "type": "number", "required": false, "min": 0, "rule": "Tracks only: seconds" }
           }
         },
-        "more": { "type": "boolean", "required": false, "rule": "true: MacAmp asks for the next page; an empty page ends it" },
+        "more": { "type": "boolean", "required": false, "rule": "true: YarixAmp asks for the next page; an empty page ends it" },
         "error": { "type": "string", "required": false, "minLength": 1, "maxLength": 200, "rule": "Why there is nothing to show (sign in first, server unreachable), shown on the page" }
       }
     },
     "library_changed": {
       "capability": "library.source",
-      "rule": "The plug-in's section changed (a sign-in, a new playlist): MacAmp asks again for the folder shown",
+      "rule": "The plug-in's section changed (a sign-in, a new playlist): YarixAmp asks again for the folder shown",
       "fields": {}
     },
     "setting": {

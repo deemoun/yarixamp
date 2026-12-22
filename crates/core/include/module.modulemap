@@ -1,0 +1,4 @@
+module YarixAmpCore {
+    header "yarixamp.h"
+    export *
+}

@@ -1,4 +1,4 @@
-# MacAmp Makefile
+# YarixAmp Makefile
 .PHONY: all build run release run-release clean dmg help
 
 all: build

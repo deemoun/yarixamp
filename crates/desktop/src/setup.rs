@@ -1,0 +1,427 @@
+//! Classic audio preferences. Device discovery never opens an output stream.
+use super::*;
+use audio::{Sound, Visual};
+use controls::{BLUE, FACE, INK, Paint, WHITE};
+use yarixamp_core::playback;
+
+const WIDTH: usize = 506;
+const HEIGHT: usize = 476;
+const ROOMS: [&str; 7] = [
+    "Small room",
+    "Medium room",
+    "Large room",
+    "Medium hall",
+    "Large hall",
+    "Plate reverb",
+    "Cathedral",
+];
+const NAMES: [&str; 9] = [
+    "Output",
+    "Visualization",
+    "Speed",
+    "Pitch",
+    "Reverb preset",
+    "Reverb mix",
+    "Fade in",
+    "Fade out",
+    "Crossfade",
+];
+const Y: [usize; 9] = [38, 121, 156, 191, 226, 261, 326, 361, 396];
+const LEFT: usize = 152;
+const RIGHT: usize = 372;
+
+#[derive(Default)]
+pub struct Setup {
+    display: Option<Display>,
+    font: Option<ab_glyph::FontVec>,
+    devices: Vec<(String, String)>,
+    selected: usize,
+    loading: bool,
+    error: Option<String>,
+    focus: usize,
+    dragging: bool,
+}
+
+fn range(row: usize) -> (i32, i32) {
+    match row {
+        1 => (0, 2),
+        2 => (50, 200),
+        3 => (-24, 24),
+        4 => (0, 6),
+        5 => (0, 100),
+        _ => (0, 600),
+    }
+}
+fn value(s: Sound, row: usize) -> i32 {
+    match row {
+        1 => s.visual as i32,
+        2 => s.speed_percent as i32,
+        3 => s.pitch_semitones as i32,
+        4 => s.room as i32,
+        5 => s.reverb_percent as i32,
+        6 => (s.fade_in * 10.).round() as i32,
+        7 => (s.fade_out * 10.).round() as i32,
+        _ => (s.crossfade * 10.).round() as i32,
+    }
+}
+fn set(mut s: Sound, row: usize, n: i32) -> Sound {
+    let (lo, hi) = range(row);
+    let n = n.clamp(lo, hi);
+    match row {
+        1 => s.visual = [Visual::Spectrum, Visual::Waveform, Visual::Off][n as usize],
+        2 => s.speed_percent = n as u16,
+        3 => s.pitch_semitones = n as i8,
+        4 => s.room = n as u8,
+        5 => s.reverb_percent = n as u8,
+        6 => s.fade_in = n as f64 / 10.,
+        7 => s.fade_out = n as f64 / 10.,
+        8 => s.crossfade = n as f64 / 10.,
+        _ => {}
+    }
+    s
+}
+fn formatted(row: usize, n: i32) -> String {
+    match row {
+        1 => ["Spectrum", "Waveform", "Off"][n as usize].into(),
+        2 | 5 => format!("{n}%"),
+        3 => format!("{n:+} st"),
+        4 => ROOMS[n as usize].into(),
+        _ if n == 0 => "Off".into(),
+        _ => format!("{:.1} s", n as f64 / 10.),
+    }
+}
+
+impl Setup {
+    pub fn owns(&self, id: WindowId) -> bool {
+        self.display.as_ref().is_some_and(|d| d.window.id() == id)
+    }
+    pub fn ready(&self) -> bool {
+        !self.loading && self.display.as_ref().is_some_and(|d| d.painted)
+    }
+    pub fn redraw(&self) {
+        if let Some(d) = &self.display {
+            d.window.request_redraw();
+        }
+    }
+    fn selected_id(&self) -> Option<String> {
+        self.selected
+            .checked_sub(1)
+            .and_then(|n| self.devices.get(n))
+            .map(|d| d.0.clone())
+    }
+    pub fn outputs(&mut self, outputs: Result<Vec<(String, String)>, String>, state: &State) {
+        self.loading = false;
+        self.error = None;
+        match outputs {
+            Ok(list) => self.devices = list,
+            Err(e) => self.error = Some(e),
+        }
+        self.selected = self
+            .devices
+            .iter()
+            .position(|(id, _)| Some(id) == state.output.as_ref())
+            .map_or(0, |i| i + 1);
+        self.redraw();
+    }
+    fn draw(&mut self, state: &State) -> Result<(), Box<dyn Error>> {
+        let mut d = self.display.take().unwrap();
+        let result = self.paint(&mut d, state);
+        self.display = Some(d);
+        result
+    }
+    fn paint(&self, d: &mut Display, state: &State) -> Result<(), Box<dyn Error>> {
+        let size = d.window.inner_size();
+        if size.width == 0 || size.height == 0 {
+            return Ok(());
+        }
+        d.surface
+            .resize(size.width.try_into()?, size.height.try_into()?)?;
+        let mut pixels = d.surface.buffer_mut()?;
+        self.render(
+            &mut Paint {
+                font: self.font.as_ref().unwrap(),
+                pixels: &mut pixels,
+                width: size.width as usize,
+                dpi: d.window.scale_factor() as f32,
+            },
+            state,
+        );
+        pixels.present()?;
+        d.painted = true;
+        Ok(())
+    }
+    fn render(&self, p: &mut Paint, state: &State) {
+        p.pixels.fill(FACE);
+        for (y, name) in [
+            (7, "Playback device"),
+            (91, "Display and effects"),
+            (296, "Track transitions"),
+        ] {
+            p.rect(9, y, WIDTH - 18, 22, BLUE);
+            p.label(16, y, WIDTH - 34, name, WHITE);
+        }
+        for (i, y) in Y.into_iter().enumerate() {
+            if i == self.focus {
+                p.rect(10, y, 3, 23, BLUE);
+            }
+            p.label(19, y, 104, NAMES[i], INK);
+            if i == 0 {
+                let label = if self.loading {
+                    "Finding outputs..."
+                } else if self.selected == 0 {
+                    "System default"
+                } else {
+                    let (id, name) = &self.devices[self.selected - 1];
+                    if name.is_empty() { id } else { name }
+                };
+                p.rect(94, y, 214, 24, WHITE);
+                p.label(99, y, 204, label, INK);
+                p.button(311, y, 24, "<");
+                p.button(337, y, 24, ">");
+                p.button(365, y, 55, "Apply");
+                p.button(424, y, 72, "Refresh");
+                continue;
+            }
+            let n = value(state.sound, i);
+            let label = formatted(i, n);
+            p.button(118, y, 25, "-");
+            p.button(381, y, 25, "+");
+            if i == 1 || i == 4 {
+                p.rect(LEFT - 4, y, RIGHT - LEFT + 9, 24, WHITE);
+                p.label(LEFT + 6, y, RIGHT - LEFT - 8, &label, INK);
+            } else {
+                let (lo, hi) = range(i);
+                let x = LEFT + (n - lo) as usize * (RIGHT - LEFT) / (hi - lo) as usize;
+                p.rect(LEFT, y + 10, RIGHT - LEFT, 4, 0x808080);
+                p.rect(LEFT, y + 10, x - LEFT, 4, BLUE);
+                p.rect(x - 5, y + 2, 11, 20, 0x404040);
+                p.rect(x - 5, y + 2, 10, 19, WHITE);
+                p.rect(x - 4, y + 3, 9, 18, FACE);
+                p.label(416, y, 77, &label, INK);
+            }
+        }
+        let active = match &state.output {
+            None => "System default",
+            Some(id) => self
+                .devices
+                .iter()
+                .find(|d| d.0 == *id)
+                .map_or("Unavailable - choose another output", |d| d.1.as_str()),
+        };
+        if let Some(e) = self.error.as_ref().or(state.error.as_ref()) {
+            p.label(15, 64, 478, e, 0x900000);
+        } else {
+            p.label(15, 64, 478, &format!("Selected output: {active}"), INK);
+        }
+        p.rect(10, 430, WIDTH - 20, 1, 0x808080);
+        p.label(13, 441, 295, "Tab to select, arrows to adjust.", INK);
+        p.button(310, 440, 102, "Reset effects");
+        p.button(418, 440, 78, "Close");
+    }
+}
+
+impl App {
+    pub fn open_setup(&mut self, el: &ActiveEventLoop) {
+        if let Some(d) = &self.setup.display {
+            d.window.focus_window();
+            return;
+        }
+        if self.setup.font.is_none() {
+            self.setup.font = controls::font();
+        }
+        if self.setup.font.is_none() {
+            profile::warn("No supported system font found.");
+            return;
+        }
+        let attrs = Window::default_attributes()
+            .with_title("YarixAmp Audio Setup")
+            .with_inner_size(LogicalSize::new(WIDTH as f64, HEIGHT as f64))
+            .with_resizable(false);
+        self.setup.display = Some(Display::new(el, attrs));
+        self.refresh_outputs();
+    }
+    fn refresh_outputs(&mut self) {
+        if self.setup.loading {
+            return;
+        }
+        self.setup.loading = true;
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let devices = playback::outputs().map_err(|e| e.to_string());
+            let _ = proxy.send_event(Message::Outputs(devices));
+        });
+    }
+    fn apply_output(&mut self) {
+        if !self.setup.loading {
+            self.setup.error = None;
+            self.send(Command::Output(self.setup.selected_id()));
+        }
+    }
+    fn adjust(&mut self, delta: i32) {
+        let row = self.setup.focus;
+        if row == 0 {
+            let count = self.setup.devices.len() as i32 + 1;
+            self.setup.selected = (self.setup.selected as i32 + delta).rem_euclid(count) as usize;
+        } else {
+            let mut n = value(self.state.sound, row) + delta;
+            if row == 1 || row == 4 {
+                n = n.rem_euclid(range(row).1 + 1);
+            }
+            self.send(Command::Effects(set(self.state.sound, row, n)));
+        }
+    }
+    fn slide_effect(&self, x: usize) {
+        let i = self.setup.focus;
+        let (lo, hi) = range(i);
+        let fraction = (x.clamp(LEFT, RIGHT) - LEFT) as f64 / (RIGHT - LEFT) as f64;
+        self.send(Command::Effects(set(
+            self.state.sound,
+            i,
+            lo + (fraction * f64::from(hi - lo)).round() as i32,
+        )));
+    }
+    fn setup_click(&mut self, x: usize, y: usize) {
+        if (440..464).contains(&y) {
+            if (310..412).contains(&x) {
+                self.send(Command::Effects(Sound {
+                    visual: self.state.sound.visual,
+                    ..Default::default()
+                }));
+            }
+            if (418..496).contains(&x) {
+                self.setup.display = None;
+            }
+            return;
+        }
+        let Some(i) = Y.iter().position(|&top| (top..top + 24).contains(&y)) else {
+            return;
+        };
+        self.setup.focus = i;
+        if i == 0 {
+            match x {
+                311..=334 => self.adjust(-1),
+                337..=360 => self.adjust(1),
+                365..=419 => self.apply_output(),
+                424..=495 => self.refresh_outputs(),
+                _ => {}
+            }
+        } else {
+            match x {
+                118..=142 => self.adjust(-1),
+                381..=405 => self.adjust(1),
+                148..=376 if i == 1 || i == 4 => self.adjust(1),
+                148..=376 => {
+                    self.setup.dragging = true;
+                    self.slide_effect(x);
+                }
+                _ => {}
+            }
+        }
+    }
+    pub fn setup_event(&mut self, event: WindowEvent) {
+        let d = self.setup.display.as_mut().unwrap();
+        let dpi = d.window.scale_factor();
+        let pos = d.cursor.to_logical::<f64>(dpi);
+        match event {
+            WindowEvent::RedrawRequested => {
+                if let Err(e) = self.setup.draw(&self.state) {
+                    eprintln!("Audio setup draw failed: {e}");
+                }
+                return;
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                d.cursor = position;
+                if self.setup.dragging {
+                    self.slide_effect(position.to_logical::<f64>(dpi).x as usize);
+                }
+                return;
+            }
+            WindowEvent::MouseInput {
+                button: MouseButton::Left,
+                state: ElementState::Pressed,
+                ..
+            } => self.setup_click(pos.x as usize, pos.y as usize),
+            WindowEvent::MouseInput {
+                button: MouseButton::Left,
+                state: ElementState::Released,
+                ..
+            }
+            | WindowEvent::Focused(false) => self.setup.dragging = false,
+            WindowEvent::CloseRequested => self.setup.display = None,
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                use NamedKey::*;
+                match event.logical_key.as_ref() {
+                    Key::Named(Escape) => self.setup.display = None,
+                    Key::Named(Enter) if self.setup.focus == 0 && !event.repeat => {
+                        self.apply_output()
+                    }
+                    Key::Named(ArrowDown | Tab) => {
+                        self.setup.focus = (self.setup.focus + 1) % Y.len()
+                    }
+                    Key::Named(ArrowUp) => {
+                        self.setup.focus = (self.setup.focus + Y.len() - 1) % Y.len()
+                    }
+                    Key::Named(ArrowLeft) => self.adjust(-1),
+                    Key::Named(ArrowRight) => self.adjust(1),
+                    Key::Named(F5) => self.refresh_outputs(),
+                    _ => return,
+                }
+            }
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {}
+            _ => return,
+        }
+        self.setup.redraw();
+    }
+}
+
+#[test]
+fn controls_and_preview() {
+    let mut s = Sound::default();
+    for i in 1..Y.len() {
+        for limit in [range(i).0, range(i).1] {
+            s = set(s, i, limit);
+            assert_eq!(value(s, i), limit);
+            assert!(s.valid());
+        }
+    }
+    let state = State {
+        sound: Sound {
+            speed_percent: 115,
+            pitch_semitones: -2,
+            reverb_percent: 24,
+            room: 4,
+            fade_in: 1.2,
+            fade_out: 3.,
+            crossfade: 5.,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut setup = Setup::default();
+    setup.outputs(Ok(vec![("1".into(), "Test output".into())]), &state);
+    assert!(setup.selected_id().is_none());
+    setup.selected = 1;
+    assert_eq!(setup.selected_id().as_deref(), Some("1"));
+    setup.outputs(Ok(vec![]), &state);
+    assert!(setup.selected_id().is_none());
+    let Some(font) = controls::font() else { return };
+    let mut pixels = vec![0; WIDTH * HEIGHT];
+    setup.render(
+        &mut Paint {
+            font: &font,
+            pixels: &mut pixels,
+            width: WIDTH,
+            dpi: 1.,
+        },
+        &state,
+    );
+    assert!(pixels.contains(&BLUE));
+    if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
+        image::RgbImage::from_fn(WIDTH as u32, HEIGHT as u32, |x, y| {
+            let [_, r, g, b] = pixels[y as usize * WIDTH + x as usize].to_be_bytes();
+            image::Rgb([r, g, b])
+        })
+        .save(PathBuf::from(dir).join("desktop-audio.png"))
+        .unwrap();
+    }
+}

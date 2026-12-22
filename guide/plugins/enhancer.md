@@ -1,7 +1,6 @@
 # Enhancer (dsp_enhancer)
 
-**Version 1.1** · DSP/Effect plug-in · needs MacAmp 0.16 · no network ·
-[download](https://github.com/alexrel/macamp/releases/download/plugins-0.20/MacAmp-Enhancer-1.1.zip) ·
+**Version 1.1** · DSP/Effect plug-in · needs YarixAmp 0.16 · no network ·
 [source](../../plugins/dsp_enhancer/)
 
 Makes the music fuller, in the spirit of the sound enhancers of Winamp's day: brighter highs, a touch of room, a
@@ -10,8 +9,8 @@ music plays.
 
 ## Turning it on
 
-Install the plug-in and pick **MacAmp Enhancer** in **Preferences ▸ Plug-ins ▸ DSP/Effect**. As in Winamp, one
-DSP/Effect plug-in works at a time: picking Enhancer turns MacAmp's own DSP Effects (pitch, tempo, reverb) off, and
+Install the plug-in and pick **YarixAmp Enhancer** in **Preferences ▸ Plug-ins ▸ DSP/Effect**. As in Winamp, one
+DSP/Effect plug-in works at a time: picking Enhancer turns YarixAmp's own DSP Effects (pitch, tempo, reverb) off, and
 **(none)** turns both off. **Configure** opens Enhancer's window; it sticks to the player's windows like the
 equalizer, follows Double Size and opens again next time if you leave it open.
 
@@ -30,11 +29,11 @@ equalizer, follows Double Size and opens again next time if you leave it open.
 | Power | Off: the sound passes exactly as it was, for comparing | On |
 
 Drag a slider, click its track to jump there, or turn the mouse wheel over it. Peaks are rounded off softly instead
-of clipping, whatever the settings. From MacAmp 0.17 (plug-in 1.1) its title bar dims while another window is in front, as the player's do, and it stays sharp at Double Size.
+of clipping, whatever the settings. From YarixAmp 0.17 (plug-in 1.1) its title bar dims while another window is in front, as the player's do, and it stays sharp at Double Size.
 
 ## Good to know
 
 - The sound comes out of the plug-in a tenth of a second later. You won't notice it while listening; the time
   display and the visualization show what you hear.
 - If the plug-in can't keep up or stops, the music plays on unchanged; it never stops the sound.
-- It works on everything MacAmp plays: files, CDs, radio, media servers.
+- It works on everything YarixAmp plays: files, CDs, radio, media servers.

@@ -1,7 +1,6 @@
 # Signal Processing Studio (dsp_sps)
 
-**Version 1.0** · DSP/Effect plug-in · needs MacAmp 0.19 · no network ·
-[download](https://github.com/alexrel/macamp/releases/download/plugins-0.20/MacAmp-Signal-Processing-Studio-1.0.zip) ·
+**Version 1.0** · DSP/Effect plug-in · needs YarixAmp 0.19 · no network ·
 [source](../../plugins/dsp_sps/)
 
 Winamp's Signal Processing Studio: each preset is a small program that changes the sound, with four sliders and four
@@ -9,8 +8,8 @@ trigger keys to play it with. It comes with seven presets of its own and loads t
 
 ## Turning it on
 
-Install the plug-in and pick **MacAmp Signal Processing Studio** in **Preferences ▸ Plug-ins ▸ DSP/Effect**. As in
-Winamp, one DSP/Effect plug-in works at a time: picking it turns MacAmp's own DSP Effects (pitch, tempo, reverb) off.
+Install the plug-in and pick **YarixAmp Signal Processing Studio** in **Preferences ▸ Plug-ins ▸ DSP/Effect**. As in
+Winamp, one DSP/Effect plug-in works at a time: picking it turns YarixAmp's own DSP Effects (pitch, tempo, reverb) off.
 **Configure** opens its window; it docks to the player's windows like the equalizer, follows Double Size and opens
 again next time if you leave it open.
 
@@ -42,7 +41,7 @@ left them next time (**Preferences ▸ Setup ▸ Clear cache** brings back the f
 | Lo-Fi | Bits, Rate, Mix | Fewer bits and a lower sample rate, as old samplers and game consoles sounded |
 | Stutter | Length, Mix | Trigger 1 repeats the last moment over and over, Trigger 2 lets the music play on, Trigger 3 makes the loop half as long (press again for shorter), Trigger 4 plays it backwards |
 
-Winamp's own `.sps` files work too: put them in **~/Music/MacAmp SPS** (Open Folder in the list opens it); they come
+Winamp's own `.sps` files work too: put them in **~/Music/YarixAmp SPS** (Open Folder in the list opens it); they come
 after the built-in ones, by file name, the next time the list opens or PREV / NEXT is pressed. A preset is just a text file of code, so you can share it as Winamp users did.
 
 ## Good to know
@@ -53,4 +52,4 @@ after the built-in ones, by file name, the next time the list opens or PREV / NE
 - Presets that change the tempo (Winamp's `skip` and `repeat`) play at the normal speed here.
 - The sound comes out of the plug-in a tenth of a second later. If a preset is too slow or the plug-in stops, the
   music plays on unchanged; it never stops the sound.
-- It works on everything MacAmp plays: files, CDs, radio, media servers.
+- It works on everything YarixAmp plays: files, CDs, radio, media servers.

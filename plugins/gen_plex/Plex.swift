@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import Security
 
-let pluginID = "com.macamp.plugin.plex"
+let pluginID = "com.yarixamp.plugin.plex"
 typealias JSON = [String: Any]
 
 struct PlexError: LocalizedError, Equatable {
@@ -11,7 +11,7 @@ struct PlexError: LocalizedError, Equatable {
 
     static let signedOut = PlexError(message: "Sign in first: Preferences, Plug-ins, General Purpose, Configure")
     static let expired = PlexError(message: "Plex sign-in is no longer valid: sign in again in Configure")
-    static let offline = PlexError(message: "MacAmp is offline")
+    static let offline = PlexError(message: "YarixAmp is offline")
     static let notFound = PlexError(message: "Not found on the Plex server")
     static let unreachable = PlexError(message: "Can't reach the Plex server")
     static let badReply = PlexError(message: "Not a Plex reply")
@@ -119,7 +119,7 @@ struct Login: Codable, Equatable {
     var scope: String { SHA256.hash(data: Data(serverID.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined() }
 
     /// Checks use an item of their own, so they never read the user's
-    static var service = ProcessInfo.processInfo.environment["MACAMP_PLEX_KEYCHAIN"] ?? pluginID
+    static var service = ProcessInfo.processInfo.environment["YARIXAMP_PLEX_KEYCHAIN"] ?? pluginID
     private static var item: [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: "login"]
     }
@@ -173,7 +173,7 @@ enum Web {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
-        // MacAmp waits 10 s for an answer, and another address may have to be tried
+        // YarixAmp waits 10 s for an answer, and another address may have to be tried
         configuration.timeoutIntervalForRequest = 5
         if let protocols { configuration.protocolClasses = protocols }
         return URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
@@ -184,7 +184,7 @@ enum Web {
         guard let url = URL(string: address), url.scheme?.lowercased() == "https" else { throw PlexError.badReply }
         var request = URLRequest(url: url)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("MacAmp", forHTTPHeaderField: "X-Plex-Product")
+        request.setValue("YarixAmp", forHTTPHeaderField: "X-Plex-Product")
         request.setValue(clientID, forHTTPHeaderField: "X-Plex-Client-Identifier")
         request.setValue(token, forHTTPHeaderField: "X-Plex-Token")
         return request
@@ -233,9 +233,9 @@ enum Account {
         var authToken: String?
     }
 
-    /// Plex's page where the user allows MacAmp; the password is typed there, never in MacAmp
+    /// Plex's page where the user allows YarixAmp; the password is typed there, never in YarixAmp
     static func signInPage(code: String, clientID: String) -> URL? {
-        URL(string: Web.path("https://app.plex.tv/auth#", ["clientID": clientID, "code": code, "context[device][product]": "MacAmp"]))
+        URL(string: Web.path("https://app.plex.tv/auth#", ["clientID": clientID, "code": code, "context[device][product]": "YarixAmp"]))
     }
 
     /// Opens Plex's page, waits until the user signs in there, and finds the account's server
@@ -372,7 +372,7 @@ final class PlexServer {
     // MARK: Lists
 
     nonisolated static let pageSize = 500
-    /// As many as MacAmp takes; also ends a list whose server repeats itself
+    /// As many as YarixAmp takes; also ends a list whose server repeats itself
     static let listLimit = 10_000
     static let searchLimit = 500
 
@@ -465,7 +465,7 @@ final class PlexServer {
                 "duration": min(max(0, track.duration ?? 0) / 1000, 1_000_000)]
     }
 
-    /// Types Core Audio plays from a server; MacAmp would play anything else as a radio station, over and over
+    /// Types Core Audio plays from a server; YarixAmp would play anything else as a radio station, over and over
     static let types: Set = ["mp3", "mp2", "m4a", "m4b", "mp4", "aac", "flac", "wav", "aif", "aiff", "aifc", "caf"]
 
     /// The path of the track behind a playlist entry, which may come from anyone's playlist

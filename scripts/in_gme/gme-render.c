@@ -1,12 +1,12 @@
-// gme-render: MacAmp's chiptune plug-in tool (in_gme). Renders one song of a game music file (NSF, SPC, GBS, VGM...)
-// once into a 44.1 kHz 16-bit stereo WAV that MacAmp then plays like any file, with its EQ and visualizers.
+// gme-render: YarixAmp's chiptune plug-in tool (in_gme). Renders one song of a game music file (NSF, SPC, GBS, VGM...)
+// once into a 44.1 kHz 16-bit stereo WAV that YarixAmp then plays like any file, with its EQ and visualizers.
 //
 //   gme-render [--track N] <file> <output.wav>
 //   gme-render --info [--track N] <file>   length and tags only, nothing rendered: "duration=", "title=", "artist=",
 //                                          "tracks=" lines (--info comes first, as in openmpt-render)
 //
 // N counts from 1 (the file's first song when left out). NSF, GBS, HES, KSS, AY and SAP hold a whole soundtrack:
-// MacAmp lists each song as file#track=N. A song without a length in the file plays 2:30 and fades out, as in
+// YarixAmp lists each song as file#track=N. A song without a length in the file plays 2:30 and fades out, as in
 // Game_Music_Emu's own player, or less: the song ends after a few seconds of silence (an NSF knows no lengths, so --info
 // plays such a song through without writing it, ~10 ms, to tell its real length). A "<file>.m3u" next to it (the usual NSF / GBS packs) gives the songs names and lengths.
 // stdout: "progress=<0...1>" lines while rendering; stderr: the reason when it fails (exit status 1).

@@ -1,0 +1,177 @@
+# Network audit
+
+## Default behavior
+
+A fresh YarixAmp profile starts offline. A session missing the connectivity setting
+also starts offline. The app preserves an explicit choice in an existing profile.
+Use **Preferences ▸ Setup ▸ Internet settings** to change it. Local playback,
+local metadata, skins, playlists and cached radio listings work offline.
+
+The standalone Rust desktop build (`cargo build -p yarixamp-desktop`) uses
+`local-playback` and excludes the CLI HTTP client. Skin changes read WSZ and
+MSZ assets directly through the core archive loader. There is no skin catalog
+request, automatic download or plug-in execution in the preview. Settings
+and sessions reject remote URLs and UNC paths. Startup reads the selected
+skin locally and restores queue metadata without opening audio files.
+The desktop library uses the profile's local SQLite database. Folder scans
+are user-initiated. Search runs against indexed metadata with no online
+lookups or cover downloads. Files on
+mounted network drives can still cause operating system network traffic.
+
+The standalone CLI does not read Mac preferences. Only `--stream URL`
+(including `--check --stream URL`) opens a stream. It requests a direct HTTP(S)
+audio resource, follows up to four redirects and requires HTTPS for redirects
+from HTTPS. It requests no ICY metadata and skips any interleaved records.
+URLs with embedded credentials are rejected. Avoid secret query strings
+because command arguments may appear in process listings or shell history.
+Local playlists do not opt into streaming.
+
+The Swift app and Rust core have no analytics, crash upload, update polling,
+embedded web browser or Last.fm submission code. The video frame still reads
+classic skin colors named after the Minibrowser.
+
+## What can leave the Mac
+
+| Feature | Trigger and destination | Data |
+| --- | --- | --- |
+| Streams and playlists | Open or play a URL while online. Playlists, redirects and HLS can select additional hosts. A playing station may reconnect. | URL, request headers, playlist and audio requests, byte ranges |
+| Radio directory | Press Refresh while online, or set a refresh interval and open Internet Radio. Never is the default even with an empty cache. | Directory requests to selected Radio Browser mirrors (all, de2, fi1 under api.radio-browser.info), somafm.com, dir.xiph.org or a custom URL. Search and language filters run locally. |
+| Audio CD metadata | Enable both Internet and **Look up audio CDs on MusicBrainz**. Reading a CD can then contact musicbrainz.org. | Disc ID and table of contents |
+| Subsonic | Configure a server, open its page, browse or play media. | Account authentication, library requests, track and artwork identifiers, ranges |
+| UPnP / DLNA | Enable discovery while online. Enabling, opening the library, refreshing or retrying a moved server can trigger SSDP. Playing a saved server URL can still contact that host online. | UDP multicast to 239.255.255.250 port 1900, device descriptions, SOAP requests, covers and audio |
+| External links | Click a project, plug-in or skin link. macOS opens the chosen browser independently of the player's offline preference. | The destination URL and the browser's own cookies and headers |
+
+All contacted hosts can see a source IP address. Prefer HTTPS. The configured
+HTTP proxy applies to YarixAmp URL sessions. AVPlayer, multicast, external
+programs and plug-ins may use separate network settings.
+
+## Optional executables
+
+The following integrations require separate plug-in installation and activation.
+The host sends the offline flag at startup and on settings changes. Depending
+on their capabilities, plug-ins can receive full track URLs, local paths and
+playlist metadata even when the player is offline.
+
+- Lyrics can send track metadata to lrclib.net after local lookup. Auto-Tag
+  sends recording searches to MusicBrainz on request.
+- Discord publishes playback metadata through the local Discord client.
+- Radio Recorder reads a second copy of a stream. SHOUTcast Source sends
+  encoded audio and station information to a configured server.
+- Plex can contact plex.tv, its sign-in page and the selected server. Jellyfin
+  uses the configured server. Both handle credentials, catalog data and media
+  requests and may use local playback relays.
+- Remote opens a control listener for LAN clients and optionally Tailscale.
+  It can expose track, playlist and playback state. Keep access codes enabled.
+
+The macOS player launches plug-in tools under App Sandbox. Enabling a plug-in
+does not grant network access. For a plug-in that requests access, enable
+**Allow network when online for this session** in its preferences and turn on
+Internet in Setup. This allows both outgoing connections and listeners.
+Disable the plug-in or quit YarixAmp to forget the grant.
+
+## Switching offline and local storage
+
+The app invalidates its shared ephemeral HTTP session, tears down remote
+playback and reconnects, blocks new stream and range requests, and tells
+running plug-ins. Remote closes its listener and clients. Lyrics retries a
+pending lookup locally and Auto-Tag cancels outstanding searches. Cancellation
+cannot recall data already sent. OS services, mounted shares, cloud-backed
+files and independent processes are outside this setting.
+
+Open Location skips new history entries containing user information, queries or
+fragments. The app omits raw URLs from track load and stream fallback logs. Paths may still contain secrets.
+Playlists, bookmarks, the last track, library caches and custom source settings
+can retain complete addresses for reuse. Avoid embedding credentials in URLs
+and review files before sharing them. Existing history is preserved.
+
+## Verification
+
+Run `./build.sh test` with a fresh temporary home. The suite uses loopback
+servers to check blocked requests, manual refresh, explicit online playback,
+stream shutdown, Remote access and local playback. Run the individual plug-in
+build scripts for their protocol and fixture checks. Build scripts can download
+dependencies such as projectM and LAME independently of the app's settings.
+
+### Packaged app on macOS
+
+Build with `./build.sh release` and run `python3 scripts/audit_network.py` from
+a logged-in desktop. The test opens the Release app in a temporary home with
+muted output. It starts PID-filtered nettop before launching the player,
+samples IP sockets with lsof, checks the first-run demo and session, and quits
+the test instance. A separate curl process holds a loopback request open.
+The test rejects runs where either monitor misses the control.
+
+On macOS 27.2.1, the Release run covered first launch, the bundled 5.32-second
+MP3 and idle time. Both monitors detected the control. Neither reported
+player traffic or IP sockets. The earlier Debug coordinator check also found
+no activity during idle and local WAV playback.
+
+These samples can miss brief connections, DNS handled by system services,
+delegated traffic and separate plug-in processes. No packet trace was taken.
+The system requires administrator authorization for pktap. A future packet
+test should cover the player and each plug-in separately, include effective
+PIDs, loopback and physical interfaces, and verify a positive control.
+
+## App Sandbox prototype
+
+Xcode builds two signed executables from [PluginHost/main.c](PluginHost/main.c).
+Each verifies its App Sandbox and network entitlements and the requested role
+before replacing itself with the tool via execv. The inherited pipes carry
+the existing plug-in protocol. A failed launch has no unsandboxed fallback.
+The app itself stays outside App Sandbox.
+
+- PluginHost runs converters, renderers and all plug-ins without an effective
+  grant. It has no network client or server entitlement.
+- NetworkPluginHost runs a general or DSP tool only when its package declares
+  MacAmpPluginNetwork, the user grants access for this session and Setup is
+  online. Switching offline suspends the grant. Switching back online restores
+  it for this session. In-app package updates clear the grant.
+- A change of role restarts the tool. The player gives it one second to quit
+  before forcibly stopping an unresponsive network process. Unsaved state can
+  be lost. An independently surviving descendant of an authorized process
+  may retain its original rights.
+- YarixAmp checks the effective grant before accepting a web enqueue, resolving
+  a plug-in stream or fetching plug-in artwork. Revocation does not retract
+  already queued addresses, downloaded bytes or requests the player started.
+
+### File access and compatibility
+
+The helper is copied into a private temporary directory before launch because
+secinitd failed to resolve the build under Documents on the test Mac.
+The profiles allow reading Music and the installed plug-ins directory. They
+allow writes to plug-in and conversion caches through temporary exceptions.
+For other decoder inputs, the player copies the selected regular file into
+the helper directory. Large files can require extra disk space and copying
+time. The encoder writes to a staging directory in the conversion cache.
+The player moves the result into the selected export directory.
+
+The two roles have separate container homes. Tools in one role share a
+container. Both roles share the allowed cache directories. This prototype
+does not isolate plug-ins from one another. Avoid storing secrets there.
+External sidecars, custom recording folders, direct tag writes, Keychain,
+Discord IPC and tools depending on the user's PATH may require adaptation.
+Only install trusted plug-ins.
+
+### Verification and remaining work
+
+The Swift suite uses test-only helper copies with additional access to its
+temporary home and read access to fixtures and built tools. It checks denied
+converter traffic, a shell plug-in spawning curl, a session grant, offline
+revocation, local Lyrics, DSP, conversion, export and lifecycle behavior.
+Standalone plugin-check runs tools directly outside these profiles.
+
+On macOS 27.2.1, separately staged Debug and Release helpers with their
+original entitlements denied an ungranted TCP connection, allowed the same
+loopback control with the network role, rejected a mismatched role, executed
+a renderer from the installation directory and wrote to both cache roots.
+Remote could not open a listener under the local role even when told it
+was online. A Release child process failed to send a UDP datagram locally
+without a grant and delivered it with the network role. Release also ran
+the Modules, Chiptune and FFmpeg tools on MOD, NSF and WMA inputs using
+the local role.
+
+Before treating this as a security boundary, separate outbound and listening
+permissions, bind grants to verified code identity, isolate caches and
+containers per package, broker selected file access, and test direct and
+delegated traffic including surviving descendants. Verify distribution
+signatures and the oldest supported macOS version.

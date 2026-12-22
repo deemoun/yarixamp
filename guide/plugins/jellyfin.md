@@ -1,27 +1,26 @@
 # Jellyfin (gen_jellyfin)
 
-**Version 1.0** · General Purpose plug-in · needs MacAmp 0.20 · uses the network ·
-[download](https://github.com/alexrel/macamp/releases/download/plugins-0.20/MacAmp-Jellyfin-1.0.zip) ·
+**Version 1.0** · General Purpose plug-in · needs YarixAmp 0.20 · uses the network ·
 [source](../../plugins/gen_jellyfin/)
 
-Browse your Jellyfin music and playlists in MacAmp's Media Library. Use the Playlist Editor to add selected songs to a Jellyfin playlist, change favorites or queue an Instant Mix.
+Browse your Jellyfin music and playlists in YarixAmp's Media Library. Use the Playlist Editor to add selected songs to a Jellyfin playlist, change favorites or queue an Instant Mix.
 
 ## Connect
 
-1. Open **Preferences → Plug-ins → General Purpose**, enable **MacAmp Jellyfin** and choose **Configure**.
+1. Open **Preferences → Plug-ins → General Purpose**, enable **YarixAmp Jellyfin** and choose **Configure**.
 2. Enter the server's HTTPS address, including any subpath. For a server on this Mac you can also use an HTTP loopback address.
 3. Choose **Quick Connect** and approve the code in a signed-in Jellyfin client. You can also enter your username and password and choose **Sign in**.
 4. Open **Media Library → Jellyfin → All Music**. The first refresh may take a moment. Configure shows the connection status and a **Refresh Library** button.
 
-<img src="../images/jellyfin-configure.png" width="400" alt="MacAmp Jellyfin Configuration: enabled, the server address, Quick Connect, username and password, signed in as listener with 14 songs, Refresh Library and Disconnect">
+<img src="../images/jellyfin-configure.png" width="400" alt="YarixAmp Jellyfin Configuration: enabled, the server address, Quick Connect, username and password, signed in as listener with 14 songs, Refresh Library and Disconnect">
 
 ## Browse and play
 
-<p align="center"><img src="../images/jellyfin-library.png" width="820" alt="MacAmp Library with the Jellyfin section in the tree: All Music, Artists, Favorites, Recently Added and the playlists Late Night, Morning Mix and Road Trip; All Music lists 14 songs with artist, title and album"></p>
+<p align="center"><img src="../images/jellyfin-library.png" width="820" alt="YarixAmp Library with the Jellyfin section in the tree: All Music, Artists, Favorites, Recently Added and the playlists Late Night, Morning Mix and Road Trip; All Music lists 14 songs with artist, title and album"></p>
 
 The Library tree lists **All Music**, **Artists**, **Favorites**, **Recently Added** and each server playlist under **Jellyfin**. Click a branch to browse it, double-click to play it, or right-click for **Play** and **Enqueue**. Drag songs into the Playlist Editor to insert them where you drop. Open an artist to see their albums. Search covers the whole catalog, including genre and year. Clear it to return to the folder.
 
-**Recently Added** lists up to 100 songs. The last complete catalog stays available for browsing and search offline. Playlists, favorites and playback need a connection. MacAmp refreshes the catalog when you next browse after five minutes. Folders over 10,000 items appear in groups. A single Play or Enqueue operation can include up to 10,000 tracks.
+**Recently Added** lists up to 100 songs. The last complete catalog stays available for browsing and search offline. Playlists, favorites and playback need a connection. YarixAmp refreshes the catalog when you next browse after five minutes. Folders over 10,000 items appear in groups. A single Play or Enqueue operation can include up to 10,000 tracks.
 
 ## Right-click songs in the Playlist Editor
 
@@ -41,6 +40,6 @@ Click a playlist to open it. On an editable playlist, change its name and click 
 
 ## Privacy and playback
 
-The login stays in the macOS Keychain. Saved tracks use account-specific identifiers. The plug-in passes audio and artwork to MacAmp over a temporary local address and reports playback to Jellyfin once the playhead advances. **Disconnect** removes the saved login and catalog for that account and requests sign-out when online.
+The login stays in the macOS Keychain. Saved tracks use account-specific identifiers. The plug-in passes audio and artwork to YarixAmp over a temporary local address and reports playback to Jellyfin once the playhead advances. **Disconnect** removes the saved login and catalog for that account and requests sign-out when online.
 
 Tracks that need conversion to MP3 or come from a server without byte ranges must fit in 64 MiB and be ready within nine seconds.

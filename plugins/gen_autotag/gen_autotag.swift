@@ -5,7 +5,7 @@ enum Constants {
     static let windowID = "autotag"
     static let windowTitle = "Auto-Tag"
     static let windowHeight = 406
-    static let userAgent = "MacAmp-AutoTag/1.0 ( https://github.com/alexrel/macamp )"
+    static let userAgent = "YarixAmp-AutoTag/1.0 ( https://github.com/deemoun/yarixamp )"
     static let searchURL = "https://musicbrainz.org/ws/2/recording"
     static let resultLimit = 100 // a song has dozens of recordings (live, remasters); the canonical one is rarely first
     static let minScore = 80
@@ -16,15 +16,15 @@ enum Constants {
     static let requestTimeout: TimeInterval = 20
     /// A search answer of `resultLimit` recordings is well under a MB; past this the server is broken or hostile
     static let maxResponseBytes = 8 << 20
-    static let maxFiles = 1000 // two lines a file within MacAmp's 2,000-line limit
+    static let maxFiles = 1000 // two lines a file within YarixAmp's 2,000-line limit
     static let lineLimit = 200
     static let redrawGap: TimeInterval = 0.5
-    static let commandGap: TimeInterval = 0.1 // reread per file, under MacAmp's 20 commands a second
+    static let commandGap: TimeInterval = 0.1 // reread per file, under YarixAmp's 20 commands a second
     static let id3Padding = 2048
     static let flacPadding = 4096
     static let copyChunk = 1 << 20
     static let writable: Set<String> = ["mp3", "flac", "m4a"]
-    static let vendor = "MacAmp Auto-Tag"
+    static let vendor = "YarixAmp Auto-Tag"
 }
 
 struct Failure: LocalizedError {
@@ -241,7 +241,7 @@ private final class AutoTagPlugin: @unchecked Sendable {
     enum Work { case lookingUp, applying }
 
     private let output = Output()
-    private let queue = DispatchQueue(label: "MacAmpAutoTag")
+    private let queue = DispatchQueue(label: "YarixAmpAutoTag")
     private var offline = true
     private var entries: [Entry] = []
     private var results: [String: Result] = [:]
@@ -274,7 +274,8 @@ private final class AutoTagPlugin: @unchecked Sendable {
                 ["id": "status", "type": "label", "text": "", "bar": "bottom"],
             ]])
         case "settings":
-            offline = event["offline"] as? Bool ?? offline
+            offline = event["offline"] as? Bool ?? true
+            if offline && work == .lookingUp { task?.cancel() }
         case "playlist":
             readPlaylist(event["tracks"] as? [[String: Any]] ?? [])
             if work == nil {
@@ -367,7 +368,7 @@ private final class AutoTagPlugin: @unchecked Sendable {
         return lines
     }
 
-    /// Lines and status; while working at most every `redrawGap`, so MacAmp's command limit is never reached
+    /// Lines and status; while working at most every `redrawGap`, so YarixAmp's command limit is never reached
     private func draw(force: Bool = false) {
         let now = ProcessInfo.processInfo.systemUptime
         guard force || now - lastDraw >= Constants.redrawGap else { return }

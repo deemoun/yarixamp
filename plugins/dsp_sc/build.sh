@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the DSP/Effect SHOUTcast Source: build/MacAmp-SHOUTcast-Source-1.0.zip.
+# Builds the DSP/Effect SHOUTcast Source: build/YarixAmp-SHOUTcast-Source-1.0.zip.
 # LAME (MP3 encoder, LGPL) is downloaded once, checked and linked in statically, as in the FFmpeg plug-in.
 set -euo pipefail
 
@@ -10,10 +10,10 @@ LAME_VERSION="3.100"
 LAME_SHA256="ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e"   # same as scripts/build_ffmpeg_plugin.sh
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$DIR/../.." && pwd)"
-PLUGIN_CHECK="${MACAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
+PLUGIN_CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
 CACHE="$ROOT/build/shoutcast-plugin"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/macamp-dsp-sc.XXXXXX")"
-PLUGIN="$ROOT/build/plugins/MacAmp SHOUTcast Source.macampplugin"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-dsp-sc.XXXXXX")"
+PLUGIN="$ROOT/build/plugins/YarixAmp SHOUTcast Source.macampplugin"
 SDK="$(xcrun --show-sdk-path)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -45,7 +45,7 @@ cp "$WORK/$TOOL" "$PLUGIN/Contents/MacOS/$TOOL"
 strip -x "$PLUGIN/Contents/MacOS/$TOOL"
 cp "$CACHE/lame-$LAME_VERSION/COPYING" "$PLUGIN/Contents/Resources/LICENSE.LAME.txt"
 cat > "$PLUGIN/Contents/Resources/SOURCE.txt" <<EOF
-MacAmp SHOUTcast Source $VERSION: https://github.com/alexrel/macamp/tree/main/plugins/dsp_sc
+YarixAmp SHOUTcast Source $VERSION: https://github.com/deemoun/yarixamp/tree/main/plugins/dsp_sc
 With LAME $LAME_VERSION (MP3 encoder, LGPL, https://lame.sourceforge.io), unchanged, linked statically.
 To relink with another LAME, build it and run plugins/dsp_sc/build.sh.
 EOF
@@ -54,12 +54,12 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key><string>com.macamp.plugin.shoutcast</string>
-    <key>CFBundleName</key><string>MacAmp SHOUTcast Source</string>
+    <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.shoutcast</string>
+    <key>CFBundleName</key><string>YarixAmp SHOUTcast Source</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>MacAmpPluginKind</key><string>dsp</string>
     <key>MacAmpPluginTool</key><string>$TOOL</string>
-    <key>MacAmpPluginTitle</key><string>MacAmp SHOUTcast Source $VERSION [dsp_sc]</string>
+    <key>MacAmpPluginTitle</key><string>YarixAmp SHOUTcast Source $VERSION [dsp_sc]</string>
     <key>MacAmpPluginAPI</key><integer>1</integer>
     <key>MacAmpPluginNetwork</key><true/>
     <key>MacAmpPluginRequires</key>
@@ -74,7 +74,7 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
         <dict><key>key</key><string>mount</string><key>title</key><string>Mount (Icecast)</string><key>type</key><string>text</string><key>default</key><string>/stream</string></dict>
         <dict><key>key</key><string>user</string><key>title</key><string>User (Icecast)</string><key>type</key><string>text</string><key>default</key><string>source</string></dict>
         <dict><key>key</key><string>password</string><key>title</key><string>Password</string><key>type</key><string>secret</string><key>default</key><string></string></dict>
-        <dict><key>key</key><string>name</string><key>title</key><string>Stream name</string><key>type</key><string>text</string><key>default</key><string>MacAmp</string></dict>
+        <dict><key>key</key><string>name</string><key>title</key><string>Stream name</string><key>type</key><string>text</string><key>default</key><string>YarixAmp</string></dict>
         <dict><key>key</key><string>bitrate</string><key>title</key><string>Bit rate</string><key>type</key><string>choice</string><key>default</key><string>128 kbps</string>
             <key>choices</key><array><string>64 kbps</string><string>96 kbps</string><string>128 kbps</string><string>192 kbps</string><string>256 kbps</string><string>320 kbps</string></array></dict>
         <dict><key>key</key><string>public</string><key>title</key><string>List in the server's directory</string><key>type</key><string>checkbox</string><key>default</key><false/></dict>
@@ -86,7 +86,7 @@ codesign --force --deep --sign - "$PLUGIN"
 
 "$PLUGIN_CHECK" "$PLUGIN" --script "$DIR/check.jsonl"
 
-ZIP="$ROOT/build/MacAmp-SHOUTcast-Source-$VERSION.zip"
+ZIP="$ROOT/build/YarixAmp-SHOUTcast-Source-$VERSION.zip"
 rm -f "$ZIP"
 (cd "$(dirname "$PLUGIN")" && ditto -c -k --norsrc --noextattr --noacl --keepParent "$(basename "$PLUGIN")" "$ZIP")
 du -sh "$PLUGIN" "$ZIP"

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the General Purpose Lyrics plug-in: build/MacAmp-Lyrics-1.1.zip.
+# Builds the General Purpose Lyrics plug-in: build/YarixAmp-Lyrics-1.1.zip.
 set -euo pipefail
 
 VERSION="1.1"
@@ -7,10 +7,10 @@ MIN_MACOS="14.0"
 TOOL="gen_lyrics"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$DIR/../.." && pwd)"
-PLUGIN_CHECK="${MACAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/macamp-gen-lyrics.XXXXXX")"
-PLUGIN="$ROOT/build/plugins/MacAmp Lyrics.macampplugin"
-ZIP="$ROOT/build/MacAmp-Lyrics-$VERSION.zip"
+PLUGIN_CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-gen-lyrics.XXXXXX")"
+PLUGIN="$ROOT/build/plugins/YarixAmp Lyrics.macampplugin"
+ZIP="$ROOT/build/YarixAmp-Lyrics-$VERSION.zip"
 FIXTURES="$DIR/fixtures"
 SDK="$(xcrun --show-sdk-path)"
 trap 'rm -rf "$WORK"' EXIT
@@ -28,13 +28,13 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key><string>com.macamp.plugin.lyrics</string>
-    <key>CFBundleName</key><string>MacAmp Lyrics</string>
+    <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.lyrics</string>
+    <key>CFBundleName</key><string>YarixAmp Lyrics</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleExecutable</key><string>$TOOL</string>
     <key>MacAmpPluginKind</key><string>general</string>
     <key>MacAmpPluginTool</key><string>$TOOL</string>
-    <key>MacAmpPluginTitle</key><string>MacAmp Lyrics $VERSION [gen_lyrics]</string>
+    <key>MacAmpPluginTitle</key><string>YarixAmp Lyrics $VERSION [gen_lyrics]</string>
     <key>MacAmpPluginAPI</key><integer>1</integer>
     <key>MacAmpPluginNetwork</key><true/>
     <key>MacAmpPluginSettings</key>

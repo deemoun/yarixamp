@@ -130,11 +130,11 @@ struct Checks {
             expect(await failure { _ = try await server.track("plugin://\(pluginID)/\(login.scope)\(bad)") } == PlexError.notFound.message, "Not a track: \(bad)")
         }
         expect(await failure { _ = try await server.track("plugin://\(pluginID)/0011223344556677/42") }.contains("another Plex server"), "Ids repeat between servers")
-        expect(await failure { _ = try await server.track(tracks[1]["url"] as! String) } == "Can't play OGG files from Plex", "A type MacAmp would play as radio")
+        expect(await failure { _ = try await server.track(tracks[1]["url"] as! String) } == "Can't play OGG files from Plex", "A type YarixAmp would play as radio")
         expect(await failure { _ = try await server.open("/library/metadata/302") }.contains("302"), "A redirect isn't followed")
         expect(!FakePlex.requests.contains { $0.url!.host == "elsewhere.test" }, "So the token stays with the server")
 
-        // Playing: MacAmp gets an address on this Mac
+        // Playing: YarixAmp gets an address on this Mac
         let relay = Relay()
         let answer = try await relay.add(try await server.track(entry), on: server)
         let stream = answer["stream"] as! String, art = answer["art"] as! String

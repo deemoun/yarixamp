@@ -1,6 +1,6 @@
 """Shared drawing kit for plug-in window skins (window.skin, plugins/SDK.md) built as editable FigCraft vectors.
 
-One family look for MacAmp's own plug-ins: a graphite chassis with a pin-striped title bar and an amber-lit nameplate,
+One family look for YarixAmp's own plug-ins: a graphite chassis with a pin-striped title bar and an amber-lit nameplate,
 wells under smoked glass, keys with an amber LED. A skin's builder script draws its window with these pieces and calls
 `build()`, which imports the preview and the sprite sheet into a new FigCraft tab, exports skin.png (1x), skin@2x.png
 and skin@4x.png, writes skin.json and saves the editable .figcraft next to the script.
@@ -155,7 +155,7 @@ def key(x, y, w, h, label, on, size=5.6, red=False, disabled=False):
     return "\n".join(out)
 
 
-# --- the title bar: one standard for the plug-in windows and the MacAmp Graphite skin's own windows ---
+# --- the title bar: one standard for the plug-in windows and the YarixAmp Graphite skin's own windows ---
 
 TITLE_H = 14               # outline, bar and the amber hairline under it; the chassis starts at 15
 TITLE_SIZE, TITLE_TRACKING, TITLE_ADVANCE = 7.2, 0.9, 4.55  # nameplate lettering; ADVANCE: one DIN Condensed cap + tracking
@@ -311,7 +311,7 @@ def build(name, here, size, sheet_h, preview_svg, sheet_svg, skin, doc=__doc__):
     command("view.zoomFit")
 
     outputs = ["skin.png", "skin@2x.png", "skin@4x.png", f"{name}.figcraft"]
-    for scale, out in ((1, outputs[0]), (2, outputs[1]), (4, outputs[2])):  # 2x still for older MacAmp
+    for scale, out in ((1, outputs[0]), (2, outputs[1]), (4, outputs[2])):  # 2x still for older YarixAmp
         command("file.export", ids=[frames["02"]], format="png", scale=scale, path=str(stage / out))
         subprocess.run(["optipng", "-quiet", "-o7", str(stage / out)], check=True)
     if args.preview:

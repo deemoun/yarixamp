@@ -1,7 +1,7 @@
 import Foundation
 import Network
 
-// MacAmp accepts URLs only. Give it a per-play local URL and keep Jellyfin authorization on the upstream request.
+// YarixAmp accepts URLs only. Give it a per-play local URL and keep Jellyfin authorization on the upstream request.
 struct AudioSource {
     let client: Jellyfin
     let entry: Entry

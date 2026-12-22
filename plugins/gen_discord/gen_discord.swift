@@ -1,7 +1,7 @@
 import Foundation
 
 private enum Constants {
-    /// The MacAmp application on the Discord Developer Portal: its name and icon are what friends see
+    /// The YarixAmp application on the Discord Developer Portal: its name and icon are what friends see
     static let clientID = "1582395504904503298"
     /// A change must stay this long before it goes out: skipping tracks doesn't hit Discord's rate limit (5 per 20 s)
     static let settleSeconds = 1.0
@@ -9,11 +9,11 @@ private enum Constants {
     static let textRange = 2...128
     /// Discord's sockets: discord-ipc-0 ... discord-ipc-9 in the temporary folder
     static let socketCount = 10
-    /// A reply that doesn't come in this long is given up; quit must still finish within MacAmp's 1 second
+    /// A reply that doesn't come in this long is given up; quit must still finish within YarixAmp's 1 second
     static let replyTimeout = timeval(tv_sec: 0, tv_usec: 500_000)
     /// Bigger frames than this aren't Discord's
     static let maxFrame = 1 << 16
-    /// Activity type "Listening": "Listening to MacAmp"
+    /// Activity type "Listening": "Listening to YarixAmp"
     static let listening = 2
 }
 
@@ -136,7 +136,7 @@ struct Track: Equatable {
     var stream = false
 }
 
-/// What Discord shows for a track: "Listening to MacAmp", the title, the artist, and the time
+/// What Discord shows for a track: "Listening to YarixAmp", the title, the artist, and the time
 enum Presence {
     static func activity(_ track: Track, position: Double, now: Date) -> [String: Any] {
         // An untagged entry can have an empty title: fall back to its file or stream name
@@ -162,11 +162,11 @@ enum Presence {
 }
 
 private final class NowPlaying {
-    private let queue = DispatchQueue(label: "MacAmpDiscord")
+    private let queue = DispatchQueue(label: "YarixAmpDiscord")
     private let ipc = DiscordIPC()
     private var track: Track?
     private var playing = false
-    private var offline = false
+    private var offline = true
     /// Where playback was at `anchorTime`: from `state` and `seek`
     private var position = 0.0
     private var anchorTime = Date()
@@ -188,7 +188,7 @@ private final class NowPlaying {
     private func handle(_ event: [String: Any]) {
         switch event["event"] as? String {
         case "hello", "settings":
-            offline = event["offline"] as? Bool ?? false
+            offline = event["offline"] as? Bool ?? true
         case "track":
             guard let url = event["url"] as? String else { return }
             track = Track(url: url, title: event["title"] as? String ?? "", artist: event["artist"] as? String ?? "",

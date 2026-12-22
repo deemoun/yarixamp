@@ -1,0 +1,20 @@
+//! Platform-independent player logic shared by the macOS app and command-line player.
+#[cfg(feature = "local-playback")]
+pub mod playback;
+pub mod player;
+pub mod playlist;
+pub mod queue;
+pub mod tags;
+mod timeline;
+pub use playlist::parse_extinf;
+pub mod audio;
+pub mod bookmarks;
+mod ffi;
+pub mod library;
+pub mod metadata;
+pub mod skin;
+pub mod vorbis;
+
+#[cfg(feature = "playback")]
+pub mod live;
+pub mod scheduler;

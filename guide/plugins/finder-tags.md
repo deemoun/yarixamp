@@ -1,7 +1,6 @@
 # Finder Tags (gen_finder_tags)
 
-**Version 1.0** · General Purpose plug-in · needs MacAmp 0.20 · no network ·
-[download](https://github.com/alexrel/macamp/releases/download/plugins-0.20/MacAmp-Finder-Tags-1.0.zip) ·
+**Version 1.0** · General Purpose plug-in · needs YarixAmp 0.20 · no network ·
 [source](../../plugins/gen_finder_tags/)
 
 Puts Finder's colour tags (Red, Orange, Yellow, Green, Blue, Purple, Gray) and tags of your own on files right from the

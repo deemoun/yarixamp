@@ -1,9 +1,9 @@
 #!/bin/bash
 # ==============================================================================
-# Builds MacAmp's chiptune plug-in (in_gme): build/plugins/MacAmp Chiptune.macampplugin
+# Builds YarixAmp's chiptune plug-in (in_gme): build/plugins/YarixAmp Chiptune.macampplugin
 #
 # Game console music (NSF, SPC, GBS, VGM and their relatives) through Game_Music_Emu / libgme (LGPL 2.1), universal
-# arm64 + x86_64, linked statically into one small tool, scripts/in_gme/gme-render.c. MacAmp runs it as a separate
+# arm64 + x86_64, linked statically into one small tool, scripts/in_gme/gme-render.c. YarixAmp runs it as a separate
 # program to render a song once into a WAV it plays as usual. Only macOS system libraries are linked (zlib for VGZ).
 #
 # Usage: scripts/build_chiptune_plugin.sh   (downloads the source once into build/chiptune-plugin; needs CMake)
@@ -19,7 +19,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$ROOT/build/chiptune-plugin"
 TARBALL="$WORK/download/libgme-$VERSION-src.tar.gz"
 SRC="$WORK/src-$VERSION"
-PLUGIN="$ROOT/build/plugins/MacAmp Chiptune.macampplugin"
+PLUGIN="$ROOT/build/plugins/YarixAmp Chiptune.macampplugin"
 TOOL="gme-render"
 SDK="$(xcrun --show-sdk-path)"
 
@@ -55,22 +55,22 @@ cp "$SRC/license.txt" "$PLUGIN/Contents/Resources/LICENSE.libgme.txt"
 cat > "$PLUGIN/Contents/Resources/SOURCE.txt" <<EOF
 Game_Music_Emu (libgme) $VERSION (https://github.com/libgme/game-music-emu), LGPL 2.1 (LICENSE.libgme.txt).
 Source: https://github.com/libgme/game-music-emu/releases/download/$VERSION/libgme-$VERSION-src.tar.gz (SHA-256 $SHA256)
-Built by MacAmp's scripts/build_chiptune_plugin.sh; no source changes. The tool: scripts/in_gme/$TOOL.c.
+Built by YarixAmp's scripts/build_chiptune_plugin.sh; no source changes. The tool: scripts/in_gme/$TOOL.c.
 EOF
 EXTENSIONS=(nsf nsfe spc gbs vgm vgz gym hes kss ay sap)
-# Files that hold a whole soundtrack: MacAmp lists each song as its own entry (file#track=N)
+# Files that hold a whole soundtrack: YarixAmp lists each song as its own entry (file#track=N)
 TRACK_EXTENSIONS=(nsf nsfe gbs hes kss ay sap)
 cat > "$PLUGIN/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key><string>com.macamp.plugin.chiptune</string>
-    <key>CFBundleName</key><string>MacAmp Chiptune</string>
+    <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.chiptune</string>
+    <key>CFBundleName</key><string>YarixAmp Chiptune</string>
     <key>CFBundleShortVersionString</key><string>1.0</string>
     <key>MacAmpPluginKind</key><string>converter</string>
     <key>MacAmpPluginRenderer</key><string>$TOOL</string>
-    <key>MacAmpPluginTitle</key><string>MacAmp Chiptune Decoder 1.0 (Game_Music_Emu $VERSION) [in_gme]</string>
+    <key>MacAmpPluginTitle</key><string>YarixAmp Chiptune Decoder 1.0 (Game_Music_Emu $VERSION) [in_gme]</string>
     <key>MacAmpPluginAudioExtensions</key>
     <array>$(printf '<string>%s</string>' "${EXTENSIONS[@]}")</array>
     <key>MacAmpPluginTrackExtensions</key>
@@ -80,7 +80,7 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
 EOF
 codesign --force --sign - "$PLUGIN/Contents/MacOS/$TOOL"
 # The release asset (docs/RELEASE.md): the bundle zipped as Finder would
-ZIP="$ROOT/build/MacAmp-Chiptune-$VERSION.zip"
+ZIP="$ROOT/build/YarixAmp-Chiptune-$VERSION.zip"
 rm -f "$ZIP" && (cd "$(dirname "$PLUGIN")" && ditto -c -k --norsrc --noextattr --noacl --keepParent "$(basename "$PLUGIN")" "$ZIP")
 du -sh "$PLUGIN" "$ZIP"
 echo "Built: $PLUGIN"

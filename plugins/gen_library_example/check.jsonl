@@ -4,13 +4,13 @@
 {"event":"browse","request":2,"folder":"playlist/road-trip","offset":0}
 {"expect":{"cmd":"items","request":2,"more":true},"timeout":3.0}
 {"event":"browse","request":3,"folder":"playlist/road-trip","offset":2}
-{"expect":{"cmd":"items","request":3,"more":false,"items":[{"url":"plugin://com.example.macamp.library/track/two","title":"Two","artist":"Example Artist","album":"First Album","duration":0}]}}
+{"expect":{"cmd":"items","request":3,"more":false,"items":[{"url":"plugin://com.example.yarixamp.library/track/two","title":"Two","artist":"Example Artist","album":"First Album","duration":0}]}}
 {"event":"browse","request":4,"folder":"nowhere","offset":0}
 {"expect":{"cmd":"items","request":4,"error":"No such folder"}}
 {"event":"search","request":5,"query":"second","offset":0}
-{"expect":{"cmd":"items","request":5,"more":false,"items":[{"url":"plugin://com.example.macamp.library/track/three","title":"Three","artist":"Example Artist","album":"Second Album","duration":0}]}}
-{"event":"resolve","url":"plugin://com.example.macamp.library/track/one"}
-{"expect":{"cmd":"resolved","url":"plugin://com.example.macamp.library/track/one","stream":"http://music.example.test/one.mp3","art":"http://music.example.test/cover.jpg"}}
-{"event":"resolve","url":"plugin://com.example.macamp.library/track/gone"}
-{"expect":{"cmd":"resolved","url":"plugin://com.example.macamp.library/track/gone","error":"This track is no longer in the library"}}
+{"expect":{"cmd":"items","request":5,"more":false,"items":[{"url":"plugin://com.example.yarixamp.library/track/three","title":"Three","artist":"Example Artist","album":"Second Album","duration":0}]}}
+{"event":"resolve","url":"plugin://com.example.yarixamp.library/track/one"}
+{"expect":{"cmd":"resolved","url":"plugin://com.example.yarixamp.library/track/one","stream":"http://music.example.test/one.mp3","art":"http://music.example.test/cover.jpg"}}
+{"event":"resolve","url":"plugin://com.example.yarixamp.library/track/gone"}
+{"expect":{"cmd":"resolved","url":"plugin://com.example.yarixamp.library/track/gone","error":"This track is no longer in the library"}}
 {"event":"quit"}

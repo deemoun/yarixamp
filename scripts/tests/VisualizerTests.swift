@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 import SwiftUI
 import CGoom
 import CAVS
-@testable import MacAmp
+@testable import YarixAmp
 
 func visualizerTests() {
     // 6. Retro Visualizer Studio Mode & Presets Tests
@@ -89,7 +89,7 @@ func visualizerTests() {
 
         // Dockable windows: Winamp's, the Visualizer Studio and installed plug-in windows
         let windowIDs = WindowID.allCases
-        assertEqual(windowIDs, [.main, .equalizer, .playlist, .library, .video, .browser, .studio, .albumArt], "Dockable windows")
+        assertEqual(windowIDs, [.main, .equalizer, .playlist, .library, .video, .studio, .albumArt], "Dockable windows")
         assertTrue(WindowID.plugin("com.example.lyrics").keepsOwnSize, "Plug-in windows keep their size in Double Size mode")
         assertTrue(WindowID.studio.keepsOwnSize, "The Studio keeps its size in Double Size mode")
         assertTrue(WindowID.library.keepsOwnSize && WindowID.playlist.keepsOwnSize && !WindowID.main.keepsOwnSize,
@@ -201,7 +201,7 @@ func visualizerTests() {
         let decoded = try JSONDecoder().decode(AppState.self, from: JSONEncoder().encode(state))
         assertTrue(decoded.avsPluginSelected && decoded.avsPresetPath == "/tmp/x.avs", "AVS settings are saved")
 
-        let presets = AVSPresets.scan(URL(fileURLWithPath: "MacAmp/Resources/AVS")).allPresets
+        let presets = AVSPresets.scan(URL(fileURLWithPath: "YarixAmp/Resources/AVS")).allPresets
         assertEqual(presets.count, 35, "The 35 presets of the 2005 source release are bundled")
         let handle = avs_init(NSTemporaryDirectory(), AVS_AUDIO_EXTERNAL, AVS_BEAT_EXTERNAL)
         assertTrue(handle != 0, "libavs starts")
@@ -298,8 +298,8 @@ func visualizerTests() {
         assertTrue(AVSView.renderSize(for: NSSize(width: 283, height: 313)) == (280, 312), "Rounded to libavs' steps")
         assertTrue(AVSView.renderSize(for: NSSize(width: 1512, height: 982)) == (504, 326), "Full screen renders at a third")
 
-        assertEqual(AVSPresets.importPresets(from: [URL(fileURLWithPath: "MacAmp/Resources/AVS")]), 35, "Import copies a folder")
-        assertEqual(AVSPresets.importPresets(from: [URL(fileURLWithPath: "MacAmp/Resources/AVS")]), 0, "Existing presets are kept")
+        assertEqual(AVSPresets.importPresets(from: [URL(fileURLWithPath: "YarixAmp/Resources/AVS")]), 35, "Import copies a folder")
+        assertEqual(AVSPresets.importPresets(from: [URL(fileURLWithPath: "YarixAmp/Resources/AVS")]), 0, "Existing presets are kept")
         let imported = AVSPresets.scan()
         assertEqual(imported.subfolders.first?.url.lastPathComponent, "AVS", "A folder becomes a submenu")
 

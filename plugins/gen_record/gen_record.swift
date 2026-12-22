@@ -1,12 +1,12 @@
 import Foundation
 
-// Radio Recorder: saves the radio stream MacAmp plays to files, one file per song (like Streamripper for Winamp).
+// Radio Recorder: saves the radio stream YarixAmp plays to files, one file per song (like Streamripper for Winamp).
 // It opens its own connection to the station and splits where that stream's ICY title changes (where the station
-// sends none, at MacAmp's `track` event).
+// sends none, at YarixAmp's `track` event).
 
 private enum Constants {
-    static let defaultFolder = "~/Music/MacAmp Radio"
-    /// What MacAmp's player sends to SHOUTcast / Icecast servers, so stations treat the recorder the same way
+    static let defaultFolder = "~/Music/YarixAmp Radio"
+    /// What YarixAmp's player sends to SHOUTcast / Icecast servers, so stations treat the recorder the same way
     static let userAgent = "WinampMPEG/2.9"
     static let requestTimeout: TimeInterval = 15
     /// A station's server that fails (HTTP 5xx, a dropped connection) is tried again this many times, this far apart
@@ -38,7 +38,7 @@ private struct Settings {
     var split = true
     /// REC in the window: off keeps the plug-in on without recording
     var record = true
-    var offline = false
+    var offline = true
 
     mutating func update(from event: [String: Any]) {
         if let offline = event["offline"] as? Bool { self.offline = offline }
@@ -55,7 +55,7 @@ private struct Settings {
 }
 
 private final class Recorder: NSObject, URLSessionDataDelegate {
-    private let queue = DispatchQueue(label: "MacAmpRadioRecorder")
+    private let queue = DispatchQueue(label: "YarixAmpRadioRecorder")
     private lazy var session: URLSession = {
         let operations = OperationQueue()
         operations.underlyingQueue = queue
@@ -78,13 +78,13 @@ private final class Recorder: NSObject, URLSessionDataDelegate {
     private var sniffed = false
     /// Reconnects left before the station's audio comes through again
     private var retriesLeft = Constants.retries
-    /// The station's `icy-metaint`: its own song titles come every this many audio bytes (0: none, MacAmp's are used)
+    /// The station's `icy-metaint`: its own song titles come every this many audio bytes (0: none, YarixAmp's are used)
     private var metaInterval = 0
     private var audioLeft = 0
     /// Bytes of the title block still to come; -1: its length byte is next
     private var metaLeft = -1
     private var metadata = Data()
-    /// MacAmp draws our skinned window (0.16+), whether it is open, the display's clock and what it shows now
+    /// YarixAmp draws our skinned window (0.16+), whether it is open, the display's clock and what it shows now
     private var hasSkin = false
     private var windowVisible = false
     private var ticker: DispatchSourceTimer?
@@ -149,7 +149,7 @@ private final class Recorder: NSObject, URLSessionDataDelegate {
             startIfNeeded()
             return
         }
-        // A station that sends its titles in its own stream is split there, at the exact byte (MacAmp shows them later,
+        // A station that sends its titles in its own stream is split there, at the exact byte (YarixAmp shows them later,
         // when the audio buffered before them has played)
         guard metaInterval == 0, !title.isEmpty else { return }
         songChanged(artist.isEmpty ? title : "\(artist) - \(title)")
@@ -305,7 +305,7 @@ private final class Recorder: NSObject, URLSessionDataDelegate {
         return raw.data(using: .isoLatin1).flatMap { String(data: $0, encoding: .utf8) } ?? raw
     }
 
-    /// `StreamTitle` from an ICY block, as MacAmp reads it: UTF-8 or CP1251, up to a line break, no server reply in JSON
+    /// `StreamTitle` from an ICY block, as YarixAmp reads it: UTF-8 or CP1251, up to a line break, no server reply in JSON
     /// (101.ru sends `Radio101 - {"status":1,…}` in a song's place); nil when it carries no song
     static func streamTitle(_ block: Data) -> String? {
         let text = String(data: block, encoding: .utf8) ?? String(data: block, encoding: .windowsCP1251) ?? ""
@@ -437,17 +437,17 @@ private func selfTest() -> Bool {
     func lines(record: Bool = true, offline: Bool = false, recording: Bool = false, stream: Bool = false, song: String? = nil,
                station: String = "", seconds: Int = 0, bytes: Int = 0, failure: String? = nil) -> (String, String) {
         let l = Recorder.displayLines(record: record, offline: offline, recording: recording, stream: stream, song: song, station: station,
-                                      folder: "~/Music/MacAmp Radio", seconds: seconds, bytes: bytes, failure: failure)
+                                      folder: "~/Music/YarixAmp Radio", seconds: seconds, bytes: bytes, failure: failure)
         return (l.top, l.bottom)
     }
     let checks: [(String, (String, String), (String, String))] = [
-        ("REC off", lines(record: false, recording: true, song: "A - B"), ("~/Music/MacAmp Radio", "STANDBY · PRESS REC TO RECORD")),
-        ("no radio", lines(), ("~/Music/MacAmp Radio", "READY: PLAY A RADIO STATION")),
+        ("REC off", lines(record: false, recording: true, song: "A - B"), ("~/Music/YarixAmp Radio", "STANDBY · PRESS REC TO RECORD")),
+        ("no radio", lines(), ("~/Music/YarixAmp Radio", "READY: PLAY A RADIO STATION")),
         ("connecting", lines(stream: true, station: "Radio X"), ("Radio X", "CONNECTING…")),
         ("refused", lines(stream: true, station: "Radio X", failure: "THE STATION ANSWERS HTTP 404"), ("Radio X", "THE STATION ANSWERS HTTP 404")),
         ("recording", lines(recording: true, stream: true, song: "A - B", station: "Radio X", seconds: 192, bytes: 4_600_000),
          ("A - B", "REC  3:12  ·  4.6 MB")),
-        ("offline", lines(offline: true, stream: true), ("~/Music/MacAmp Radio", "OFFLINE: NOT RECORDING")),
+        ("offline", lines(offline: true, stream: true), ("~/Music/YarixAmp Radio", "OFFLINE: NOT RECORDING")),
     ]
     let failed = checks.filter { $0.1 != $0.2 }
     failed.forEach { FileHandle.standardError.write(Data("selftest \($0.0): got \($0.1), expected \($0.2)\n".utf8)) }

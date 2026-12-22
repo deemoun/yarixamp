@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#07090f">
-<title>MacAmp Remote</title>
+<title>YarixAmp Remote</title>
 <style>
-/* MacAmp Pixel: the main window's TEXT.BMP letters with Cyrillic; one font pixel is a tenth of the font size */
-@font-face{font-family:"MacAmp Pixel";src:url(data:font/woff2;base64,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) format("woff2")}
+/* YarixAmp Pixel: the main window's TEXT.BMP letters with Cyrillic; one font pixel is a tenth of the font size */
+@font-face{font-family:"YarixAmp Pixel";src:url(data:font/woff2;base64,d09GMgABAAAAAAk4AAoAAAAAMfQAAAjpAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAABmAAiFoKyiy5KwuBUgABNgIkA4MKBCAFhTUHg0wb6SezERVsHABU5gDZf31gE5nzwV4NQoNIli1GmzqYOjykEqbRSbybLXZP15O3fLzV9j9AZcc3NV4I9zp2/g8YHoQKR8E/aPf05yaZDDJZwBXsWb6VipbozHKLdiuArfSh9s//mnoB4h9CLtEFsIzCdUJN79VOsiNbPbRVI4Rv/D1f5o35f94xL4SVpcn8hjJdpzEGrXnyIIj//gfgD5/74Pz+/6+ZNn8BWPWcKRhH5Ej5dv4kL5PZySsh3bz/A7S7tlVrS6rCsCdULIxsha2vVPWy1vWyqc0K2yQdV0jBoMg70tKEWMtEp+R3pb7uJXDG6yAJmFPmITiQP10/9IkABm/JelWPt2XmT3egZ7RbDQr87/PCiltAAGbB8glAtIMAbBK0KrVjq0Dp/8toOxCI+2znmQyQU1BSUdPQ0jMwMjGzsPILCAoJi4iKmTNvwZJlK46dOHXm3I2rbnKL13zkE/8pk3POu9TVcfUYTDaHyxMIRWKJVAbkCqVKbbXZHS63x+sPBEPhSDQWTyRT6Wp9Ymp66Rp9DzQEbKAAmv+xY9pu0+tZGa9cnD1wNWvm+NWaaufM+WYq88MMldNcUw3Vl7Ia8SJky7n7I1fqb94/X669e/322f0FLn34+H7/7sf2Xj63f9dWG089NfrGFZ/+uP35x7U64DzbUY7bYcXvuzxuqT7T74/+/v39j8E/f/Se39izG4kDDX29QTleH+o8XH6d5IFueOHNhdtz5D8WsB5u/Pv92v2ECQI1ChkiWzJ5vpV6dAkFfV6L0RSx+816p1gilQG5QqlSG6LJQCqsRaJc4tNoH4v7sX8A+D66HG6PbVF1r5ZWlmEI8o2E6lEdrD2AeVZb2LoHzbtGw3pPfgrmEcJioLgVKuspc6AgJ9tP6fHkBF1adqfKIE1cuR8SVajMQ3akpFqnPcNdahEGh8sPJYhkrXyQ6LUZjK5scjhZYJRhRrmhDuVaBa8dv15FZa5iU13y1g6k5JjETdlR//HicFmbd56Ayx0c68WDQxLdypiUNQWWb4OQc3xJCWzliMFqvpqOqrgSqG+acxRcgX4xkfUEaqa0bIWlnaqmBW63RdYl9vSy/WHAiNRZVtjwIMtMbbHHyfySe+31ZyaiIK4UirDCyS5Po632QqYT3W7Ipz0f2H8Df0oPL1zDC5TVqOXVy6GtgtAgEA7nF/JCtKJPGtk2nWBol8wBVyqU6zloNNcVStUhS7bi3A1JatC46giullTo10SB22LWuaHMlYzsyolVMaxQWcYg5MwPm2STimRbVEV2Uk5cEW7awBVGsEXsJ1tAlcxDHnhD7jjRtYsdhmFL5EDEpmqHow2gksIJgnko/6VCP8Z4e0p0o2yzXeg2x0A4MXat/UtZoy72qejKZ4QqCpQZU0EMBNuxDcLL7cgvUTqgN45fchiS5tPUBJHCPmYj5sCyoQhbtWqDDfPSFfO1OEAsFNaqWBlQ9xdJqLllf+5xpFwji/SrPDLXNzeugQQYY7k/P/VNuqpGAyuobopdK8tepauUWFQ1FZ/Y+96je/Rvn2+iHksWsEAXQ5ekYlwcQqLAOsFoB1SyjiOZd42ZFwkhecx4OmSw+FEEdIZ1G2ASiLFDVGftEjJcbdgF7vPYfDX2bSa5D72j4xgPQkswEtBtW06F+q0LN/JIyfzKhcyzwI9sTO6ICzMjdBNyQ5pJ7lSbTlykBLdYDzIdJxVvpMybAERCQ7UTgnU8nko78iJpQrphhYHv8oO+GDmS5XoPnZuzl5q2MZydE5w1zGEAgGYwIFF4kDkRR0P2UEKbGcHT8A2W9foU8NYKOLXYzo4VNbktgmwTEWYSeS4ob4vsjpPJcAquxz2xzKjS0IRZUOFNwaGIuW4OoIVsdXQHhJ3nFvmSi06zyfmTay/I4hxRSiUr5NGjCnSAN0mBj7V0PfNtjXwDrViXVDQo5dpH/NnhE54TNJLEmbKmIFqvyTYonDZdc1PAqpypoDrqHxVVZcCgZh74Sv55cVkdhc0jOewgVtNckIpIbzse56OOrOcVFBMo9ItqOfzK73EkoL3ypQZ74hWGBTbCU7IWcF5G2tgp5XJ8K/aiYcGJmdBm2l+NwBFALyl8GHlSEbKFRYlhl+rhs5fNZ2DW7GadDM3eGNT50jVYMo5RBb44ir4KLJl+QMaZmcvFGqp1I75NYiG2Ev5EInC8H74u2wVCq7EJOLoqlo9wdh4veR1yJ7iWDaQVkUZavqmZ8yXXc5KXy9LeG6PThvy9X105SBt56uxD+JUANT+tdz8/XqYN/TfL7VfA5+fPD+Qdn/bs6jddLNiaYTS8r6s4znxA9Fboe8gSS6S/If3z2GAW2KoJRNlP2D4BvoBAwPJqVq8lfo+tF0MvpRTbGngj45HqDaJMPOEYUqY6lqaajqORkZNg2ep4GrpycjxH/SiefJpFLge2O/fiiGZJHEMd9XMs3Us6jm5tOQlepxxPl+47OaVu+RH42S9cOmN6uA6vbX43nPu/hntAolwDGlCG23HpCcmj7eHq6nJ/a7i7BpfP6K8ebQ527vXPpIr+3jTvUS9CM4wDdosdFYIl1eGjl3yucn4CSoDt6OoANqwDpg2tg63ZBLStKpem7UPtT5uQNmOCRUJZDaABlMHa4vgDSUe2sVtWrd77rdzfVQRwuqFvNb3VpoEdrSlrhg51/cZ+U99eyznbiOtX+cxwALCzbI3o8oCUkLa0mFxWljcBSbbA3v6i1huAsDKyckyQk1dQLGFanhmlzCpTTmXSVAULzJorqGQJFjZOFJriExASEcPQ0Y36JEiU1EPEMRqVEZgiYuIIZNSlHRyeDii08cAV+7Qlj6q6qieGmGKJLY644okvgYQSSSyJpJIJSC6FlFJJTdKSFctgbev6TrWsNkqjNUaTNEXTNEMzVWmBFiZfq3cqdtWG7eX8xmE4URrOQkeqi9s1N+hi1AHxRn8Tnn5sTK8O15CN6d7qiR2NSFLnQ80BTIi30wq8+yvD9GJwtru95/6EtwBDpherZ/cOVXDVsKFLOCU76E5uEsHtQ2ISAAA=) format("woff2")}
 :root{--bg:#0c0e17;--app-bg:linear-gradient(155deg,#282b43,#1a1d31 42%,#111426);--mob-bg:linear-gradient(160deg,#24273c,#101321 440px) fixed;--edge:#414761;--div:#3b405b;--stripe1:#d8c269;--stripe2:#f3e1a0;--lcd-bg:#000;--lcd-edge:#343d63;--yel:#e9d548;--grn:#5cff2a;--grn2:#3fd21a;--dim:#0e2b0e;--blue:#1f2fe0;--txt:#e8ecf8;--mut:#9299ae;--cur:#fff;--sel:#0e1a33;--btn-bg:linear-gradient(#f3f5f8,#d1d6df 46%,#aab1bf);--btn-txt:#151821;--row:28px}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
@@ -38,10 +38,10 @@ h1{margin:0;font-size:18px;font-weight:700;letter-spacing:.4px;white-space:nowra
 .lcd.paused .d{animation:blink 1s steps(1) infinite}
 @keyframes blink{50%{opacity:0}}
 .info{min-width:0;display:flex;flex-direction:column;justify-content:center;gap:8px}
-.ttl{background:var(--lcd-bg);border:1px solid var(--lcd-edge);border-radius:3px;box-shadow:inset 0 0 10px #0006;height:38px;overflow:hidden;white-space:nowrap;display:flex;align-items:center;padding:0 12px;font:400 30px/1 "MacAmp Pixel",ui-monospace,Menlo,monospace;font-synthesis:none;color:var(--grn);text-shadow:0 0 6px color-mix(in srgb,var(--grn) 40%,transparent)}
+.ttl{background:var(--lcd-bg);border:1px solid var(--lcd-edge);border-radius:3px;box-shadow:inset 0 0 10px #0006;height:38px;overflow:hidden;white-space:nowrap;display:flex;align-items:center;padding:0 12px;font:400 30px/1 "YarixAmp Pixel",ui-monospace,Menlo,monospace;font-synthesis:none;color:var(--grn);text-shadow:0 0 6px color-mix(in srgb,var(--grn) 40%,transparent)}
 .ttl span{display:inline-block;white-space:pre}
 .meta{display:flex;align-items:center;gap:8px;color:var(--txt);font-size:16px}
-.box{min-width:calc(3ch + 14px);height:30px;padding:0 6px;text-align:center;background:var(--lcd-bg);border:1px solid var(--lcd-edge);border-radius:2px;color:var(--grn);font:400 20px/28px "MacAmp Pixel",ui-monospace,Menlo,monospace;font-synthesis:none}
+.box{min-width:calc(3ch + 14px);height:30px;padding:0 6px;text-align:center;background:var(--lcd-bg);border:1px solid var(--lcd-edge);border-radius:2px;color:var(--grn);font:400 20px/28px "YarixAmp Pixel",ui-monospace,Menlo,monospace;font-synthesis:none}
 #khz{min-width:calc(2ch + 14px)}
 .meta .gap{flex:1}
 .ch{color:var(--mut);font-weight:600}.ch.on{color:var(--grn);text-shadow:0 0 6px #3cff1a66}
@@ -67,7 +67,7 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border:1px solid #1b1
 .ctl{grid-column:1/-1;display:flex;align-items:center;gap:18px;border-bottom:1px solid var(--div);padding-bottom:12px}
 .tr,.modes{display:flex;gap:10px}
 .tr{flex:1.35}.modes{flex:1}
-.btn{position:relative;flex:1;height:40px;display:flex;align-items:center;justify-content:center;gap:9px;border:1px solid #202534;border-radius:3px;background:var(--btn-bg);box-shadow:inset 1px 1px 0 #ffffff88,inset -1px -1px 0 #00000044,0 1px 1px #0005;color:var(--btn-txt);cursor:pointer;font:400 20px/1 "MacAmp Pixel",ui-monospace,Menlo,monospace;font-synthesis:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.btn{position:relative;flex:1;height:40px;display:flex;align-items:center;justify-content:center;gap:9px;border:1px solid #202534;border-radius:3px;background:var(--btn-bg);box-shadow:inset 1px 1px 0 #ffffff88,inset -1px -1px 0 #00000044,0 1px 1px #0005;color:var(--btn-txt);cursor:pointer;font:400 20px/1 "YarixAmp Pixel",ui-monospace,Menlo,monospace;font-synthesis:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .btn:active,.btn[aria-pressed=true]:active{filter:brightness(.88);box-shadow:inset 1px 1px 0 #0006,inset -1px -1px 0 #fff6}
 .btn:focus-visible{outline:2px solid var(--yel);outline-offset:2px}
 .btn svg{width:20px;height:20px;fill:currentColor;flex:none}
@@ -78,7 +78,7 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border:1px solid #1b1
 .vol,.balw{min-width:0;display:grid;align-items:center;gap:5px;font-weight:600;font-size:12px;letter-spacing:.25px}
 .vol{grid-template-columns:16px auto minmax(0,1fr)}.balw{grid-template-columns:auto auto minmax(0,1fr) auto}
 .vol svg{width:16px;height:16px;fill:#d9deeb}
-/* EQ: on/off and the Presets menu, shown once MacAmp sends an eq event */
+/* EQ: on/off and the Presets menu, shown once YarixAmp sends an eq event */
 .eqrow{display:flex;align-items:center;gap:10px}
 .panel[hidden]{display:none}
 .eqon{flex:none;width:96px}
@@ -89,7 +89,7 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border:1px solid #1b1
 #eqcurve{fill:none;stroke:url(#eqgc);stroke-width:2;vector-effect:non-scaling-stroke}
 .eqg.off{opacity:.45}
 .pre{position:relative;flex:none;width:180px}
-.pre select{width:100%;height:40px;-webkit-appearance:none;appearance:none;border:1px solid #202534;border-radius:3px;background:var(--btn-bg);box-shadow:inset 1px 1px 0 #ffffff88,inset -1px -1px 0 #00000044,0 1px 1px #0005;color:var(--btn-txt);font:400 20px/1 "MacAmp Pixel",ui-monospace,Menlo,monospace;font-synthesis:none;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;padding:0 32px 0 12px;cursor:pointer}
+.pre select{width:100%;height:40px;-webkit-appearance:none;appearance:none;border:1px solid #202534;border-radius:3px;background:var(--btn-bg);box-shadow:inset 1px 1px 0 #ffffff88,inset -1px -1px 0 #00000044,0 1px 1px #0005;color:var(--btn-txt);font:400 20px/1 "YarixAmp Pixel",ui-monospace,Menlo,monospace;font-synthesis:none;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;padding:0 32px 0 12px;cursor:pointer}
 .pre select:focus-visible{outline:2px solid var(--yel);outline-offset:2px}
 .pre option{background:var(--lcd-bg);color:var(--txt)}
 .pre svg{position:absolute;right:12px;top:50%;width:10px;height:6px;margin-top:-3px;fill:var(--btn-txt);pointer-events:none}
@@ -111,7 +111,7 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border:1px solid #1b1
 .empty{padding:18px;color:var(--mut);text-align:center}
 .foot{display:flex;align-items:center;gap:12px;padding:10px 4px 0;font-size:15px;color:var(--txt)}
 .foot .gap{flex:1}.foot b{color:var(--grn);font-weight:700}
-.foot .n,.foot b{font:400 20px/1 "MacAmp Pixel",ui-monospace,Menlo,monospace;font-style:normal;font-synthesis:none}
+.foot .n,.foot b{font:400 20px/1 "YarixAmp Pixel",ui-monospace,Menlo,monospace;font-style:normal;font-synthesis:none}
 .foot svg{width:20px;height:20px;fill:var(--txt)}
 .vb{color:var(--mut)}
 body.view .ctl .btn,body.view .eqrow .btn,body.view select,body.view input[type=range]{opacity:.55;pointer-events:none}
@@ -162,12 +162,12 @@ body.view .note.view,body.bad .note.bad{display:block}
 <div class="app">
   <header class="top">
     <span class="side"><img class="logo" id="logo" alt="" src="data:image/png;base64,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"><i class="stripe"></i></span>
-    <h1>MacAmp Remote</h1>
+    <h1>YarixAmp Remote</h1>
     <span class="side"><i class="stripe"></i><span id="conn" class="conn wait" role="status"><i></i><b>Connecting…</b></span></span>
   </header>
 
-  <p class="note view">View only: this link shows what MacAmp plays but cannot control it.</p>
-  <p class="note bad">This link no longer works. Open the new link or QR code from the remote's Configure in MacAmp.</p>
+  <p class="note view">View only: this link shows what YarixAmp plays but cannot control it.</p>
+  <p class="note bad">This link no longer works. Open the new link or QR code from the remote's Configure in YarixAmp.</p>
 
   <section class="panel np-panel" aria-label="Now playing">
     <div class="np">
@@ -278,7 +278,7 @@ const lcd = {digits: [], icon: {}};
 })();
 let shownSec = null;
 // A tap on the time switches elapsed / remaining, as in Winamp's main window; the choice is kept
-const remainingKey = "macampRemaining";
+const remainingKey = "yarixampRemaining";
 let remaining = false;
 try { remaining = localStorage.getItem(remainingKey) === "1"; } catch (e) {}
 $("lcd").addEventListener("click", () => {
@@ -287,7 +287,7 @@ $("lcd").addEventListener("click", () => {
   shownSec = null; drawLCD();
 });
 function drawLCD() {
-  // with the stream down a playing track shows as paused (icon and blinking time) until MacAmp says what it does
+  // with the stream down a playing track shows as paused (icon and blinking time) until YarixAmp says what it does
   const st = !live && S.state === "playing" ? "paused" : S.state, d = S.track && S.track.duration, rem = remaining && d > 0;
   const sec = rem ? Math.max(0, Math.floor(d - curPos())) : Math.floor(curPos());
   lcd.icon.play.classList.toggle("on", st === "playing");
@@ -337,7 +337,7 @@ function drawTrack() {
   const t = S.track || {};
   const box = $("ttl"), span = $("title");
   // "Artist - Title (2:42)"; while dragging the position bar, where it would seek to
-  marquee(box, span, flashText || (seeking ? seekText() : null) || (S.track ? name(t) + (t.duration > 0 ? " (" + fmt(t.duration) + ")" : "") : "MacAmp"));
+  marquee(box, span, flashText || (seeking ? seekText() : null) || (S.track ? name(t) + (t.duration > 0 ? " (" + fmt(t.duration) + ")" : "") : "YarixAmp"));
   $("kbps").textContent = t.bitrate ? String(Math.round(t.bitrate)).slice(0, 3) : "";
   $("khz").textContent = t.sampleRate ? Math.round(t.sampleRate / 1000) : "";
   $("mono").classList.toggle("on", t.channels === 1);
@@ -458,7 +458,7 @@ function rowPlay(e) { const r = e.target.closest(".r"); if (r) send({cmd: "play"
 vp.addEventListener("click", e => { if (coarse.matches) rowPlay(e); });
 vp.addEventListener("dblclick", e => { if (!coarse.matches) rowPlay(e); });
 
-// ---------- events from MacAmp (the same JSON a plug-in gets) ----------
+// ---------- events from YarixAmp (the same JSON a plug-in gets) ----------
 function on(ev) {
   switch (ev.event) {
     case "track": { const changed = !S.track || S.track.index !== ev.index; S.track = ev; drawTrack(); drawn = ""; drawList(); if (changed) revealCurrent(); break; }
@@ -506,7 +506,7 @@ function applySkin(s) {
   if (meta && s.windowBg) meta.content = s.windowBg;
 }
 
-// ---------- commands to MacAmp ----------
+// ---------- commands to YarixAmp ----------
 function send(cmd) {
   if (S.view) return;
   if (mock) return mockCmd(cmd);
@@ -561,14 +561,14 @@ function connect() {
     lost();
     if (es.readyState === EventSource.CLOSED) {
       // A 403 closes the stream for good: the code in the cookie is old.
-      fetch("events", {method: "HEAD"}).then(r => r.status === 403 ? status("bad", "Open the link from MacAmp") : setTimeout(connect, 3000)).catch(() => setTimeout(connect, 3000));
+      fetch("events", {method: "HEAD"}).then(r => r.status === 403 ? status("bad", "Open the link from YarixAmp") : setTimeout(connect, 3000)).catch(() => setTimeout(connect, 3000));
       status("wait", "Reconnecting…");
     } else status("wait", "Reconnecting…");
   };
 }
 // Stops the clock where it is: what plays now is unknown until the stream is back
 function lost() { if (live) { S.pos = curPos(); S.at = performance.now(); live = false; runClock(); } }
-// The plug-in pings every 2 s while the page is open and says "bye" when MacAmp quits. A phone can miss the stream
+// The plug-in pings every 2 s while the page is open and says "bye" when YarixAmp quits. A phone can miss the stream
 // closing; after silence it reconnects and gets a fresh snapshot instead of running an old track on.
 const silentAfter = 5000, silenceCheck = 1000, byeRetry = 1000;
 let heardAt = 0;
@@ -604,7 +604,7 @@ function demo() {
   const tracks = [];
   for (let i = 0; i < n; i++) { const [a, t] = names[i % names.length]; tracks.push({url: "/Music/" + a + "/" + t + ".mp3", artist: a, title: n > names.length ? t + " " + (1 + Math.floor(i / names.length)) : t, duration: 125 + (i * 37) % 180, index: i + 1, stream: false}); }
   tracks[6].title = "Jump to File (Extended Club Mix of the Very Long Title)";
-  status("", "Demo (no MacAmp)");
+  status("", "Demo (no YarixAmp)");
   on({event: "remote", access: new URLSearchParams(location.search).has("view") ? "view" : "control"});
   on({event: "playlist", tracks});
   on({event: "options", shuffle: true, repeat: false});

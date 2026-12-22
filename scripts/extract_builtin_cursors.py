@@ -1,5 +1,5 @@
 #!/usr/bin/env python3 -I
-"""Extracts Winamp 2.95's built-in cursors from winamp.exe and writes MacAmp/Skin/BuiltInCursors.swift.
+"""Extracts Winamp 2.95's built-in cursors from winamp.exe and writes YarixAmp/Skin/BuiltInCursors.swift.
 
 winamp.exe has 6 cursors (RT_GROUP_CURSOR 205-210). A skin without a *.cur file gets one of these,
 picked by a {resource ID, file name} table in the data section (see BuiltInCursors.idByName).
@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 EXE = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "docs/winamp295-extracted/named/winamp.exe"
-OUT = ROOT / "MacAmp/Skin/BuiltInCursors.swift"
+OUT = ROOT / "YarixAmp/Skin/BuiltInCursors.swift"
 RT_CURSOR, RT_GROUP_CURSOR = 1, 12
 
 

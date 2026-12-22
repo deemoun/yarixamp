@@ -4,23 +4,23 @@
 set -euo pipefail
 
 # --- Plug-in configuration ---------------------------------------------------
-BUNDLE_ID="com.example.macamp.library"
+BUNDLE_ID="com.example.yarixamp.library"
 BUNDLE_NAME="Library Example"
 ZIP_BASENAME="Library-Example"
 VERSION="1.0"
 TOOL="gen_library_example"
 SOURCE="gen_library_example.swift"
 TITLE="Library Example $VERSION [$TOOL]"
-NETWORK="false"
+NETWORK="true"
 MIN_MACOS="14.0"
 # -----------------------------------------------------------------------------
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
-PLUGIN_CHECK="${MACAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
+PLUGIN_CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
 BUILD_DIR="$DIR/build"
 PLUGIN="$BUILD_DIR/$BUNDLE_NAME.macampplugin"
 ZIP="$BUILD_DIR/$ZIP_BASENAME-$VERSION.zip"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/macamp-plugin-build.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-plugin-build.XXXXXX")"
 SDK="$(xcrun --show-sdk-path)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -65,7 +65,7 @@ EOF
 codesign --force --deep --sign - "$PLUGIN"
 
 if [ ! -x "$PLUGIN_CHECK" ]; then
-    echo "Error: plugin-check not found at $PLUGIN_CHECK (set MACAMP_PLUGIN_CHECK or keep tools/ beside this folder)." >&2
+    echo "Error: plugin-check not found at $PLUGIN_CHECK (set YARIXAMP_PLUGIN_CHECK or keep tools/ beside this folder)." >&2
     exit 1
 fi
 # Every check*.jsonl next to this script runs as a --script scenario (see SDK.md, "Custom --script format")

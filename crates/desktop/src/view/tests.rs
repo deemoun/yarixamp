@@ -1,0 +1,161 @@
+use super::*;
+#[test]
+fn classic_window_and_panels() {
+    let skin = yarixamp_core::skin::load(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../YarixAmp/Resources/base-2.91.wsz"),
+    )
+    .unwrap();
+    let mut canvas = Canvas::new(skin);
+    let mut state = State::default();
+    let mut view = View::default();
+    let normal = canvas.draw(&state, &view, Panel::Main).to_vec();
+    assert_eq!(normal.len(), WIDTH * HEIGHT);
+    canvas.text("A", 0, 0, 18, 0);
+    for row in canvas.pixels.as_chunks::<WIDTH>().0.iter().take(6) {
+        assert!(row[5..90].iter().all(|&px| px == 0));
+    }
+    view.inactive[0] = true;
+    assert_ne!(normal, canvas.draw(&state, &view, Panel::Main));
+    view.inactive[0] = false;
+    view.pressed = Some(1);
+    assert_ne!(normal, canvas.draw(&state, &view, Panel::Main));
+    view.pressed = None;
+    for (name, panel) in [
+        ("main", Panel::Main),
+        ("eq", Panel::Eq),
+        ("playlist", Panel::Playlist),
+    ] {
+        view.visible[panel as usize] = true;
+        if panel != Panel::Main {
+            state.status = Status::Playing;
+            state.title = "1. YARIXAMP - TEST TONE".into();
+            if view.editor.list.rows.is_empty() {
+                let mut tracks = crate::list::load(
+                    [
+                        "Northbound.flac",
+                        "Glass Harbour.mp3",
+                        "Midnight Signal.ogg",
+                        "Waves.wav",
+                        "Afterglow.flac",
+                    ]
+                    .map(Into::into)
+                    .into(),
+                )
+                .unwrap();
+                for (t, seconds) in tracks.iter_mut().zip([212, 176, 248, 347, 159]) {
+                    std::sync::Arc::make_mut(t).duration = seconds as f64;
+                }
+                state.current = tracks[0].id;
+                view.editor.list.insert(tracks, true);
+                view.editor.list.select(1, false, false);
+                view.editor.list.select(2, true, false);
+            }
+            state.position = 83.;
+            state.duration = 190.;
+            state.channels = 2;
+            state.bitrate = 320;
+            state.rate = 44;
+        }
+        let frame = canvas.draw(&state, &view, panel).to_vec();
+        assert_eq!(frame.len(), WIDTH * HEIGHT);
+        if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
+            let zoom = 3;
+            let image =
+                image::RgbaImage::from_fn((WIDTH * zoom) as u32, (HEIGHT * zoom) as u32, |x, y| {
+                    let [_, r, g, b] =
+                        frame[y as usize / zoom * WIDTH + x as usize / zoom].to_be_bytes();
+                    image::Rgba([r, g, b, 255])
+                });
+            image
+                .save(std::path::PathBuf::from(&dir).join(format!("desktop-{name}.png")))
+                .unwrap();
+        }
+    }
+
+    use crate::editor::Dialog;
+    let rows = canvas.draw(&state, &view, Panel::Playlist).to_vec();
+    for dialog in (0..5).map(Dialog::Menu).chain([
+        Dialog::Jump("glass".into()),
+        Dialog::Tags {
+            index: 1,
+            title: "Glass Harbour".into(),
+            artist: "Test".into(),
+            field: 1,
+            replace: true,
+        },
+    ]) {
+        view.editor.dialog = Some(dialog);
+        assert_ne!(rows, canvas.draw(&state, &view, Panel::Playlist));
+    }
+    view.editor.dialog = None;
+    let classic = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../YarixAmp/Resources/base-2.91.wsz");
+    assert!(canvas.select(Some(&classic)));
+    let expected = canvas.draw(&state, &view, Panel::Main).to_vec();
+    let sheets = &mut canvas.custom.as_mut().unwrap().images;
+    sheets.insert("CBUTTONS".into(), image::RgbaImage::new(1, 1));
+    sheets.remove("VOLUME");
+    assert_eq!(canvas.draw(&state, &view, Panel::Main), expected);
+    let hd = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../YarixAmp/Resources/base-2.91-hd.msz");
+    assert!(canvas.select(Some(&hd)));
+    assert!(!canvas.select(Some(&hd.with_extension("bad"))));
+    view.extra = (50, 58);
+    for p in PANELS {
+        let (w, h) = view.size(p);
+        assert_eq!(canvas.draw(&state, &view, p).len(), w * h * 16);
+        view.shade[p as usize] = true;
+        assert_eq!(canvas.draw(&state, &view, p).len(), w * 14 * 16);
+    }
+    assert!(canvas.select(None));
+    assert_eq!(canvas.draw(&state, &view, Panel::Main).len(), WIDTH * 14);
+}
+
+#[test]
+fn spectrum_waveform_and_off() {
+    use crate::audio::Visual;
+    let mut canvas = Canvas::new(
+        yarixamp_core::skin::load(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../YarixAmp/Resources/base-2.91.wsz"),
+        )
+        .unwrap(),
+    );
+    let mut s = State {
+        status: Status::Playing,
+        title: "YarixAmp - Spectrum".into(),
+        rate: 44,
+        bitrate: 320,
+        channels: 2,
+        duration: 190.,
+        position: 83.,
+        ..Default::default()
+    };
+    s.bars = [
+        0.55, 0.86, 0.74, 0.63, 0.85, 0.48, 0.58, 0.33, 0.45, 0.72, 0.62, 0.41, 0.35, 0.29, 0.52,
+        0.42, 0.19, 0.31, 0.14,
+    ];
+    s.peaks = s.bars.map(|v| (v + 0.13).min(1.));
+    let v = View::default();
+    let spectrum = canvas.draw(&s, &v, Panel::Main).to_vec();
+    s.sound.visual = Visual::Waveform;
+    let wave = canvas.draw(&s, &v, Panel::Main).to_vec();
+    s.sound.visual = Visual::Off;
+    let off = canvas.draw(&s, &v, Panel::Main);
+    assert_ne!(spectrum, wave);
+    assert_ne!(wave, off);
+    for (n, (&a, &b)) in spectrum.iter().zip(off).enumerate() {
+        if a != b {
+            assert!((24..100).contains(&(n % WIDTH)) && (43..59).contains(&(n / WIDTH)));
+        }
+    }
+    if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
+        image::RgbImage::from_fn((WIDTH * 3) as u32, (HEIGHT * 3) as u32, |x, y| {
+            let [_, r, g, b] = spectrum[y as usize / 3 * WIDTH + x as usize / 3].to_be_bytes();
+            image::Rgb([r, g, b])
+        })
+        .save(std::path::PathBuf::from(dir).join("desktop-spectrum.png"))
+        .unwrap();
+    }
+}

@@ -18,8 +18,8 @@ def add_file_to_project(file_path, project_path):
     
     # Determine group based on the immediate parent directory
     parent_dir = os.path.basename(os.path.dirname(rel_file_path))
-    # If it's deeper (e.g. MacAmp/Views/Components), we want the immediate parent
-    group_name = parent_dir if parent_dir else "MacAmp"
+    # If it's deeper (e.g. YarixAmp/Views/Components), we want the immediate parent
+    group_name = parent_dir if parent_dir else "YarixAmp"
     
     print(f"Adding {file_name} to group '{group_name}' (Path: {rel_file_path})")
     

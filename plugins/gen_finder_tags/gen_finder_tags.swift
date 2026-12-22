@@ -82,7 +82,7 @@ final class FinderTagsPlugin {
     private var watchers: [DispatchSourceFileSystemObject] = []
     private var redrawPending = false
     /// Events and file changes are handled one at a time
-    private let queue = DispatchQueue(label: "MacAmpFinderTags")
+    private let queue = DispatchQueue(label: "YarixAmpFinderTags")
 
     /// The colour tags under the names this Mac's Finder shows them ("Красный" on a Mac set up in Russian)
     // shortcut: assumes the user kept Finder's seven favourites in their default order and colours, read them from Finder's tag list if that changes

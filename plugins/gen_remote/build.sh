@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the General Purpose Remote plug-in: build/MacAmp-Remote-1.2.zip.
+# Builds the General Purpose Remote plug-in: build/YarixAmp-Remote-1.2.zip.
 set -euo pipefail
 
 VERSION="1.2"
@@ -7,9 +7,9 @@ MIN_MACOS="14.0"
 TOOL="gen_remote"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$DIR/../.." && pwd)"
-PLUGIN_CHECK="${MACAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/macamp-gen-remote.XXXXXX")"
-PLUGIN="$ROOT/build/plugins/MacAmp Remote.macampplugin"
+PLUGIN_CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-gen-remote.XXXXXX")"
+PLUGIN="$ROOT/build/plugins/YarixAmp Remote.macampplugin"
 SDK="$(xcrun --show-sdk-path)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -28,12 +28,12 @@ cat > "$PLUGIN/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key><string>com.macamp.plugin.remote</string>
-    <key>CFBundleName</key><string>MacAmp Remote</string>
+    <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.remote</string>
+    <key>CFBundleName</key><string>YarixAmp Remote</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>MacAmpPluginKind</key><string>general</string>
     <key>MacAmpPluginTool</key><string>$TOOL</string>
-    <key>MacAmpPluginTitle</key><string>MacAmp Remote $VERSION [gen_remote]</string>
+    <key>MacAmpPluginTitle</key><string>YarixAmp Remote $VERSION [gen_remote]</string>
     <key>MacAmpPluginAPI</key><integer>1</integer>
     <key>MacAmpPluginNetwork</key><true/>
     <key>MacAmpPluginRequires</key>
@@ -102,7 +102,7 @@ codesign --force --deep --sign - "$PLUGIN"
 
 "$PLUGIN_CHECK" "$PLUGIN" --script "$DIR/check.jsonl" --script "$DIR/check-newcode.jsonl"
 
-ZIP="$ROOT/build/MacAmp-Remote-$VERSION.zip"
+ZIP="$ROOT/build/YarixAmp-Remote-$VERSION.zip"
 rm -f "$ZIP"
 (cd "$(dirname "$PLUGIN")" && ditto -c -k --norsrc --noextattr --noacl --keepParent "$(basename "$PLUGIN")" "$ZIP")
 du -sh "$PLUGIN" "$ZIP"

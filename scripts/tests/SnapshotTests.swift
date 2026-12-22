@@ -1,9 +1,9 @@
 import Cocoa
 import SwiftUI
-@testable import MacAmp
+@testable import YarixAmp
 
 func snapshotTests() {
-    guard let rawDir = ProcessInfo.processInfo.environment["MACAMP_SNAPSHOT_DIR"], !rawDir.isEmpty else { return }
+    guard let rawDir = ProcessInfo.processInfo.environment["YARIXAMP_SNAPSHOT_DIR"], !rawDir.isEmpty else { return }
 
     testGroup("Baseline UI Snapshots") {
         let outDir = URL(fileURLWithPath: rawDir, isDirectory: true)
@@ -77,6 +77,18 @@ func snapshotTests() {
             if let sv = view as? NSScrollView { return [sv] }
             return view.subviews.flatMap(topScrollViews)
         }
+
+        let manager = SkinManager.shared
+        guard let hd = manager.baseHDSkinURL else { throw NSError(domain: "SnapshotTests", code: 3) }
+        if coordinator.mainView == nil { coordinator.start() }
+        for variant in ["classic", "hd"] {
+            if variant == "hd" { assertTrue(manager.loadSkin(from: hd), "Load the built-in HD skin") }
+            for scale in [1, 2] {
+                try savePNG(coordinator.mainView, scale: scale, name: "main-" + variant)
+                try savePNG(coordinator.eqView, scale: scale, name: "equalizer-" + variant)
+            }
+        }
+        manager.resetToBaseSkin()
 
         // 1. All 18 Preferences pages (1x and 2x) + scroll fit check
         let prefNames: [(PrefTreeItem, String)] = [
@@ -213,7 +225,7 @@ func snapshotTests() {
 
         // 4. Visualizer Studio: deterministic built-in presets on fixed input
         // Presets 3 (.matrixRain) and 4 (.solarOrb) initialize private particle arrays with CGFloat.random in init,
-        // so frames vary across runs without modifying MacAmp/.
+        // so frames vary across runs without modifying YarixAmp/.
         let studioSize = NSSize(width: 480, height: 320)
         let fixedSpectrum: [Float] = (0..<64).map { Float(64 - $0) / 64.0 * 0.85 }
         let fixedWaveform: [Float] = (0..<128).map { sinf(Float($0) * .pi / 16.0) * 0.75 }
@@ -269,7 +281,7 @@ func snapshotTests() {
 
         // 6. General Purpose Configure generated from MacAmpPluginSettings (the Sleep Timer SDK example).
         let sleepBundle = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            .appendingPathComponent("build/plugins/MacAmp Sleep Timer.macampplugin")
+            .appendingPathComponent("build/plugins/YarixAmp Sleep Timer.macampplugin")
         if FileManager.default.fileExists(atPath: sleepBundle.path),
            let plugin = try PluginManager.install(sleepBundle).general {
             let host = PlayerCoordinator.shared.generalPlugins
@@ -304,7 +316,7 @@ func snapshotTests() {
         // 7. Lyrics Configure (generated from MacAmpPluginSettings: choice + number + choice) and centred window style.
         SkinManager.shared.resetToBaseSkin()
         let lyricsBundle = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            .appendingPathComponent("build/plugins/MacAmp Lyrics.macampplugin")
+            .appendingPathComponent("build/plugins/YarixAmp Lyrics.macampplugin")
         if FileManager.default.fileExists(atPath: lyricsBundle.path), let plugin = try PluginManager.install(lyricsBundle).general {
             let host = PlayerCoordinator.shared.generalPlugins
             host.setEnabled(plugin, true)
@@ -340,14 +352,14 @@ func snapshotTests() {
             print("  [skip] lyrics-configure snapshots: build the plug-in with plugins/gen_lyrics/build.sh")
         }
 
-        // 8. General Purpose Configure for an incompatible plug-in ("needs a newer MacAmp").
+        // 8. General Purpose Configure for an incompatible plug-in ("needs a newer YarixAmp").
         SkinManager.shared.resetToBaseSkin()
-        let newerRoot = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-snap-newer-\(UUID().uuidString)", isDirectory: true)
+        let newerRoot = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-snap-newer-\(UUID().uuidString)", isDirectory: true)
         let newerBundle = newerRoot.appendingPathComponent("Future Controls.macampplugin")
         let newerMacOS = newerBundle.appendingPathComponent("Contents/MacOS")
         try FileManager.default.createDirectory(at: newerMacOS, withIntermediateDirectories: true)
         let newerInfo: [String: Any] = [
-            "CFBundleIdentifier": "com.macamp.snapshot.newer",
+            "CFBundleIdentifier": "com.yarixamp.snapshot.newer",
             "CFBundleShortVersionString": "1.0",
             "MacAmpPluginKind": "general",
             "MacAmpPluginTitle": "Future Controls 1.0 [gen_future]",

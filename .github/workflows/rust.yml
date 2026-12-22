@@ -1,0 +1,77 @@
+name: YarixAmp
+"on":
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      macos_intel:
+        description: Also build separate macOS Intel (x86_64) archives
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+        intel: ${{ fromJSON(inputs.macos_intel && '[false,true]' || '[false]') }}
+        exclude:
+          - { os: ubuntu-latest, intel: true }
+          - { os: windows-latest, intel: true }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ALSA headers
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+      - run: rustup update stable --no-self-update
+      - run: rustup default stable
+      - run: cargo test --locked --workspace
+        if: ${{ !matrix.intel }}
+      - name: Check the Unix launcher
+        if: runner.os != 'Windows' && !matrix.intel
+        run: ./run.sh --cli --check scripts/fixtures/tone.flac scripts/fixtures/tone.mp3 scripts/fixtures/tone.ogg
+      - name: Check the Windows launcher
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: call run.bat --check scripts/fixtures/tone.flac scripts/fixtures/tone.mp3 scripts/fixtures/tone.ogg
+      - name: Cross-compile Intel CLI
+        if: matrix.intel
+        run: |
+          rustup target add x86_64-apple-darwin
+          cargo build --locked --release --target x86_64-apple-darwin -p yarixamp
+      - name: Package CLI
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          bin=yarixamp
+          if [[ "$RUNNER_OS" == Windows ]]; then bin=yarixamp.exe; fi
+          mkdir dist
+          cp "target/${{ matrix.intel && 'x86_64-apple-darwin/' || '' }}release/$bin" LICENSE dist/
+          tar -czf "YarixAmp-CLI-$RUNNER_OS-${{ matrix.intel && 'X64' || runner.arch }}.tar.gz" -C dist .
+      - name: Package macOS apps
+        if: github.event_name == 'workflow_dispatch' && runner.os == 'macOS'
+        run: |
+          export ARCHS=$(uname -m)
+          if [[ "${{ matrix.intel }}" == true ]]; then ARCHS=x86_64; fi
+          ./scripts/build_desktop.sh ${{ matrix.intel && '--intel' || '' }}
+          ./build.sh release
+          desktop="build/YarixAmp Desktop.app"
+          swift=DerivedData/Build/Products/Release/YarixAmp.app
+          for bin in dist/yarixamp "$desktop"/Contents/MacOS/* "$swift"/Contents/{MacOS,Helpers,Frameworks}/*; do
+            test "$(lipo -archs "$bin")" = "$ARCHS"
+          done
+          ditto -c -k --keepParent "$desktop" "build/YarixAmp-Desktop-macOS-$ARCHS.zip"
+          ditto -c -k --keepParent "$swift" "build/YarixAmp-macOS-$ARCHS.zip"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: YarixAmp-${{ runner.os }}-${{ matrix.intel && 'X64' || runner.arch }}
+          path: |
+            YarixAmp-CLI-*.tar.gz
+            build/YarixAmp*-macOS-*.zip
+          if-no-files-found: error

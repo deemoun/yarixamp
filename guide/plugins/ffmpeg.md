@@ -1,7 +1,7 @@
 # FFmpeg (in_ffmpeg)
 
-**Version 1.2** (FFmpeg 9.0.2 with LAME and libvorbis, LGPL) · input and converter plug-in · needs MacAmp 0.12 ·
-[download](https://github.com/alexrel/macamp/releases/download/plugins-0.20/MacAmp-FFmpeg-9.0.2.zip) ·
+**Version 1.2** (FFmpeg 9.0.2 with LAME and libvorbis, LGPL) · input and converter plug-in · needs YarixAmp 0.12
+
 build: `scripts/build_ffmpeg_plugin.sh`
 
 Formats macOS can't play by itself.
@@ -12,14 +12,14 @@ Formats macOS can't play by itself.
 
 ## How it works
 
-MacAmp converts such a file once into MP4 or FLAC and then plays it like any other: equalizer, visualizer, seeking.
+YarixAmp converts such a file once into MP4 or FLAC and then plays it like any other: equalizer, visualizer, seeking.
 The converted copy is kept in the cache (its size and **Clear cache** are in **Preferences ▸ Setup**), so the second
 play starts at once. The plug-in is a separate program, so a broken file can't take the player down.
 
 ## Install
 
-Unzip and open `MacAmp FFmpeg.macampplugin`. No switch: the formats work right away. Have 1.0 or 1.1? Install 1.2 over it
+Unzip and open `YarixAmp FFmpeg.macampplugin`. No switch: the formats work right away. Have 1.0 or 1.1? Install 1.2 over it
 for DSF/DFF (DSD), Ogg Vorbis and MP3.
 
-To open them from Finder with a double-click, tick them in **Preferences ▸ Setup ▸ File types** (MacAmp 0.16 and
+To open them from Finder with a double-click, tick them in **Preferences ▸ Setup ▸ File types** (YarixAmp 0.16 and
 newer); they are listed there while the plug-in is installed and go back to their old app when it is removed.

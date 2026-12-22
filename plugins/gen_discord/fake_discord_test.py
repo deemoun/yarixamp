@@ -67,7 +67,7 @@ def main(tool):
 
     send({"event": "quit"})
     plugin.wait(timeout=1)
-    assert plugin.returncode == 0 and plugin.stdout.read() == "", "quits at once and writes nothing to MacAmp"
+    assert plugin.returncode == 0 and plugin.stdout.read() == "", "quits at once and writes nothing to YarixAmp"
     conn.close()
     server.close()
     os.unlink(os.path.join(folder, "discord-ipc-0"))

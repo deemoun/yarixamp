@@ -39,28 +39,234 @@ Never cut: validation at trust boundaries, error handling that prevents data los
 # Project
 
 ## Project Overview
-A pixel-perfect Winamp 2.95 reproduction (skins and player) for macOS using SwiftUI and AppKit.
+YarixAmp is an independent MIT-licensed fork of MacAmp. Read [ROADMAP.md](ROADMAP.md)
+first and keep its checklist current. Write all new repository content in English.
+Keep the original MIT copyright and permission notice and all third-party notices.
+The Xcode project, scheme and app are YarixAmp. Use `com.deemoun.YarixAmp` and
+the YarixAmp support and cache folders. Never import or modify MacAmp data implicitly.
+Preserve the .macampplugin format, MacAmpPlugin* keys and shared document types. Never publish to upstream or
+reuse its update feed. Keep private material under `docs/` untracked.
 
-**Read first:** [docs/VISION.md](docs/VISION.md) (why MacAmp exists: the simple, familiar classic Winamp on a Mac;
-small, near-zero CPU when idle, does one thing well; free for everyone) and the "Принципы" section of
-[docs/WINAMP-2.95-PLAN.md](docs/WINAMP-2.95-PLAN.md): look, menus, Preferences, dialogs and hotkeys follow
-Winamp 2.95 (screenshots in `docs/UI-screens/`); modern features go under the hood or into a separate group at
-the bottom of the matching Preferences page; no anachronisms. Work items: the plan's stages; checklist: docs/ROADMAP.md.
-`docs/` is internal and gitignored (plans, screenshots, reverse-engineering material): read it, never commit it.
-**Releases:** follow [docs/RELEASE.md](docs/RELEASE.md) (version bump commit and tag, DMG, app zip, release notes, GitHub assets).
+Keep SwiftUI and AppKit as the macOS reference through the Phase 8 comparison. Preserve classic skin compatibility, accessibility
+and low idle CPU. Move portable behavior to Rust incrementally with shared fixtures
+and parity tests before deleting Swift implementations. Keep local playback offline
+and telemetry-free. Test network changes with loopback fixtures. Keep [NETWORK.md](NETWORK.md)
+current when changing endpoints, permissions or background work.
+Launch plug-in tools only through PluginSandbox. Keep converters offline. Check
+both signed helpers in Contents/Helpers and preserve entitlements when signing.
+
+Run `./build.sh test` on Apple Silicon with full Xcode and CMake 3.21+.
+If Command Line Tools are selected, prefix the command with
+`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
+
+Run `cargo test --workspace --locked` for the portable core. Xcode runs
+`scripts/build_rust.sh` for each configuration. Keep the C header, Rust ABI,
+Xcode build inputs and standalone Swift test link step in sync. Default to the host architecture in
+Debug and Release. Keep Xcode helpers and visualizer libraries on the same
+architectures as the main executable. Swift calls YarixAmpCore for playlist
+import and export, CUE timing, queue edits, sorting, URL deduplication, navigation,
+shuffle, bookmarks and metadata. Keep row indices tied to the
+original list until Swift applies the result. Sorting calls the host comparator
+synchronously for locale-aware ordering. The metadata readers borrow
+fresh file descriptors. Swift closes the original handles. Preserve
+file resolution and atomic writes in the Mac host. Run
+`./run.sh --cli --check scripts/fixtures/tone.flac` to exercise decoding without audio hardware.
+
+### Phase 4.5 — Player API
+
+Use [player::Player](crates/core/src/player.rs) for transport state, volume,
+balance, EQ and DSP. Issue commands from one control thread. Transport methods
+return whether the state changed. Keep status values in sync with the C header
+and AudioEngine. Swift borrows the player from its mixer and must never free it
+or retain it beyond the mixer lifetime. AVFoundation still schedules Mac nodes.
+
+Use [player::Queue](crates/core/src/queue.rs) for navigation. Keep one queue
+per playlist. Sync after structural edits using stable UUIDs for shuffle.
+Peek without consuming history. A shuffled repeat boundary can have a next
+track with no predictable row until advance. Swift owns selection and autosave.
+
+Keep [timeline.rs](crates/core/src/timeline.rs) off the audio callback.
+Start a load before asynchronous work and commit only the latest request.
+Track IDs identify committed loads, independent of playlist row and URL.
+Capture the segment generation when scheduling. Reschedule on a seek, stop
+or device restart. Gapless handoff retains the queued segment generation.
+Swift forwards accepted transitions to its existing callbacks.
+
+Use [playback::Session](crates/core/src/playback.rs) for Rodio playback.
+Keep the output sink alive. Use `load_track` for local files and CUE ranges,
+and `load` for an explicitly opened stream. Send controls via `session.player()`.
+Call `tick` and drain `poll_event` on the control thread. Handle completion
+once using the current track ID and overlap. The queue retains at most 64
+events and combines consecutive position updates. Use `track()` and `status()`
+for the current state. Keep CLI parsing in the CLI.
+Use `yarixamp_seek_target` before changing playback. Reject live seeks.
+Test both decks with an in-memory mixer and run the Mac suite for bridge changes.
+
+Keep transition decisions in [scheduler.rs](crates/core/src/scheduler.rs).
+Report progress before scheduling. Use the playable end for trimmed tracks.
+A crossfade emits Finished once with the remaining overlap. A gapless action
+only prepares the next source. Advance the queue at the boundary and retain
+the playing deck. Keep scheduler locks, file opening and event polling off
+the render thread. Run `cargo test --locked --workspace --test player` for
+sample continuity and fade envelopes. Phase 5 needs native device tests.
+
+### Phase 5.2 — Native windows and skins
+
+Keep `./run.sh --gui` opt-in on macOS. The preview in `crates/desktop` uses
+winit for events, softbuffer for pixels and rfd for local file selection.
+Keep hit testing in skin coordinates. Send commands to the audio worker
+and reuse the shared Session, Queue and Player. Keep playback local and
+independent of Swift settings. Run `cargo test --locked -p yarixamp-desktop`
+for headless checks. Set `YARIXAMP_SNAPSHOT_DIR` to an existing directory
+to save test renders. Use `./run.sh --gui --smoke-test` for first paint of all five windows
+on a Mac with a display. Append a silent WAV to require playback progress.
+Use `scripts/build_desktop.sh` for native builds. The optional `macos_intel`
+workflow input adds a separate x86_64 job using `--intel` for Rust and
+`ARCHS=x86_64` for Swift. Verify all executable slices before packaging.
+
+Keep desktop work in `crates/desktop/src`. Route events by window ID in
+`main.rs` and keep one audio worker across panel and skin changes.
+`windows.rs` owns winit windows, surfaces, scale conversion and lifecycle.
+Create secondary windows on demand and drop them on close. Wayland cannot
+reliably hide or position top-level windows. Use compositor dragging when
+global coordinates are unavailable. Keep docking and reflow in `layout.rs`
+in macOS desktop points or physical pixels on Windows and X11. Convert only
+at window boundaries. Use logical skin coordinates for input and
+`view.rs` rendering. Keep MSZ source density independent of UI zoom and DPI.
+Use the bounded core skin loader and validate sprite bounds before sampling.
+Keep REGION.TXT clipping and hit testing together in `shape.rs`. Decode CUR
+and RIFF ACON files in memory in `cursor.rs`. Schedule animation wakes only
+while the corresponding cursor is active. Test partial skins, failed
+replacement, shade, mixed DPI, monitor removal and edge docking.
+Set `YARIXAMP_SKIN_TEST_DIR` to a local folder of WSZ and MSZ fixtures to run
+`cargo test --locked -p yarixamp-desktop cursor::skin_archives -- --nocapture`.
+Use a separate output directory for `YARIXAMP_SNAPSHOT_DIR`. Keep third-party
+archives and rendered images under ignored build paths.
+### Phase 5.3 — Playlist editor
+
+Keep desktop row identity, scanning and file operations in `list.rs`, input
+and dialogs in `editor.rs` and playlist drawing in `view/playlist.rs`.
+Share immutable row snapshots with `audio.rs`. Preserve IDs through edits,
+sync Queue after structural changes and cancel a stale gapless preload when
+its successor changes. Keep selection independent of transport. Use the
+core scanner, queue operations and playlist serializer. Test local paths,
+Unicode and cue segments. Playlist edits must never delete audio files.
+Keep tag writes explicit, confirmed, staged and verified before replacing
+the original. Run tag tests only on disposable copies and compare decoded PCM.
+
+### Phase 5.4 — Desktop settings and sessions
+
+Keep settings, session validation and portable paths in `profile.rs`.
+Keep desktop data separate from Swift and MacAmp. Use the executable or
+the macOS bundle parent as the portable root. Never write inside the bundle.
+Keep TOML exports free of playlist history. Validate paths before opening
+skins or restoring rows. Restore silently and seek on Play in `audio.rs`.
+Save on clean exit with a profile lock and atomic file replacement.
+Smoke tests must always use disposable profiles. Cover relocation, invalid
+input, duplicate tracks, shuffle order and restoration without an audio device.
+For a device check set `YARIXAMP_SILENT_AUDIO` to a silent WAV longer than
+45 seconds and run `cargo test --locked -p yarixamp-desktop resume_on_device -- --ignored`.
+
+### Phase 5.5 — Desktop media library
+
+Use `crates/desktop/src/library.rs` for profile-local SQLite operations,
+incremental scans and coalesced searches. Keep the database and metadata
+work off the event loop and audio worker. Reuse core Library, scan::Index,
+Query and the desktop path policy. Keep the library independent of session
+restore. Never remove media files when forgetting a folder. Preserve
+offline roots and overlapping folder coverage. Only replace the queue on
+explicit playback. Keep the decorated library window in `library/ui.rs`
+and its DPI-aware renderer in `library/render.rs`. Run desktop library
+tests with disposable databases and set YARIXAMP_SNAPSHOT_DIR for renders.
+Pass one folder of silent WAVs to `./run.sh --gui --smoke-test` to exercise
+the catalog, query results and playback in a disposable profile.
+
+### Phase 5.6 — Desktop audio setup
+
+Keep the native Audio Setup window in `setup.rs` and share DPI-aware drawing
+with the library via `controls.rs`. Validate sound preferences in
+`audio/sound.rs`. Keep device IDs local and open a stopped player's device
+only on Play. Prepare a muted replacement before dropping an active sink.
+Enumerate devices outside the event loop. Use the shared FFT on the audio
+worker, never in the device callback. Keep source-frame progress independent
+of playback speed and apply overlap once via the matching Finished event.
+Preserve gapless preloading with all transitions off.
+
+For hardware tests set `YARIXAMP_SILENT_AUDIO` to a silent WAV longer than
+45 seconds and `YARIXAMP_TEST_OUTPUT` to an explicit local device ID from
+`./run.sh --cli --devices`. Run
+`cargo test --locked -p yarixamp-desktop -- --ignored --test-threads=1`.
+
+### Phase 5.7 — Desktop performance
+
+Follow [PERFORMANCE.md](PERFORMANCE.md) for isolated macOS Release comparisons.
+Keep frame logging behind the Rust `benchmark` feature and Swift
+`YARIXAMP_BENCHMARK` condition. Never package these builds. Compare process
+CPU at the observed draw rate. Swift only times the analyzer subview.
+Recheck the Core Animation layer layout after softbuffer upgrades and
+preserve nearest-neighbor CPU scaling for unsupported surfaces.
+
+### Audio backends
+
+Keep file I/O and decoding on the LocalFeed producer. The built-in audio unit
+and CLI share crates/core/src/audio/dsp.rs. Allocate processor state before
+rendering and pass live settings through atomic controls.
+Rust audio/device.rs owns Mac HAL output creation, routing, start and stop.
+Keep the manual rendering block alive until HAL disposal. Use resample.rs on
+producer queues and stream.rs for packet decoding and bounded radio playback.
+Keep offline checks, ICY/HLS requests and metadata in the existing Mac sessions.
+Test with loopback stations and mute both the HAL unit and its render callback
+in the disposable profile. Swift owns listeners, device descriptions and
+AVAudioEngine source scheduling. Keep processing order in audio/graph.rs. Keep mixer.rs gain
+curves in sync across both hosts. Keep all three single-source format adapters
+connected to the Rust sum unit, including idle radio. CoreAudio leaves the graph
+pending if a bus lacks a source. Keep the Rust master after the visualizer tap.
+Use one-shot host callbacks for cleanup only. Reuse analyzer.rs for display FFTs.
+The desktop uses `local-playback`. The CLI feature `playback` adds live.rs and HTTP support. Require explicit --stream for
+HTTP(S) and keep tests on loopback. Linux needs pkg-config and ALSA headers.
+Keep run.sh, run.bat and the manual GitHub Actions build in sync.
+
+### Metadata, library and skins
+
+Use the shared Rust container reader for local metadata. Pass a null cover
+output for playlist and library reads. Swift owns security-scoped access,
+fallbacks, tag writing and the MIDI release tail. Bookmark changes preserve
+session UUIDs. Swift saves session.json and refreshes the menu. Run
+`cargo test --locked -p yarixamp-core --test metadata` for both features.
+
+Rust owns library.sqlite, migrations, online backups, radio queries, folder
+traversal, the path and modification-time index, and saved-view and word searches.
+Swift supplies the active plug-in extensions, schedules reads and sorts by
+the macOS locale. Invalidate the path index when removing or reordering rows.
+Keep the Swift LibraryDatabase adapter and C ABI in sync. Use temporary databases for
+migration tests. Run `cargo test --locked -p yarixamp-core --test library`.
+Link system SQLite on macOS. Linux and Windows build bundled SQLite.
+
+Skin archives stay in memory. Rust owns the sprite coordinates, sheet decoding,
+color keys, palettes, regions and bitmap glyph data. Swift keeps native drawing,
+cursor construction and fallback behavior. The synchronous asset callback transfers
+each buffer once. Core Graphics releases image buffers when the last crop goes
+away. Test changes with `cargo test --locked -p yarixamp-core --test skin`.
+Set `YARIXAMP_SNAPSHOT_DIR` for macOS window snapshots at 1x and 2x.
 
 ## Tech Stack
-- **Language:** Swift
+- **Languages:** Swift (macOS), Rust (portable core in development)
 - **Framework:** SwiftUI & AppKit
-- **Audio:** AVFoundation
+- **Audio:** Rust PCM decoding and DSP, Rodio CLI output, Rust graph and HAL output with AVFoundation scheduling on Mac
 - **Scale:** 1x and 2x (ScaleFactor enum)
 
 ## Project Structure
 ```
-MacAmp/
-├── Core/                  # AppConstants, Enums, PlayerCoordinator extensions, Plugins (+Kinds/Capabilities/GeneralPlugins+Process+Log+Player+Playlist+Controls+Resolve+Library+Menu/PluginWindows+Lines+Controls), hotkeys, file types, document icons, UpdateChecker (MacAmp's update dialogs on top of the AppUpdater package's UpdaterCore: github.com/alexrel/AppUpdater, local checkout ../AppUpdater; change the mechanism there, tag a version, update the package here)
-├── Skin/                  # SkinLoader, SkinManager, SkinModel, SpriteCatalog (on-the-fly WSZ/BMP engine)
-├── Audio/                 # AudioEngine (+Playback/Visualizer/Streaming/Fades/DSP/Output), TrackMetadata, AudioMetadataService (+ID3v1/ID3v2, AudioMetadataTypes), EqualizerPresets, FFTAnalyzer
+crates/core/               # Portable Rust library, C ABI, playback and tests
+crates/core/src/metadata.rs # Container tags, artwork, MPEG properties and MIDI timing
+crates/core/src/bookmarks.rs # Session-compatible bookmark edits
+crates/core/src/library/   # SQLite, radio, folder scanning, path index and queries
+crates/core/src/skin/      # Archive reader, image decoders, styles, sprite and font tables
+crates/cli/                # Local command-line player for Linux, Windows and macOS
+YarixAmp/
+├── Core/                  # AppConstants, Enums, PlayerCoordinator extensions, Plugins (+Kinds/Capabilities/GeneralPlugins+Process+Log+Player+Playlist+Controls+Resolve+Library+Menu/PluginWindows+Lines+Controls), hotkeys, file types, document icons
+├── Skin/                  # Native skin adapters, cursors, cropping and selection
+├── Audio/                 # AudioEngine (+Rust/Playback/Visualizer/Streaming/Fades/DSP/Output), TrackMetadata, AudioMetadataService (+ID3v1/ID3v2, AudioMetadataTypes), EqualizerPresets, FFTAnalyzer
 ├── Playlist/              # PlaylistModel (selection, authentic shuffle/repeat), PlaylistIO (M3U/PLS/XSPF), CueSheet, Bookmarks
 ├── Windowing/             # WinampWindow (borderless), WindowLayoutManager (magnetic docking, scale, shade)
 ├── UI/
@@ -72,8 +278,8 @@ MacAmp/
 │   └── VisualizerStudio/  # RetroVisualizerView (+Input/Presets/AVS), MilkdropView, GoomView, AVSView, AVSEditor
 ├── State/                 # AppState, PersistenceManager
 ├── Resources/             # Bundled base-2.91.wsz (canonical Winamp skin archive), DocumentIcons
-└── MacAmpApp.swift        # App entry point (AppDelegate + PlayerCoordinator lifecycle)
-docs/                      # VISION, WINAMP-2.95-PLAN, ROADMAP, UI-screens (Winamp 2.95 screenshots), winamp295-extracted
+└── YarixAmpApp.swift        # App entry point (AppDelegate + PlayerCoordinator lifecycle)
+ROADMAP.md                 # Migration phases and release requirements
 scripts/                   # tests/ (all tests by module, run with ./build.sh test), extract_builtin_cursors.py, build_document_icons.swift
 guide/                     # Public user guide: a page per plug-in (guide/plugins/), visualizers.md, images/; update the page with its plug-in
 plugins/                   # Public plug-in Developer Kit (README, SDK, contract.json, tools/plugin-check, template/, gen_sleep/, gen_notify/, gen_replaygain/, gen_lyrics/, gen_remote/)
@@ -83,13 +289,9 @@ File layout rule: keep the type and stored properties in the main file, split to
 ## Key Entry Points
 | File | Purpose |
 |------|---------|
-| [PlayerCoordinator.swift](MacAmp/Core/PlayerCoordinator.swift) | Central coordinator connecting audio, playlist, skin and windows |
-| [SkinManager.swift](MacAmp/Skin/SkinManager.swift) | Dynamic skin loading, switching, and fallback to base-2.91.wsz |
-| [SpriteCatalog.swift](MacAmp/Skin/SpriteCatalog.swift) | Canonical sprite coordinates extracted from Winamp 2.95 / Webamp specs |
-| [AudioEngine.swift](MacAmp/Audio/AudioEngine.swift) | AVAudioEngine with 10-band EQ, preamp, and 60fps FFT spectrum/waveform tap |
-| [Plugins.swift](MacAmp/Core/Plugins.swift) | Plug-in discovery, installation, execution and shared cache |
-| [WindowLayoutManager.swift](MacAmp/Windowing/WindowLayoutManager.swift) | Magnetic docking, edge snapping, 2x scale, and shade mode |
-
-
-
-
+| [PlayerCoordinator.swift](YarixAmp/Core/PlayerCoordinator.swift) | Central coordinator connecting audio, playlist, skin and windows |
+| [SkinManager.swift](YarixAmp/Skin/SkinManager.swift) | Dynamic skin loading, switching, and fallback to base-2.91.wsz |
+| [SpriteCatalog.swift](YarixAmp/Skin/SpriteCatalog.swift) | Swift names for the [Rust sprite catalog](crates/core/src/skin/sprites.rs) |
+| [AudioEngine.swift](YarixAmp/Audio/AudioEngine.swift) | Mac graph host for Rust mixing controls, DSP and visualizer analysis |
+| [Plugins.swift](YarixAmp/Core/Plugins.swift) | Plug-in discovery, installation, execution and shared cache |
+| [WindowLayoutManager.swift](YarixAmp/Windowing/WindowLayoutManager.swift) | Magnetic docking, edge snapping, 2x scale, and shade mode |

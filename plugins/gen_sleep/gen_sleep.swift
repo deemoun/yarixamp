@@ -28,17 +28,17 @@ private final class Output {
 }
 
 private final class SleepTimer {
-    private let queue = DispatchQueue(label: "MacAmpSleepTimer")
+    private let queue = DispatchQueue(label: "YarixAmpSleepTimer")
     private let output = Output()
     private var timer = Constants.off
     private var action = Constants.fadeout
     private var ticker: DispatchSourceTimer?
     private let secondsPerMinute: Double
-    /// MacAmp draws our skinned window (0.16+): its display shows the time left
+    /// YarixAmp draws our skinned window (0.16+): its display shows the time left
     private var hasSkin = false
 
     init(environment: [String: String] = ProcessInfo.processInfo.environment) {
-        // shortcut: this environment override makes the build self-check finish in one second; MacAmp never sets it.
+        // shortcut: this environment override makes the build self-check finish in one second; YarixAmp never sets it.
         secondsPerMinute = environment[Constants.secondsPerMinuteEnvironment].flatMap(Double.init)
             .flatMap { $0 > 0 ? $0 : nil } ?? Constants.defaultSecondsPerMinute
     }
@@ -69,7 +69,7 @@ private final class SleepTimer {
         case "state":
             if event["state"] as? String == "stopped", timer == Constants.endOfTrack {
                 timer = Constants.off
-                // A manual Stop leaves MacAmp's Stop after current flag on; the timer that set it clears it
+                // A manual Stop leaves YarixAmp's Stop after current flag on; the timer that set it clears it
                 output.send(["cmd": "stop_after_current", "on": false])
                 output.send(["cmd": "setting", "key": Constants.timerKey, "value": Constants.off])
                 output.send(["cmd": "status", "text": Constants.statusOff])

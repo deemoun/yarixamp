@@ -6,7 +6,7 @@ import Network
 import UniformTypeIdentifiers
 import SwiftUI
 import CGoom
-@testable import MacAmp
+@testable import YarixAmp
 
 func windowTests() {
     // 1. WindowLayoutManager & Magnetic Snapping Tests

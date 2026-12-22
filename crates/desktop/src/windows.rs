@@ -1,0 +1,442 @@
+use super::*;
+use layout::{Frames, Rect};
+use winit::window::WindowLevel;
+
+// macOS desktop origins are points scaled by each window's own backing factor.
+// Windows and X11 report a common physical pixel grid.
+fn units(dpi: f64) -> f64 {
+    if cfg!(target_os = "macos") { dpi } else { 1. }
+}
+fn position(x: i32, y: i32) -> winit::dpi::Position {
+    if cfg!(target_os = "macos") {
+        winit::dpi::LogicalPosition::new(x, y).into()
+    } else {
+        PhysicalPosition::new(x, y).into()
+    }
+}
+fn monitor(m: winit::monitor::MonitorHandle) -> Rect {
+    let f = units(m.scale_factor());
+    let pos = m.position().to_logical::<i32>(f);
+    let size = m.size().to_logical::<i32>(f);
+    Rect {
+        x: pos.x,
+        y: pos.y,
+        w: size.width,
+        h: size.height,
+    }
+}
+pub struct Display {
+    pub mask: shape::Shape,
+    pub mask_key: Option<(u32, u32, bool, bool)>,
+    dpi: f64,
+    pub window: Rc<Window>,
+    pub surface: softbuffer::Surface<Rc<Window>, Rc<Window>>,
+    pub cursor: PhysicalPosition<f64>,
+    pub hidden: bool,
+    pub painted: bool,
+    layer_scaling: bool,
+}
+
+impl Display {
+    pub fn new(el: &ActiveEventLoop, attrs: winit::window::WindowAttributes) -> Self {
+        let window = Rc::new(el.create_window(attrs).expect("create desktop window"));
+        let context = softbuffer::Context::new(window.clone()).expect("create display context");
+        let surface =
+            softbuffer::Surface::new(&context, window.clone()).expect("create window surface");
+        window.request_redraw();
+        Self {
+            mask: Default::default(),
+            mask_key: None,
+            dpi: window.scale_factor(),
+            window,
+            surface,
+            cursor: PhysicalPosition::default(),
+            hidden: false,
+            painted: false,
+            layer_scaling: false,
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn enable_layer_scaling(window: &Window) -> bool {
+    use objc2_app_kit::NSView;
+    use objc2_quartz_core::{kCAFilterNearest, kCAGravityResize, kCAGravityTopLeft};
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(handle) = window.window_handle() else {
+        return false;
+    };
+    let RawWindowHandle::AppKit(raw) = handle.as_raw() else {
+        return false;
+    };
+    // SAFETY: The live winit window owns this view and we are on the main thread.
+    let view: &NSView = unsafe { raw.ns_view.cast().as_ref() };
+    let Some(root) = view.layer() else {
+        return false;
+    };
+    // Softbuffer 0.4 adds a single top-left image layer. Keep the CPU path on other layouts.
+    let Some(layers) = (unsafe { root.sublayers() }) else {
+        return false;
+    };
+    if layers.count() != 1 {
+        return false;
+    }
+    let layer = layers.objectAtIndex(0);
+    // SAFETY: These are immutable Core Animation constants.
+    unsafe {
+        if &*layer.contentsGravity() != kCAGravityTopLeft {
+            return false;
+        }
+        layer.setMagnificationFilter(kCAFilterNearest);
+        layer.setContentsGravity(kCAGravityResize);
+    }
+    true
+}
+
+impl App {
+    pub fn sync_windows(&mut self, el: &ActiveEventLoop) {
+        for p in PANELS {
+            let i = p as usize;
+            if self.view.visible[i] == self.displays[i].is_some() {
+                continue;
+            }
+            if !self.view.visible[i] {
+                self.cursors.leave(p);
+                self.displays[i] = None;
+                continue;
+            }
+            let title = match p {
+                Panel::Main => "YarixAmp Desktop",
+                Panel::Eq => "YarixAmp Equalizer",
+                Panel::Playlist => "YarixAmp Playlist",
+            };
+            let mut attrs = Window::default_attributes()
+                .with_title(title)
+                .with_inner_size(self.size(p))
+                .with_window_level(self.level())
+                .with_resizable(false)
+                .with_transparent(cfg!(target_os = "macos"))
+                .with_decorations(false);
+            if let Some(main) = self.frames()[0] {
+                let frames = self.frames();
+                let mut y = main.y + main.h;
+                for f in frames.into_iter().flatten() {
+                    if f.x == main.x && f.y == y {
+                        y += f.h;
+                    }
+                }
+                let mut x = main.x;
+                let win = self.win(Panel::Main);
+                if let Some(m) = win.current_monitor() {
+                    let size = self
+                        .size(p)
+                        .to_physical::<i32>(win.scale_factor() / units(win.scale_factor()));
+                    let m = monitor(m);
+                    let right = m.x + m.w;
+                    let bottom = m.y + m.h;
+                    if y + size.height > bottom {
+                        y = main.y;
+                        x = if main.x + main.w + size.width <= right {
+                            main.x + main.w
+                        } else {
+                            main.x - size.width
+                        };
+                        if frames.iter().flatten().any(|f| f.x == x && f.y == y) {
+                            y += main.h;
+                        }
+                    }
+                    x = x.clamp(m.x, (right - size.width).max(m.x));
+                    y = y.clamp(m.y, (bottom - size.height).max(m.y));
+                }
+                attrs = attrs.with_position(position(x, y));
+            }
+            if let Some((x, y)) = self.origins[i].take() {
+                attrs = attrs.with_position(position(x, y));
+            }
+            let display = Display::new(el, attrs);
+            #[cfg(target_os = "macos")]
+            let display = Display {
+                layer_scaling: enable_layer_scaling(&display.window),
+                ..display
+            };
+            self.displays[i] = Some(display);
+        }
+    }
+    fn level(&self) -> WindowLevel {
+        if self.view.pinned {
+            WindowLevel::AlwaysOnTop
+        } else {
+            WindowLevel::Normal
+        }
+    }
+    pub fn size(&self, p: Panel) -> LogicalSize<f64> {
+        let (w, h) = self.view.size(p);
+        LogicalSize::new((w * self.scale) as f64, (h * self.scale) as f64)
+    }
+    pub fn win(&self, p: Panel) -> &Window {
+        &self.displays[p as usize].as_ref().unwrap().window
+    }
+    pub fn redraw(&self) {
+        for d in self.displays.iter().flatten() {
+            if !d.hidden {
+                d.window.request_redraw();
+            }
+        }
+    }
+    pub fn draw(&mut self, p: Panel) -> Result<(), Box<dyn Error>> {
+        #[cfg(feature = "benchmark")]
+        let begin = std::time::Instant::now();
+        let d = self.displays[p as usize].as_mut().unwrap();
+        let size = d.window.inner_size();
+        if size.width == 0 || size.height == 0 {
+            return Ok(());
+        }
+        let key = (
+            size.width,
+            size.height,
+            self.view.shade[p as usize],
+            self.view.menu == Some(p),
+        );
+        if d.mask_key != Some(key) {
+            let mask = if key.3 {
+                shape::Shape::default()
+            } else {
+                shape::Shape::new(self.canvas.skin(), p, key.2)
+            };
+            if !mask.empty() || !d.mask.empty() {
+                mask.apply(&d.window, self.view.size(p).1);
+            }
+            d.mask = mask;
+            d.mask_key = Some(key);
+        }
+        let stride = self.view.size(p).0 * self.canvas.scale();
+        let src = self.canvas.draw(&self.state, &self.view, p);
+        let height = src.len() / stride;
+        let (w, h) = (size.width as usize, size.height as usize);
+        let (w, h) = if d.layer_scaling && w.is_multiple_of(stride) && h.is_multiple_of(height) {
+            (stride, height)
+        } else {
+            (w, h)
+        };
+        d.surface
+            .resize((w as u32).try_into()?, (h as u32).try_into()?)?;
+        let mut pixels = d.surface.buffer_mut()?;
+        scale_pixels(src, stride, &mut pixels, w);
+        pixels.present()?;
+        #[cfg(feature = "benchmark")]
+        if p == Panel::Main {
+            eprintln!(
+                "FRAME {} {}",
+                self.state.position,
+                begin.elapsed().as_nanos()
+            );
+        }
+        d.painted = true;
+        Ok(())
+    }
+    pub fn frames(&self) -> Frames {
+        PANELS.map(|p| {
+            let win = &self.displays[p as usize].as_ref()?.window;
+            let f = units(win.scale_factor());
+            let pos = win.outer_position().ok()?.to_logical::<i32>(f);
+            let size = win.outer_size().to_logical::<i32>(f);
+            Some(Rect {
+                x: pos.x,
+                y: pos.y,
+                w: size.width,
+                h: size.height,
+            })
+        })
+    }
+    pub fn place(&self, frames: Frames) {
+        for (i, frame) in frames.into_iter().enumerate() {
+            if let Some(f) = frame {
+                let win = &self.displays[i].as_ref().unwrap().window;
+                let pos = position(f.x, f.y);
+                if win.outer_position().ok() != Some(pos.to_physical(win.scale_factor())) {
+                    win.set_outer_position(pos);
+                }
+            }
+        }
+    }
+    pub fn resize(&mut self) {
+        let old = self.frames();
+        let mut new = old;
+        for p in PANELS {
+            let Some(d) = &self.displays[p as usize] else {
+                continue;
+            };
+            let win = &d.window;
+            let size = self.size(p);
+            let (w, h): (u32, u32) = size.to_physical::<u32>(win.scale_factor()).into();
+            if let Some(f) = &mut new[p as usize] {
+                let next = size.to_physical::<i32>(win.scale_factor() / units(win.scale_factor()));
+                f.w = next.width;
+                f.h = next.height;
+            }
+            if win.inner_size() != (w, h).into() {
+                let _ = win.request_inner_size(size);
+            }
+        }
+        self.place(layout::recover(layout::reflow(old, new), &self.monitors));
+        self.view.scroll = self.view.scroll.min(
+            self.view
+                .editor
+                .list
+                .rows
+                .len()
+                .saturating_sub(self.view.rows()),
+        );
+        self.redraw();
+    }
+    pub fn toggle(&mut self, p: Panel) {
+        let i = p as usize;
+        self.view.visible[i] ^= true;
+        if p == Panel::Playlist {
+            self.view.editor.dialog = None;
+            self.view.editor.marker = None;
+        }
+        self.view.menu = None;
+        self.drag = None;
+        self.redraw();
+    }
+    pub fn pin(&mut self) {
+        self.view.pinned = !self.view.pinned;
+        for d in self.displays.iter().flatten() {
+            d.window.set_window_level(self.level());
+        }
+    }
+    pub fn point(&self, p: Panel) -> (i32, i32) {
+        let d = self.displays[p as usize].as_ref().unwrap();
+        let size = d.window.inner_size();
+        let (w, h) = self.view.size(p);
+        (
+            (d.cursor.x * w as f64 / size.width.max(1) as f64).floor() as i32,
+            (d.cursor.y * h as f64 / size.height.max(1) as f64).floor() as i32,
+        )
+    }
+    pub fn begin_move(&mut self, p: Panel) {
+        let frames = self.frames();
+        if frames[p as usize].is_none() {
+            // Wayland compositors own global window placement.
+            let _ = self.win(p).drag_window();
+        } else {
+            self.drag = Some(Drag::Move(frames, self.cursor_in_desktop(p)));
+        }
+    }
+    pub fn move_group(&self, p: Panel, start: Frames, cursor: PhysicalPosition<f64>) {
+        let win = self.win(p);
+        let i = p as usize;
+        let Some(f) = start[i] else { return };
+        let Ok(pos) = win.outer_position() else {
+            return;
+        };
+        let pos = pos.to_logical::<i32>(units(win.scale_factor()));
+        let now = self.cursor_in_desktop(p);
+        let delta = (
+            pos.x - f.x + (now.x - cursor.x).round() as i32,
+            pos.y - f.y + (now.y - cursor.y).round() as i32,
+        );
+        let screen = win.current_monitor().map(monitor);
+        self.place(layout::drag(
+            start,
+            i,
+            delta,
+            (10. * win.scale_factor() / units(win.scale_factor()) * self.scale as f64) as i32,
+            screen,
+        ));
+    }
+
+    fn cursor_in_desktop(&self, p: Panel) -> PhysicalPosition<f64> {
+        let d = self.displays[p as usize].as_ref().unwrap();
+        let f = units(d.window.scale_factor());
+        PhysicalPosition::new(d.cursor.x / f, d.cursor.y / f)
+    }
+    pub fn sync_monitors(&mut self, el: &ActiveEventLoop) {
+        let mut frames = self.frames();
+        let mut new = frames;
+        let mut changed = false;
+        for p in PANELS {
+            let i = p as usize;
+            let logical = self.size(p);
+            let Some(d) = &mut self.displays[i] else {
+                continue;
+            };
+            let dpi = d.window.scale_factor();
+            if d.dpi == dpi {
+                continue;
+            }
+            changed = true;
+            d.mask_key = None;
+            if let (Some(before), Some(after)) = (&mut frames[i], &mut new[i]) {
+                let old = logical.to_physical::<i32>(d.dpi / units(d.dpi));
+                let next = logical.to_physical::<i32>(dpi / units(dpi));
+                before.w = old.width;
+                before.h = old.height;
+                after.w = next.width;
+                after.h = next.height;
+            }
+            d.dpi = dpi;
+            d.window.request_redraw();
+        }
+        if changed {
+            self.place(layout::reflow(frames, new));
+        }
+        let screens: Vec<_> = el.available_monitors().map(monitor).collect();
+        if !screens.is_empty() && self.monitors != screens {
+            self.monitors = screens;
+            self.place(layout::recover(self.frames(), &self.monitors));
+        }
+        if changed && matches!(self.drag, Some(Drag::Move(..))) {
+            self.begin_move(self.source);
+        }
+    }
+}
+
+fn scale_pixels(src: &[u32], stride: usize, pixels: &mut [u32], width: usize) {
+    let height = src.len() / stride;
+    let rows = pixels.len() / width;
+    if stride == width && height == rows {
+        pixels.copy_from_slice(src);
+    } else if width.is_multiple_of(stride) && rows.is_multiple_of(height) {
+        for (source, block) in src
+            .chunks_exact(stride)
+            .zip(pixels.chunks_exact_mut(width * (rows / height)))
+        {
+            let (first, rest) = block.split_at_mut(width);
+            for (run, &pixel) in first.chunks_exact_mut(width / stride).zip(source) {
+                run.fill(pixel);
+            }
+            for line in rest.chunks_exact_mut(width) {
+                line.copy_from_slice(first);
+            }
+        }
+    } else {
+        for (y, row) in pixels.chunks_exact_mut(width).enumerate() {
+            let base = y * height / rows * stride;
+            for (x, pixel) in row.iter_mut().enumerate() {
+                *pixel = src[base + x * stride / width];
+            }
+        }
+    }
+}
+
+#[test]
+fn scales_match_nearest_neighbor() {
+    let src: Vec<_> = (0..35).collect();
+    for (w, h) in [
+        (7, 5),
+        (14, 10),
+        (42, 30),
+        (56, 40),
+        (14, 20),
+        (11, 8),
+        (3, 2),
+    ] {
+        let mut pixels = vec![0; w * h];
+        scale_pixels(&src, 7, &mut pixels, w);
+        for (n, pixel) in pixels.iter().enumerate() {
+            assert_eq!(*pixel, src[(n / w * 5 / h) * 7 + n % w * 7 / w]);
+        }
+    }
+}

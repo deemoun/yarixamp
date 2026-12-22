@@ -3,9 +3,9 @@ import Foundation
 import Network
 import SystemConfiguration
 
-// MacAmp Remote: a web page on the local network that shows what MacAmp plays and controls it. The plug-in is a small
-// HTTP server (Network.framework): GET / serves remote.html, GET /events streams MacAmp's events to the page
-// (Server-Sent Events, only when something changes), POST /command passes a checked command to MacAmp. Only devices on
+// YarixAmp Remote: a web page on the local network that shows what YarixAmp plays and controls it. The plug-in is a small
+// HTTP server (Network.framework): GET / serves remote.html, GET /events streams YarixAmp's events to the page
+// (Server-Sent Events, only when something changes), POST /command passes a checked command to YarixAmp. Only devices on
 // the local network with the access code (in the link, then a cookie) get anything. The link goes to the `qr` setting:
 // Configure shows it as text to copy and as a QR code for a phone. No timers: idle, it only waits.
 
@@ -23,7 +23,7 @@ private enum Constants {
     static let noCode = "No code"
     static let viewOnly = "View only"
     static let defaultPort = 8095
-    static let cookieName = "macamp_remote"
+    static let cookieName = "yarixamp_remote"
     static let cookieMaxAge = 31_536_000
     /// Open connections at most; a new one closes the oldest (a phone that slept may leave its stream open)
     static let maxConnections = 8
@@ -32,7 +32,7 @@ private enum Constants {
     static let readChunk = 16 * 1024
     static let codeLength = 8
     static let codeAlphabet = Array("abcdefghjkmnpqrstuvwxyz23456789")
-    /// MacAmp drops a plug-in's lines above 20 a second; the page sends far fewer
+    /// YarixAmp drops a plug-in's lines above 20 a second; the page sends far fewer
     static let commandsPerSecond = 15
     static let keepaliveIdle = 30
     /// While a page is connected it gets a ping this often, so a phone that missed the stream closing notices the
@@ -150,7 +150,7 @@ private func number(_ value: Any?) -> Double? {
     return number.doubleValue
 }
 
-/// The command for MacAmp built anew from a page's request: known commands only, values in range, no other fields
+/// The command for YarixAmp built anew from a page's request: known commands only, values in range, no other fields
 func validCommand(_ body: Data) -> [String: Any]? {
     guard let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
           let cmd = object["cmd"] as? String else { return nil }
@@ -217,7 +217,7 @@ private final class Remote {
     /// Last of each event, as SSE frames, for a page that connects; state is kept as values to move its position on
     private var frames: [String: Data] = [:]
     private var state: (name: String, position: Double, at: TimeInterval)?
-    /// The link as MacAmp has it saved, so it is sent only when it changes
+    /// The link as YarixAmp has it saved, so it is sent only when it changes
     private var savedLink: String?
     private var savedTailscaleLink: String?
     /// Devices on the user's tailnet may connect too ("Allow Tailscale")
@@ -234,17 +234,16 @@ private final class Remote {
         pathMonitor.pathUpdateHandler = { [weak self] _ in self?.refreshLink() } // a new Wi-Fi: a new address
     }
 
-    // MARK: MacAmp
+    // MARK: YarixAmp
 
     func handle(_ line: String) {
         guard let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
               let event = object["event"] as? String else { return }
         switch event {
-        case "hello":
-            apply(object["settings"] as? [String: Any] ?? [:], starting: true)
-            pathMonitor.start(queue: queue)
-        case "settings":
-            apply(object["settings"] as? [String: Any] ?? [:], starting: false)
+        case "hello", "settings":
+            let offline = object["offline"] as? Bool ?? true
+            apply(object["settings"] as? [String: Any] ?? [:], starting: event == "hello", offline: offline)
+            if event == "hello" { pathMonitor.start(queue: queue) }
         case "track":
             forward(object.filter { Constants.trackFields.contains($0.key) }.merging(["event": "track"]) { $1 })
         case "state":
@@ -271,7 +270,7 @@ private final class Remote {
         }
     }
 
-    private func apply(_ settings: [String: Any], starting: Bool) {
+    private func apply(_ settings: [String: Any], starting: Bool, offline: Bool) {
         let newPort = number(settings[Constants.portKey]).map(Int.init) ?? Constants.defaultPort
         let newViewOnly = settings[Constants.accessKey] as? String == Constants.viewOnly
         savedLink = settings[Constants.linkKey] as? String
@@ -296,9 +295,9 @@ private final class Remote {
         codeRequired = newRequired
         viewOnly = newViewOnly
         tailscale = newTailscale
-        if newPort != port || listener == nil {
+        if offline || newPort != port || listener == nil {
             port = newPort
-            listen()
+            listen(offline: offline)
         }
         if skinChanged { forwardSkin() }
         refreshLink()
@@ -331,12 +330,16 @@ private final class Remote {
 
     // MARK: Listening
 
-    private func listen() {
+    private func listen(offline: Bool) {
         listener?.cancel()
         listener = nil
         clients.forEach { $0.connection.cancel() }
         clients.removeAll()
         updatePing()
+        guard !offline else {
+            listenError = "Offline: enable Internet in Setup"
+            return
+        }
         listenError = nil
         let tcp = NWProtocolTCP.Options()
         tcp.enableKeepalive = true // the system notices a vanished phone; no timer here
@@ -351,7 +354,10 @@ private final class Remote {
             log(listenError!)
             return
         }
-        listener.newConnectionHandler = { [weak self] in self?.accept($0) }
+        listener.newConnectionHandler = { [weak self, weak listener] connection in
+            guard let self, let listener, listener === self.listener else { connection.cancel(); return }
+            self.accept(connection)
+        }
         listener.stateUpdateHandler = { [weak self, weak listener] state in
             guard let self, let listener, listener === self.listener else { return }
             switch state {
@@ -409,7 +415,7 @@ private final class Remote {
         updatePing()
     }
 
-    /// Tells open pages MacAmp is going away (phones don't always notice a closed stream), then exits
+    /// Tells open pages YarixAmp is going away (phones don't always notice a closed stream), then exits
     func shutdown() {
         guard !closing else { return } // "quit" and then end of input
         closing = true
@@ -462,7 +468,7 @@ private final class Remote {
         let fromCookie = cookieValue(request.headers["cookie"], name: Constants.cookieName).map { sameCode($0, code) } ?? false
         guard fromLink || fromCookie || !codeRequired else {
             return respond(client, 403, ["Content-Type: text/plain; charset=utf-8"],
-                           body: Data("Open the link from MacAmp: Preferences, Plug-ins, MacAmp Remote, Configure.\n".utf8))
+                           body: Data("Open the link from YarixAmp: Preferences, Plug-ins, YarixAmp Remote, Configure.\n".utf8))
         }
         let head = request.method == "HEAD"
         switch (request.method, request.path) {
@@ -552,7 +558,7 @@ private final class Remote {
             .appendingPathComponent("Resources/\(Constants.pageFile)")
         guard let url = resources, let data = try? Data(contentsOf: url), let html = String(data: data, encoding: .utf8) else {
             log("\(Constants.pageFile) is missing from the plug-in's Resources")
-            page = Data("MacAmp Remote: the page is missing; reinstall the plug-in.\n".utf8)
+            page = Data("YarixAmp Remote: the page is missing; reinstall the plug-in.\n".utf8)
             csp = "default-src 'none'"
             return
         }
@@ -632,7 +638,7 @@ private func selftest() {
         exit(1)
     }
     // HTTP
-    let get = Data("GET /events?code=a%20b HTTP/1.1\r\nHost: mac.local:8095\r\nCookie: x=1; macamp_remote=abc\r\n\r\n".utf8)
+    let get = Data("GET /events?code=a%20b HTTP/1.1\r\nHost: mac.local:8095\r\nCookie: x=1; yarixamp_remote=abc\r\n\r\n".utf8)
     if case .done(let request) = parseRequest(get) {
         check(request.method == "GET" && request.path == "/events" && request.query["code"] == "a b", "request line and query")
         check(cookieValue(request.headers["cookie"], name: Constants.cookieName) == "abc", "cookie")

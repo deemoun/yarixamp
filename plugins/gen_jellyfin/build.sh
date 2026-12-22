@@ -2,12 +2,12 @@
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
-CHECK="${MACAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
+CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
 OUT="$DIR/../../build"
-PLUGIN="$OUT/plugins/MacAmp Jellyfin.macampplugin"
+PLUGIN="$OUT/plugins/YarixAmp Jellyfin.macampplugin"
 VERSION="1.0"
-ZIP="$OUT/MacAmp-Jellyfin-$VERSION.zip"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/macamp-jellyfin.XXXXXX")"
+ZIP="$OUT/YarixAmp-Jellyfin-$VERSION.zip"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-jellyfin.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 SDK="$(xcrun --show-sdk-path)"
 xcrun swiftc -parse-as-library -sdk "$SDK" "$DIR/Jellyfin.swift" "$DIR/Catalog.swift" "$DIR/Playback.swift" "$DIR/tests/Checks.swift" -o "$WORK/checks"
@@ -23,13 +23,13 @@ cat > "$PLUGIN/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleIdentifier</key><string>com.macamp.plugin.jellyfin</string>
-    <key>CFBundleName</key><string>MacAmp Jellyfin</string>
+    <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.jellyfin</string>
+    <key>CFBundleName</key><string>YarixAmp Jellyfin</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleExecutable</key><string>gen_jellyfin</string>
     <key>MacAmpPluginKind</key><string>general</string>
     <key>MacAmpPluginTool</key><string>gen_jellyfin</string>
-    <key>MacAmpPluginTitle</key><string>MacAmp Jellyfin $VERSION [gen_jellyfin]</string>
+    <key>MacAmpPluginTitle</key><string>YarixAmp Jellyfin $VERSION [gen_jellyfin]</string>
     <key>MacAmpPluginAPI</key><integer>1</integer>
     <key>MacAmpPluginNetwork</key><true/>
     <key>MacAmpPluginRequires</key>

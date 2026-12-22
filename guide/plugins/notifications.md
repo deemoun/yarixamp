@@ -1,19 +1,18 @@
 # Notifications (gen_notify)
 
-**Version 1.0** · General Purpose plug-in · needs MacAmp 0.14 · no network ·
-[download](https://github.com/alexrel/macamp/releases/download/plugins-0.20/MacAmp-Notifications-1.0.zip) ·
+**Version 1.0** · General Purpose plug-in · needs YarixAmp 0.14 · no network ·
 [source](../../plugins/gen_notify/)
 
 A macOS notification with the title and artist when a new track starts, and when an internet radio station moves to
 the next song.
 
-<p align="center"><img src="../images/notification.png" width="376" alt="A MacAmp notification: the new track's title and artist with the MacAmp icon"></p>
+<p align="center"><img src="../images/notification.png" width="376" alt="A YarixAmp notification: the new track's title and artist with the YarixAmp icon"></p>
 
 ## Turning it on
 
 Install the plug-in and turn it on in **Preferences ▸ Plug-ins ▸ General Purpose**. The first notification makes
-macOS ask whether MacAmp may show notifications; allow it. Their style (banner, sound, Notification Centre) is set in
-**System Settings ▸ Notifications ▸ MacAmp**.
+macOS ask whether YarixAmp may show notifications; allow it. Their style (banner, sound, Notification Centre) is set in
+**System Settings ▸ Notifications ▸ YarixAmp**.
 
 ## How it behaves
 

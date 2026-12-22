@@ -1,0 +1,550 @@
+use crate::audio::State;
+use std::collections::HashMap;
+use yarixamp_core::{
+    player::Status,
+    skin::{
+        Skin,
+        font::{self, Font},
+        sprites,
+    },
+};
+
+pub const WIDTH: usize = 275;
+pub const HEIGHT: usize = 116;
+pub const BANDS: [usize; 11] = [21, 78, 96, 114, 132, 150, 168, 186, 204, 222, 240];
+pub const BUTTONS: [(&str, usize, usize); 6] = [
+    ("PREV", 16, 88),
+    ("PLAY", 39, 88),
+    ("PAUSE", 62, 88),
+    ("STOP", 85, 88),
+    ("NEXT", 108, 88),
+    ("EJECT", 136, 89),
+];
+
+#[derive(Default, PartialEq, Copy, Clone, Debug)]
+pub enum Panel {
+    #[default]
+    Main,
+    Eq,
+    Playlist,
+}
+pub const PANELS: [Panel; 3] = [Panel::Main, Panel::Eq, Panel::Playlist];
+#[derive(Default)]
+pub struct View {
+    pub editor: crate::editor::Editor,
+    pub inactive: [bool; 3],
+    pub visible: [bool; 3],
+    pub shade: [bool; 3],
+    pub extra: (usize, usize),
+    pub scroll: usize,
+    pub pressed: Option<usize>,
+    pub remaining: bool,
+    pub pinned: bool,
+    pub menu: Option<Panel>,
+    pub preferences: bool,
+    pub restore_session: bool,
+    pub resume_position: bool,
+    pub portable: bool,
+}
+impl View {
+    pub fn size(&self, p: Panel) -> (usize, usize) {
+        let (dx, dy) = if p == Panel::Playlist {
+            self.extra
+        } else {
+            (0, 0)
+        };
+        (
+            WIDTH + dx,
+            if self.shade[p as usize] {
+                14
+            } else {
+                HEIGHT + dy
+            },
+        )
+    }
+    pub fn rows(&self) -> usize {
+        (58 + self.extra.1) / 11
+    }
+}
+
+pub struct Canvas {
+    pixels: Vec<u32>,
+    base: Skin,
+    custom: Option<Skin>,
+    sprites: HashMap<String, sprites::Sprite>,
+    font: Font,
+    stride: usize,
+    density: usize,
+}
+impl Canvas {
+    pub fn new(base: Skin) -> Self {
+        Self {
+            pixels: vec![],
+            base,
+            custom: None,
+            sprites: sprites::catalog()
+                .into_iter()
+                .map(|s| (s.name.clone(), s))
+                .collect(),
+            font: font::bitmap_font(),
+            stride: 0,
+            density: 1,
+        }
+    }
+    pub fn skin(&self) -> &Skin {
+        self.custom.as_ref().unwrap_or(&self.base)
+    }
+    pub fn select(&mut self, path: Option<&std::path::Path>) -> bool {
+        let Some(path) = path else {
+            self.custom = None;
+            return true;
+        };
+        let Some(mut skin) = yarixamp_core::skin::load(path) else {
+            return false;
+        };
+        let Some(main) = skin.images.get_mut("MAIN") else {
+            return false;
+        };
+        let (w, h) = (275 * skin.scale, 116 * skin.scale);
+        // Classic sheets may contain extra artwork below the player or omit the last row.
+        if main.width() < w || main.height() < h - 1 {
+            return false;
+        }
+        if main.height() == h - 1 {
+            let mut padded = image::RgbaImage::new(w, h);
+            image::imageops::replace(&mut padded, main, 0, 0);
+            for x in 0..w {
+                padded.put_pixel(x, h - 1, *main.get_pixel(x, h - 2));
+            }
+            *main = padded;
+        }
+        self.custom = Some(skin);
+        true
+    }
+    pub fn scale(&self) -> usize {
+        self.custom.as_ref().map_or(1, |s| s.scale as usize)
+    }
+    fn rect(&mut self, x: usize, y: usize, w: usize, h: usize, color: u32) {
+        let d = self.density;
+        for row in y * d..(y + h) * d {
+            let a = row * self.stride + x * d;
+            self.pixels[a..a + w * d].fill(color);
+        }
+    }
+    fn tile(&mut self, sheet: &str, src: (usize, usize), size: (usize, usize), at: (usize, usize)) {
+        let d = self.density;
+        let fits = |img: &image::RgbaImage, scale: usize| {
+            img.width() as usize >= (src.0 + size.0) * scale
+                && img.height() as usize >= (src.1 + size.1) * scale
+        };
+        let (img, scale) = if let Some(img) = self
+            .custom
+            .as_ref()
+            .and_then(|s| s.images.get(sheet))
+            .filter(|img| fits(img, d))
+        {
+            (img, d)
+        } else if let Some(img) = self.base.images.get(sheet).filter(|img| fits(img, 1)) {
+            (img, 1)
+        } else {
+            return;
+        };
+        for y in 0..size.1 * d {
+            let row = (at.1 * d + y) * self.stride + at.0 * d;
+            let start =
+                ((src.1 * scale + y * scale / d) * img.width() as usize + src.0 * scale) * 4;
+            let source = img.as_raw()[start..start + size.0 * scale * 4]
+                .as_chunks::<4>()
+                .0;
+            let dest = &mut self.pixels[row..row + size.0 * d];
+            if scale == d {
+                for (&[r, g, b, a], pixel) in source.iter().zip(dest) {
+                    if a != 0 {
+                        *pixel = u32::from_be_bytes([0, r, g, b]);
+                    }
+                }
+            } else {
+                for (&[r, g, b, a], run) in source.iter().zip(dest.chunks_exact_mut(d)) {
+                    if a != 0 {
+                        run.fill(u32::from_be_bytes([0, r, g, b]));
+                    }
+                }
+            }
+        }
+    }
+    fn sprite(&mut self, name: &str, x: usize, y: usize) {
+        let s = &self.sprites[name];
+        self.tile(
+            s.sheet,
+            (s.x as usize, s.y as usize),
+            (s.width as usize, s.height as usize),
+            (x, y),
+        );
+    }
+    fn text(&mut self, msg: &str, x: usize, y: usize, max: usize, scroll: usize) {
+        let chars: Vec<_> = msg.chars().flat_map(char::to_uppercase).collect();
+        let skip = if chars.len() > max {
+            scroll % (chars.len() + 5)
+        } else {
+            0
+        };
+        for i in 0..max {
+            let ch = chars
+                .get(if skip == 0 {
+                    i
+                } else {
+                    (i + skip) % (chars.len() + 5)
+                })
+                .copied()
+                .unwrap_or(' ');
+            let dx = x + i * 5;
+            if let Some(rows) = self.font.tall.get(&ch).copied() {
+                for (row, mask) in rows.iter().enumerate() {
+                    for bit in 0..5 {
+                        self.rect(
+                            dx + bit,
+                            y + row,
+                            1,
+                            1,
+                            if mask & (16 >> bit) != 0 { 0x00ff00 } else { 0 },
+                        );
+                    }
+                }
+            } else {
+                let [row, col] = self.font.cells.get(&ch).copied().unwrap_or([2, 3]);
+                self.tile(
+                    "TEXT",
+                    (col as usize * 5, row as usize * 6),
+                    (5, 6),
+                    (dx, y),
+                );
+            }
+        }
+    }
+    fn label(&mut self, msg: &str, x: usize, y: usize, chars: usize, (paper, ink): (u32, u32)) {
+        // A custom TEXT sheet may have a non-black background. Use the base glyph mask for PLEDIT colors.
+        let custom = self.custom.take();
+        self.text(msg, x, y, chars, 0);
+        self.custom = custom;
+        let d = self.density;
+        for line in y * d..(y + 6) * d {
+            let from = line * self.stride + x * d;
+            for px in &mut self.pixels[from..from + chars * 5 * d] {
+                *px = if *px == 0 { paper } else { ink };
+            }
+        }
+    }
+    fn caption(&mut self, label: &str, y: usize) {
+        if self.custom.is_some() {
+            return;
+        }
+        let x = (self.stride - label.len() * 5) / 2;
+        let shift = (self.stride - WIDTH) / 2;
+        for row in y + 4..y + 12 {
+            let base = row * self.stride;
+            let stripe = self.pixels[base + 70];
+            self.pixels[base + shift + 86..base + shift + 194].fill(stripe);
+            self.pixels[base + x - 4..base + self.stride - x + 4].fill(0x323248);
+        }
+        self.text(label, x, y + 5, label.len(), 0);
+        for row in y + 5..y + 11 {
+            for px in
+                &mut self.pixels[row * self.stride + x..row * self.stride + x + label.len() * 5]
+            {
+                *px = if *px == 0 { 0x323248 } else { 0xf6f6ff };
+            }
+        }
+    }
+    fn toggle(&mut self, name: &str, on: bool, x: usize, y: usize) {
+        self.sprite(&format!("{name}_{}", if on { "ON" } else { "OFF" }), x, y);
+    }
+    pub fn draw(&mut self, s: &State, v: &View, p: Panel) -> &[u32] {
+        let (w, h) = v.size(p);
+        self.density = self.scale();
+        self.stride = w * self.density;
+        self.pixels.resize(self.stride * h * self.density, 0);
+        self.pixels.fill(0);
+        let seconds = if v.remaining {
+            (s.duration - s.position).max(0.)
+        } else {
+            s.position
+        } as usize;
+        let scroll = (s.position * 4.) as usize;
+        let clock = format!("{:02}:{:02}", seconds / 60, seconds % 60);
+        if h == 14 {
+            match p {
+                Panel::Main => {
+                    self.sprite(
+                        if v.inactive[0] {
+                            "MAIN_SHADE_BG"
+                        } else {
+                            "MAIN_SHADE_BG_SEL"
+                        },
+                        0,
+                        0,
+                    );
+                    self.sprite("MAIN_SHADE_BTN_SEL", 254, 3);
+                    self.sprite("CLOSE", 264, 3);
+                    self.text(&clock, 129, 4, 5, 0);
+                }
+                Panel::Eq => {
+                    self.sprite(
+                        if v.inactive[1] {
+                            "EQ_SHADE_BG"
+                        } else {
+                            "EQ_SHADE_BG_SEL"
+                        },
+                        0,
+                        0,
+                    );
+                    self.sprite("MAIN_SHADE_BTN_SEL", 254, 3);
+                    self.sprite("EQ_SHADE_CLOSE", 264, 3);
+                    self.sprite("EQ_SHADE_VOL_THUMB", 61 + (94. * s.volume) as usize, 4);
+                    self.sprite(
+                        "EQ_SHADE_BAL_THUMB",
+                        164 + ((s.balance + 1.) * 19.5) as usize,
+                        4,
+                    );
+                }
+                Panel::Playlist => {
+                    self.sprite("PL_SHADE_LEFT", 0, 0);
+                    for x in (25..w - 50).step_by(25) {
+                        self.sprite("PL_SHADE_MID", x, 0);
+                    }
+                    self.sprite(
+                        if v.inactive[2] {
+                            "PL_SHADE_RIGHT"
+                        } else {
+                            "PL_SHADE_RIGHT_S"
+                        },
+                        w - 50,
+                        0,
+                    );
+                    self.sprite("PL_EXPAND_P", w - 21, 3);
+                    self.sprite("PL_CLOSE", w - 11, 3);
+                    self.text(&s.title, 8, 4, (w - 60) / 5, scroll);
+                }
+            }
+        } else {
+            match p {
+                Panel::Main => self.main_window(s, v, seconds, scroll),
+                Panel::Eq => self.equalizer(s, v),
+                Panel::Playlist => self.playlist(s, v, w, h, &clock),
+            }
+            if v.menu == Some(p) {
+                self.rect(62, 5, 151, 102, 0xbcbcbc);
+                self.rect(63, 6, 149, 100, 0);
+                let items = if v.preferences {
+                    [
+                        if v.portable {
+                            "PREFERENCES  PORTABLE"
+                        } else {
+                            "PREFERENCES  LOCAL"
+                        },
+                        if v.restore_session {
+                            "S  RESTORE SESSION  ON"
+                        } else {
+                            "S  RESTORE SESSION  OFF"
+                        },
+                        if v.resume_position {
+                            "R  RESUME POSITION  ON"
+                        } else {
+                            "R  RESUME POSITION  OFF"
+                        },
+                        "I  IMPORT SETTINGS",
+                        "E  EXPORT SETTINGS",
+                        "U  AUDIO SETUP",
+                        "",
+                        "ESC  CLOSE",
+                        "",
+                        "",
+                        "",
+                    ]
+                } else {
+                    [
+                        "O  OPEN FILES",
+                        "K  LOAD SKIN",
+                        "0  CLASSIC SKIN",
+                        "E  EQUALIZER",
+                        "P  PLAYLIST",
+                        "D  SCALE 1-4",
+                        "W  WINDOWSHADE",
+                        if v.pinned {
+                            "A  UNPIN WINDOWS"
+                        } else {
+                            "A  ALWAYS ON TOP"
+                        },
+                        "M  MEDIA LIBRARY",
+                        "U  AUDIO SETUP",
+                        ",  PREFERENCES",
+                    ]
+                };
+                for (i, label) in items.iter().enumerate() {
+                    self.label(label, 68, 8 + i * 9, 24, (0, 0xff00));
+                }
+            }
+        }
+        &self.pixels
+    }
+    fn main_window(&mut self, s: &State, v: &View, seconds: usize, scroll: usize) {
+        self.sprite("MAIN_BG", 0, 0);
+        self.sprite(
+            if v.inactive[0] {
+                "TITLEBAR"
+            } else {
+                "TITLEBAR_SEL"
+            },
+            0,
+            0,
+        );
+        self.caption("YARIXAMP", 0);
+        self.sprite("CLUTTER_BG", 10, 22);
+        for (name, x) in [
+            ("OPTIONS", 6),
+            ("MINIMIZE", 244),
+            ("SHADE", 254),
+            ("CLOSE", 264),
+        ] {
+            self.sprite(name, x, 3);
+        }
+        for (i, (key, x, y)) in BUTTONS.iter().enumerate() {
+            if v.pressed == Some(i) {
+                self.sprite(&format!("{key}_P"), *x, *y)
+            } else {
+                self.sprite(key, *x, *y)
+            }
+        }
+        self.toggle("SHUF", s.shuffle, 164, 89);
+        self.toggle("REP", s.repeat, 210, 89);
+        self.toggle("EQ", v.visible[1], 219, 58);
+        self.toggle("PL", v.visible[2], 242, 58);
+        self.sprite(
+            &format!("VOL_BG_{}", (s.volume * 27.).round() as usize),
+            107,
+            57,
+        );
+        self.sprite("VOL_THUMB", 107 + (s.volume * 54.).round() as usize, 58);
+        self.sprite(
+            &format!("BAL_BG_{}", (s.balance.abs() * 27.).round() as usize),
+            177,
+            57,
+        );
+        self.sprite(
+            "BAL_THUMB",
+            177 + ((s.balance + 1.) * 12.).round() as usize,
+            58,
+        );
+        self.sprite("POS_BG", 16, 72);
+        if s.duration > 0. {
+            self.sprite(
+                "POS_THUMB",
+                16 + ((s.position / s.duration).clamp(0., 1.) * 219.) as usize,
+                72,
+            );
+        }
+        self.sprite(
+            match s.status {
+                Status::Playing => "IND_PLAY",
+                Status::Paused => "IND_PAUSE",
+                Status::Stopped => "IND_STOP",
+            },
+            26,
+            28,
+        );
+        if v.remaining {
+            self.tile("NUMBERS", (20, 6), (5, 1), (40, 32));
+        }
+        for (x, n) in [
+            (48, seconds / 600),
+            (60, seconds / 60),
+            (78, seconds % 60 / 10),
+            (90, seconds),
+        ] {
+            self.sprite(&format!("DIGIT_{}", n % 10), x, 26);
+        }
+        self.text(s.error.as_ref().unwrap_or(&s.title), 112, 27, 30, scroll);
+        if s.bitrate > 0 {
+            self.text(&format!("{:3}", s.bitrate.min(999)), 111, 43, 3, 0);
+        }
+        if s.rate > 0 {
+            self.text(&format!("{:2}", s.rate), 156, 43, 2, 0);
+        }
+        self.toggle("MONO", s.channels == 1, 212, 41);
+        self.toggle("STEREO", s.channels >= 2, 239, 41);
+        if s.status != Status::Stopped {
+            self.visualizer(s);
+        }
+    }
+    fn visualizer(&mut self, s: &State) {
+        use crate::audio::Visual;
+        if s.sound.visual == Visual::Off {
+            return;
+        }
+        let palette: &[u32; 24] = self.skin().palette.as_slice().try_into().unwrap_or(&[
+            0, 0x181818, 0xff3030, 0xff4810, 0xff6900, 0xff9800, 0xffb000, 0xffda00, 0xfff000,
+            0xdafa00, 0xc0ff00, 0x90ff00, 0x70ff00, 0x60ff00, 0x40ff00, 0x30ff00, 0x20ef00,
+            0x10d000, 0xffffff, 0xb0ff80, 0x38ff48, 0x20d040, 0x10a020, 0xdcdcdc,
+        ]);
+        let colors = *palette;
+        self.rect(24, 43, 76, 16, colors[0]);
+        for y in (44..59).step_by(2) {
+            for x in (24..100).step_by(2) {
+                self.rect(x, y, 1, 1, colors[1]);
+            }
+        }
+        if s.sound.visual == Visual::Waveform {
+            for (x, value) in s.wave.iter().enumerate() {
+                let y = (7. - value.clamp(-1., 1.) * 7.).round() as usize;
+                self.rect(24 + x, 43 + y, 1, 1, colors[18 + y / 3]);
+            }
+        } else {
+            for (i, level) in s.bars.iter().enumerate() {
+                let x = 24 + i * 4;
+                for y in 0..(level * 16.).round() as usize {
+                    self.rect(x, 58 - y, 3, 1, colors[17 - y]);
+                }
+                let peak = (s.peaks[i] * 16.).round() as usize;
+                if peak > 0 {
+                    self.rect(x, 59 - peak, 3, 1, colors[23]);
+                }
+            }
+        }
+    }
+    fn equalizer(&mut self, s: &State, v: &View) {
+        self.sprite("EQ_BG", 0, 0);
+        self.sprite(
+            if v.inactive[1] {
+                "EQ_TITLE"
+            } else {
+                "EQ_TITLE_SEL"
+            },
+            0,
+            0,
+        );
+        self.caption("EQUALIZER", 0);
+        self.toggle("EQ_ON", s.eq, 14, 18);
+        self.sprite("EQ_CLOSE", 264, 3);
+        self.sprite("SHADE", 254, 3);
+        self.sprite("EQ_GRAPH_BG", 86, 17);
+        self.text("RESET", 220, 21, 5, 0);
+        for (i, x) in BANDS.iter().enumerate() {
+            let t = (12. - s.gains[i]) / 24.;
+            self.sprite(
+                &format!("EQ_SLIDER_BG_{}", (t * 27.).round() as usize),
+                *x,
+                38,
+            );
+            self.sprite("EQ_SLID_THUMB", x + 1, 38 + (t * 52.).round() as usize);
+        }
+        for x in 0..113 {
+            let t = x as f32 * 9. / 112.;
+            let i = t as usize + 1;
+            let gain = s.gains[i] + t.fract() * (s.gains[(i + 1).min(10)] - s.gains[i]);
+            self.rect(86 + x, (26 - (gain * 0.7) as i32) as usize, 1, 1, 0x50ff00);
+        }
+    }
+}
+mod playlist;
+
+#[cfg(test)]
+mod tests;

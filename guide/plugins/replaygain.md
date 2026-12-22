@@ -1,7 +1,6 @@
 # ReplayGain (gen_replaygain)
 
-**Version 1.1** · General Purpose plug-in · needs MacAmp 0.14 · no network ·
-[download](https://github.com/alexrel/macamp/releases/download/plugins-0.20/MacAmp-ReplayGain-1.1.zip) ·
+**Version 1.1** · General Purpose plug-in · needs YarixAmp 0.14 · no network ·
 [source](../../plugins/gen_replaygain/)
 
 Plays every track at the same loudness, so a quiet 70s record and a loud modern master sit together without touching

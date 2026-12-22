@@ -101,7 +101,7 @@ final class Plugin {
             if event == "hello" {
                 if let path = obj["cache"] as? String, path.hasPrefix("/") { cache = URL(fileURLWithPath: path, isDirectory: true) }
                 if let supports = obj["supports"] as? [String], !Set(["library.source","track.resolve","menu.items"]).isSubset(of: supports) {
-                    send(["cmd":"status","text":"Jellyfin needs MacAmp 0.20."])
+                    send(["cmd":"status","text":"Jellyfin needs YarixAmp 0.20."])
                     return
                 }
             }

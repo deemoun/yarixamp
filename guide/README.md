@@ -1,12 +1,16 @@
-# MacAmp guide
+# YarixAmp guide
 
-How MacAmp's plug-ins and visualizers work and how to set them up. Each page says which version it describes; a page
+How YarixAmp's plug-ins and visualizers work and how to set them up. Each page says which version it describes; a page
 changes together with its plug-in.
+
+The [App Sandbox prototype](../NETWORK.md#app-sandbox-prototype) limits file access.
+Network features require Internet in Setup and **Allow network when online for this
+session** in the enabled plug-in's configuration. Changing access restarts the tool.
 
 For writing your own plug-in, see the [Plug-in Developer Kit](../plugins/README.md).
 
 <p align="center">
-  <a href="plugins/remote.md"><img src="images/cover-07-plugin-remote.png" width="49%" alt="Remote: MacAmp on a phone"></a>
+  <a href="plugins/remote.md"><img src="images/cover-07-plugin-remote.png" width="49%" alt="Remote: YarixAmp on a phone"></a>
   <a href="plugins/lyrics.md"><img src="images/cover-08-plugin-lyrics.png" width="49%" alt="Lyrics docked to the player"></a>
   <a href="visualizers.md"><img src="images/cover-09-visualizer-studio.png" width="49%" alt="Visualizer Studio: MilkDrop, Goom, AVS and Fire Spectrum"></a>
   <a href="#plug-ins"><img src="images/cover-10-more-plugins.png" width="49%" alt="The Enhancer, Sleep Timer and Radio Recorder windows, and the list of optional plug-ins"></a>
@@ -14,23 +18,23 @@ For writing your own plug-in, see the [Plug-in Developer Kit](../plugins/README.
 
 ## Installing a plug-in
 
-1. Download its zip from the [plug-ins release](https://github.com/alexrel/macamp/releases/tag/plugins-0.20).
-2. Unzip it and double-click the `.macampplugin` inside (or drop it on MacAmp). MacAmp asks before installing.
+1. Build the package from the [plug-in sources](../plugins/README.md).
+2. Unzip it and double-click the `.macampplugin` inside (or drop it on YarixAmp). YarixAmp asks before installing.
 3. A plug-in with a switch (General Purpose) is off until you turn it on in
    **Preferences ▸ Plug-ins ▸ General Purpose**; a DSP/Effect plug-in is picked in **Preferences ▸ Plug-ins ▸ DSP/Effect**.
    **Configure** opens its settings.
 
-Installed plug-ins live in `~/Library/Application Support/MacAmp/Plug-ins`. To remove one, quit MacAmp and delete it there.
+Installed plug-ins live in `~/Library/Application Support/YarixAmp/Plug-ins`. To remove one, quit YarixAmp and delete it there.
 
 ## HD skins
 
-HD skins (`.msz`) and the MacAmp HD Skins pack are downloaded from
-[macamp-skins](https://github.com/alexrel/macamp-skins#download): open a `.msz` in MacAmp, or install the pack like a
+HD skins (`.msz`) and the YarixAmp HD Skins pack are downloaded from
+[macamp-skins](https://github.com/alexrel/macamp-skins#download): open a `.msz` in YarixAmp, or install the pack like a
 plug-in.
 
 ## Plug-ins
 
-| Plug-in | What it adds | Version | MacAmp |
+| Plug-in | What it adds | Version | YarixAmp |
 |---|---|---|---|
 | [FFmpeg](plugins/ffmpeg.md) | MKV, WebM, AVI, WMV, WMA, APE, WavPack, AC-3, DTS and more; Ogg Vorbis and MP3 for CD Ripping and Disk Writer | 1.2 | 0.12 |
 | [Modules](plugins/modules.md) | Tracker music: MOD, XM, S3M, IT and more | libopenmpt 0.8.10 | 0.12 |
@@ -38,12 +42,12 @@ plug-in.
 | [Lyrics](plugins/lyrics.md) | The playing track's lyrics in a skinned window, synced lines | 1.1 | 0.13 |
 | [Sleep Timer](plugins/sleep-timer.md) | Stops, fades out or pauses after a time or at the end of the track; its own small window | 1.3 | 0.13 |
 | [Notifications](plugins/notifications.md) | A macOS notification when the track or radio song changes | 1.0 | 0.14 |
-| [Discord Now Playing](plugins/discord.md) | "Listening to MacAmp" with the track on your Discord profile | 1.0 | 0.13 |
+| [Discord Now Playing](plugins/discord.md) | "Listening to YarixAmp" with the track on your Discord profile | 1.0 | 0.13 |
 | [ReplayGain](plugins/replaygain.md) | Every track at the same loudness, from tags or a measurement | 1.1 | 0.14 |
-| [Remote](plugins/remote.md) | See and control MacAmp from a phone on the same network | 1.2 | 0.15 |
+| [Remote](plugins/remote.md) | See and control YarixAmp from a phone on the same network | 1.2 | 0.15 |
 | [Radio Recorder](plugins/radio-recorder.md) | Saves the radio station you listen to, a file for each song; its own recording window | 1.2 | 0.14 |
 | [Enhancer](plugins/enhancer.md) | Fidelity, ambience, 3D surround, boost and bass in its own window (DSP/Effect) | 1.1 | 0.16 |
-| [SHOUTcast Source](plugins/shoutcast-source.md) | Your own internet radio: what MacAmp plays, as MP3, to a SHOUTcast or Icecast server (DSP/Effect) | 1.0 | 0.18 |
+| [SHOUTcast Source](plugins/shoutcast-source.md) | Your own internet radio: what YarixAmp plays, as MP3, to a SHOUTcast or Icecast server (DSP/Effect) | 1.0 | 0.18 |
 | [Auto-Tag](plugins/auto-tag.md) | Fixes the playlist files' artist, title, album, year and track number from MusicBrainz | 1.0 | 0.19 |
 | [Jellyfin](plugins/jellyfin.md) | Browse and play music, edit server playlists, change favorites and enqueue Instant Mix | 1.0 | 0.20 |
 | [Plex](plugins/plex.md) | Browse, search and play the music and playlists of your Plex Media Server | 1.0 | 0.19 |
@@ -53,10 +57,9 @@ plug-in.
 | [AVS presets](plugins/avs-presets.md) | The 112 AVS presets Winamp 2.95 installed | pack | 0.10 |
 | [MilkDrop presets](plugins/milkdrop-presets.md) | projectM's Cream of the Crop, 9,795 presets | pack | 0.11 |
 
-Built into MacAmp, no download:
+Built into YarixAmp, no download:
 
 | Plug-in | What it adds |
 |---|---|
 | [Album Art](plugins/album-art.md) | The playing track's cover in a docked window |
-| [Last.fm Scrobbler](plugins/lastfm.md) | Sends what you play to your Last.fm profile |
-| [Visualizer Studio](visualizers.md) | MacAmp's own visualizations, MilkDrop, What A Goom! and AVS in one window |
+| [Visualizer Studio](visualizers.md) | YarixAmp's own visualizations, MilkDrop, What A Goom! and AVS in one window |

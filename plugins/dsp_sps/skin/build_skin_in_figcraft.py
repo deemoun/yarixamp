@@ -17,7 +17,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "tools"))
 from figcraft_skin import AMBER, DIM, LABEL, build, chassis, close_key, close_rect, f, hline, key, screw, sheet, skin_doc, svg, text, vline, well  # noqa: E402
 
-NAME = "MacAmp Signal Processing Studio"
+NAME = "YarixAmp Signal Processing Studio"
 W, H = 275, 116
 TITLE = "SIGNAL PROCESSING STUDIO"  # the nameplate
 
@@ -117,7 +117,7 @@ def sprites():
 
 
 def preview(values, labels):
-    """The window as MacAmp assembles it: lit tracks up to each thumb, Enable on, a preset's text in place"""
+    """The window as YarixAmp assembles it: lit tracks up to each thumb, Enable on, a preset's text in place"""
     out = [background()]
     for i, value in enumerate(values):
         x = slider_x(i)

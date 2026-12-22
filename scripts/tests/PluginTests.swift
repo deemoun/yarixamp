@@ -6,14 +6,15 @@ import Network
 import UniformTypeIdentifiers
 import SwiftUI
 import CGoom
-@testable import MacAmp
+@testable import YarixAmp
 
 func pluginTests() {
+    let scratch = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
     testGroup("Plug-ins: mechanism and in_ffmpeg commands (1.2)") {
         let forged = PlayerCoordinator.manifestText("X\n\nIt says it doesn't use the internet." + String(repeating: "y", count: 5000))
         assertTrue(!forged.contains("\n") && forged.count == PlayerCoordinator.installPluginTextLimit + 1 && forged.hasSuffix("…"),
                    "Install dialog: a package's text is one clipped line")
-        assertEqual(PlayerCoordinator.manifestText("MacAmp Remote"), "MacAmp Remote", "A plain title stays as it is")
+        assertEqual(PlayerCoordinator.manifestText("YarixAmp Remote"), "YarixAmp Remote", "A plain title stays as it is")
         // 1 MB on stderr, past what the pipe holds: the program still ends, and the end of it is the message
         let chatty = awaitValue { await Task { try await PluginConversion.run(URL(fileURLWithPath: "/bin/sh"),
             ["-c", "head -c 1000000 /dev/zero | tr '\\0' x >&2; echo >&2; echo 'Invalid data found' >&2; exit 1"]) }.result }
@@ -21,7 +22,7 @@ func pluginTests() {
             assertTrue(error.message.hasSuffix("x\nInvalid data found") && error.message.utf8.count <= 4096,
                        "A program that writes a lot of errors doesn't hang the conversion; the end of it is the message")
         } else { assertTrue(false, "A program that writes a lot of errors doesn't hang the conversion") }
-        // Stop before the program started: terminate() on an unlaunched process used to raise and crash MacAmp
+        // Stop before the program started: terminate() on an unlaunched process used to raise and crash YarixAmp
         let cancelClock = Date()
         let early = Task { try await PluginConversion.run(URL(fileURLWithPath: "/bin/sleep"), ["5"]) }
         early.cancel()
@@ -31,7 +32,7 @@ func pluginTests() {
             assertTrue(error is CancellationError && Date().timeIntervalSince(cancelClock) < 4, "Cancelled before start: ends as cancelled, the program doesn't run on")
         } else { assertTrue(false, "Cancelled before start: ends as cancelled") }
         // A stand-in plug-in: shell scripts instead of FFmpeg
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/plugins-\(UUID().uuidString)", isDirectory: true)
+        let root = scratch.appendingPathComponent("yarixamp-tests/plugins-\(UUID().uuidString)", isDirectory: true)
         let bundle = root.appendingPathComponent("Stub.macampplugin")
         let macos = bundle.appendingPathComponent("Contents/MacOS")
         try FileManager.default.createDirectory(at: macos, withIntermediateDirectories: true)
@@ -45,13 +46,13 @@ func pluginTests() {
         try """
         #!/bin/sh
         for last; do :; done
-        echo "$*" >> "${TMPDIR:-/tmp}/macamp-stub-ffmpeg-args"
+        echo "$*" >> "\(root.path)/yarixamp-stub-ffmpeg-args"
         case "$*" in *.slow*) sleep 10 ;; *.bad*) echo "Invalid data found when processing input" >&2; exit 1 ;; esac
         echo out_time_us=1000000; echo out_time_us=2000000
         echo converted > "$last"
         """.write(to: macos.appendingPathComponent("ffmpeg"), atomically: true, encoding: .utf8)
         for tool in ["ffprobe", "ffmpeg"] { try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: macos.appendingPathComponent(tool).path) }
-        // As if downloaded: macOS marks it, MacAmp clears the mark on install (after the user's yes)
+        // As if downloaded: macOS marks it, YarixAmp clears the mark on install (after the user's yes)
         setxattr(bundle.path, "com.apple.quarantine", "0081;00000000;Safari;", 21, 0, 0)
         assertTrue(!AppConstants.Audio.supportedExtensions.contains("xyz"), "Formats unknown before the install")
         assertTrue(!DiskWriterFormat.available.contains(.ogg) && !DiskWriterFormat.available.contains(.mp3), "No Ogg / MP3 to rip to without the plug-in")
@@ -83,7 +84,7 @@ func pluginTests() {
         assertEqual(failure, "Invalid data found when processing input", "Plug-in error shown")
         // CD Ripping / Disk Writer to Ogg and MP3 through the plug-in's ffmpeg: a WAV first, then encoded at the chosen bitrate
         assertTrue(DiskWriterFormat.available.contains(.ogg) && DiskWriterFormat.available.contains(.mp3), "Ogg Vorbis and MP3 offered with the plug-in")
-        let argsLog = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("macamp-stub-ffmpeg-args")
+        let argsLog = root.appendingPathComponent("yarixamp-stub-ffmpeg-args")
         try? FileManager.default.removeItem(at: argsLog)
         let tone = root.appendingPathComponent("tone.wav")
         try writeTestTone(to: tone, seconds: 0.2)
@@ -168,7 +169,7 @@ func pluginTests() {
 
     testGroup("Plug-ins: a renderer of its own (in_mod)") {
         // A stand-in for openmpt-render: progress lines, then the WAV at its second argument
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/renderer-\(UUID().uuidString)", isDirectory: true)
+        let root = scratch.appendingPathComponent("yarixamp-tests/renderer-\(UUID().uuidString)", isDirectory: true)
         let bundle = root.appendingPathComponent("StubMod.macampplugin")
         let macos = bundle.appendingPathComponent("Contents/MacOS")
         try FileManager.default.createDirectory(at: macos, withIntermediateDirectories: true)
@@ -177,8 +178,9 @@ func pluginTests() {
         try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: bundle.appendingPathComponent("Contents/Info.plist"))
         try """
         #!/bin/sh
-        if [ "$1" = "--info" ]; then echo x >> "$(dirname "$2")/info-calls"; echo duration=12.5; echo "title=Stub Tune"; echo artist=Tracker; exit 0; fi
+        if [ "$1" = "--info" ]; then echo x >> '\(root.path)/info-calls'; echo duration=12.5; echo "title=Stub Tune"; echo artist=Tracker; exit 0; fi
         case "$1" in *.badmod) echo "Not a module libopenmpt can play" >&2; exit 1 ;; esac
+        [ "$(cat "$1")" = module ] || exit 2
         echo progress=0.500; echo progress=1.000
         echo rendered > "$2"
         """.write(to: macos.appendingPathComponent("render"), atomically: true, encoding: .utf8)
@@ -221,7 +223,7 @@ func pluginTests() {
     }
 
     testGroup("in_mod plug-in on a real module (needs scripts/build_mod_plugin.sh)") {
-        let built = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("build/plugins/MacAmp Modules.macampplugin")
+        let built = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("build/plugins/YarixAmp Modules.macampplugin")
         guard FileManager.default.fileExists(atPath: built.path) else { print("  (skipped: plug-in not built)"); return }
         _ = try PluginManager.install(built)
         defer { try? FileManager.default.removeItem(at: PluginManager.folder.appendingPathComponent(built.lastPathComponent)); PluginManager.reload() }
@@ -237,7 +239,7 @@ func pluginTests() {
         let played = try loadSync(AudioEngine.shared, fixtures.appendingPathComponent("plugin-test.mod"))
         AudioEngine.shared.stop()
         assertTrue(abs(played.duration - 2.02) < 0.03, "Playing: the rendered file's length, fade included (\(played.duration))")
-        let notModule = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/\(UUID().uuidString).xm")
+        let notModule = scratch.appendingPathComponent("yarixamp-tests/\(UUID().uuidString).xm")
         try FileManager.default.createDirectory(at: notModule.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(repeating: 7, count: 300).write(to: notModule)
         let failure = awaitValue { () -> String in
@@ -249,7 +251,7 @@ func pluginTests() {
     testGroup("in_gme plug-in: a song per entry (needs scripts/build_chiptune_plugin.sh)") {
         assertEqual(PluginManager.missingPlugin(for: "nsf"), "Chiptune", "NSF without the plug-in: the marquee names it")
         let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-        let built = cwd.appendingPathComponent("build/plugins/MacAmp Chiptune.macampplugin")
+        let built = cwd.appendingPathComponent("build/plugins/YarixAmp Chiptune.macampplugin")
         // libgme's own test files (a Game Boy tune as NSF, a Mega Drive VGZ), not copied into the repository
         let source = cwd.appendingPathComponent("build/chiptune-plugin/src-0.6.5")
         guard FileManager.default.fileExists(atPath: built.path), FileManager.default.fileExists(atPath: source.path) else {
@@ -259,7 +261,7 @@ func pluginTests() {
         defer { try? FileManager.default.removeItem(at: PluginManager.folder.appendingPathComponent(built.lastPathComponent)); PluginManager.reload() }
         assertTrue(AppConstants.Audio.supportedExtensions.isSuperset(of: ["nsf", "spc", "gbs", "vgm", "vgz"]), "Chiptune formats playable")
 
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/gme-\(UUID().uuidString)", isDirectory: true)
+        let dir = scratch.appendingPathComponent("yarixamp-tests/gme-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         // The same tune with its header saying 3 songs (byte 6 of an NSF): a soundtrack file
@@ -290,7 +292,7 @@ func pluginTests() {
     }
 
     testGroup("in_ffmpeg plug-in on real files (needs scripts/build_ffmpeg_plugin.sh)") {
-        let built = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("build/plugins/MacAmp FFmpeg.macampplugin")
+        let built = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("build/plugins/YarixAmp FFmpeg.macampplugin")
         guard FileManager.default.fileExists(atPath: built.path) else { print("  (skipped: plug-in not built)"); return }
         _ = try PluginManager.install(built)
         defer { try? FileManager.default.removeItem(at: PluginManager.folder.appendingPathComponent(built.lastPathComponent)); PluginManager.reload() }
@@ -300,7 +302,7 @@ func pluginTests() {
             assertTrue(file.map { abs(Double($0.length) / $0.fileFormat.sampleRate - 2) < 0.1 } ?? false, "\(name) → FLAC, 2 s")
         }
         // DSF (DSD64 & DSD128) and DFF (DSD64) → FLAC playable by CoreAudio (352.8 kHz cap)
-        let dsdFolder = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/dsd-\(UUID().uuidString)")
+        let dsdFolder = scratch.appendingPathComponent("yarixamp-tests/dsd-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dsdFolder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dsdFolder) }
         func writeDSF(to url: URL, dsdRate: UInt32, blocks: Int = 22) throws {
@@ -350,7 +352,7 @@ func pluginTests() {
         }
         // Ogg Vorbis and MP3 really written by the plug-in's LAME / libvorbis, with tags macOS reads
         if PluginManager.encoder(for: "ogg") != nil {
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/rip-\(UUID().uuidString)")
+            let folder = scratch.appendingPathComponent("yarixamp-tests/rip-\(UUID().uuidString)")
             let tone = folder.appendingPathComponent("tone.wav")
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try writeTestTone(to: tone, seconds: 2)
@@ -400,7 +402,7 @@ func pluginTests() {
 
     testGroup("General Purpose: windows, menus, style, number settings and cache") {
         let savedState = PersistenceManager.shared.state
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/general-api2-\(UUID().uuidString)", isDirectory: true)
+        let root = scratch.appendingPathComponent("yarixamp-tests/general-api2-\(UUID().uuidString)", isDirectory: true)
         let log = root.appendingPathComponent("events.log")
         let audioFile = root.appendingPathComponent("song.mp3")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -419,7 +421,7 @@ func pluginTests() {
         let legacyMacOS = legacyBundle.appendingPathComponent("Contents/MacOS")
         try FileManager.default.createDirectory(at: legacyMacOS, withIntermediateDirectories: true)
         try PropertyListSerialization.data(fromPropertyList: [
-            "CFBundleIdentifier": "com.macamp.tests.legacy-lyrics",
+            "CFBundleIdentifier": "com.yarixamp.tests.legacy-lyrics",
             "MacAmpPluginKind": "lyrics",
             "MacAmpPluginTitle": "Legacy Lyrics [gen_lyrics]",
             "MacAmpPluginTool": "lyrics-find",
@@ -435,7 +437,7 @@ func pluginTests() {
             let macos = bundle.appendingPathComponent("Contents/MacOS")
             try FileManager.default.createDirectory(at: macos, withIntermediateDirectories: true)
             let info: [String: Any] = [
-                "CFBundleIdentifier": "com.macamp.tests.\(name.lowercased())",
+                "CFBundleIdentifier": "com.yarixamp.tests.\(name.lowercased())",
                 "CFBundleShortVersionString": "1.0",
                 "MacAmpPluginKind": "general",
                 "MacAmpPluginTitle": title,
@@ -579,7 +581,7 @@ func pluginTests() {
         let cachedFile = cacheSub.appendingPathComponent("entry.txt")
         try Data("cached".utf8).write(to: cachedFile)
         CacheStore.clear(keeping: nil, active: nil, folders: [GeneralPluginHost.cacheRoot])
-        assertTrue(!FileManager.default.fileExists(atPath: cachedFile.path), "Clear cache deletes files inside Caches/MacAmp/Plugins/<id>")
+        assertTrue(!FileManager.default.fileExists(atPath: cachedFile.path), "Clear cache deletes files inside Caches/YarixAmp/Plugins/<id>")
 
         // Disabling removes windows and menu items
         host.setEnabled(plugin, false)
@@ -627,13 +629,13 @@ func pluginTests() {
         coord.pluginWindows.removeWindows(for: "com.test.a", clearPersistedVisibility: true)
         assertEqual(coord.buildWinampMenu().items.map(\.title), baseContextTitles, "Removing plug-in windows restores exact context menu")
 
-        // Real built MacAmp Lyrics plug-in end-to-end check (if built)
+        // Real built YarixAmp Lyrics plug-in end-to-end check (if built)
         let builtLyrics = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            .appendingPathComponent("build/plugins/MacAmp Lyrics.macampplugin")
+            .appendingPathComponent("build/plugins/YarixAmp Lyrics.macampplugin")
         if FileManager.default.fileExists(atPath: builtLyrics.path),
            let lyricsPlugin = PluginManager.readGeneral(builtLyrics) {
             assertTrue(lyricsPlugin.api == 1 && lyricsPlugin.usesNetwork && lyricsPlugin.settings.count == 3,
-                       "Built MacAmp Lyrics is a General plug-in with network and font/size/align settings")
+                       "Built YarixAmp Lyrics is a General plug-in with network and font/size/align settings")
             var seeks: [TimeInterval] = []
             let sidecarTrack = GeneralPluginHost.Track(url: fixtures.appendingPathComponent("tone.flac"),
                                                        title: "Tone", artist: "Test", album: nil,
@@ -653,8 +655,8 @@ func pluginTests() {
             lyricsHost.windows.view(pluginID: lyricsPlugin.id, windowID: "lyrics")?.onClick?(1)
             assertTrue(spinRunLoop(until: { seeks == [1.0] }, timeout: 2), "Clicking a synced line sends seek command")
 
-            if let seconds = ProcessInfo.processInfo.environment["MACAMP_LYRICS_CPU_PROBE_SECONDS"].flatMap(Double.init),
-               let marker = ProcessInfo.processInfo.environment["MACAMP_LYRICS_CPU_PROBE_FILE"],
+            if let seconds = ProcessInfo.processInfo.environment["YARIXAMP_LYRICS_CPU_PROBE_SECONDS"].flatMap(Double.init),
+               let marker = ProcessInfo.processInfo.environment["YARIXAMP_LYRICS_CPU_PROBE_FILE"],
                let child = lyricsHost.processID(for: lyricsPlugin.id) {
                 try "\(getpid()) \(child)".write(toFile: marker, atomically: true, encoding: .utf8)
                 Thread.sleep(forTimeInterval: seconds)
@@ -667,7 +669,7 @@ func pluginTests() {
     }
 
     testGroup("General Purpose: window controls (window.controls)") {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/controls-\(UUID().uuidString)", isDirectory: true)
+        let root = scratch.appendingPathComponent("yarixamp-tests/controls-\(UUID().uuidString)", isDirectory: true)
         let log = root.appendingPathComponent("events.log")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -699,7 +701,7 @@ func pluginTests() {
         let macos = bundle.appendingPathComponent("Contents/MacOS")
         try FileManager.default.createDirectory(at: macos, withIntermediateDirectories: true)
         try PropertyListSerialization.data(fromPropertyList: [
-            "CFBundleIdentifier": "com.macamp.tests.controls", "CFBundleShortVersionString": "1.0",
+            "CFBundleIdentifier": "com.yarixamp.tests.controls", "CFBundleShortVersionString": "1.0",
             "MacAmpPluginKind": "general", "MacAmpPluginTitle": "Controls [gen_controls]", "MacAmpPluginTool": "tool",
             "MacAmpPluginAPI": 1, "MacAmpPluginNetwork": false,
         ], format: .xml, options: 0).write(to: bundle.appendingPathComponent("Contents/Info.plist"))
@@ -763,7 +765,7 @@ func pluginTests() {
 
     testGroup("General Purpose: package, lifecycle, commands and settings") {
         let savedState = PersistenceManager.shared.state
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/general-\(UUID().uuidString)", isDirectory: true)
+        let root = scratch.appendingPathComponent("yarixamp-tests/general-\(UUID().uuidString)", isDirectory: true)
         let log = root.appendingPathComponent("events.log")
         let existing = root.appendingPathComponent("enqueue.mp3")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -772,6 +774,7 @@ func pluginTests() {
             PersistenceManager.shared.state = savedState
             PersistenceManager.shared.saveSession()
             try? FileManager.default.removeItem(at: PluginManager.folder.appendingPathComponent("General.macampplugin"))
+            try? FileManager.default.removeItem(at: PluginManager.folder.appendingPathComponent("Network.macampplugin"))
             PluginManager.reload()
             try? FileManager.default.removeItem(at: root)
         }
@@ -816,7 +819,7 @@ func pluginTests() {
             let macos = bundle.appendingPathComponent("Contents/MacOS")
             try FileManager.default.createDirectory(at: macos, withIntermediateDirectories: true)
             let info: [String: Any] = [
-                "CFBundleIdentifier": "com.macamp.tests.\(name.lowercased())",
+                "CFBundleIdentifier": "com.yarixamp.tests.\(name.lowercased())",
                 "CFBundleShortVersionString": "1.0",
                 "MacAmpPluginKind": "general",
                 "MacAmpPluginTitle": "Test General [gen_test]",
@@ -839,7 +842,7 @@ func pluginTests() {
         assertEqual(parsed?.settings.map(\.kind), [.choice, .text, .checkbox], "Setting types kept")
         let futureAPI = (try? makeBundle(name: "Future", script: script, api: 2)).flatMap(PluginManager.readGeneral)
         assertTrue(futureAPI != nil && futureAPI?.isCompatible == false && futureAPI?.incompatibilityReason == "API 2",
-                   "A future API is read as incompatible (needs a newer MacAmp)")
+                   "A future API is read as incompatible (needs a newer YarixAmp)")
         assertTrue((try? makeBundle(name: "ZeroAPI", script: script, api: 0)).flatMap(PluginManager.readGeneral) == nil,
                    "API < 1 is rejected")
         assertTrue((try? makeBundle(name: "Escaping", script: script, toolName: "../general-test")).flatMap(PluginManager.readGeneral) == nil,
@@ -848,7 +851,7 @@ func pluginTests() {
         assertTrue((try? makeBundle(name: "BadSettings", script: script, settings: invalidSettings)).flatMap(PluginManager.readGeneral) == nil,
                    "An invalid setting default is rejected")
 
-        PersistenceManager.shared.state.generalPluginEnabled["com.macamp.tests.general"] = true
+        PersistenceManager.shared.state.generalPluginEnabled["com.yarixamp.tests.general"] = true
         let installed = try PluginManager.install(bundle)
         guard let plugin = installed.general else { assertTrue(false, "General installed"); return }
         assertTrue(!PersistenceManager.shared.state.generalPluginEnabled[plugin.id, default: false], "A newly installed General plug-in is disabled")
@@ -892,7 +895,7 @@ func pluginTests() {
         }, timeout: 3), "Commands received from the child process")
         assertEqual(pauseCalls, 1, "pause command pauses once")
         assertEqual(stopAfter, [true, false], "stop_after_current sets and clears the exact flag")
-        assertEqual(enqueued.map(\.scheme), ["file", "https"], "Only an existing file and HTTP(S) enqueue")
+        assertEqual(enqueued.map(\.scheme), ["file"], "A plug-in without permission cannot enqueue web addresses")
         assertTrue(messages.count < GeneralPluginHost.Constants.commandLimit && !messages.isEmpty, "Command rate limit drops excess commands")
 
         let lines = ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
@@ -906,8 +909,8 @@ func pluginTests() {
         let roundTrip = try JSONDecoder().decode(AppState.self, from: JSONEncoder().encode(PersistenceManager.shared.state))
         assertEqual(roundTrip.generalPluginSettings[plugin.id]?["timer"], .string("30 minutes"), "General settings survive state reload")
 
-        if let seconds = ProcessInfo.processInfo.environment["MACAMP_GENERAL_CPU_PROBE_SECONDS"].flatMap(Double.init),
-           let marker = ProcessInfo.processInfo.environment["MACAMP_GENERAL_CPU_PROBE_FILE"],
+        if let seconds = ProcessInfo.processInfo.environment["YARIXAMP_GENERAL_CPU_PROBE_SECONDS"].flatMap(Double.init),
+           let marker = ProcessInfo.processInfo.environment["YARIXAMP_GENERAL_CPU_PROBE_FILE"],
            let child = host.processID(for: plugin.id) {
             try "\(getpid()) \(child)".write(toFile: marker, atomically: true, encoding: .utf8)
             Thread.sleep(forTimeInterval: seconds)
@@ -920,17 +923,58 @@ func pluginTests() {
 
         let crashBundle = try makeBundle(name: "Crash", script: "#!/bin/sh\nexit 7\n", settings: [])
         guard let crash = PluginManager.readGeneral(crashBundle) else { assertTrue(false, "Crash plug-in read"); return }
+        var offline = false
         let crashHost = GeneralPluginHost(actions: .init(
-            offline: { false }, track: { nil }, playback: { (.paused, 8) }, volume: { 25 },
+            offline: { offline }, track: { nil }, playback: { (.paused, 8) }, volume: { 25 },
             play: {}, pause: {}, stop: {}, next: {}, previous: {}, seek: { _ in }, fadeout: {},
             stopAfterCurrent: { _ in }, setVolume: { _ in }, enqueue: { _ in }, status: { _ in }))
+        let server = try TestHTTPServer { _ in ("text/plain", Data("ok".utf8)) }
+        defer { server.stop() }
+        let address = "http://127.0.0.1:\(server.port)/sandbox"
+        let attempt = awaitValue { await Task { try await PluginConversion.run(URL(fileURLWithPath: "/usr/bin/curl"),
+            ["-q", "--noproxy", "*", "-fsS", address]) }.result }
+        if case .success = attempt { assertTrue(false, "Converters cannot connect") }
+        let results = root.appendingPathComponent("network.log")
+        let probe = """
+        #!/bin/sh
+        read -r hello
+        /usr/bin/curl -q --noproxy '*' -fsS --max-time 2 '\(address)' >/dev/null
+        echo $? >> '\(results.path)'
+        case "$hello" in *'"offline":false'*) trap '' TERM; while read -r line; do :; done; exit 0;; esac
+        while read -r line; do case "$line" in *'"event":"quit"'*) exit 0;; esac; done
+        """
+        let package = try PluginManager.install(makeBundle(name: "Network", script: probe, settings: [], network: true))
+        guard let network = package.general else { assertTrue(false, "Network probe installed"); return }
+        func expect(_ codes: String) {
+            assertTrue(spinRunLoop(until: { (try? String(contentsOf: results, encoding: .utf8)) == codes }, timeout: 4),
+                       "Sandbox probe exit codes \(codes)")
+        }
+        crashHost.setEnabled(network, true)
+        expect("7\n")
+        assertTrue(server.requests.isEmpty, "Declaration alone gives no network access")
+        crashHost.setNetworkAccess(network, allowed: true)
+        expect("7\n0\n")
+        offline = true
+        crashHost.offlineChanged()
+        expect("7\n0\n7\n")
+        offline = false
+        crashHost.offlineChanged()
+        expect("7\n0\n7\n0\n")
+        crashHost.setNetworkAccess(network, allowed: false)
+        expect("7\n0\n7\n0\n7\n")
+        assertEqual(server.requests.count, 2, "Only explicitly authorized requests reached loopback")
+        offline = true
+        crashHost.setNetworkAccess(network, allowed: true)
+        crashHost.setEnabled(network, false)
+        assertTrue(!crashHost.networkGrants.contains(network.id), "Disabling forgets network access")
+        offline = false
         crashHost.setEnabled(crash, true)
         assertTrue(spinRunLoop(until: { crashHost.status(for: crash) == GeneralPluginHost.Constants.crashedStatus }, timeout: 3),
                    "A crashed plug-in restarts once, then stops")
         assertEqual(crashHost.restartCount(for: crash.id), 1, "Exactly one crash restart")
         crashHost.setEnabled(crash, false)
 
-        // Before F_SETNOSIGPIPE this killed the test process (and MacAmp) with SIGPIPE
+        // Before F_SETNOSIGPIPE this killed the test process (and YarixAmp) with SIGPIPE
         let deafBundle = try makeBundle(name: "Deaf", script: "#!/bin/sh\nexec 0<&-\nsleep 5\n", settings: [])
         guard let deaf = PluginManager.readGeneral(deafBundle) else { assertTrue(false, "Deaf plug-in read"); return }
         crashHost.setEnabled(deaf, true)
@@ -943,7 +987,7 @@ func pluginTests() {
 
     testGroup("General Purpose contract 4.4: capabilities, error events, requirements and fuzzing") {
         let savedState = PersistenceManager.shared.state
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/contract44-\(UUID().uuidString)", isDirectory: true)
+        let root = scratch.appendingPathComponent("yarixamp-tests/contract44-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer {
             PersistenceManager.shared.state = savedState
@@ -959,18 +1003,18 @@ func pluginTests() {
                     ["unknown_command", "unsupported", "invalid", "not_found", "limit", "denied"],
                     "All 6 error codes defined")
 
-        func makeBundle(name: String, script: String, api: Int = 2, requires: Any? = nil, kind: String = "general") throws -> URL {
+        func makeBundle(name: String, script: String, api: Int = 2, requires: Any? = nil, kind: String = "general", network: Bool = false) throws -> URL {
             let bundle = root.appendingPathComponent("\(name).macampplugin")
             let macos = bundle.appendingPathComponent("Contents/MacOS")
             try FileManager.default.createDirectory(at: macos, withIntermediateDirectories: true)
             var info: [String: Any] = [
-                "CFBundleIdentifier": "com.macamp.tests.c44.\(name.lowercased())",
+                "CFBundleIdentifier": "com.yarixamp.tests.c44.\(name.lowercased())",
                 "CFBundleShortVersionString": "1.0",
                 "MacAmpPluginKind": kind,
                 "MacAmpPluginTitle": "Test \(name) [gen_\(name.lowercased())]",
                 "MacAmpPluginTool": "tool",
                 "MacAmpPluginAPI": api,
-                "MacAmpPluginNetwork": false,
+                "MacAmpPluginNetwork": network,
             ]
             if let requires { info["MacAmpPluginRequires"] = requires }
             try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
@@ -1001,14 +1045,14 @@ func pluginTests() {
         assertEqual(newerPlugin.incompatibilityReason, "window.assets, future.magic", "Missing requirements listed in order")
         let api3Bundle = try makeBundle(name: "API2", script: "#!/bin/sh\nexit 0\n", api: 2, requires: ["window"])
         guard let api3Plugin = PluginManager.readGeneral(api3Bundle) else { assertTrue(false, "API 2 bundle reads"); return }
-        assertTrue(!api3Plugin.isCompatible && api3Plugin.incompatibilityReason == "API 2", "API 2 is newer than this MacAmp")
+        assertTrue(!api3Plugin.isCompatible && api3Plugin.incompatibilityReason == "API 2", "API 2 is newer than this YarixAmp")
 
         let compatHost = GeneralPluginHost(actions: .init(
             offline: { true }, track: { nil }, playback: { (.stopped, 0) }, volume: { 50 },
             play: {}, pause: {}, stop: {}, next: {}, previous: {}, seek: { _ in }, fadeout: {},
             stopAfterCurrent: { _ in }, setVolume: { _ in }, enqueue: { _ in }, status: { _ in }))
-        assertEqual(compatHost.status(for: newerPlugin), "needs a newer MacAmp: window.assets, future.magic", "Incompatible status shown")
-        assertEqual(compatHost.status(for: api3Plugin), "needs a newer MacAmp: API 2", "API 2 status shown")
+        assertEqual(compatHost.status(for: newerPlugin), "needs a newer YarixAmp: window.assets, future.magic", "Incompatible status shown")
+        assertEqual(compatHost.status(for: api3Plugin), "needs a newer YarixAmp: API 2", "API 2 status shown")
         // Even if session.json has enabled=true, incompatible plug-ins never start
         PersistenceManager.shared.state.generalPluginEnabled[newerPlugin.id] = true
         PersistenceManager.shared.state.generalPluginEnabled[api3Plugin.id] = true
@@ -1062,7 +1106,7 @@ func pluginTests() {
             readJSONLines(errLog).filter { $0["event"] as? String == "error" }.count >= 10 && statuses == ["ok-with-bad-req"]
                 && !notifications.isEmpty
         }, timeout: 3), "All error events received and valid command with bad req executed")
-        assertEqual(notifications, [[errPlugin.id, "Song", "Artist"]], "A valid notify reaches MacAmp with the plug-in's ID")
+        assertEqual(notifications, [[errPlugin.id, "Song", "Artist"]], "A valid notify reaches YarixAmp with the plug-in's ID")
 
         let errEvents = readJSONLines(errLog)
         let hello2 = errEvents.first { $0["event"] as? String == "hello" }
@@ -1434,7 +1478,7 @@ func pluginTests() {
         assertTrue(!skinHost.showSkinWindow(skinnedPlugin), "A refused skin: no window, the settings dialog does it all")
         skinHost.setEnabled(skinnedPlugin, false)
 
-        // track.gain: MacAmp asks only plug-ins that require it, waits for their answers and applies what they say
+        // track.gain: YarixAmp asks only plug-ins that require it, waits for their answers and applies what they say
         let gainLog = root.appendingPathComponent("gain-events.log")
         let gainScript = """
         #!/bin/sh
@@ -1460,7 +1504,7 @@ func pluginTests() {
         _ = spinRunLoop(until: { readJSONLines(gainLog).contains { $0["event"] as? String == "hello" } }, timeout: 2)
         var started = Date()
         assertEqual(awaitValue { await errHost.prepare(URL(fileURLWithPath: "/music/a.mp3")) }, -6, "The plug-in's answer is the file's level")
-        assertTrue(Date().timeIntervalSince(started) < GeneralPluginHost.Constants.prepareTimeout, "MacAmp stops waiting once all have answered")
+        assertTrue(Date().timeIntervalSince(started) < GeneralPluginHost.Constants.prepareTimeout, "YarixAmp stops waiting once all have answered")
         started = Date()
         assertEqual(awaitValue { await errHost.prepare(URL(fileURLWithPath: "/music/b.mp3")) }, 0, "No answer for this file: as recorded")
         assertTrue(Date().timeIntervalSince(started) >= GeneralPluginHost.Constants.prepareTimeout, "A missing answer waits only the timeout")
@@ -1476,7 +1520,7 @@ func pluginTests() {
         assertTrue(gainUpdates.last == "/music/b.mp3 0.0" && gainUpdates.contains("/music/a.mp3 0.0"),
                    "A stopped plug-in no longer counts: its files go back to as recorded (\(gainUpdates))")
         _ = spinRunLoop(until: { errHost.processID(for: gainPlugin.id) == nil }, timeout: 2)
-        // Enabled again while a file plays: MacAmp asks about that file at once, no restart of the track needed
+        // Enabled again while a file plays: YarixAmp asks about that file at once, no restart of the track needed
         var playingUpdates: [String] = []
         let playing = URL(fileURLWithPath: "/music/a.mp3")
         let playingHost = GeneralPluginHost(actions: .init(
@@ -1498,13 +1542,13 @@ func pluginTests() {
         playingHost.setEnabled(gainPlugin, false)
         _ = spinRunLoop(until: { playingHost.processID(for: gainPlugin.id) == nil }, timeout: 2)
 
-        // track.resolve: a plug-in's own plugin:// entries; MacAmp asks for the stream of one each time it plays
+        // track.resolve: a plug-in's own plugin:// entries; YarixAmp asks for the stream of one each time it plays
         let songWAV = try Data(contentsOf: try makeTestWAV(named: "resolve.wav", seconds: 3))
         let fileServer = try TestHTTPServer(ranges: true) { $0.hasPrefix("/gone") ? ("status:403", Data()) : ("audio/wav", songWAV) }
         let liveServer = try TestHTTPServer { _ in ("audio/wav", songWAV) }
         defer { fileServer.stop(); liveServer.stop() }
         let resolveLog = root.appendingPathComponent("resolve-events.log")
-        let resolveID = "com.macamp.tests.c44.resolve"
+        let resolveID = "com.yarixamp.tests.c44.resolve"
         let resolveScript = """
         #!/bin/sh
         answer() { printf '{"cmd":"resolved","url":"plugin://\(resolveID)/%s",%s}\\n' "$1" "$2"; }
@@ -1514,7 +1558,7 @@ func pluginTests() {
             *'"event":"hello"'*)
               printf '%s\\n' '{"cmd":"enqueue","url":"plugin://\(resolveID)/song%201","title":"Song","artist":"Band","duration":180}'
               printf '%s\\n' '{"cmd":"enqueue","url":"plugin://\(resolveID)/live"}'
-              printf '%s\\n' '{"cmd":"enqueue","url":"plugin://com.macamp.tests.c44.other/x","req":"foreign"}'
+              printf '%s\\n' '{"cmd":"enqueue","url":"plugin://com.yarixamp.tests.c44.other/x","req":"foreign"}'
               printf '%s\\n' '{"cmd":"enqueue","url":"plugin://\(resolveID)/","req":"item"}'
               printf '%s\\n' '{"cmd":"enqueue","url":"plugin://\(resolveID)/x","duration":-1,"req":"length"}'
               printf '%s\\n' '{"cmd":"enqueue","url":"plugin://\(resolveID)/x","title":5,"req":"title"}'
@@ -1548,19 +1592,20 @@ func pluginTests() {
           esac
         done
         """
-        guard let resolvePlugin = PluginManager.readGeneral(try makeBundle(name: "Resolve", script: resolveScript, api: 1, requires: ["track.resolve"])),
+        guard let resolvePlugin = PluginManager.readGeneral(try makeBundle(name: "Resolve", script: resolveScript, api: 1, requires: ["track.resolve"], network: true)),
               let undeclared = PluginManager.readGeneral(try makeBundle(name: "Undeclared", script: """
               #!/bin/sh
-              printf '%s\\n' '{"cmd":"enqueue","url":"plugin://com.macamp.tests.c44.undeclared/x"}'
+              printf '%s\\n' '{"cmd":"enqueue","url":"plugin://com.yarixamp.tests.c44.undeclared/x"}'
               while IFS= read -r line; do printf '%s\\n' "$line" >> '\(resolveLog.path).undeclared'; done
               """, api: 1)) else { assertTrue(false, "Resolve bundles read"); return }
         var added: [TrackItem] = []
         var resolveActions = GeneralPluginHost.Actions(
-            offline: { true }, track: { nil }, playback: { (.stopped, 0) }, volume: { 50 },
+            offline: { false }, track: { nil }, playback: { (.stopped, 0) }, volume: { 50 },
             play: {}, pause: {}, stop: {}, next: {}, previous: {}, seek: { _ in }, fadeout: {},
             stopAfterCurrent: { _ in }, setVolume: { _ in }, enqueue: { _ in }, status: { _ in })
         resolveActions.addEntry = { added.append($0) }
         let resolveHost = GeneralPluginHost(actions: resolveActions)
+        resolveHost.setNetworkAccess(resolvePlugin, allowed: true)
         resolveHost.setEnabled(resolvePlugin, true)
         resolveHost.setEnabled(undeclared, true)
         func refusals(_ log: URL) -> [String: String] {
@@ -1591,8 +1636,8 @@ func pluginTests() {
                    && refusals(resolveLog)["file"] == "invalid" && refusals(resolveLog)["empty"] == "invalid",
                    "Only an http(s) stream or an error is an answer")
         assertEqual(failure(entryURL("silent"), timeout: 0.2) as? PluginResolveError, .timedOut(resolveID), "No answer: a bounded wait")
-        assertEqual(failure(URL(string: "plugin://com.macamp.tests.c44.undeclared/x")!) as? PluginResolveError,
-                    .notRunning("com.macamp.tests.c44.undeclared"), "Never asked without track.resolve")
+        assertEqual(failure(URL(string: "plugin://com.yarixamp.tests.c44.undeclared/x")!) as? PluginResolveError,
+                    .notRunning("com.yarixamp.tests.c44.undeclared"), "Never asked without track.resolve")
 
         // track.info: File info shows what the playlist knows, then what the plug-in adds; never this Mac's made-up defaults
         let playlistKnows = TrackInfoWindowController.playlistMetadata(added[0])
@@ -1657,7 +1702,7 @@ func pluginTests() {
 
         // library.source: the plug-in's own Library section, asked page by page; its tracks are its plugin:// entries
         let libraryLog = root.appendingPathComponent("library-events.log")
-        let libraryID = "com.macamp.tests.c44.library"
+        let libraryID = "com.yarixamp.tests.c44.library"
         let coverServer = try TestHTTPServer { _ in ("image/png", Data([0x89, 0x50, 0x4E, 0x47])) }
         defer { coverServer.stop() }
         let libraryScript = """
@@ -1680,7 +1725,7 @@ func pluginTests() {
               *'"folder":"pl1"'*) items '"more":true,"items":[]' ;;
               *'"folder":"deep"'*) items "\\"items\\":[{\\"folder\\":\\"deep2\\",\\"title\\":\\"Deeper\\"},$(track four Four)]" ;;
               *'"folder":"deep2"'*) items "\\"items\\":[{\\"folder\\":\\"deep\\",\\"title\\":\\"Back\\"},$(track five Five)]" ;;
-              *'"folder":"foreign"'*) items '"items":[{"url":"plugin://com.macamp.tests.c44.other/x"}],"req":"foreign"' ;;
+              *'"folder":"foreign"'*) items '"items":[{"url":"plugin://com.yarixamp.tests.c44.other/x"}],"req":"foreign"' ;;
               *'"folder":"both"'*) items '"items":[{"folder":"a","title":"A","url":"plugin://\(libraryID)/x"}],"req":"both"' ;;
               *'"folder":"untitled"'*) items '"items":[{"folder":"a"}],"req":"untitled"' ;;
               *'"folder":"err"'*) items '"error":"Sign in first"' ;;
@@ -1695,7 +1740,7 @@ func pluginTests() {
         done
         """
         guard let libraryPlugin = PluginManager.readGeneral(try makeBundle(name: "Library", script: libraryScript, api: 1,
-                                                                            requires: ["library.source", "track.resolve"])),
+                                                                            requires: ["library.source", "track.resolve"], network: true)),
               let halfSource = PluginManager.readGeneral(try makeBundle(name: "HalfSource", script: """
               #!/bin/sh
               printf '%s\\n' '{"cmd":"library_changed","req":"half"}'
@@ -1707,14 +1752,15 @@ func pluginTests() {
         libraryActions.sourcesChanged = { sources.append($0.map(\.id)) }
         libraryActions.libraryChanged = { changed.append($0) }
         let libraryHost = GeneralPluginHost(actions: libraryActions)
+        libraryHost.setNetworkAccess(libraryPlugin, allowed: true)
         libraryHost.setEnabled(libraryPlugin, true)
         libraryHost.setEnabled(halfSource, true)
         assertTrue(spinRunLoop(until: { changed == [libraryID] && !refusals(URL(fileURLWithPath: libraryLog.path + ".half")).isEmpty }, timeout: 3),
                    "library_changed reaches the Library (\(changed))")
         assertEqual(refusals(URL(fileURLWithPath: libraryLog.path + ".half")), ["half": "invalid"], "Without track.resolve: no section")
         assertEqual(sources.last, [libraryID], "Only the plug-in with both capabilities has a section")
-        assertEqual(["Plex 1.0 [gen_plex]", "MacAmp Jellyfin v2.1.3 [gen_jf]", "Music", "1.0 [x]"].map(GeneralPluginHost.sectionTitle),
-                    ["Plex", "Jellyfin", "Music", "1.0"], "The tree names a section by its title without MacAmp, version and tool")
+        assertEqual(["Plex 1.0 [gen_plex]", "YarixAmp Jellyfin v2.1.3 [gen_jf]", "Music", "1.0 [x]"].map(GeneralPluginHost.sectionTitle),
+                    ["Plex", "Jellyfin", "Music", "1.0"], "The tree names a section by its title without YarixAmp, version and tool")
         assertTrue(spinRunLoop(until: { refusals(libraryLog)["stale"] == "not_found" }, timeout: 2), "An answer nobody waits for is not_found")
         @MainActor func browse(_ folder: String = "", query: String? = nil, timeout: TimeInterval = 5) -> Result<GeneralPluginHost.LibraryAnswer, Error> {
             awaitValue { do { return .success(try await libraryHost.browse(libraryID, folder: folder, query: query, timeout: timeout)) } catch { return .failure(error) } }
@@ -1737,8 +1783,8 @@ func pluginTests() {
         awaitValue { await tree.loadFolders(libraryID, host: libraryHost) }
         assertEqual(LibraryNavigation.shared.node, .pluginSource(libraryID), "A branch that's gone opens the section")
         LibraryNavigation.shared.node = .localMedia
-        awaitValue { await tree.loadFolders("com.macamp.tests.none", host: libraryHost) }
-        assertEqual(tree.folders["com.macamp.tests.none"], [], "A section that can't answer has no branches")
+        awaitValue { await tree.loadFolders("com.yarixamp.tests.none", host: libraryHost) }
+        assertEqual(tree.folders["com.yarixamp.tests.none"], [], "A section that can't answer has no branches")
         assertTrue((try? browse("pl1").get())?.count == 0, "An empty page ends the paging")
         assertEqual(awaitValue { try? await libraryHost.tracks(libraryID, in: "deep", timeout: 5) }?.map(\.title), ["Four", "Five"],
                     "Play on a folder: its tracks, then its subfolders', a folder met again skipped")
@@ -1965,7 +2011,7 @@ func pluginTests() {
               printf '%s\\n' '{"cmd":"window","id":"w3","title":"W3","height":150}'
               printf '%s\\n' '{"cmd":"window","id":"w4","title":"W4","height":150}'
               printf '%s\\n' '{"cmd":"window","id":"w5","title":"W5","height":150,"req":"lim1"}'
-              python3 -c 'import json; print(json.dumps({"cmd":"window_lines","window":"w1","lines":["x"]*2005,"req":"lim2"}))'
+              echo '{"cmd":"window_lines","window":"w1","lines":[\(Array(repeating: "\"x\"", count: 2005).joined(separator: ","))],"req":"lim2"}'
               ;;
             *'"event":"quit"'*) exit 0 ;;
           esac
@@ -1985,36 +2031,26 @@ func pluginTests() {
 
         // 5. 100 garbage lines (non-JSON, arrays, huge integers, 1e308, deep nesting, empty, very long line)
         var survivedStatus = ""
+        let garbageFile = root.appendingPathComponent("garbage.txt")
+        let garbage = [
+            "not json at all", "[1,2,3]", "null", "42", "true", "", "   ",
+            #"{"cmd":"seek","seconds":1e308}"#,
+            #"{"cmd":"window_select","window":"x","line":9223372036854775807}"#,
+            #"{"cmd":"window_select","window":"x","line":9223372036854775808}"#,
+            #"{"cmd":"status","req":9223372036854775808,"text":"hi"}"#,
+            String(repeating: "[", count: 600) + String(repeating: "]", count: 600),
+            String(repeating: "{\"a\":", count: 200) + "1" + String(repeating: "}", count: 200),
+            "{\"cmd\":\"status\",\"text\":\"" + String(repeating: "x", count: 100000) + "\"}",
+        ]
+        try (0..<100).map { garbage[$0 % garbage.count] + "\n" }.joined().write(to: garbageFile, atomically: true, encoding: .utf8)
         let fuzzScript = """
         #!/bin/sh
         while IFS= read -r line; do
           case "$line" in
             *'"event":"hello"'*)
-              python3 -u -c '
-        import sys, time
-        garbage = [
-            "not json at all",
-            "[1,2,3]",
-            "null",
-            "42",
-            "true",
-            "",
-            "   ",
-            "{\\"cmd\\":\\"seek\\",\\"seconds\\":1e308}",
-            "{\\"cmd\\":\\"window_select\\",\\"window\\":\\"x\\",\\"line\\":9223372036854775807}",
-            "{\\"cmd\\":\\"window_select\\",\\"window\\":\\"x\\",\\"line\\":9223372036854775808}",
-            "{\\"cmd\\":\\"status\\",\\"req\\":9223372036854775808,\\"text\\":\\"hi\\"}",
-            "[" * 600 + "]" * 600,
-            "{\\"a\\":" * 200 + "1" + "}" * 200,
-            "{\\"cmd\\":\\"status\\",\\"text\\":\\"" + "x" * 100000 + "\\"}",
-        ]
-        for i in range(100):
-            sys.stdout.write(garbage[i % len(garbage)] + "\\n")
-        sys.stdout.flush()
-        time.sleep(1.15)
-        sys.stdout.write("{\\"cmd\\":\\"status\\",\\"text\\":\\"survived-fuzz\\"}\\n")
-        sys.stdout.flush()
-        '
+              cat '\(garbageFile.path)'
+              sleep 1.15
+              echo '{"cmd":"status","text":"survived-fuzz"}'
               ;;
             *'"event":"quit"'*) exit 0 ;;
           esac
@@ -2183,13 +2219,13 @@ func pluginTests() {
         for reserved in PluginCapability.reservedCommands {
             assertTrue(sdk.contains("`\(reserved)`"), "SDK.md mentions reserved command `\(reserved)`")
         }
-        let forbiddenRefs = ["MacAmp/Core", "MacAmp/UI", "MacAmp/Audio", "MacAmp/Skin", "MacAmp/Playlist", "MacAmp/State", "MacAmp/Windowing", "scripts/"]
+        let forbiddenRefs = ["YarixAmp/Core", "YarixAmp/UI", "YarixAmp/Audio", "YarixAmp/Skin", "YarixAmp/Playlist", "YarixAmp/State", "YarixAmp/Windowing", "scripts/"]
         assertTrue(forbiddenRefs.allSatisfy { !sdk.contains($0) }, "SDK.md has no references to core source or scripts/")
         assertTrue(forbiddenRefs.allSatisfy { !readme.contains($0) }, "README.md has no references to core source or scripts/")
     }
 
     testGroup("General Purpose log 4.5c: stderr, error, rotation and Show Log") {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/general-log-\(UUID().uuidString)", isDirectory: true)
+        let root = scratch.appendingPathComponent("yarixamp-tests/general-log-\(UUID().uuidString)", isDirectory: true)
         let logRoot = root.appendingPathComponent("Logs", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
@@ -2268,7 +2304,7 @@ func pluginTests() {
     testGroup("Developer kit 4.5d: plugin-check on template, examples, and bad plug-ins") {
         let repo = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         let checker = repo.appendingPathComponent("plugins/tools/plugin-check")
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("macamp-tests/plugin-check-\(UUID().uuidString)", isDirectory: true)
+        let root = scratch.appendingPathComponent("yarixamp-tests/plugin-check-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
@@ -2313,11 +2349,11 @@ func pluginTests() {
 
         let templateBundle = repo.appendingPathComponent("plugins/template/build/My Plugin.macampplugin")
         let libraryBundle = repo.appendingPathComponent("plugins/gen_library_example/build/Library Example.macampplugin")
-        let sleepBundle = repo.appendingPathComponent("build/plugins/MacAmp Sleep Timer.macampplugin")
-        let lyricsBundle = repo.appendingPathComponent("build/plugins/MacAmp Lyrics.macampplugin")
-        let notifyBundle = repo.appendingPathComponent("build/plugins/MacAmp Notifications.macampplugin")
-        let replayGainBundle = repo.appendingPathComponent("build/plugins/MacAmp ReplayGain.macampplugin")
-        let remoteBundle = repo.appendingPathComponent("build/plugins/MacAmp Remote.macampplugin")
+        let sleepBundle = repo.appendingPathComponent("build/plugins/YarixAmp Sleep Timer.macampplugin")
+        let lyricsBundle = repo.appendingPathComponent("build/plugins/YarixAmp Lyrics.macampplugin")
+        let notifyBundle = repo.appendingPathComponent("build/plugins/YarixAmp Notifications.macampplugin")
+        let replayGainBundle = repo.appendingPathComponent("build/plugins/YarixAmp ReplayGain.macampplugin")
+        let remoteBundle = repo.appendingPathComponent("build/plugins/YarixAmp Remote.macampplugin")
 
         ensureBuilt(bundle: templateBundle,
                     source: repo.appendingPathComponent("plugins/template/my_plugin.swift"),
@@ -2412,7 +2448,7 @@ func pluginTests() {
             ["port": port, "access": access, "codeMode": codeMode, "code": "testcode"]
         }
         try remote.run()
-        toRemote(["event": "hello", "api": 1, "version": "test", "offline": true, "settings": settings("Control"), "supports": []])
+        toRemote(["event": "hello", "api": 1, "version": "test", "offline": false, "settings": settings("Control"), "supports": []])
         toRemote(["event": "track", "url": "/private/song.mp3", "file": "/private/song.mp3", "title": "Song", "artist": "Band",
                   "duration": 200, "index": 1, "stream": false, "bitrate": 192, "sampleRate": 44100, "channels": 2])
         toRemote(["event": "playlist", "tracks": [["url": "/private/song.mp3", "title": "Song", "artist": "Band", "duration": 200,
@@ -2420,10 +2456,10 @@ func pluginTests() {
         assertTrue(spinRunLoop(until: { curl(["-o", "/dev/null", "-w", "%{http_code}", base + "/"]) == "403" }, timeout: 3),
                    "Remote: no code, no page")
         let page = curl(["-D", "-", base + "/?code=testcode"])
-        assertTrue(page.hasPrefix("HTTP/1.1 200") && page.contains("Set-Cookie: macamp_remote=testcode;") && page.contains("SameSite=Strict")
-                   && page.contains("script-src 'sha256-") && page.contains("<title>MacAmp Remote</title>"),
+        assertTrue(page.hasPrefix("HTTP/1.1 200") && page.contains("Set-Cookie: yarixamp_remote=testcode;") && page.contains("SameSite=Strict")
+                   && page.contains("script-src 'sha256-") && page.contains("<title>YarixAmp Remote</title>"),
                    "Remote: the link with the code serves the page, sets the cookie and a strict CSP")
-        let cookie = ["-b", "macamp_remote=testcode"]
+        let cookie = ["-b", "yarixamp_remote=testcode"]
         let events = curl(cookie + ["-m", "1", base + "/events"])
         assertTrue(events.contains(#""event":"remote""#) && events.contains(#""event":"track""#) && events.contains(#""event":"playlist""#)
                    && events.contains(#""bitrate":192"#) && !events.contains("/private"),
@@ -2431,23 +2467,26 @@ func pluginTests() {
         let json = ["-H", "Content-Type: application/json"]
         assertEqual(curl(cookie + json + ["-o", "/dev/null", "-w", "%{http_code}", "-d", #"{"cmd":"next","req":"x"}"#, base + "/command"]), "204",
                     "Remote: a command is accepted")
-        assertTrue(spinRunLoop(until: { remoteLines.contains(#"{"cmd":"next"}"#) }, timeout: 2), "Remote: the command reaches MacAmp, extra fields dropped")
+        assertTrue(spinRunLoop(until: { remoteLines.contains(#"{"cmd":"next"}"#) }, timeout: 2), "Remote: the command reaches YarixAmp, extra fields dropped")
         assertEqual(curl(cookie + json + ["-o", "/dev/null", "-w", "%{http_code}", "-d", #"{"cmd":"enqueue","url":"file:///etc/hosts"}"#, base + "/command"]),
                     "400", "Remote: commands outside the list are refused")
         assertEqual(curl(cookie + ["-o", "/dev/null", "-w", "%{http_code}", "-d", "cmd=next", base + "/command"]), "415",
                     "Remote: a form post (what another site could send) is refused")
-        toRemote(["event": "settings", "offline": true, "settings": settings("View only")])
+        toRemote(["event": "settings", "offline": false, "settings": settings("View only")])
         assertTrue(spinRunLoop(until: {
             curl(cookie + json + ["-o", "/dev/null", "-w", "%{http_code}", "-d", #"{"cmd":"next"}"#, base + "/command"]) == "403"
         }, timeout: 2), "Remote: View only refuses commands")
-        toRemote(["event": "settings", "offline": true, "settings": settings("Control", codeMode: "No code")])
+        toRemote(["event": "settings", "offline": false, "settings": settings("Control", codeMode: "No code")])
         assertTrue(spinRunLoop(until: { curl(["-o", "/dev/null", "-w", "%{http_code}", base + "/"]) == "200" }, timeout: 2),
                    "Remote: with No code the page opens without one")
+        toRemote(["event": "settings", "offline": true, "settings": settings("Control")])
+        assertTrue(spinRunLoop(until: { curl(["-o", "/dev/null", "-w", "%{http_code}", base + "/"]) == "000" }, timeout: 3),
+                   "Remote closes its listener when offline")
         toRemote(["event": "quit"])
         assertTrue(spinRunLoop(until: { !remote.isRunning }, timeout: 2), "Remote: exits on quit")
         remoteOut.fileHandleForReading.readabilityHandler = nil
 
-        // The ReplayGain plug-in reads the tags MacAmp no longer knows about (self-check: track and album gain)
+        // The ReplayGain plug-in reads the tags YarixAmp no longer knows about (self-check: track and album gain)
         let gainTool = replayGainBundle.appendingPathComponent("Contents/MacOS/gen_replaygain").path
         for (file, expected) in [("replaygain.mp3", "-7.25 -6.1"), ("replaygain.flac", "-3.0 -3.0"),
                                  ("replaygain.m4a", "-4.5 -4.5"), ("tone.mp3", "0.0 0.0")] {
@@ -2477,7 +2516,7 @@ func pluginTests() {
         }
 
         let baseInfo: [String: Any] = [
-            "CFBundleIdentifier": "com.macamp.tests.bad",
+            "CFBundleIdentifier": "com.yarixamp.tests.bad",
             "MacAmpPluginKind": "general",
             "MacAmpPluginTitle": "Bad Plug-in",
             "MacAmpPluginTool": "tool",
@@ -2556,7 +2595,7 @@ func pluginTests() {
                 #!/bin/sh
                 while IFS= read -r line; do
                   case "$line" in
-                    *'"event":"hello"'*) printf '%s\\n' '{"cmd":"items","request":1,"items":[{"folder":"a","title":"A","url":"plugin://com.macamp.tests.bad/x"}]}' ;;
+                    *'"event":"hello"'*) printf '%s\\n' '{"cmd":"items","request":1,"items":[{"folder":"a","title":"A","url":"plugin://com.yarixamp.tests.bad/x"}]}' ;;
                     *'"event":"quit"'*) exit 0 ;;
                   esac
                 done
