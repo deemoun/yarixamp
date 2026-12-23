@@ -106,6 +106,7 @@ const GROUPS: &[(&str, &[Entry])] = &[
         &[
             ("Load skin...          K", Key("k")),
             ("Classic skin          0", Key("0")),
+            ("Afterglow             9", Key("9")),
         ],
     ),
     (
@@ -210,20 +211,23 @@ impl Canvas {
         let c = v.context;
         let entries = c.entries(v);
         let offset = c.offset(entries.len());
+        let (normal, highlight) = if self.afterglow() {
+            ((0x191e39, 0xe5faff), (0x4cfff2, 0x070c1d))
+        } else {
+            ((0xc0c0c0, 0), (0x000080, 0xffffff))
+        };
         for (x, w, n, top) in [(3, 108, GROUPS.len(), 0), (111, 161, entries.len(), offset)] {
             let y = 6 + top * 10;
             let h = n * 10 + 4;
             self.rect(x, y, w, h, 0x363636);
             self.rect(x, y, w - 1, h - 1, 0xffffff);
-            self.rect(x + 1, y + 1, w - 3, h - 3, 0xc0c0c0);
+            self.rect(x + 1, y + 1, w - 3, h - 3, normal.0);
         }
+        let classic = self.selection().is_none();
+        let afterglow = self.afterglow();
         let mut line = |x, w, i: usize, text: &str, active: bool, checked: bool, arrow: bool| {
             let y = 8 + i * 10;
-            let colors = if active {
-                (0x000080, 0xffffff)
-            } else {
-                (0xc0c0c0, 0x000000)
-            };
+            let colors = if active { highlight } else { normal };
             self.rect(x, y, w, 10, colors.0);
             if checked {
                 for (dx, dy) in [4, 5, 6, 5, 4, 3].into_iter().enumerate() {
@@ -247,6 +251,8 @@ impl Canvas {
                 title
             };
             let checked = match cmd {
+                Key("0") => classic,
+                Key("9") => afterglow,
                 Key("p") => v.visible[2],
                 Key("e") => v.visible[1],
                 Key("a") => v.pinned,

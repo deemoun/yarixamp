@@ -98,7 +98,7 @@ impl App {
                     self.shell_visibility()
                 }
                 10 => {
-                    if self.skin_path.is_none() && !d.random_skin {
+                    if self.canvas.file().is_none() && !d.random_skin {
                         profile::warn("Choose a local skin first. Only its folder will be used.")
                     } else {
                         d.random_skin ^= true

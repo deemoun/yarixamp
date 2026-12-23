@@ -344,7 +344,9 @@ impl Settings {
     fn read(path: &Path, base: Option<&Path>) -> Result<Self> {
         let mut s: Self = toml::from_str(&fs::read_to_string(path)?)?;
         s.validate()?;
-        if let Some(skin) = &mut s.skin {
+        if let Some(skin) = &mut s.skin
+            && skin != Path::new(crate::AFTERGLOW)
+        {
             *skin = resolve(skin, base)?;
             if !is_skin(skin) {
                 return Err("Expected a WSZ or MSZ skin".into());
@@ -414,9 +416,15 @@ impl App {
             play_inserted_cds: false,
             remaining: self.view.remaining,
             skin: self
-                .skin_path
-                .as_deref()
-                .map(|p| stored(p, base))
+                .canvas
+                .selection()
+                .map(|p| {
+                    if p == Path::new(crate::AFTERGLOW) {
+                        Ok(p.to_owned())
+                    } else {
+                        stored(p, base)
+                    }
+                })
                 .transpose()?,
             volume: state.volume,
             balance: state.balance,
@@ -437,14 +445,12 @@ impl App {
             {
                 self.writer.autoplay = s.play_inserted_cds;
             }
-            if self.canvas.select(s.skin.as_deref()) {
-                self.skin_path = s.skin.clone();
-            } else {
+            if !self.canvas.select(s.skin.as_deref()) {
                 eprintln!("Saved skin unavailable, using classic skin");
             }
-        } else if self.skin_path != s.skin {
+        } else if self.canvas.selection() != s.skin.as_deref() {
             self.change_skin(s.skin.as_deref());
-            if self.skin_path != s.skin {
+            if self.canvas.selection() != s.skin.as_deref() {
                 return Err("Settings import canceled".into());
             }
         }
@@ -642,6 +648,7 @@ impl App {
         }
         #[cfg(target_os = "macos")]
         assert!(settings.repeat, "The Playback menu action was lost");
+        assert_eq!(settings.skin.as_deref(), self.canvas.selection());
         assert_eq!(settings.scale, self.scale);
         assert_eq!(session.visible, self.view.visible);
         assert_eq!(session.rows.len(), self.view.editor.list.rows.len());
@@ -816,6 +823,12 @@ mod tests {
         let read = || Settings::read(&path, path.parent());
         assert_eq!(read()?.skin, Some(dir.path().join("custom.wsz")));
         assert!(read()?.auto_eq);
+        settings.skin = Some(crate::AFTERGLOW.into());
+        save(&settings)?;
+        assert_eq!(read()?.skin, settings.skin);
+        settings.skin = None;
+        save(&settings)?;
+        assert_eq!(read()?.skin, None);
         let legacy = fs::read_to_string(&path)?.replace("auto_eq = true", "");
         fs::write(&path, legacy.split("[sound]").next().unwrap())?;
         assert!(!read()?.auto_eq);

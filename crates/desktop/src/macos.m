@@ -185,7 +185,11 @@ void desktop_menu(bool smoke) {
     item(file, @"Open Radio Stream…", @"u", @"radio");
     item(file, @"Radio Directory…", @"", @"directory");
     item(file, @"Open Folder…", @"O", @"folder");
-    item(file, @"Load Skin…", @"k", @"skin");
+    NSMenu *skins = menu(file, @"Skins");
+    item(skins, @"Classic", @"", @"skin-classic");
+    item(skins, @"Afterglow", @"", @"skin-afterglow");
+    [skins addItem:NSMenuItem.separatorItem];
+    item(skins, @"Load Skin…", @"k", @"skin");
     item(file, @"Close Window", @"w", @"close");
 
     NSMenu *edit = menu(bar, @"Edit");
@@ -462,7 +466,11 @@ void desktop_visibility(bool menuBar, bool hideDock) {
     static NSStatusItem *status;
     if ((menuBar || hideDock) && !status) {
         status = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
-        status.button.title = @"♫";
+        NSImage *mark = [NSImage imageNamed:@"YarixMenu"];
+        mark.template = YES;
+        mark.size = NSMakeSize(18,18);
+        status.button.image = mark;
+        if (!mark) status.button.title = @"♫";
         status.button.accessibilityLabel = @"YarixAmp";
         NSMenu *menu = [NSMenu new];
         item(menu, @"Show Player", @"", @"front");

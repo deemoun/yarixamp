@@ -294,12 +294,12 @@ impl App {
                     colors.get(key).copied().unwrap_or(default) & 0xffffff
                 )
             };
-            let name = self
-                .skin_path
-                .as_ref()
-                .and_then(|p| p.file_stem()?.to_str())
-                .unwrap_or("Classic");
-            let mut palette = json!({"event":"skin","base":self.skin_path.is_none(),"name":name,
+            let name = match self.canvas.selection() {
+                Some(p) if p == std::path::Path::new(crate::AFTERGLOW) => "Afterglow",
+                Some(p) => p.file_stem().and_then(|n| n.to_str()).unwrap_or("Custom"),
+                None => "Classic",
+            };
+            let mut palette = json!({"event":"skin","base":self.canvas.selection().is_none(),"name":name,
                 "windowBg":color("NORMALBG",0),"windowText":color("NORMAL",0xff00),"border":"#55556B",
                 "accent":color("CURRENT",0xffffff),"buttonBg":"#B8BAC8","buttonText":"#000000",
                 "lcdBg":color("NORMALBG",0),"text":color("NORMAL",0xff00),"currentText":color("CURRENT",0xffffff),

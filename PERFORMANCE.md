@@ -1,5 +1,60 @@
 # Desktop performance on macOS
 
+## Phase 9.7 — Startup and sustained playback
+
+On macOS 27.2.1 arm64 with two displays, the idle five-window smoke test
+could wait indefinitely after opening a skin file. A trace showed a first
+frame, then a skin change while Settings or another window covered the
+main panel. The change invalidated the frame. Normal redraws skip covered
+panels, so the check could wait for a frame until the panel became visible.
+The event loop was still running. Skin changes now request one frame from
+each panel regardless of coverage. Routine redraws retain the idle policy.
+
+We cycled through the three cases below 20 times each, using a fresh
+profile per launch and a four-second process timeout. The diagnostic
+Release build logged panel readiness before the fix. The patched column
+uses the extracted arm64 package. All 38 timeouts showed the covered
+main panel missing its new frame with the library and settings ready.
+
+| Startup input | Diagnostic timeouts | Patched timeouts |
+| --- | ---: | ---: |
+| Classic, no file | 0/20 | 0/20 |
+| Afterglow WSZ | 19/20 | 0/20 |
+| Classic HD MSZ | 19/20 | 0/20 |
+
+Patched runs took 250 ms median and 569 ms maximum from process start to
+exit, including window movement, accessibility and profile checks. These
+are smoke test timings, not normal launch times or a user failure rate.
+A further 60 launches with frame logging enabled all passed. In all 40
+file-based cases, the main window submitted another frame while covered.
+The native packager runs both the default recovery case and an idle
+`--smoke-test` with the absolute path to `resources/Afterglow.wsz`.
+
+### 2× skin comparison
+
+One valid 150 s sample per mode and skin, main window only, with the
+benchmark build and a fresh portable profile each time. Both skins were
+selected from their built-in assets before window creation. Three additional
+samples were discarded for occlusion (Classic idle, Classic playback and
+Afterglow playback). Physical footprint is in MiB. Delta is last minus first.
+
+| Skin | Mode | CPU (% of one core) | Median | Peak | Delta | Draws/s | ms/draw |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Classic | Idle | 0.21 | 24.55 | 24.95 | +0.36 | 0.06 | 0.169 |
+| Afterglow | Idle | 0.33 | 29.42 | 30.09 | +2.81 | 0.13 | 0.347 |
+| Classic | Play | 3.83 | 24.11 | 24.88 | −0.41 | 27.34 | 0.817 |
+| Afterglow | Play | 3.78 | 26.59 | 27.28 | −0.42 | 27.44 | 0.805 |
+
+Classic advanced 150.047 s in 150.016 s and Afterglow advanced 150.094 s
+in 150.049 s. The largest displayed position step was 46 ms in both.
+Playback CPU was similar and Afterglow used 2.48 MiB more median physical
+memory. These muted runs cannot establish audible continuity or rule out
+slow memory growth over hours.
+
+The initial Afterglow idle increase did not repeat. A second 150 s run
+ended 0.88 MiB below its first sample. Median footprints in successive
+30 s intervals were 29.28, 29.19, 28.31, 28.28 and 28.52 MiB.
+
 ## Phase 9 macOS candidate
 
 Apple Silicon, macOS 27.2.1, arm64 Release with frame probes. Two rounds
@@ -103,8 +158,8 @@ Sprite blits read contiguous RGBA rows and skip transparent pixels.
 
 ## Measurement limits
 
-- Each sample uses a fresh temporary profile, the classic skin and only the
-  main window. Playback uses a locally generated 44.1 kHz stereo PCM WAV
+- Each sample uses a fresh temporary profile and only the main window.
+  Classic is the default unless a different skin is specified. Playback uses a locally generated 44.1 kHz stereo PCM WAV
   with a 440 Hz tone and muted output. Swift's analyzer is set to 30 Hz
   for this comparison. Rust uses its usual 33 ms worker timeout.
 - Launch measures process creation through the first observed frame log
@@ -127,7 +182,7 @@ Run from the repository root on a Mac with Xcode, Python 3, Rust and the
 normal build prerequisites installed. Keep the windows unobscured.
 Only an explicitly obscured window gets up to two retries. Fail the run
 on early exit, zero footprint, less than 90% progress or a position step
-over 500 ms. For longer runs use `--scale 2 --rounds 1 --seconds 120`.
+over 500 ms. Each sample can run for up to 3600 seconds.
 
 ```sh
 mkdir -p build/perf
@@ -135,6 +190,10 @@ cargo build --locked -p yarixamp-desktop --release --features benchmark
 cp target/release/yarixamp-desktop build/perf/rust
 caffeinate -di python3 scripts/benchmark_desktop.py rust \
   --rounds 2 --seconds 3 > build/perf/results.jsonl
+for skin in classic afterglow; do
+  caffeinate -di python3 scripts/benchmark_desktop.py rust --skin "$skin" \
+    --scale 2 --rounds 1 --seconds 150 > "build/perf/$skin.jsonl" || exit 1
+done
 ```
 
 For future before/after runs save the instrumented Rust executable as

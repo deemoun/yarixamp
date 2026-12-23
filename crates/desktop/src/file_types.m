@@ -127,9 +127,11 @@ char *desktop_type_panel(const char *input) {
         NSPopUpButton *picker = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(i*245,33,225,40) pullsDown:NO];
         picker.accessibilityLabel = name;
         for (NSNumber *number in data[@"choices"]) {
-            NSString *title = [NSString stringWithFormat:@"winamp-icon-%@",number];
+            NSString *prefix = number.integerValue >= 201 ? @"yarix" : @"winamp";
+            NSString *title = [NSString stringWithFormat:@"%@-icon-%@",prefix,number];
             NSURL *url = [NSBundle.mainBundle URLForResource:title withExtension:@"icns" subdirectory:@"DocumentIconChoices"];
-            [picker addItemWithTitle:[NSString stringWithFormat:@"Icon %@", number]];
+            [picker addItemWithTitle:number.integerValue == 201 ? @"Afterglow Audio" :
+                number.integerValue == 202 ? @"Afterglow Playlist" : [NSString stringWithFormat:@"Classic %@", number]];
             picker.lastItem.image = [[NSImage alloc] initWithContentsOfURL:url];
             picker.lastItem.image.size = NSMakeSize(24,24);
             picker.lastItem.tag = number.integerValue;

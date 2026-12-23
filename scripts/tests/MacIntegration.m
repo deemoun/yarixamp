@@ -24,6 +24,11 @@ int main(void) {
         [NSApp finishLaunching];
         desktop_menu(true);
         assert([lastAction isEqual:@"repeat"]);
+        NSMenu *skins = [[[NSApp.mainMenu itemWithTitle:@"File"] submenu] itemWithTitle:@"Skins"].submenu;
+        assert([[[skins itemWithTitle:@"Load Skin…"] keyEquivalent] isEqual:@"k"]);
+        assert([[[skins itemWithTitle:@"Classic"] representedObject] isEqual:@"skin-classic"]);
+        [skins performActionForItemAtIndex:[skins indexOfItemWithTitle:@"Afterglow"]];
+        assert([lastAction isEqual:@"skin-afterglow"]);
         NSMenu *app = [NSApp.mainMenu itemAtIndex:0].submenu;
         NSMenu *windows = [NSApp.mainMenu itemWithTitle:@"Window"].submenu;
         NSMenuItem *settings = [app itemWithTitle:@"Settings…"];

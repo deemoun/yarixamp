@@ -59,7 +59,7 @@ if grep -Eq '/libswift[^/]*\.dylib|/YarixAmp\.app/Contents/' <<<"$links"; then
     echo "Unexpected Swift dependency in the Rust desktop or a plug-in helper" >&2
     exit 1
 fi
-cp LICENSE resources/base-2.91.wsz "$resources/"
+cp LICENSE resources/base-2.91.wsz assets/macos/YarixMenu.png "$resources/"
 cp -R crates/desktop/licenses "$resources/"
 icons=build/Desktop.iconset
 mkdir -p "$icons"
@@ -72,7 +72,8 @@ docs=resources/DocumentIcons
 cp "$docs"/WinampSkin*.icns "$resources/"
 # Keep local choices across run.sh builds only when they match a shipped icon.
 for name in WinampAudioFile.icns WinampPlaylist.icns; do
-    source_icon="$docs/$name"
+    source_icon="$docs/Choices/yarix-icon-201.icns"
+    if [[ "$name" == WinampPlaylist.icns ]]; then source_icon="$docs/Choices/yarix-icon-202.icns"; fi
     for choice in "$docs"/Choices/*.icns; do
         if cmp -s "$resources/$name" "$choice"; then
             source_icon="$choice"

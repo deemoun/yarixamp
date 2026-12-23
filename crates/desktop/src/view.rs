@@ -91,6 +91,7 @@ pub struct Canvas {
     pixels: Vec<u32>,
     base: Skin,
     custom: Option<Skin>,
+    selected: Option<std::path::PathBuf>,
     sprites: HashMap<String, sprites::Sprite>,
     font: Font,
     title_font: Option<ab_glyph::FontVec>,
@@ -103,6 +104,7 @@ impl Canvas {
             pixels: vec![],
             base,
             custom: None,
+            selected: None,
             sprites: sprites::catalog()
                 .into_iter()
                 .map(|s| (s.name.clone(), s))
@@ -173,12 +175,27 @@ impl Canvas {
         }
         None
     }
+    pub fn selection(&self) -> Option<&std::path::Path> {
+        self.selected.as_deref()
+    }
+    fn afterglow(&self) -> bool {
+        self.selection() == Some(crate::AFTERGLOW.as_ref())
+    }
+    pub fn file(&self) -> Option<&std::path::Path> {
+        self.selection().filter(|_| !self.afterglow())
+    }
     pub fn select(&mut self, path: Option<&std::path::Path>) -> bool {
         let Some(path) = path else {
+            self.selected = None;
             self.custom = None;
             return true;
         };
-        let Some(mut skin) = yarixamp_core::skin::load(path) else {
+        let loaded = if path == std::path::Path::new(crate::AFTERGLOW) {
+            yarixamp_core::skin::load_wsz(include_bytes!("../../../resources/Afterglow.wsz"))
+        } else {
+            yarixamp_core::skin::load(path)
+        };
+        let Some(mut skin) = loaded else {
             return false;
         };
         let Some(main) = skin.images.get_mut("MAIN") else {
@@ -197,6 +214,7 @@ impl Canvas {
             }
             *main = padded;
         }
+        self.selected = Some(path.to_owned());
         self.custom = Some(skin);
         true
     }
@@ -261,6 +279,11 @@ impl Canvas {
         );
     }
     fn text(&mut self, msg: &str, x: usize, y: usize, max: usize, scroll: usize) {
+        let (ink, paper) = if self.afterglow() {
+            (0x4cfff2, 0x070c1d)
+        } else {
+            (0x00ff00, 0)
+        };
         let chars: Vec<_> = msg.chars().flat_map(char::to_uppercase).collect();
         let skip = if chars.len() > max {
             scroll % (chars.len() + 5)
@@ -285,7 +308,7 @@ impl Canvas {
                             y + row,
                             1,
                             1,
-                            if mask & (16 >> bit) != 0 { 0x00ff00 } else { 0 },
+                            if mask & (16 >> bit) != 0 { ink } else { paper },
                         );
                     }
                 }
@@ -302,14 +325,20 @@ impl Canvas {
     }
     fn label(&mut self, msg: &str, x: usize, y: usize, chars: usize, (paper, ink): (u32, u32)) {
         // A custom TEXT sheet may have a non-black background. Use the base glyph mask for PLEDIT colors.
-        let custom = self.custom.take();
-        self.text(msg, x, y, chars, 0);
-        self.custom = custom;
+        let background = if self.afterglow() {
+            self.text(msg, x, y, chars, 0);
+            0x070c1d
+        } else {
+            let custom = self.custom.take();
+            self.text(msg, x, y, chars, 0);
+            self.custom = custom;
+            0
+        };
         let d = self.density;
         for line in y * d..(y + 6) * d {
             let from = line * self.stride + x * d;
             for px in &mut self.pixels[from..from + chars * 5 * d] {
-                *px = if *px == 0 { paper } else { ink };
+                *px = if *px == background { paper } else { ink };
             }
         }
     }
@@ -576,6 +605,7 @@ impl Canvas {
             }
         }
         let title = s.error.as_ref().unwrap_or(&s.title);
+        let title_color = if self.afterglow() { 0x4cfff2 } else { 0x00ff00 };
         if let Some(font) = &self.title_font {
             let mut paint = crate::controls::Paint {
                 #[cfg(target_os = "macos")]
@@ -597,7 +627,14 @@ impl Canvas {
                 .skip(skip)
                 .take(50.min(title.chars().count() + 5))
                 .collect();
-            paint.sized_label(v.display.font_size as f32, 112, 21, 150, &visible, 0x00ff00);
+            paint.sized_label(
+                v.display.font_size as f32,
+                112,
+                21,
+                150,
+                &visible,
+                title_color,
+            );
         } else {
             self.text(title, 112, 27, 30, scroll);
         }
@@ -675,11 +712,12 @@ impl Canvas {
             );
             self.sprite("EQ_SLID_THUMB", x + 1, 38 + (t * 52.).round() as usize);
         }
+        let trace = if self.afterglow() { 0x4cfff2 } else { 0x50ff00 };
         for x in 0..113 {
             let t = x as f32 * 9. / 112.;
             let i = t as usize + 1;
             let gain = s.gains[i] + t.fract() * (s.gains[(i + 1).min(10)] - s.gains[i]);
-            self.rect(86 + x, (26 - (gain * 0.7) as i32) as usize, 1, 1, 0x50ff00);
+            self.rect(86 + x, (26 - (gain * 0.7) as i32) as usize, 1, 1, trace);
         }
     }
 }

@@ -1,10 +1,11 @@
 use super::*;
 use std::{os::unix::fs::MetadataExt, process::Command};
 
-pub(super) const CHOICES: [u16; 10] = [102, 131, 162, 163, 164, 178, 179, 180, 181, 182];
+pub(super) const CHOICES: [u16; 12] = [201, 202, 102, 131, 162, 163, 164, 178, 179, 180, 181, 182];
 const TARGETS: [&str; 2] = ["WinampAudioFile.icns", "WinampPlaylist.icns"];
 fn choice(resources: &Path, id: u16) -> PathBuf {
-    resources.join(format!("DocumentIconChoices/winamp-icon-{id}.icns"))
+    let prefix = if id >= 201 { "yarix" } else { "winamp" };
+    resources.join(format!("DocumentIconChoices/{prefix}-icon-{id}.icns"))
 }
 pub(super) fn current(bundle: &Path) -> Result<[u16; 2]> {
     let dir = bundle.join("Contents/Resources");
@@ -117,6 +118,9 @@ fn signed_icons() -> Result<()> {
         .arg(crate::offline::test_app())
         .arg(&copy))?;
     let original = current(&copy)?;
+    install(&copy, [202, 201])?;
+    verify(&copy)?;
+    assert_eq!(current(&copy)?, [202, 201]);
     install(&copy, [182, 179])?;
     verify(&copy)?;
     assert_eq!(current(&copy)?, [182, 179]);

@@ -123,7 +123,6 @@ struct App {
     finder_enqueue: bool,
     profile: Option<profile::Profile>,
     origins: [Option<(i32, i32)>; 3],
-    skin_path: Option<PathBuf>,
     proxy: winit::event_loop::EventLoopProxy<Message>,
     displays: [Option<Display>; 3],
     cursors: cursor::Cursors,
@@ -145,6 +144,9 @@ fn is_skin(path: &std::path::Path) -> bool {
     path.extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("wsz") || ext.eq_ignore_ascii_case("msz"))
 }
+// A built-in selection is independent of the bundle location and portable root.
+const AFTERGLOW: &str = "builtin:Afterglow";
+
 impl App {
     fn send(&self, c: Command) {
         #[cfg(target_os = "macos")]
@@ -170,10 +172,9 @@ impl App {
         if self.canvas.select(path) {
             #[cfg(target_os = "macos")]
             self.canvas.movie_skin();
-            self.skin_path = path.map(PathBuf::from);
             #[cfg(target_os = "macos")]
             self.plugin_colors(true);
-            if path.is_none() {
+            if self.canvas.file().is_none() {
                 self.view.display.random_skin = false
             }
         } else {
@@ -192,8 +193,9 @@ impl App {
             d.window.set_cursor(winit::window::CursorIcon::Default);
             d.painted = false;
             d.mask_key = None;
+            // Even a covered panel needs its first frame with the new skin.
+            d.window.request_redraw();
         }
-        self.redraw();
     }
     fn transport(&mut self, i: usize) {
         match i {
@@ -466,6 +468,7 @@ impl App {
                 "o" | "l" => self.open(),
                 "k" => self.pick_skin(),
                 "0" => self.change_skin(None),
+                "9" => self.change_skin(Some(AFTERGLOW.as_ref())),
                 "a" => self.pin(),
                 "w" => self.shade(p),
                 "d" => self.zoom(),
@@ -687,7 +690,7 @@ impl ApplicationHandler<Message> for App {
             && state.status == Status::Playing
             && state.station.is_none()
             && (changed || self.state.status == Status::Stopped)
-            && let Some(current) = &self.skin_path
+            && let Some(current) = self.canvas.file()
             && let Some(dir) = current.parent()
             && let Ok(files) = std::fs::read_dir(dir)
         {
@@ -704,11 +707,9 @@ impl ApplicationHandler<Message> for App {
                 let i = uuid::Uuid::new_v4().as_u128() as usize % candidates.len();
                 let path = candidates[i].path();
                 if self.canvas.select(Some(&path)) {
-                    self.skin_path = Some(path);
                     self.canvas.movie_skin();
                     self.reset_cursors();
                     self.library.redraw();
-                    self.redraw();
                 }
             }
         }
@@ -1132,7 +1133,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         finder_enqueue: false,
         profile: None,
         origins: [None; 3],
-        skin_path: None,
         proxy: el.create_proxy(),
         monitors: vec![],
         check_monitors: true,
@@ -1181,6 +1181,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     #[cfg(feature = "benchmark")]
     if let Ok(scale) = std::env::var("YARIXAMP_BENCH_SCALE") {
+        if std::env::var_os("YARIXAMP_BENCH_AFTERGLOW").is_some() {
+            assert!(app.canvas.select(Some(AFTERGLOW.as_ref())));
+        }
         app.scale = scale.parse()?;
         assert!((1..=4).contains(&app.scale));
         // A covered window stops drawing even while the audio worker advances.

@@ -92,7 +92,6 @@ build commands and ownership are in README.md and AGENTS.md.
 ### 9.2 — Before public macOS distribution
 
 - [ ] Resolve provenance of the bundled skin, icons and preset artwork.
-      Ship original YarixAmp Classic artwork and recheck local WSZ and MSZ.
       Review package notices, including crates without root license files.
       Audit optional plug-in distributions separately.
 - [ ] Test sustained idle and multi-hour playback, dropouts, memory growth,
@@ -125,6 +124,23 @@ build commands and ownership are in README.md and AGENTS.md.
       keys and add forward and reverse page cycling. Restore hidden panels
       from Show Player and check native Settings menu commands.
 
+### 9.6 — YarixAmp visual identity
+
+- [x] Keep the classic Winamp skin as the default. Bundle the original
+      [Afterglow](guide/images/afterglow.png) skin and remember explicit
+      selections. Test switching back to Classic and local WSZ/MSZ loading.
+- [x] Use the split Y mark for the Mac app and menu bar. Include matching
+      audio and playlist icons and preserve existing Finder icon choices.
+
+### 9.7 — macOS startup and stability
+
+- [x] Reproduce the idle startup stall with covered panels. Request the
+      first frame after a skin change and test skin loading in the native
+      packager. All 60 launches of the extracted app passed.
+- [x] Compare both built-in skins at 2× in 150 s idle and muted playback
+      runs. Record [CPU, memory and playback progress](PERFORMANCE.md).
+      Multi-hour playback and physical output checks remain in 9.2.
+
 ### Other distributions
 
 - [ ] Complete regression, privacy and license checks for each distribution.
@@ -133,8 +149,7 @@ build commands and ownership are in README.md and AGENTS.md.
 
 ### Product ideas from [Ferramp](https://github.com/404-persona/ferramp)
 
-- [ ] Before release, ship original YarixAmp Classic artwork and verify that
-      users can still load their own classic skins locally.
+- [x] Add original player artwork alongside local classic skins (9.6).
 - [ ] Evaluate a Skin Museum browser with explicit online consent, bounded
       previews, validated downloads and local installation. No startup requests.
 - [ ] Add per-track EQ overrides ahead of genre matching, headless PNG window

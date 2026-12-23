@@ -2,6 +2,10 @@
 
 ## 1.0.0 — macOS release candidate (unreleased)
 
+- Redraw covered player windows once after a skin change. This prevents
+  the macOS startup check from waiting indefinitely for the new skin.
+- Add the optional Afterglow skin (9) and keep Classic (0) as the default.
+  Introduce matching macOS app, menu bar, audio file and playlist icons.
 - Return to the last Settings page during a session. Switch pages with
   Ctrl+Tab and Ctrl+Shift+Tab. Use Shift+Tab, Home and End to move between
   controls. Show Player brings back hidden companion windows.

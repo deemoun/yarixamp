@@ -77,7 +77,8 @@ def verify(app, arch):
             require(slices == arch, f"Wrong architecture: {file}")
     for name in ("LICENSE", "AVS-LICENSES.txt", "GOOM-LICENSE.txt", "GOOM-source.zip",
                  "projectM-LGPL-2.1.txt", "projectM-source.tar.gz", "Rust-notices.txt",
-                 "base-2.91.wsz", "AppIcon.icns"):
+                 "base-2.91.wsz", "AppIcon.icns", "YarixMenu.png",
+                 "DocumentIconChoices/yarix-icon-201.icns", "DocumentIconChoices/yarix-icon-202.icns"):
         require((resources / name).stat().st_size, f"Empty {name}")
     expected = plistlib.loads(Path("PluginHost/PluginHost.entitlements").read_bytes())
     for name in ("PluginHost", "NetworkPluginHost"):
@@ -91,6 +92,9 @@ def verify(app, arch):
         require(version == "YarixAmp Desktop " + info["CFBundleShortVersionString"], version)
         subprocess.run([binary, "--smoke-test"], check=True, timeout=60, cwd=app.parent,
                        env=dict(os.environ, YARIXAMP_TEST_RECOVERY="1"))
+        # A skin change invalidates panels that Settings may already cover.
+        subprocess.run([binary, "--smoke-test", Path("resources/Afterglow.wsz").resolve()],
+                       check=True, timeout=15, cwd=app.parent)
 
 
 def main():

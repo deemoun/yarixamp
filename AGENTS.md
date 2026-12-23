@@ -67,7 +67,9 @@ Run `python3 scripts/package_macos.py` on a logged-in Mac. Use the same
 packager in manual CI. Build the ZIP in fresh staging, validate the extracted
 app, compare both helper entitlements with the checked-in policy and keep
 the SHA-256 file alongside the ZIP. Cross-built Intel archives need a native
-test. Use YARIXAMP_TEST_APP for signed and network tests of extracted copies.
+test. Keep both native smoke launches, including the idle WSZ case.
+After invalidating a skin, request one frame even for covered panels.
+Continue skipping routine redraws while covered. Use YARIXAMP_TEST_APP for signed and network tests of extracted copies.
 Use offline::test_app() for every desktop test that needs a bundle path.
 Keep benchmark probes out of distribution. Follow PERFORMANCE.md and report
 failed runs, including gaps between visible playback updates. Never infer
@@ -133,6 +135,12 @@ the render thread. Run `cargo test --locked --workspace --test player` for
 sample continuity and fade envelopes. Phase 5 needs native device tests.
 
 ### Native windows and skins
+
+Keep Classic as the default (`None`). Persist the optional Afterglow skin as
+`builtin:Afterglow` and exclude built-ins from folder rotation. Regenerate
+`resources/Afterglow.wsz` with `cargo run --locked -p yarixamp-core --example afterglow`.
+Append `-- --icons` on macOS to regenerate the app, menu and Finder artwork.
+Refresh the preview with `YARIXAMP_SNAPSHOT_DIR="$PWD/guide/images" cargo test --locked -p yarixamp-desktop afterglow`.
 
 Keep `./run.sh --gui` as a macOS alias. The player in `crates/desktop` uses
 winit for events, softbuffer for pixels and rfd for local file selection.
@@ -226,6 +234,7 @@ For hardware tests set `YARIXAMP_SILENT_AUDIO` to a silent WAV longer than
 ### Desktop performance
 
 Follow [PERFORMANCE.md](PERFORMANCE.md) for isolated macOS Release comparisons.
+Compare Classic and Afterglow with `--skin classic` and `--skin afterglow`.
 Keep frame logging behind the Rust `benchmark` feature. Never package benchmark builds.
 Recheck the Core Animation layer layout after softbuffer upgrades and
 preserve nearest-neighbor CPU scaling for unsupported surfaces.

@@ -1,6 +1,15 @@
+<img align="right" src="assets/macos/AppIcon.appiconset/icon_128x128@1x.png" width="84" alt="YarixAmp">
+
 # YarixAmp 1.0.0
 
 YarixAmp is an independent fork of [MacAmp](https://github.com/alexrel/macamp) by AlexReL, used under the [MIT License](LICENSE). See the [roadmap](ROADMAP.md) for progress on the Rust player and optional plug-ins.
+
+**Classic Winamp remains the default skin.** For a midnight blue player with
+neon cyan meters and hot pink accents, choose **File → Skins → Afterglow**
+on macOS or press **9** in the player. Press **0** for Classic. The player
+remembers your selection. Both skins work offline.
+
+[Preview Afterglow](guide/images/afterglow.png) · [Standalone WSZ](resources/Afterglow.wsz)
 
 ## Build and run
 
@@ -33,7 +42,7 @@ window, **A** to toggle always on top and **1–4** to select a scale.
 
 Press **K** to choose a local WSZ or MSZ skin, drop one on any window or
 pass it alongside audio files, e.g. `./run.sh --gui resources/base-2.91-hd.msz song.flac`.
-Press **0** to restore the built-in skin. The Mac player reads shaped
+The Mac player reads shaped
 window regions and static or animated skin cursors. Windows retain their
 logical size when the display scale changes. If a monitor disappears,
 the player tries to bring unreachable title bars back onto a visible screen.
@@ -152,7 +161,8 @@ defaults at launch** is off by default and unavailable in portable mode.
 The desktop profile stores these choices and previous application paths in
 `file-types.json`, outside exported playback settings.
 
-Local ad-hoc builds offer ten classic icons for audio and playlists.
+Fresh Mac builds use Afterglow icons for audio files and playlists.
+Local ad-hoc builds also offer ten classic choices.
 Applying icons requires write access to the app's parent directory and
 space for a temporary copy. Finder may cache icons until the next login.
 Local rebuilds keep the chosen icons. A freshly installed copy uses the

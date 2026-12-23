@@ -331,6 +331,8 @@ impl App {
                 }
             }
             "skin" => self.pick_skin(),
+            "skin-classic" => self.change_skin(None),
+            "skin-afterglow" => self.change_skin(Some(AFTERGLOW.as_ref())),
             "bookmark" | "bookmark-selection" => {
                 if let Err(e) = self.bookmark(name == "bookmark-selection") {
                     profile::warn(e);

@@ -42,10 +42,13 @@ def frames(log):
     return rows
 
 
-def measure(name, scale, playing, seconds, home):
+def measure(name, scale, playing, seconds, home, skin):
     env = dict(os.environ, HOME=str(home), CFFIXED_USER_HOME=str(home),
                YARIXAMP_TEST_HOME=str(home), YARIXAMP_BENCH_SCALE=str(scale))
     env.pop("YARIXAMP_BENCH_FILE", None)
+    env.pop("YARIXAMP_BENCH_AFTERGLOW", None)
+    if skin == "afterglow":
+        env["YARIXAMP_BENCH_AFTERGLOW"] = "1"
     binary = home / "player"
     os.link(BUILD / name, binary)
     args = [binary, "--portable"]
@@ -100,7 +103,9 @@ def measure(name, scale, playing, seconds, home):
         if not playing and any(pos > 0 for pos, _ in data):
             raise RuntimeError("Unexpected playback in idle test")
         draws = data[offset:]
-        return dict(player=name, scale=scale, mode="play" if playing else "idle",
+        return dict(player=name, skin=skin, scale=scale, mode="play" if playing else "idle",
+                    elapsed_s=round(elapsed, 3),
+                    peak_footprint_mib=round(max(x[2] for x in samples), 2),
                     progress_s=round(progress, 3), max_step_s=round(step, 3),
                     footprint_delta_mib=round(samples[-1][2] - samples[0][2], 2),
                     launch_ms=round(launch * 1000, 1),
@@ -124,13 +129,15 @@ if __name__ == "__main__":
     parser.add_argument("players", choices=["rust", "baseline"], nargs="+")
     parser.add_argument("--seconds", type=float, default=4)
     parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--skin", choices=["classic", "afterglow"], default="classic")
     parser.add_argument("--scale", type=int, choices=range(1, 5))
     args = parser.parse_args()
-    if args.rounds < 1 or not 1 <= args.seconds <= 120:
-        parser.error("Use at least one round and 1 to 120 seconds per sample")
+    if args.rounds < 1 or not 1 <= args.seconds <= 3600:
+        parser.error("Use at least one round and 1 to 3600 seconds per sample")
     for name in args.players:
         binary = BUILD / name
-        if not binary.is_file() or b"YARIXAMP_BENCH_SCALE" not in binary.read_bytes():
+        marker = b"YARIXAMP_BENCH_AFTERGLOW" if args.skin == "afterglow" else b"YARIXAMP_BENCH_SCALE"
+        if not binary.is_file() or marker not in binary.read_bytes():
             parser.error(f"Missing instrumented build at {binary}. See PERFORMANCE.md")
     for trial in range(args.rounds):
         for scale in ([args.scale] if args.scale else range(1, 5)):
@@ -139,7 +146,7 @@ if __name__ == "__main__":
                     for attempt in range(3):
                         try:
                             with tempfile.TemporaryDirectory(dir=BUILD) as home:
-                                result = measure(name, scale, playing, args.seconds, Path(home))
+                                result = measure(name, scale, playing, args.seconds, Path(home), args.skin)
                             print(json.dumps(dict(trial=trial + 1, **result)), flush=True)
                             break
                         except RuntimeError as error:

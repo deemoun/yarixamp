@@ -220,3 +220,78 @@ fn movie_frame_falls_back_by_sheet_and_density() {
         .insert("VIDEO".into(), image::RgbaImage::new(940, 476));
     assert_eq!(canvas.movie_sheet().unwrap().0.width(), 940);
 }
+
+#[test]
+fn afterglow_is_optional_and_reversible() {
+    let base = yarixamp_core::skin::load_wsz(include_bytes!("../../../../resources/base-2.91.wsz"))
+        .unwrap();
+    let mut canvas = Canvas::new(base);
+    let mut view = View {
+        visible: [true; 3],
+        ..Default::default()
+    };
+    let mut tracks = crate::list::load(
+        [
+            "Night Circuit.flac",
+            "Afterglow.flac",
+            "Glass Skyline.flac",
+            "Phase Shift.flac",
+            "Signal Lost.flac",
+        ]
+        .map(Into::into)
+        .into(),
+    )
+    .unwrap();
+    for (t, duration) in tracks.iter_mut().zip([204, 287, 191, 367, 232]) {
+        std::sync::Arc::make_mut(t).duration = duration as f64;
+    }
+    let bars = [
+        0.45, 0.65, 0.85, 0.7, 0.56, 0.28, 0.4, 0.65, 0.5, 0.35, 0.69, 0.91, 0.59, 0.46, 0.24,
+        0.62, 0.45, 0.3, 0.12,
+    ];
+    let state = State {
+        status: Status::Playing,
+        current: tracks[1].id,
+        title: "02. NIGHT CIRCUIT - AFTERGLOW".into(),
+        position: 103.,
+        duration: 287.,
+        rate: 48,
+        channels: 2,
+        bitrate: 320,
+        volume: 0.72,
+        eq: true,
+        shuffle: true,
+        bars,
+        peaks: bars.map(|v| v + 0.06),
+        gains: [0., 5., 8., 4., 0., -3., -5., -1., 3., 6., 4.],
+        ..Default::default()
+    };
+    view.editor.list.insert(tracks, true);
+    view.editor.list.select(1, false, false);
+    let classic = canvas.draw(&state, &view, Panel::Main).to_vec();
+    assert!(canvas.selection().is_none());
+    assert!(canvas.select(Some(crate::AFTERGLOW.as_ref())));
+    assert!(!canvas.select(Some(std::path::Path::new(""))));
+    assert!(canvas.afterglow() && canvas.file().is_none());
+    let mut stack = Vec::new();
+    for panel in [Panel::Main, Panel::Eq, Panel::Playlist] {
+        let frame = canvas.draw(&state, &view, panel);
+        assert_eq!(frame.len(), WIDTH * HEIGHT);
+        assert_ne!(frame, classic);
+        stack.extend_from_slice(frame);
+        view.shade[panel as usize] = true;
+        assert_eq!(canvas.draw(&state, &view, panel).len(), WIDTH * 14);
+        view.shade[panel as usize] = false;
+    }
+    if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
+        let zoom = 3;
+        image::RgbImage::from_fn((WIDTH * zoom) as u32, (HEIGHT * zoom * 3) as u32, |x, y| {
+            let [_, r, g, b] = stack[y as usize / zoom * WIDTH + x as usize / zoom].to_be_bytes();
+            image::Rgb([r, g, b])
+        })
+        .save(std::path::PathBuf::from(dir).join("afterglow.png"))
+        .unwrap();
+    }
+    assert!(canvas.select(None));
+    assert_eq!(canvas.draw(&state, &view, Panel::Main), classic);
+}

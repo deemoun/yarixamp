@@ -5,7 +5,7 @@ unsafe extern "C" {
     fn desktop_login(toggle: bool) -> i32;
     fn desktop_login_settings();
 }
-const STEP: usize = 30;
+const STEP: usize = 28;
 const PAGES: &[(&str, NamedKey)] = &[
     ("General", NamedKey::F1),
     ("Audio", NamedKey::F2),
@@ -70,6 +70,7 @@ const GENERAL: &[&str] = &[
     "Player size",
     "Choose skin...",
     "Use classic skin",
+    "Use Afterglow skin",
     "Import settings (.toml)...",
     "Export settings (.toml)...",
     #[cfg(target_os = "macos")]
@@ -347,23 +348,30 @@ impl Setup {
                     1 => Some(view.resume_position),
                     2 => Some(view.remaining),
                     3 => Some(view.pinned),
-                    9 => Some(view.global_shortcuts),
+                    10 => Some(view.global_shortcuts),
                     _ => None,
                 };
                 match flag {
                     Some(true) => "On".into(),
                     Some(false) => "Off".into(),
                     #[cfg(target_os = "macos")]
-                    None if i == 11 => match self.login {
+                    None if i == 12 => match self.login {
                         0 => "Off",
                         1 => "On",
                         2 => "Needs approval",
                         _ => "Unavailable",
                     }
                     .into(),
-                    None if i == 10 => "Configure...".into(),
+                    None if i == 11 => "Configure...".into(),
                     None if i == 4 => format!("{scale}x"),
-                    None => ["Browse...", "Reset", "Import...", "Export..."][i - 5].into(),
+                    None => [
+                        "Browse...",
+                        "Classic",
+                        "Afterglow",
+                        "Import...",
+                        "Export...",
+                    ][i - 5]
+                        .into(),
                 }
             };
             p.button(340, y, 150, &status);
@@ -471,10 +479,10 @@ impl App {
             _ => {}
         }
         let result = match i {
-            0 | 1 | 7 | 8 => self.preference(match i {
+            0 | 1 | 8 | 9 => self.preference(match i {
                 0 => "s",
                 1 => "r",
-                7 => "i",
+                8 => "i",
                 _ => "e",
             }),
             _ => {
@@ -484,10 +492,11 @@ impl App {
                     4 => self.zoom(),
                     5 => self.pick_skin(),
                     6 => self.change_skin(None),
+                    7 => self.change_skin(Some(AFTERGLOW.as_ref())),
                     #[cfg(target_os = "macos")]
-                    10 => self.file_types(),
+                    11 => self.file_types(),
                     #[cfg(target_os = "macos")]
-                    11 if !self.smoke => {
+                    12 if !self.smoke => {
                         if self.setup.login < 0 {
                             profile::warn("Login items require macOS 13 or newer.")
                         } else if profile::confirm(if matches!(self.setup.login, 1 | 2) {
@@ -506,7 +515,7 @@ impl App {
                         }
                     }
                     #[cfg(target_os = "macos")]
-                    9 => {
+                    10 => {
                         self.view.global_shortcuts ^= true;
                         self.register_shortcuts();
                     }
