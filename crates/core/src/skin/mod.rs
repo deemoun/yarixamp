@@ -1,9 +1,11 @@
-//! Classic WSZ and 4x MSZ skins. Archive members never become filesystem paths.
+//! Classic WSZ, 4x MSZ and modern WAL skins. Archive members never become filesystem paths.
 mod files;
 pub mod font;
 pub mod rle;
 pub mod sprites;
 mod style;
+mod wal;
+use files::Kind;
 pub use files::readme;
 use image::{ImageReader, Limits, RgbaImage};
 use serde::Serialize;
@@ -32,6 +34,9 @@ pub struct Skin {
 }
 
 pub fn bitmap(bytes: &[u8], remaining: u64) -> Option<RgbaImage> {
+    decode_image(bytes, remaining, true)
+}
+fn decode_image(bytes: &[u8], remaining: u64, classic: bool) -> Option<RgbaImage> {
     let remaining = remaining.min(MAX_PIXELS);
     let mut image = if rle::compressed(bytes) {
         rle::decode(bytes, remaining)?
@@ -50,6 +55,9 @@ pub fn bitmap(bytes: &[u8], remaining: u64) -> Option<RgbaImage> {
         }
         decoded.into_rgba8()
     };
+    if !classic {
+        return Some(image);
+    }
     for pixel in image.pixels_mut() {
         let [r, g, b, a] = pixel.0;
         if (r >= 250 && g <= 5 && b >= 250)
@@ -66,15 +74,31 @@ pub fn bitmap(bytes: &[u8], remaining: u64) -> Option<RgbaImage> {
 }
 
 pub fn load(path: &Path) -> Option<Skin> {
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("wal"))
+    {
+        if !path.is_file() {
+            return None;
+        }
+        return wal::decode(files::assets(path, Kind::Modern)?);
+    }
     let hd = path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("msz"));
-    decode(files::assets(path, false)?, hd)
+    decode(files::assets(path, Kind::Classic)?, hd)
 }
 
+pub fn load_wal(bytes: &[u8]) -> Option<Skin> {
+    wal::decode(files::archive(
+        Cursor::new(bytes),
+        bytes.len() as u64,
+        Kind::Modern,
+    )?)
+}
 pub fn load_wsz(bytes: &[u8]) -> Option<Skin> {
     decode(
-        files::archive(Cursor::new(bytes), bytes.len() as u64, false)?,
+        files::archive(Cursor::new(bytes), bytes.len() as u64, Kind::Classic)?,
         false,
     )
 }

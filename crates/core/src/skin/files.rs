@@ -6,6 +6,13 @@ use std::{
 };
 use zip::ZipArchive;
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Kind {
+    Classic,
+    Modern,
+    Description,
+}
+
 const MAX_ENTRIES: usize = 4096;
 const MAX_ARCHIVE: u64 = 64 << 20;
 const MAX_TEXT: u64 = 1 << 20;
@@ -37,25 +44,21 @@ fn walk(dir: &Path, depth: usize, paths: &mut Vec<PathBuf>) -> Option<()> {
 }
 
 pub fn readme(path: &Path) -> Option<Vec<u8>> {
-    assets(path, true)?.into_values().next()
+    assets(path, Kind::Description)?.into_values().next()
 }
 
-pub(super) fn assets(path: &Path, description: bool) -> Option<BTreeMap<String, Vec<u8>>> {
+pub(super) fn assets(path: &Path, kind: Kind) -> Option<BTreeMap<String, Vec<u8>>> {
     if path.is_dir() {
-        return extract::<File>(Some(path), None, description);
+        return extract::<File>(Some(path), None, kind);
     }
     let file = File::open(path).ok()?;
-    archive(
-        BufReader::new(&file),
-        file.metadata().ok()?.len(),
-        description,
-    )
+    archive(BufReader::new(&file), file.metadata().ok()?.len(), kind)
 }
 
 pub(super) fn archive(
     reader: impl Read + Seek,
     size: u64,
-    description: bool,
+    kind: Kind,
 ) -> Option<BTreeMap<String, Vec<u8>>> {
     if size > MAX_ARCHIVE {
         return None;
@@ -64,14 +67,16 @@ pub(super) fn archive(
     if zip.len() > MAX_ENTRIES {
         return None;
     }
-    extract(None, Some(zip), description)
+    extract(None, Some(zip), kind)
 }
 
 fn extract<R: Read + Seek>(
     directory: Option<&Path>,
     mut archive: Option<ZipArchive<R>>,
-    description: bool,
+    kind: Kind,
 ) -> Option<BTreeMap<String, Vec<u8>>> {
+    let description = kind == Kind::Description;
+    let modern = kind == Kind::Modern;
     let mut paths = Vec::new();
     if let Some(path) = directory {
         walk(path, 0, &mut paths)?;
@@ -117,7 +122,9 @@ fn extract<R: Read + Seek>(
         let Some((stem, ext)) = leaf.rsplit_once('.') else {
             continue;
         };
-        let wanted = if description {
+        let wanted = if modern {
+            matches!(ext, "XML" | "PNG" | "BMP")
+        } else if description {
             ext == "TXT" && !CONFIG.contains(&leaf.as_str())
         } else {
             match ext {
@@ -152,10 +159,10 @@ fn extract<R: Read + Seek>(
     let mut result = BTreeMap::new();
     let mut remaining = MAX_ASSETS;
     for (dir, leaf, i) in &files {
-        if !description && dir != root {
+        if kind == Kind::Classic && dir != root {
             continue;
         }
-        let limit = if leaf.ends_with(".TXT") {
+        let limit = if leaf.ends_with(".TXT") || leaf.ends_with(".XML") {
             MAX_TEXT
         } else {
             32 << 20
@@ -184,7 +191,18 @@ fn extract<R: Read + Seek>(
             return None;
         }
         remaining = remaining.checked_sub(data.len())?;
-        result.entry(leaf.clone()).or_insert(data);
+        if modern {
+            let key = if dir.is_empty() {
+                leaf.clone()
+            } else {
+                format!("{dir}/{leaf}")
+            };
+            if result.insert(key.to_ascii_lowercase(), data).is_some() {
+                return None;
+            }
+        } else {
+            result.entry(leaf.clone()).or_insert(data);
+        }
         if description {
             break;
         }

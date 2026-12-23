@@ -18,12 +18,19 @@ pub fn first_offer(dir: &Path) -> bool {
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
     Invite,
+    Updates,
     About,
 }
 
 impl Kind {
     fn lines(self) -> [&'static str; 4] {
         match self {
+            Self::Updates => [
+                "Check for updates?",
+                "Check GitHub now and once a week.",
+                "Only new releases will trigger a notice.",
+                "Change this in General settings.",
+            ],
             Self::Invite => [
                 "Support YarixAmp",
                 "Enjoying the music? A donation helps me",
@@ -39,6 +46,9 @@ impl Kind {
         }
     }
     fn buttons(self) -> [&'static str; 3] {
+        if self == Self::Updates {
+            return ["Keep offline", "Check weekly", "Close"];
+        }
         [
             if self == Self::Invite {
                 "Don't ask again"
@@ -52,7 +62,7 @@ impl Kind {
     fn url(self, button: usize) -> Option<&'static str> {
         match (self, button) {
             (Self::About, 0) => Some(REPO),
-            (_, 1) => Some(URL),
+            (Self::Invite | Self::About, 1) => Some(URL),
             _ => None,
         }
     }
@@ -84,36 +94,17 @@ impl App {
         ))
         .expect("bundled app icon")
         .into_rgba8();
-        let mut attrs = Window::default_attributes()
-            .with_title(if kind == Kind::About {
-                "About YarixAmp"
-            } else {
-                "Support YarixAmp"
+        let attrs = Window::default_attributes()
+            .with_title(match kind {
+                Kind::About => "About YarixAmp",
+                Kind::Invite => "Support YarixAmp",
+                Kind::Updates => "YarixAmp Updates",
             })
-            .with_inner_size(LogicalSize::new(W as u32, H as u32))
             .with_window_level(self.level())
             .with_decorations(false)
             .with_resizable(false);
-        if let Some(main) = self.frames()[0] {
-            let scale = if cfg!(target_os = "macos") {
-                1.
-            } else {
-                self.win(Panel::Main).scale_factor()
-            };
-            let (w, h) = ((W as f64 * scale) as i32, (H as f64 * scale) as i32);
-            let (mut x, mut y) = (main.x + (main.w - w) / 2, main.y + (main.h - h) / 2);
-            if let Some(screen) = self
-                .win(Panel::Main)
-                .current_monitor()
-                .map(windows::monitor)
-            {
-                x = x.clamp(screen.x, screen.x + (screen.w - w).max(0));
-                y = y.clamp(screen.y, screen.y + (screen.h - h).max(0));
-            }
-            attrs = attrs.with_position(windows::position(x, y));
-        }
         self.dialog = Some(Dialog {
-            display: Display::new(el, attrs),
+            display: self.panel(el, attrs, W, H),
             kind,
             font,
             icon,
@@ -127,8 +118,15 @@ impl App {
         let Some(kind) = self.dialog.as_ref().map(|d| d.kind) else {
             return;
         };
-        if kind == Kind::Invite || button == 2 {
+        if kind != Kind::About || button == 2 {
             self.dialog = None;
+        }
+        if kind == Kind::Updates {
+            self.set_updates(if button == 1 {
+                updates::Frequency::Weekly
+            } else {
+                updates::Frequency::Off
+            });
         }
         if let Some(url) = kind.url(button) {
             open_browser(url);
@@ -137,7 +135,7 @@ impl App {
 
     #[cfg(target_os = "macos")]
     pub fn verify_dialogs(&mut self, el: &ActiveEventLoop) {
-        for kind in [Kind::Invite, Kind::About] {
+        for kind in [Kind::Updates, Kind::Invite, Kind::About] {
             if kind == Kind::About {
                 let main = self.displays[Panel::Main as usize].as_mut().unwrap();
                 let size = main.window.inner_size();
@@ -150,6 +148,25 @@ impl App {
             } else {
                 self.show_dialog(el, kind);
             }
+            let dialog = &self.dialog.as_ref().unwrap().display;
+            let width = |window: &Window| {
+                window
+                    .inner_size()
+                    .to_logical::<u32>(window.scale_factor())
+                    .width
+            };
+            assert_eq!(width(&dialog.window), width(self.win(Panel::Main)));
+            if kind == Kind::About {
+                let previous = self.scale;
+                self.set_zoom(1);
+                assert_eq!(width(&self.dialog.as_ref().unwrap().display.window), 275);
+                self.dialog_event(WindowEvent::RedrawRequested);
+                self.set_zoom(previous);
+                assert_eq!(
+                    width(&self.dialog.as_ref().unwrap().display.window),
+                    275 * previous as u32
+                );
+            }
             self.dialog_event(WindowEvent::RedrawRequested);
             self.dialog.as_ref().unwrap().display.verify_access();
             self.dialog_key(Key::Named(NamedKey::Tab));
@@ -160,6 +177,9 @@ impl App {
                 NamedKey::Escape
             }));
             assert!(self.dialog.is_none());
+            if kind == Kind::Updates {
+                assert!(self.setup.updates.frequency == Some(updates::Frequency::Off));
+            }
         }
     }
 
@@ -190,7 +210,7 @@ impl App {
                 return self.dialog_key(event.logical_key);
             }
             WindowEvent::CursorMoved { position, .. } => {
-                let pt = position.to_logical::<f64>(win.scale_factor());
+                let pt = position.to_logical::<f64>(d.display.panel_dpi());
                 let hit = BUTTONS.iter().position(|&[x, y, w, h]| {
                     (x as f64..(x + w) as f64).contains(&pt.x)
                         && (y as f64..(y + h) as f64).contains(&pt.y)
@@ -213,7 +233,7 @@ impl App {
             } => {
                 d.pressed = d.hover;
                 d.focus = None;
-                if d.pressed.is_none() && d.display.cursor.y < 28. * win.scale_factor() {
+                if d.pressed.is_none() && d.display.cursor.y < 28. * d.display.panel_dpi() {
                     let _ = win.drag_window();
                 }
             }
@@ -252,7 +272,7 @@ impl Dialog {
         if size.width == 0 || size.height == 0 {
             return Ok(());
         }
-        let dpi = self.display.window.scale_factor() as f32;
+        let dpi = self.display.panel_dpi() as f32;
         self.display
             .surface
             .resize(size.width.try_into()?, size.height.try_into()?)?;
@@ -323,7 +343,7 @@ impl Kind {
             }
         }
         let lines = self.lines();
-        for (i, (size, y)) in [(26., 45), (18., 82), (18., 105), (16., 137)]
+        for (i, (size, y)) in [(27., 44), (20., 80), (20., 105), (18., 136)]
             .into_iter()
             .enumerate()
         {
@@ -370,16 +390,16 @@ impl Kind {
                 if hover == Some(i) { highlight } else { edge },
             );
             p.rect(x + 4, y + 4, w - 6, h - 7, fill);
-            let font = p.font.as_scaled(18. * p.dpi);
+            let font = p.font.as_scaled(20. * p.dpi);
             let width = label
                 .chars()
                 .map(|c| font.h_advance(font.glyph_id(c)))
                 .sum::<f32>()
                 / p.dpi;
             p.sized_label(
-                18.,
+                20.,
                 x + w.saturating_sub(width.round() as usize) / 2,
-                y + 8,
+                y + 6,
                 w - 10,
                 label,
                 text,
@@ -413,28 +433,33 @@ fn support_and_about_actions_and_layout() {
     .unwrap()
     .into_rgba8();
     let mut canvas = Canvas::preview();
-    for (kind, name) in [(Kind::Invite, "support"), (Kind::About, "about")] {
-        assert_eq!(kind.url(1), Some("https://yarygintech.com/support-work/"));
+    for (kind, name) in [
+        (Kind::Updates, "updates"),
+        (Kind::Invite, "support"),
+        (Kind::About, "about"),
+    ] {
+        assert_eq!(
+            kind.url(1),
+            (kind != Kind::Updates).then_some("https://yarygintech.com/support-work/")
+        );
         assert_eq!(kind.url(2), None);
-        let mut pixels = vec![0; W * H];
-        let mut p = Paint {
-            theme: canvas.theme,
-            font: &font,
-            width: W,
-            pixels: &mut pixels,
-            dpi: 1.,
-            #[cfg(target_os = "macos")]
-            access: None,
-        };
-        kind.paint(&mut canvas, &mut p, &icon, None, None, None);
-        assert_ne!(pixels[210 * W + 40], pixels[210 * W + 300]);
-        if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
-            image::RgbImage::from_fn(W as u32, H as u32, |x, y| {
-                let [_, r, g, b] = pixels[y as usize * W + x as usize].to_be_bytes();
-                image::Rgb([r, g, b])
-            })
-            .save(Path::new(&dir).join(format!("{name}.png")))
-            .unwrap();
-        }
+        controls::panel_preview(name, canvas.theme, &font, W, H, |p| {
+            kind.paint(&mut canvas, p, &icon, None, None, None);
+            assert_ne!(
+                p.pixels[p.px(210) * p.width + p.px(40)],
+                p.pixels[p.px(210) * p.width + p.px(300)]
+            );
+            for [x, y, w, h] in &BUTTONS[..2] {
+                let fill = p.pixels[p.px(y + 10) * p.width + p.px(x + 10)];
+                assert!(
+                    (p.px(y + 8)..p.px(y + h - 8)).any(|row| p.pixels
+                        [row * p.width + p.px(x + 10)..row * p.width + p.px(x + w - 10)]
+                        .iter()
+                        .any(|&c| c != fill)),
+                    "{name} missing button label at DPI {}",
+                    p.dpi
+                );
+            }
+        });
     }
 }

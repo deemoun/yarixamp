@@ -36,11 +36,11 @@ CHART = (6, 35, 263, 76)
 CHART_Y, BAR_H = 39, 58
 # Per period: id prefix, columns, column width, pitch (stats/chart.rs Layout.columns)
 SETS = [("days", 12, 14, 20), ("week", 7, 26, 36), ("month", 30, 6, 8)]
-TICKS, TICK_Y, TICK_W, TICK_H = 7, 100, 34, 7
+TICKS, TICK_Y, TICK_W, TICK_H = 7, 100, 34, 9
 LIST = (6, 114, 263, 189)  # 4 under the last row as over the first
 HERO_ART = (10, 118, 32, 32)  # its frame 2 clear of the divider
-HERO_NAME, HERO_DETAIL = (48, 118, 196, 11), (48, 130, 196, 8)  # the detail cut by the plug-in before the value
-HERO_BAR, HERO_VALUE = (48, 143, 196, 4), (150, 130, 94, 8)  # the bars run to the play key, their values above them
+HERO_NAME, HERO_DETAIL = (48, 118, 196, 11), (48, 130, 124, 9)
+HERO_BAR, HERO_VALUE = (48, 143, 196, 4), (176, 130, 68, 9)  # the bars run to the play key, their values above them
 PLAY_W, PLAY_H = 17, 14
 HERO_PLAY = (248, 127)
 DIVIDER_Y = 154.5
@@ -194,7 +194,7 @@ def preview():
     for i, (level, day) in enumerate(zip(week, ["FRI", "SAT", "SUN", "MON", "TUE", "WED", "TODAY"])):
         x = chart_x(i, count, width, pitch)
         out.append(lit(x, CHART_Y, width, BAR_H, level, True))
-        out.append(text(x + width / 2, TICK_Y + 6, day, 5.5, DIM, "middle", 0.4))
+        out.append(text(x + width / 2, TICK_Y + 7, day, 7, LABEL, "middle", 0.4))
     out.append(text(HERO_NAME[0], HERO_NAME[1] + 8.5, "One More Time", 9, AMBER, "start", 0.2))
     out.append(text(HERO_DETAIL[0], HERO_DETAIL[1] + 6, "Daft Punk · Discovery", 6.5, LABEL, "start", 0.2, 500))
     out.append(lit(*HERO_BAR, 1.0, False))
@@ -224,7 +224,7 @@ def skin_json():
             controls.append({"type": "bar", "id": f"{name}{i}", "rect": [chart_x(i, count, width, pitch), CHART_Y, width, BAR_H],
                              "fill": list(COLUMN_FILL[name])})
     for i in range(TICKS):  # the plug-in places them under their columns
-        label(f"tick{i}", (CHART[0] + i * TICK_W, TICK_Y, TICK_W, TICK_H), DIM, 5.5, "center")
+        label(f"tick{i}", (CHART[0] + i * TICK_W, TICK_Y, TICK_W, TICK_H), LABEL, 7, "center")
     controls.append({"type": "image", "id": "art0", "rect": list(HERO_ART)})
     label("name0", HERO_NAME, AMBER, 9)
     label("detail0", HERO_DETAIL, LABEL, 6.5, bold=False)
@@ -235,7 +235,7 @@ def skin_json():
     for r in range(1, ROWS + 1):
         y = row_y(r)
         controls.append({"type": "image", "id": f"art{r}", "rect": [11, y + 2, 12, 12]})
-        label(f"name{r}", (28, y + 1, ROW_BAR_W, 8), LABEL, 7)  # to the row's end: the plug-in cuts it before its value
+        label(f"name{r}", (28, y + 1, ROW_VALUE[0] - 32, 9), LABEL, 7)
         controls.append({"type": "bar", "id": f"bar{r}", "rect": [28, y + 11, ROW_BAR_W, ROW_BAR_H],
                          "fill": list(ROW_FILL), "track": list(ROW_TRACK)})
         label(f"value{r}", (ROW_VALUE[0], y + ROW_VALUE[1], ROW_VALUE[2], ROW_VALUE[3]), AMBER, 6.5, "right")

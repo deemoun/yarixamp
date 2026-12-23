@@ -6,12 +6,14 @@ use yarixamp_core::playback;
 
 #[cfg(target_os = "macos")]
 mod advanced;
+mod choices;
 mod pages;
 #[cfg(target_os = "macos")]
 mod radio;
 const SIDE: usize = 146;
 const WIDTH: usize = 506 + SIDE;
 const HEIGHT: usize = 476;
+const VISUALS: [&str; 3] = ["Spectrum", "Waveform", "Off"];
 const ROOMS: [&str; 7] = [
     "Small room",
     "Medium room",
@@ -26,7 +28,7 @@ const NAMES: [&str; 10] = [
     "Visualization",
     "Speed",
     "Pitch",
-    "Reverb preset",
+    "Reverb room",
     "Reverb mix",
     "Fade in",
     "Fade out",
@@ -51,6 +53,9 @@ const RIGHT: usize = 372;
 
 #[derive(Default)]
 pub struct Setup {
+    pub updates: updates::Schedule,
+    pub skin_name: Option<String>,
+    dropdown: Option<choices::Dropdown>,
     pub library: library::Options,
     pub(crate) display: Option<Display>,
     #[cfg(target_os = "macos")]
@@ -112,7 +117,7 @@ fn set(mut s: Sound, row: usize, n: i32) -> Sound {
 }
 fn formatted(row: usize, n: i32) -> String {
     match row {
-        1 => ["Spectrum", "Waveform", "Off"][n as usize].into(),
+        1 => VISUALS[n as usize].into(),
         2 | 5 => format!("{n}%"),
         3 => format!("{n:+} st"),
         4 => ROOMS[n as usize].into(),
@@ -124,6 +129,7 @@ fn formatted(row: usize, n: i32) -> String {
 
 impl Setup {
     fn close(&mut self) {
+        self.dropdown = None;
         self.display = None;
         self.mods = Default::default();
         self.dragging = false;
@@ -147,6 +153,9 @@ impl Setup {
             .map(|d| d.0.clone())
     }
     pub fn outputs(&mut self, outputs: Result<Vec<(String, String)>, String>, state: &State) {
+        if self.page == 1 && self.focus == 0 {
+            self.dropdown = None;
+        }
         self.loading = false;
         self.error = None;
         match outputs {
@@ -193,6 +202,7 @@ impl Setup {
         }
         d.surface
             .resize(size.width.try_into()?, size.height.try_into()?)?;
+        let dpi = d.panel_dpi() as f32;
         let mut pixels = d.surface.buffer_mut()?;
         #[cfg(target_os = "macos")]
         let mut tree = crate::accessibility::Tree::new(WIDTH, HEIGHT);
@@ -208,7 +218,7 @@ impl Setup {
                 font: self.font.as_ref().unwrap(),
                 pixels: &mut pixels,
                 width: size.width as usize,
-                dpi: d.window.scale_factor() as f32,
+                dpi,
             },
             state,
             view,
@@ -242,24 +252,17 @@ impl Setup {
                     let (id, name) = &self.devices[self.selected - 1];
                     if name.is_empty() { id } else { name }
                 };
-                p.rect(94, y, 214, 24, p.theme.bg);
-                p.label(99, y, 204, label, p.theme.ink);
-                p.button(311, y, 24, "<");
-                #[cfg(target_os = "macos")]
-                if let Some(tree) = p.access.as_deref_mut() {
-                    tree.describe_last(format!("Previous output, {label}"));
-                }
-                p.button(337, y, 24, ">");
-                #[cfg(target_os = "macos")]
-                if let Some(tree) = p.access.as_deref_mut() {
-                    tree.describe_last(format!("Next output, {label}"));
-                }
+                choices::field(p, 1, i, NAMES[i], label);
                 p.action(365, y, 55, "Apply", true);
                 p.button(424, y, 72, "Refresh");
                 continue;
             }
             let n = value(state.sound, i);
             let label = formatted(i, n);
+            if matches!(i, 1 | 4) {
+                choices::field(p, 1, i, NAMES[i], &label);
+                continue;
+            }
             p.button(118, y, 25, "-");
             #[cfg(target_os = "macos")]
             if let Some(tree) = p.access.as_deref_mut() {
@@ -270,10 +273,7 @@ impl Setup {
             if let Some(tree) = p.access.as_deref_mut() {
                 tree.describe_last(format!("Increase {}, {label}", NAMES[i]));
             }
-            if i == 1 || i == 4 {
-                p.rect(LEFT - 4, y, RIGHT - LEFT + 9, 24, p.theme.bg);
-                p.label(LEFT + 6, y, RIGHT - LEFT - 8, &label, p.theme.ink);
-            } else {
+            {
                 let (lo, hi) = range(i);
                 let x = LEFT + (n - lo) as usize * (RIGHT - LEFT) / (hi - lo) as usize;
                 p.rect(LEFT, y + 10, RIGHT - LEFT, 4, p.theme.edge);
@@ -299,7 +299,7 @@ impl Setup {
                 15,
                 64,
                 478,
-                &format!("Selected output: {active}"),
+                &format!("Active output: {active}"),
                 p.theme.label,
             );
         }
@@ -308,7 +308,7 @@ impl Setup {
             13,
             441,
             295,
-            "Tab selects, arrows adjust, Enter applies.",
+            "Tab selects, arrows adjust, Enter sets.",
             p.theme.label,
         );
         p.button(310, 440, 102, "Reset effects");
@@ -341,9 +341,8 @@ impl App {
         }
         let attrs = Window::default_attributes()
             .with_title("YarixAmp Settings")
-            .with_inner_size(LogicalSize::new(WIDTH as f64, HEIGHT as f64))
             .with_resizable(false);
-        self.setup.display = Some(Display::new(el, attrs));
+        self.setup.display = Some(self.panel(el, attrs, WIDTH, HEIGHT));
         self.refresh_outputs();
     }
     pub(crate) fn refresh_outputs(&mut self) {
@@ -403,17 +402,16 @@ impl App {
         self.setup.focus = i;
         if i == 0 {
             match x {
-                311..=334 => self.adjust(-1),
-                337..=360 => self.adjust(1),
+                80..=359 => self.open_dropdown(i),
                 365..=419 => self.apply_output(),
                 424..=495 => self.refresh_outputs(),
                 _ => {}
             }
         } else {
             match x {
+                118..=397 if matches!(i, 1 | 4) => self.open_dropdown(i),
                 118..=142 => self.adjust(-1),
                 381..=405 => self.adjust(1),
-                148..=376 if i == 1 || i == 4 => self.adjust(1),
                 148..=376 => {
                     self.setup.dragging = true;
                     self.slide_effect(x);
@@ -424,7 +422,7 @@ impl App {
     }
     pub fn setup_event(&mut self, event: WindowEvent) {
         let d = self.setup.display.as_mut().unwrap();
-        let dpi = d.window.scale_factor();
+        let dpi = d.panel_dpi();
         let pos = d.cursor.to_logical::<f64>(dpi);
         match event {
             WindowEvent::RedrawRequested => {
@@ -438,10 +436,11 @@ impl App {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 d.cursor = position;
-                if self.setup.dragging {
-                    self.slide_effect(
-                        (position.to_logical::<f64>(dpi).x as usize).saturating_sub(SIDE),
-                    );
+                let point = position.to_logical::<f64>(dpi);
+                if let Some(menu) = &mut self.setup.dropdown {
+                    menu.hover(point.x as usize, point.y as usize, &d.window);
+                } else if self.setup.dragging {
+                    self.slide_effect((point.x as usize).saturating_sub(SIDE));
                 }
                 return;
             }
@@ -456,12 +455,26 @@ impl App {
                 ..
             } => self.setup.dragging = false,
             WindowEvent::Focused(false) => {
+                self.setup.dropdown = None;
                 self.setup.dragging = false;
                 self.setup.mods = Default::default();
             }
             WindowEvent::ModifiersChanged(mods) => {
                 self.setup.mods = mods.state();
                 return;
+            }
+            WindowEvent::MouseWheel { delta, .. } if self.setup.dropdown.is_some() => {
+                let dy = match delta {
+                    winit::event::MouseScrollDelta::LineDelta(_, y) => y,
+                    winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32,
+                };
+                if dy != 0. {
+                    self.setup
+                        .dropdown
+                        .as_mut()
+                        .unwrap()
+                        .step(if dy > 0. { -1 } else { 1 });
+                }
             }
             #[cfg(target_os = "macos")]
             WindowEvent::MouseWheel { delta, .. } if self.setup.page == 2 => {
@@ -475,6 +488,11 @@ impl App {
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 use NamedKey::*;
                 let key = event.logical_key.as_ref();
+                if self.setup.dropdown.is_some() {
+                    self.dropdown_key(key, event.repeat);
+                    self.setup.redraw();
+                    return;
+                }
                 if let Key::Named(k) = key
                     && let Some(page) = self.setup.page_key(k)
                 {
@@ -491,8 +509,13 @@ impl App {
                     Key::Named(Enter | Space) if !event.repeat => {
                         if self.setup.page != 1 {
                             self.apply_option();
-                        } else if self.setup.focus == 0 {
+                        } else if self.setup.focus == 0
+                            && key == Key::Named(Enter)
+                            && self.setup.selected_id() != self.state.output
+                        {
                             self.apply_output();
+                        } else if matches!(self.setup.focus, 0 | 1 | 4) {
+                            self.open_dropdown(self.setup.focus);
                         }
                     }
                     _ if self.setup.page != 1 => return,
@@ -509,83 +532,5 @@ impl App {
     }
 }
 
-#[test]
-fn controls_and_preview() {
-    let mut s = Sound::default();
-    for i in 1..Y.len() {
-        for limit in [range(i).0, range(i).1] {
-            s = set(s, i, limit);
-            assert_eq!(value(s, i), limit);
-            assert!(s.valid());
-        }
-    }
-    let state = State {
-        sound: Sound {
-            speed_percent: 115,
-            pitch_semitones: -2,
-            reverb_percent: 24,
-            room: 4,
-            fade_in: 1.2,
-            fade_out: 3.,
-            crossfade: 5.,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    let mut setup = Setup::default();
-    setup.outputs(Ok(vec![("1".into(), "Test output".into())]), &state);
-    assert!(setup.selected_id().is_none());
-    setup.selected = 1;
-    assert_eq!(setup.selected_id().as_deref(), Some("1"));
-    setup.outputs(Ok(vec![]), &state);
-    assert!(setup.selected_id().is_none());
-    let Some(font) = controls::font() else { return };
-    let theme = Canvas::preview().theme;
-    let mut pixels = vec![0; WIDTH * HEIGHT];
-    for (page, name) in [
-        "general",
-        "audio",
-        #[cfg(target_os = "macos")]
-        "radio",
-        #[cfg(target_os = "macos")]
-        "video",
-        "display",
-        "playback",
-        #[cfg(target_os = "macos")]
-        "library-options",
-        #[cfg(target_os = "macos")]
-        "interface",
-        #[cfg(target_os = "macos")]
-        "bookmarks",
-        #[cfg(target_os = "macos")]
-        "radio-filters",
-    ]
-    .iter()
-    .enumerate()
-    {
-        setup.page = page;
-        setup.render(
-            &mut Paint {
-                theme,
-                #[cfg(target_os = "macos")]
-                access: None,
-                font: &font,
-                pixels: &mut pixels,
-                width: WIDTH,
-                dpi: 1.,
-            },
-            &state,
-            &View::default(),
-            1,
-        );
-        assert!(pixels.contains(&theme.accent));
-        if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
-            image::RgbImage::from_fn(WIDTH as u32, HEIGHT as u32, |x, y| {
-                let [_, r, g, b] = pixels[y as usize * WIDTH + x as usize].to_be_bytes();
-                image::Rgb([r, g, b])
-            })
-            .save(PathBuf::from(dir).join(format!("desktop-{name}.png")))
-            .unwrap();
-        }
-    }
-}
+#[cfg(test)]
+mod tests;

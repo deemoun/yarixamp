@@ -22,6 +22,8 @@ struct Control {
     rect: [usize; 4],
     range: [f64; 4],
     description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    checked: Option<bool>,
 }
 impl Tree {
     pub fn new(width: usize, height: usize) -> Self {
@@ -33,6 +35,7 @@ impl Tree {
     }
     pub fn add(&mut self, label: &str, action: &str, rect: [usize; 4]) {
         self.controls.push(Control {
+            checked: None,
             label: label.into(),
             action: action.into(),
             rect,
@@ -61,8 +64,13 @@ impl Tree {
             [x, y, w, h],
         );
     }
+    pub fn checkbox(&mut self, label: &str, checked: bool, rect: [usize; 4]) {
+        self.click(label, rect);
+        self.controls.last_mut().unwrap().checked = Some(checked);
+    }
     fn slider(&mut self, label: &str, action: &str, rect: [usize; 4], range: [f64; 4], unit: &str) {
         self.controls.push(Control {
+            checked: None,
             label: label.into(),
             action: action.into(),
             rect,

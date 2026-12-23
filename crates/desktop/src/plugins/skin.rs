@@ -167,6 +167,20 @@ pub(super) fn load(bundle: &Path, g: &General, values: &Value) -> Result<Option<
     if !s["title"].is_string() {
         s["title"] = json!(g.tool)
     }
+    // The bundled 275-point sheets have legacy branding baked into the title strip.
+    s["playerTitle"] = json!(
+        size[0] == 275
+            && size[1] >= 14
+            && matches!(
+                g.tool.as_str(),
+                "gen_record" | "gen_sleep" | "gen_stats" | "dsp_enhancer" | "dsp_sps"
+            )
+            && s["controls"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["type"] == "close" && c["rect"] == json!([264, 3, 9, 9]))
+    );
     s["scale"] = json!(1);
     s["cmd"] = json!("skin");
     s["path"] = json!(image);

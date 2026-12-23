@@ -161,7 +161,7 @@ char *desktop_view(const char *input) {
         [body addSubview:field];
         [fields addObject:field];
     }
-    NSButton *browser=[NSButton checkboxWithTitle:@"Browse by artist and album" target:nil action:nil];
+    NSButton *browser=[YarixCheck checkboxWithTitle:@"Browse by artist and album" target:nil action:nil];
     browser.frame=NSMakeRect(56,4,350,24);
     browser.state=[view[@"artistAlbumBrowser"] boolValue];
     [body addSubview:browser];
@@ -197,7 +197,7 @@ char *desktop_browse(const char *input) {
     AlbumChoices *choices=[AlbumChoices new];
     choices.pairs=data[0];
     NSView *body=[[NSView alloc] initWithFrame:NSMakeRect(0,0,405,70)];
-    NSPopUpButton *artists=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,38,405,28) pullsDown:NO];
+    NSPopUpButton *artists=[[YarixPopup alloc] initWithFrame:NSMakeRect(0,38,405,28) pullsDown:NO];
     artists.accessibilityLabel=@"Artist";
     [artists addItemWithTitle:@"All artists"];
     for (NSString *name in [choices.pairs.allKeys sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)]) {
@@ -209,7 +209,7 @@ char *desktop_browse(const char *input) {
     if (artistIndex>=0) [artists selectItemAtIndex:artistIndex];
     artists.target=choices;
     artists.action=@selector(artistChanged:);
-    choices.albums=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,4,405,28) pullsDown:NO];
+    choices.albums=[[YarixPopup alloc] initWithFrame:NSMakeRect(0,4,405,28) pullsDown:NO];
     choices.albums.accessibilityLabel=@"Album";
     [choices artistChanged:artists];
     NSInteger index=[choices.albums.menu indexOfItemWithRepresentedObject:data[2]];

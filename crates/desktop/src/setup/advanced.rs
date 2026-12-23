@@ -31,26 +31,38 @@ fn number(
 }
 
 impl App {
+    pub(super) fn advanced_choice(&mut self, row: usize, index: usize) {
+        match (self.setup.page, row) {
+            (6, 0) => self.setup.library.enqueue = index == 1,
+            (6, 5) => self.setup.library.bolt_library = index == 1,
+            (6, 7) => {
+                self.setup.library.resize = index as u8;
+                self.library.column_mode = self.setup.library.resize;
+                self.library.redraw();
+            }
+            (7, 6) => {
+                self.view.display.font = index as u8;
+                self.canvas.load_title_font(self.view.display.font);
+            }
+            (7, 7) => self.view.display.font_size = 8 + index as u8,
+            _ => unreachable!(),
+        }
+        self.redraw();
+    }
+
     pub(super) fn advanced_option(&mut self, i: usize) {
         let l = &mut self.setup.library;
         let d = &mut self.view.display;
         match self.setup.page {
             6 => match i {
-                0 => l.enqueue ^= true,
                 1 => l.whole_query ^= true,
                 2 => l.single_from_playlist ^= true,
                 3 => l.remember ^= true,
                 4 => l.rescan ^= true,
-                5 => l.bolt_library ^= true,
                 6 => {
                     l.compact ^= true;
                     self.library.compact = l.compact;
                     self.library.redraw()
-                }
-                7 => {
-                    l.resize = (l.resize + 1) % 3;
-                    self.library.column_mode = l.resize;
-                    self.library.redraw();
                 }
                 8 => self.library.reset_columns(),
                 9 | 10 => {
@@ -75,14 +87,7 @@ impl App {
                 3 => d.marquee ^= true,
                 4 => d.zero ^= true,
                 5 => d.extensions ^= true,
-                6 => {
-                    d.font = (d.font + 1) % 4;
-                    self.canvas.load_title_font(d.font)
-                }
-                7 if d.font == 0 => {
-                    profile::warn("Select a desktop title font to change its size.")
-                }
-                7 => d.font_size = 8 + (d.font_size - 7) % 4,
+
                 8 => {
                     d.menu_bar ^= true;
                     if !d.menu_bar {

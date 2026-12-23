@@ -155,3 +155,59 @@ fn font_profile_uses_visible_strokes() {
     assert!(!short);
     assert_eq!(colors[5], 0xff0000);
 }
+
+#[test]
+fn modern_assets_are_local_bounded_and_mapped_to_transport() {
+    let archive = |manifest: &str, extra: &str| {
+        let mut zip = ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_fn(2, 1, |x, _| {
+            if x == 0 {
+                image::Rgba([0, 255, 255, 255])
+            } else {
+                image::Rgba([255, 0, 255, 255])
+            }
+        })
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+        let definitions = br#"<include file="controls.xml"/>
+            <bitmap id="go" file="Art\buttons.png" x="0" w="1" h="1"/>
+            <bitmap id="pressed" file="art/buttons.png" x="1" w="1" h="1"/>
+            <color id="base" value="30,60,90"/><color id="wasabi.list.background" value="base"/>"#;
+        for (name, data) in [
+            ("Theme/SKIN.xml", manifest.as_bytes()),
+            ("Theme/xml/controls.xml", definitions.as_slice()),
+            ("Theme/ART/BUTTONS.PNG", png.get_ref()),
+            (extra, b"ignored".as_slice()),
+        ] {
+            zip.start_file(name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(data).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    };
+    let manifest = r#"<WasabiXML><include file="xml/controls.xml"/><button action="PLAY" image="Go" downImage="pressed"/><script file="run.maki"/></WasabiXML>"#;
+    let bytes = archive(manifest, "Theme/run.maki");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Example.WAL");
+    fs::write(&path, &bytes).unwrap();
+    let loaded = skin::load(&path).unwrap();
+    assert_eq!(loaded.colors["NORMALBG"], 0x1e3c5a);
+    assert_eq!(
+        loaded.images["CBUTTONS"].get_pixel(23, 0).0,
+        [0, 255, 255, 255]
+    );
+    assert_eq!(
+        loaded.images["CBUTTONS"].get_pixel(23, 18).0,
+        [255, 0, 255, 255]
+    );
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    assert!(skin::load_wal(&archive(manifest, "../bad.xml")).is_none());
+    for bad in [
+        "<WasabiXML>",
+        r#"<WasabiXML><include file="https://example.invalid/skin.xml"/></WasabiXML>"#,
+        r#"<WinampAbstractionLayer><bitmap id="player.button.play" file="art/buttons.png" x="4294967295" w="1"/></WinampAbstractionLayer>"#,
+        r#"<!DOCTYPE skin [<!ENTITY x "test">]><WasabiXML><include file="xml/controls.xml"/><button action="PLAY" image="go"/></WasabiXML>"#,
+    ] {
+        assert!(skin::load_wal(&archive(bad, "Theme/run.maki")).is_none());
+    }
+}

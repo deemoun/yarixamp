@@ -1,0 +1,404 @@
+use super::*;
+use updates::Frequency;
+
+fn position(page: usize, row: usize) -> (usize, usize) {
+    match page {
+        1 => (if row == 0 { 80 } else { 118 }, Y[row]),
+        #[cfg(target_os = "macos")]
+        2 => (14, 65),
+        _ => (210, 70 + row * pages::STEP),
+    }
+}
+const WIDTH: usize = 280;
+const ROW: usize = 24;
+const VISIBLE: usize = 7;
+
+enum Choice {
+    Skin(Option<PathBuf>),
+    File,
+    Classic,
+    Updates(Frequency),
+    Check,
+    Value(usize),
+}
+
+pub(super) struct Dropdown {
+    left: usize,
+    top: usize,
+    items: Vec<(String, Choice)>,
+    selected: usize,
+}
+
+pub(super) fn field(p: &mut Paint, page: usize, row: usize, _name: &str, value: &str) {
+    let (left, y) = position(page, row);
+    let t = p.theme;
+    p.rect(left, y, WIDTH, ROW, t.edge);
+    p.rect(left + 2, y + 2, WIDTH - 4, ROW - 4, t.bg);
+    p.label(left + 7, y + 1, WIDTH - 36, value, t.ink);
+    p.rect(left + WIDTH - 24, y + 2, 22, 20, t.button);
+    for i in 0..5 {
+        p.rect(
+            left + WIDTH - 17 + i,
+            y + 10 + i,
+            9 - 2 * i,
+            1,
+            t.button_text(false),
+        );
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(tree) = p.access.as_deref_mut() {
+        tree.click(&format!("{_name}, {value}, choose"), [left, y, WIDTH, ROW]);
+    }
+}
+
+impl Dropdown {
+    pub(super) fn hover(&mut self, x: usize, y: usize, win: &Window) {
+        if let Some(i) = self.hit(x, y)
+            && self.selected != i
+        {
+            self.selected = i;
+            win.request_redraw();
+        }
+    }
+    fn hit(&self, x: usize, y: usize) -> Option<usize> {
+        let row = y.checked_sub(self.top)? / ROW;
+        let i = self.start() + row;
+        ((SIDE + self.left..SIDE + self.left + WIDTH).contains(&x)
+            && row < VISIBLE
+            && i < self.items.len())
+        .then_some(i)
+    }
+
+    fn start(&self) -> usize {
+        (self.selected / VISIBLE) * VISIBLE
+    }
+    pub(super) fn step(&mut self, by: isize) {
+        self.selected = self
+            .selected
+            .saturating_add_signed(by)
+            .min(self.items.len() - 1);
+    }
+    pub(super) fn paint(&self, p: &mut Paint) {
+        let t = p.theme;
+        let left = self.left;
+        let start = self.start();
+        let count = (self.items.len() - start).min(VISIBLE);
+        #[cfg(target_os = "macos")]
+        if let Some(tree) = p.access.as_deref_mut() {
+            *tree = crate::accessibility::Tree::new(super::WIDTH, HEIGHT);
+            tree.settings = true;
+            tree.offset = SIDE;
+        }
+        p.rect(left - 1, self.top - 1, WIDTH + 2, count * ROW + 2, t.edge);
+        for (i, (name, _)) in self.items.iter().enumerate().skip(start).take(count) {
+            let y = self.top + (i - start) * ROW;
+            let selected = i == self.selected;
+            p.rect(
+                left,
+                y,
+                WIDTH,
+                ROW,
+                if selected { t.selected } else { t.bg },
+            );
+            p.label(
+                left + 7,
+                y + 1,
+                WIDTH - 12,
+                name,
+                if selected { t.selected_text } else { t.ink },
+            );
+            #[cfg(target_os = "macos")]
+            if let Some(tree) = p.access.as_deref_mut() {
+                tree.click(name, [left, y, WIDTH, ROW]);
+            }
+        }
+        if self.items.len() > VISIBLE {
+            let y = self.top + count * ROW;
+            p.button(left, y, WIDTH / 2, "Previous");
+            p.button(left + WIDTH / 2, y, WIDTH / 2, "Next");
+        }
+    }
+}
+
+impl Setup {
+    pub(super) fn preset(
+        &self,
+        row: usize,
+        state: &State,
+        view: &View,
+        scale: usize,
+    ) -> Option<(&'static [&'static str], usize)> {
+        #[cfg(not(target_os = "macos"))]
+        let _ = view;
+        Some(match (self.page, row) {
+            (0, 4) => (&["1x", "2x", "3x", "4x"], scale - 1),
+            (1, 1) => (&VISUALS, value(state.sound, 1) as usize),
+            (1, 4) => (&ROOMS, value(state.sound, 4) as usize),
+            #[cfg(target_os = "macos")]
+            (6, 0) => (&["Play", "Enqueue"], self.library.enqueue as usize),
+            #[cfg(target_os = "macos")]
+            (6, 5) => (&["About", "Library"], self.library.bolt_library as usize),
+            #[cfg(target_os = "macos")]
+            (6, 7) => (
+                &["Adjacent", "Selected", "Proportional"],
+                self.library.resize as usize,
+            ),
+            #[cfg(target_os = "macos")]
+            (7, 6) => (
+                &["Skin bitmap", "Helvetica", "Menlo", "Times"],
+                view.display.font as usize,
+            ),
+            #[cfg(target_os = "macos")]
+            (7, 7) if view.display.font != 0 => (
+                &["8 px", "9 px", "10 px", "11 px"],
+                view.display.font_size as usize - 8,
+            ),
+            _ => return None,
+        })
+    }
+}
+
+impl App {
+    fn select_option(&mut self, index: usize) {
+        let row = self.setup.focus;
+        match (self.setup.page, row) {
+            (0, 4) => self.set_zoom(index + 1),
+            (1, 0) => self.setup.selected = index,
+            (1, 1 | 4) => self.send(Command::Effects(set(self.state.sound, row, index as i32))),
+            #[cfg(target_os = "macos")]
+            (2, _) => self.set_provider(index),
+            #[cfg(target_os = "macos")]
+            _ => self.advanced_choice(row, index),
+            #[cfg(not(target_os = "macos"))]
+            _ => unreachable!(),
+        }
+    }
+
+    pub(super) fn open_dropdown(&mut self, row: usize) {
+        let mut items = Vec::new();
+        let mut selected = 0;
+        let page = self.setup.page;
+        if let Some((labels, current)) = self.setup.preset(row, &self.state, &self.view, self.scale)
+        {
+            selected = current;
+            items.extend(
+                labels
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| (s.to_string(), Choice::Value(i))),
+            );
+        } else if page == 1 && row == 0 {
+            if self.setup.loading {
+                return;
+            }
+            selected = self.setup.selected;
+            items.push(("System default".into(), Choice::Value(0)));
+            for (i, (id, name)) in self.setup.devices.iter().enumerate() {
+                items.push((
+                    if name.is_empty() { id } else { name }.clone(),
+                    Choice::Value(i + 1),
+                ));
+            }
+        } else if cfg!(target_os = "macos") && page == 2 {
+            #[cfg(target_os = "macos")]
+            {
+                if self.setup.radio.busy {
+                    return;
+                }
+                selected = self.setup.radio.provider;
+                items.extend(
+                    radio::SOURCES
+                        .iter()
+                        .enumerate()
+                        .map(|(i, (_, name))| (name.to_string(), Choice::Value(i))),
+                );
+            }
+        } else if row == 5 {
+            let skins = match self
+                .profile
+                .as_ref()
+                .map(|p| museum::installed(&p.dir.join("Skins")))
+            {
+                Some(Ok(entries)) => entries,
+                result => {
+                    if let Some(Err(err)) = result {
+                        profile::warn(err);
+                    }
+                    items.push(("Afterglow".into(), Choice::Skin(None)));
+                    vec![]
+                }
+            };
+            let active = self.canvas.selection();
+            let mut found = false;
+            for skin in skins {
+                if skin.path.as_deref() == active {
+                    selected = items.len();
+                    found = true;
+                }
+                items.push((skin.name, Choice::Skin(skin.path)));
+            }
+            if !found && let Some(path) = active {
+                selected = items.len();
+                items.push((museum::skin_name(path), Choice::Skin(Some(path.into()))));
+            }
+            items.push(("Open skin file...".into(), Choice::File));
+            if self
+                .profile
+                .as_ref()
+                .is_some_and(|p| !p.dir.join(museum::FILE).is_file())
+            {
+                items.push(("Get Classic online...".into(), Choice::Classic));
+            }
+        } else {
+            for freq in [
+                Frequency::Off,
+                Frequency::Daily,
+                Frequency::Weekly,
+                Frequency::Monthly,
+            ] {
+                if self.setup.updates.frequency == Some(freq) {
+                    selected = items.len();
+                }
+                items.push((freq.label().into(), Choice::Updates(freq)));
+            }
+            items.push(("Check GitHub now...".into(), Choice::Check));
+        }
+        let (left, y) = position(page, row);
+        self.setup.dropdown = Some(Dropdown {
+            left,
+            top: y + ROW,
+            items,
+            selected,
+        });
+    }
+    fn choose(&mut self) {
+        let Some(mut menu) = self.setup.dropdown.take() else {
+            return;
+        };
+        match menu.items.swap_remove(menu.selected).1 {
+            Choice::Skin(path) => self.change_skin(path.as_deref()),
+            Choice::File => self.pick_skin(),
+            Choice::Classic => self.classic(true),
+            Choice::Updates(frequency) => self.set_updates(frequency),
+            Choice::Check => self.check_updates(),
+            Choice::Value(i) => self.select_option(i),
+        }
+    }
+    pub(super) fn dropdown_click(&mut self, x: usize, y: usize) {
+        let Some(menu) = &mut self.setup.dropdown else {
+            return;
+        };
+        if let Some(i) = menu.hit(x, y) {
+            menu.selected = i;
+            return self.choose();
+        }
+        let left = menu.left;
+        if (SIDE + left..SIDE + left + WIDTH).contains(&x) && y >= menu.top {
+            let row = (y - menu.top) / ROW;
+            let count = (menu.items.len() - menu.start()).min(VISIBLE);
+            if row == count && menu.items.len() > VISIBLE {
+                let next = x >= SIDE + left + WIDTH / 2;
+                menu.step(if next {
+                    VISIBLE as isize
+                } else {
+                    -(VISIBLE as isize)
+                });
+                return;
+            }
+        }
+        self.setup.dropdown = None;
+    }
+    pub(super) fn dropdown_key(&mut self, key: Key<&str>, repeat: bool) {
+        let Some(menu) = &mut self.setup.dropdown else {
+            return;
+        };
+        use NamedKey::*;
+        match key {
+            Key::Named(ArrowUp) => menu.step(-1),
+            Key::Named(ArrowDown) => menu.step(1),
+            Key::Named(PageUp) => menu.step(-(VISIBLE as isize)),
+            Key::Named(PageDown) => menu.step(VISIBLE as isize),
+            Key::Named(Home) => menu.selected = 0,
+            Key::Named(End) => menu.selected = menu.items.len() - 1,
+            Key::Named(Enter | Space) if !repeat => self.choose(),
+            Key::Named(Escape | Tab) => self.setup.dropdown = None,
+            _ => {}
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl App {
+    pub(crate) fn verify_dropdowns(&mut self) {
+        assert!(self.smoke);
+        for (page, row) in [
+            (0, 4),
+            (0, 5),
+            (0, 7),
+            (1, 0),
+            (1, 1),
+            (1, 4),
+            (6, 0),
+            (6, 5),
+            (6, 7),
+            (7, 6),
+        ] {
+            self.select_page(page);
+            let (left, y) = position(page, row);
+            self.setup_click(SIDE + left + 20, y + 10);
+            assert!(self.setup.dropdown.is_some(), "page {page}, row {row}");
+            self.setup_event(WindowEvent::RedrawRequested);
+            self.setup.display.as_ref().unwrap().verify_access();
+            if (page, row) != (0, 7) {
+                self.dropdown_key(Key::Named(NamedKey::Escape), false);
+            } else {
+                self.dropdown_key(Key::Named(NamedKey::ArrowDown), false);
+                self.dropdown_key(Key::Named(NamedKey::Enter), false);
+                let dir = &self.profile.as_ref().unwrap().dir;
+                assert!(updates::Schedule::read(dir).frequency == Some(Frequency::Daily));
+                self.set_updates(Frequency::Off);
+            }
+            assert!(self.setup.dropdown.is_none());
+        }
+        self.select_page(6);
+        let before = self.setup.library.remember;
+        self.setup_click(SIDE + 25, 70 + 3 * pages::STEP + 10);
+        assert_ne!(self.setup.library.remember, before);
+        self.setup_event(WindowEvent::RedrawRequested);
+        self.setup.display.as_ref().unwrap().verify_access();
+        self.setup_click(SIDE + 478, 70 + 3 * pages::STEP + 10);
+        assert_eq!(self.setup.library.remember, before);
+        let prior = self.setup.library.resize;
+        let (x, y) = position(6, 7);
+        self.setup_click(SIDE + x + 5, y + 5);
+        let next = (prior + 1) % 3;
+        self.setup_click(SIDE + x + 5, y + ROW * (1 + next as usize) + 5);
+        assert_eq!(self.library.column_mode, next);
+        self.advanced_choice(7, prior as usize);
+        self.select_page(1);
+        self.setup_event(WindowEvent::RedrawRequested);
+    }
+}
+
+#[test]
+fn dropdown_navigation_stays_on_valid_items() {
+    let mut menu = Dropdown {
+        left: 210,
+        top: 234,
+        items: (0..16).map(|i| (i.to_string(), Choice::File)).collect(),
+        selected: 0,
+    };
+    assert_eq!(menu.hit(SIDE + 210, 234), Some(0));
+    assert_eq!(menu.hit(SIDE + 210, 233), None);
+    assert_eq!(menu.hit(SIDE + 210, 234 + 7 * ROW), None);
+    menu.step(-1);
+    assert_eq!(menu.selected, 0);
+    menu.step(7);
+    assert_eq!(menu.start(), 7);
+    menu.step(20);
+    assert_eq!((menu.start(), menu.selected), (14, 15));
+    assert_eq!(menu.hit(SIDE + 211, 234 + ROW), Some(15));
+    assert_eq!(menu.hit(SIDE + 211, 234 + 2 * ROW), None);
+    menu.step(-7);
+    assert_eq!(menu.start(), 7);
+}

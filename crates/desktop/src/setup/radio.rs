@@ -1,7 +1,7 @@
 use super::*;
 use yarixamp_core::library::{Filter, Library, Station};
 
-const SOURCES: [(&str, &str); 4] = [
+pub(super) const SOURCES: [(&str, &str); 4] = [
     ("radiobrowser", "Radio Browser"),
     ("somafm", "SomaFM"),
     ("icecast", "Icecast / Xiph"),
@@ -11,7 +11,7 @@ const ROWS: usize = 11;
 
 #[derive(Default)]
 pub struct Directory {
-    provider: usize,
+    pub(super) provider: usize,
     rows: Vec<Station>,
     matches: Vec<usize>,
     query: String,
@@ -65,16 +65,7 @@ impl Directory {
             "Offline by default. Search only uses saved stations.",
             p.theme.label,
         );
-        p.button(14, 65, 28, "<");
-        if let Some(tree) = p.access.as_deref_mut() {
-            tree.describe_last(format!("Previous source, {}", SOURCES[self.provider].1));
-        }
-        p.rect(45, 65, 204, 24, p.theme.bg);
-        p.label(50, 65, 195, SOURCES[self.provider].1, p.theme.ink);
-        p.button(252, 65, 28, ">");
-        if let Some(tree) = p.access.as_deref_mut() {
-            tree.describe_last(format!("Next source, {}", SOURCES[self.provider].1));
-        }
+        choices::field(p, 2, 0, "Station source", SOURCES[self.provider].1);
         p.button(
             308,
             65,
@@ -226,12 +217,15 @@ impl App {
         });
     }
     fn provider(&mut self, step: usize) {
+        self.set_provider((self.setup.radio.provider + step) % SOURCES.len());
+    }
+    pub(super) fn set_provider(&mut self, provider: usize) {
         let r = &mut self.setup.radio;
         if r.busy {
             return;
         }
         *r = Directory {
-            provider: (r.provider + step) % SOURCES.len(),
+            provider,
             ..Default::default()
         };
         self.load_stations(None);
@@ -264,8 +258,7 @@ impl App {
     pub(super) fn radio_click(&mut self, x: usize, y: usize) {
         let r = &mut self.setup.radio;
         match (x, y) {
-            (14..42, 65..89) => self.provider(SOURCES.len() - 1),
-            (252..280, 65..89) => self.provider(1),
+            (14..294, 65..89) => self.open_dropdown(0),
             (308..492, 65..89) => self.download(),
             (430..492, 99..123) => {
                 r.query.clear();
@@ -288,6 +281,7 @@ impl App {
         use NamedKey::*;
         let r = &mut self.setup.radio;
         match key {
+            Key::Named(Tab) if !repeat => self.open_dropdown(0),
             Key::Named(ArrowLeft) => self.provider(SOURCES.len() - 1),
             Key::Named(ArrowRight) => self.provider(1),
             Key::Named(ArrowDown) => r.step(1),

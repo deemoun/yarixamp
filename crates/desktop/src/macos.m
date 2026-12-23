@@ -8,130 +8,9 @@
 extern void desktop_action(const char *name, double value);
 extern void desktop_file(const char *url, int mode);
 
-static NSColor *faceColor, *fieldColor, *inkColor, *accentColor, *buttonColor, *buttonInk;
-static NSAppearance *panelAppearance;
-static NSHashTable<NSWindow *> *panels;
-
-static NSColor *rgbColor(uint32_t rgb) {
-    return [NSColor colorWithSRGBRed:(rgb >> 16) / 255.0
-        green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1];
-}
-
-@implementation YarixButton
-- (void)drawRect:(NSRect)dirty {
-    BOOL primary = self.window.defaultButtonCell == self.cell || self.highlighted;
-    NSColor *fill = primary ? accentColor : buttonColor;
-    NSColor *ink = primary ? fieldColor : buttonInk;
-    NSRect frame = NSInsetRect(self.bounds, 2, 3);
-    [fieldColor setFill];
-    NSRectFill(frame);
-    [[fill blendedColorWithFraction:0.35 ofColor:ink] setFill];
-    NSRectFill(NSInsetRect(frame,1,1));
-    [fill setFill];
-    NSRectFill(NSOffsetRect(NSInsetRect(frame,1.5,1.5),0.5,0.5));
-    if (!self.enabled) ink = [ink blendedColorWithFraction:0.5 ofColor:fill];
-    NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
-    style.alignment = NSTextAlignmentCenter;
-    style.lineBreakMode = NSLineBreakByTruncatingTail;
-    NSDictionary *attributes = @{NSFontAttributeName:self.font, NSForegroundColorAttributeName:ink,
-                                 NSParagraphStyleAttributeName:style};
-    CGFloat height = [self.title sizeWithAttributes:attributes].height;
-    [self.title drawInRect:NSMakeRect(3,round((self.bounds.size.height-height)/2),self.bounds.size.width-6,height)
-            withAttributes:attributes];
-}
-@end
-
-static void styleWindow(NSWindow *window) {
-    window.appearance = panelAppearance;
-    window.titlebarAppearsTransparent = YES;
-    window.backgroundColor = faceColor;
-}
-
-void desktop_titlebar(void *view) {
-    styleWindow(((__bridge NSView *)view).window);
-}
-
-// Only descend through app-owned containers. AppKit owns control internals.
-static void styleControls(NSView *view) {
-    if ([view isKindOfClass:YarixButton.class]) {
-        view.needsDisplay = YES;
-    } else if ([view isKindOfClass:NSTextField.class]) {
-        NSTextField *field = (NSTextField *)view;
-        if (field.editable || field.isBezeled || field.isBordered) {
-            if (![field isKindOfClass:NSSearchField.class]) {
-                field.bezeled = NO;
-                field.bordered = NO;
-                field.wantsLayer = YES;
-                field.layer.borderWidth = 1;
-                field.layer.borderColor = buttonColor.CGColor;
-            }
-            field.drawsBackground = YES;
-            field.backgroundColor = fieldColor;
-            field.textColor = inkColor;
-        } else {
-            field.textColor = accentColor;
-        }
-    } else if ([view isKindOfClass:NSButton.class]) {
-        NSButton *button = (NSButton *)view;
-        if (button.isBordered) button.bezelColor = button.window.defaultButtonCell == button.cell ? accentColor : buttonColor;
-        else button.contentTintColor = inkColor;
-    } else if ([view isKindOfClass:NSScrollView.class]) {
-        NSScrollView *scroll = (NSScrollView *)view;
-        scroll.backgroundColor = fieldColor;
-        styleControls(scroll.documentView);
-    } else if ([view isKindOfClass:NSTableView.class]) {
-        NSTableView *table = (NSTableView *)view;
-        table.usesAlternatingRowBackgroundColors = NO;
-        table.backgroundColor = fieldColor;
-        for (NSTableColumn *column in table.tableColumns) {
-            if ([column.dataCell isKindOfClass:NSTextFieldCell.class])
-                [(NSTextFieldCell *)column.dataCell setTextColor:inkColor];
-        }
-    } else if ([view isKindOfClass:NSTextView.class]) {
-        NSTextView *text = (NSTextView *)view;
-        text.backgroundColor = fieldColor;
-        text.textColor = inkColor;
-        text.insertionPointColor = accentColor;
-    } else if (![view isKindOfClass:NSControl.class]) {
-        for (NSView *child in view.subviews) styleControls(child);
-    }
-}
-
-void desktop_panel(NSWindow *window) {
-    if (!panels) panels = [NSHashTable weakObjectsHashTable];
-    [panels addObject:window];
-    styleWindow(window);
-    if ([window isKindOfClass:NSPanel.class] && [window.contentView isMemberOfClass:NSView.class]) {
-        window.contentView.wantsLayer = YES;
-        window.contentView.layer.backgroundColor = faceColor.CGColor;
-    }
-    styleControls(window.contentView);
-}
-
-void desktop_theme(uint32_t face, uint32_t bg, uint32_t ink, uint32_t accent, uint32_t button, uint32_t buttonText, bool dark) {
-    faceColor = rgbColor(face);
-    fieldColor = rgbColor(bg);
-    inkColor = rgbColor(ink);
-    accentColor = rgbColor(accent);
-    buttonColor = rgbColor(button);
-    buttonInk = rgbColor(buttonText);
-    panelAppearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
-    NSApp.appearance = panelAppearance;
-    for (NSWindow *window in panels.allObjects) desktop_panel(window);
-}
-
-NSModalResponse desktop_modal(NSAlert *alert) {
-    if (!panelAppearance) return [alert runModal];
-    styleWindow(alert.window);
-    NSView *body = alert.accessoryView;
-    if ([body isMemberOfClass:NSView.class]) {
-        body.wantsLayer = YES;
-        body.layer.backgroundColor = faceColor.CGColor;
-    }
-    styleControls(body);
-    for (NSButton *button in alert.buttons)
-        button.bezelColor = button == alert.buttons.firstObject ? accentColor : buttonColor;
-    return [alert runModal];
+bool desktop_trash_skin(const char *path) {
+    NSURL *file = [NSURL fileURLWithFileSystemRepresentation:path isDirectory:NO relativeToURL:nil];
+    return [NSFileManager.defaultManager trashItemAtURL:file resultingItemURL:nil error:nil];
 }
 
 void desktop_stack_panel(void *activeView, void *panelView) {
@@ -520,7 +399,7 @@ bool desktop_export_options(size_t count, size_t selected, size_t *scope, size_t
     for (NSInteger i=0;i<3;i++) {
         NSTextField *label = [NSTextField labelWithString:names[i]];
         label.frame = NSMakeRect(0,75-i*34,83,21);
-        NSPopUpButton *menu = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(82,72-i*34,306,28) pullsDown:NO];
+        NSPopUpButton *menu = [[YarixPopup alloc] initWithFrame:NSMakeRect(82,72-i*34,306,28) pullsDown:NO];
         menu.accessibilityLabel = names[i];
         [menu addItemsWithTitles:choices[i]];
         [body addSubview:label];
@@ -558,7 +437,7 @@ bool desktop_export_options(size_t count, size_t selected, size_t *scope, size_t
         }
         NSArray *options = @[@"Write tags", @"Add to library", @"Library playlist", @"M3U", @"Extended M3U", @"PLS"];
         for (int i=0;i<6;i++) {
-            NSButton *b = [NSButton checkboxWithTitle:options[i] target:nil action:nil];
+            NSButton *b = [YarixCheck checkboxWithTitle:options[i] target:nil action:nil];
             b.state = i!=5;
             if (i==2 || i==4) [b bind:NSEnabledBinding toObject:checks[i-1] withKeyPath:@"state" options:nil];
             b.frame = NSMakeRect((i%3)*148, i<3 ? 152 : 122, 148, 24);

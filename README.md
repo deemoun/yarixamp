@@ -2,7 +2,7 @@
 
 # YarixAmp
 
-A Winamp-style music player written in Rust. Drop in your music, build a playlist and tune the sound with a ten-band equalizer. Local playback works offline, with no telemetry or automatic update checks.
+A Winamp-style music player written in Rust. Drop in your music, build a playlist and tune the sound with a ten-band equalizer. Local playback works offline, with no telemetry. Automatic update checks are off by default.
 
 **macOS** · 1.0.0 release candidate &nbsp; **Linux and Windows** · desktop previews
 
@@ -14,9 +14,9 @@ A Winamp-style music player written in Rust. Drop in your music, build a playlis
 
 **Afterglow is the default.** It works offline and comes with every build. [Get the standalone skin](resources/Afterglow.wsz)
 
-Explore more skins from **Skins → Skin Museum**. It opens offline. Choose **Search online** to browse, click a preview to enlarge it, then choose **Install & apply**. Find saved skins under **Installed**.
+Explore more skins from **Skins → Skin Museum**. It opens offline. Choose **Classic online** or **WAL online** to browse, click a preview to enlarge it, then choose **Install & apply**. Find saved skins under **Installed**.
 
-Prefer Classic? Right-click the player and choose **Skins → Get Classic (Museum)**. YarixAmp downloads [Classic 2.91](https://skins.webamp.org/skin/2f245e741b6bd4e1a122a28489f0c7b7) once, verifies it and applies it. After that, press **0** for Classic or **9** for Afterglow, even offline. Press **K** to open your own WSZ or MSZ.
+Prefer Classic? Right-click the player and choose **Skins → Get Classic (Museum)**. YarixAmp downloads [Classic 2.91](https://skins.webamp.org/skin/2f245e741b6bd4e1a122a28489f0c7b7) once, verifies it and applies it. After that, press **0** for Classic or **9** for Afterglow, even offline. Press **K** to open your own WSZ, MSZ or WAL. [Modern skin compatibility](MANUAL.md#choose-a-skin) adapts artwork to the player’s layout.
 
 ## Get started
 
@@ -63,7 +63,9 @@ Press **M**, choose **Add folder**, then type an artist, album or song title. Ch
 
 ## Explore more
 
-To check for a new stable version, right-click the player and choose
+Choose **Settings → General → Player skin** to switch skins, or **Browse skins** to open the Museum.
+
+On first launch, choose **Keep offline** or **Check weekly**. Change the schedule in **Settings → General → Automatic update checks**. To check for a new stable version manually, right-click the player and choose
 **Windows → Check for Updates**. On macOS you can also use the **YarixAmp** menu.
 If an update is available, you can open [GitHub Releases](https://github.com/deemoun/yarixamp/releases) to download it.
 

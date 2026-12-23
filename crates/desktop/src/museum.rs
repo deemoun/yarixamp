@@ -5,6 +5,7 @@ use crate::{App, Message, profile};
 use crate::{Canvas, download, skin};
 use aws_lc_rs::digest::{SHA256, digest};
 pub use browser::{Browser, Update};
+pub(crate) use catalog::{installed, skin_name};
 use std::path::PathBuf;
 use std::{fs, io::Write, path::Path};
 
@@ -22,14 +23,52 @@ fn install(path: &Path, url: &str, hash: Option<&[u8]>) -> Result<(), Box<dyn st
     if !skin::load_wsz(&bytes).is_some_and(|s| Canvas::valid_main(&s)) {
         return Err("The download is not a usable classic skin.".into());
     }
+    save(path, &bytes)
+}
+fn save(path: &Path, bytes: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
     let dir = path.parent().unwrap();
     fs::create_dir_all(dir)?;
     if dir.is_symlink() {
         return Err("Refusing to install through a symbolic link.".into());
     }
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
-    file.write_all(&bytes)?;
+    file.write_all(bytes)?;
     file.persist_noclobber(path)?;
+    Ok(())
+}
+
+fn validate_removal(dir: &Path, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    if dir.is_symlink()
+        || path.parent() != Some(dir)
+        || !catalog::download_name(path)
+        || !fs::symlink_metadata(path)?.is_file()
+    {
+        return Err("Choose a downloaded skin in this profile.".into());
+    }
+    if path == dir.join("Classic.wsz")
+        && (fs::metadata(path)?.len() > 128 << 10
+            || digest(&SHA256, &fs::read(path)?).as_ref() != HASH)
+    {
+        return Err("Classic.wsz does not match the Museum download.".into());
+    }
+    Ok(())
+}
+
+fn remove_download(dir: &Path, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    validate_removal(dir, path)?;
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        unsafe extern "C" {
+            fn desktop_trash_skin(path: *const std::ffi::c_char) -> bool;
+        }
+        let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
+        if !unsafe { desktop_trash_skin(path.as_ptr()) } {
+            return Err("Could not move the archive to Trash.".into());
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    fs::remove_file(path)?;
     Ok(())
 }
 
@@ -45,10 +84,15 @@ impl App {
         if !download {
             return profile::warn("To install Classic, choose Get Classic from the Skins menu.");
         }
-        self.download_skin(path, CLASSIC);
+        self.download_skin(path, CLASSIC, None);
     }
 
-    fn download_skin(&mut self, path: PathBuf, id: &str) {
+    fn download_skin(
+        &mut self,
+        path: PathBuf,
+        id: &str,
+        wal: Option<std::sync::Arc<std::sync::OnceLock<Vec<u8>>>>,
+    ) {
         if self.apply_download.is_some() {
             return;
         }
@@ -57,9 +101,16 @@ impl App {
         let url = format!("https://r2.webampskins.org/skins/{id}.wsz");
         let proxy = self.proxy.clone();
         std::thread::spawn(move || {
-            let result = install(&path, &url, hash)
-                .map(|()| path)
-                .map_err(|e| e.to_string());
+            let result = if let Some(wal) = wal {
+                match wal.get() {
+                    Some(bytes) => save(&path, bytes),
+                    None => Err("This WAL skin could not be previewed.".into()),
+                }
+            } else {
+                install(&path, &url, hash)
+            }
+            .map(|()| path)
+            .map_err(|e| e.to_string());
             let _ = proxy.send_event(Message::SkinDownload(result));
         });
     }
@@ -83,6 +134,36 @@ impl App {
 mod tests {
     use super::*;
     use crate::download::serve;
+
+    #[test]
+    fn removal_is_limited_to_profile_downloads() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("Skins");
+        fs::create_dir(&dir).unwrap();
+        let name = format!("Museum - Blue - {}.wal", "a".repeat(32));
+        let path = dir.join(&name);
+        fs::write(&path, b"test").unwrap();
+        fs::write(tmp.path().join(&name), b"outside").unwrap();
+        assert!(validate_removal(&dir, &path).is_ok());
+        assert!(validate_removal(&dir, &tmp.path().join(&name)).is_err());
+        for name in [
+            "Afterglow.wsz",
+            "Local.wal",
+            "Classic.wsz",
+            "Museum - fake.wsz",
+        ] {
+            let local = dir.join(name);
+            fs::write(&local, b"mine").unwrap();
+            assert!(validate_removal(&dir, &local).is_err());
+        }
+        #[cfg(unix)]
+        {
+            let link = dir.join(format!("Museum - Shortcut - {}.wsz", "b".repeat(32)));
+            std::os::unix::fs::symlink(&path, &link).unwrap();
+            assert!(validate_removal(&dir, &link).is_err());
+        }
+        assert_eq!(fs::read(&path).unwrap(), b"test");
+    }
 
     #[test]
     fn only_install_verified_skin_once() {

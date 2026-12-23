@@ -22,7 +22,7 @@ static AVSPanel *editor;
 bool studio_editor_key(void) { return editor.keyWindow; }
 @implementation AVSPanel
 - (NSPopUpButton *)popup:(NSString *)label y:(int)y width:(int)w {
-    NSPopUpButton *p=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(12,y,w,26) pullsDown:NO];
+    NSPopUpButton *p=[[YarixPopup alloc] initWithFrame:NSMakeRect(12,y,w,26) pullsDown:NO];
     p.accessibilityLabel=label;
     [self.contentView addSubview:p];
     return p;
@@ -59,7 +59,7 @@ bool studio_editor_key(void) { return editor.keyWindow; }
     _hint.frame=NSMakeRect(16,220,470,54);
     [self.contentView addSubview:_hint];
     _choices=[self popup:@"Value" y:182 width:480];
-    _flag=[NSButton checkboxWithTitle:@"Enabled" target:nil action:nil];
+    _flag=[YarixCheck checkboxWithTitle:@"Enabled" target:nil action:nil];
     _flag.frame=NSMakeRect(16,182,460,26);
     [self.contentView addSubview:_flag];
     _scroll=[[NSScrollView alloc] initWithFrame:NSMakeRect(15,56,474,154)];
@@ -159,7 +159,7 @@ char *studio_preferences(const char *data) {
     }
     int i=0;
     for (NSString *key in @[@"avs_auto",@"avs_shuffle",@"milk_auto",@"milk_shuffle",@"goom_auto",@"cube",@"retina",@"cinema",@"dissolve"]) {
-        NSButton *b=[NSButton checkboxWithTitle:labels[key] target:nil action:nil];
+        NSButton *b=[YarixCheck checkboxWithTitle:labels[key] target:nil action:nil];
         b.frame=NSMakeRect(196*(i%2),y-36*(i/2),193,24);
         b.identifier=key; b.state=[m[key] boolValue]; [v addSubview:b]; i++;
     }

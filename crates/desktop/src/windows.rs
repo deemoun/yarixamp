@@ -33,6 +33,7 @@ pub struct Display {
     pub mask: shape::Shape,
     pub mask_key: Option<(u32, u32, bool, bool)>,
     dpi: f64,
+    panel_zoom: f64,
     pub window: Rc<Window>,
     pub surface: softbuffer::Surface<Rc<Window>, Rc<Window>>,
     pub cursor: PhysicalPosition<f64>,
@@ -43,7 +44,111 @@ pub struct Display {
     layer_scaling: bool,
 }
 
+// The original auxiliary layouts use the 2x player's coordinate system.
+fn panel_zoom(scale: usize, w: f64, h: f64, screen: Option<(f64, f64)>) -> f64 {
+    let zoom = scale as f64 / 2.;
+    screen.map_or(zoom, |(sw, sh)| {
+        zoom.min((sw - 24.) / w).min((sh - 56.) / h).max(0.5)
+    })
+}
+
+#[test]
+fn panel_scale_tracks_player_and_fits_small_screens() {
+    for scale in 1..=4 {
+        assert_eq!(
+            550. * panel_zoom(scale, 550., 250., None),
+            275. * scale as f64
+        );
+    }
+    let zoom = panel_zoom(4, 736., 602., Some((1200., 800.)));
+    assert!((736. * zoom).round() <= 1176.);
+    assert_eq!((602. * zoom).round(), 744.);
+}
+
+fn available(window: &Window) -> Option<(f64, f64)> {
+    let m = window.current_monitor()?;
+    let factor = m.scale_factor() / units(m.scale_factor());
+    let area = monitor(m);
+    Some((area.w as f64 / factor, area.h as f64 / factor))
+}
+impl App {
+    pub(crate) fn panel(
+        &self,
+        el: &ActiveEventLoop,
+        mut attrs: winit::window::WindowAttributes,
+        w: usize,
+        h: usize,
+    ) -> Display {
+        let player = self.win(Panel::Main);
+        let zoom = panel_zoom(self.scale, w as f64, h as f64, available(player));
+        let size = LogicalSize::new(w as f64 * zoom, h as f64 * zoom);
+        if attrs.resizable {
+            attrs = attrs.with_min_inner_size(LogicalSize::new(740. * zoom, 340. * zoom));
+        }
+        if !attrs.decorations
+            && let Some(main) = self.frames()[0]
+        {
+            let factor = player.scale_factor() / units(player.scale_factor());
+            let (width, height) = (
+                (size.width * factor).round() as i32,
+                (size.height * factor).round() as i32,
+            );
+            let (mut x, mut y) = (
+                main.x + (main.w - width) / 2,
+                main.y + (main.h - height) / 2,
+            );
+            if let Some(screen) = player.current_monitor().map(monitor) {
+                x = x.clamp(screen.x, screen.x + (screen.w - width).max(0));
+                y = y.clamp(screen.y, screen.y + (screen.h - height).max(0));
+            }
+            attrs = attrs.with_position(position(x, y));
+        }
+        let mut display = Display::new(el, attrs.with_inner_size(size));
+        display.panel_zoom = zoom;
+        display
+    }
+    pub(crate) fn scale_panels(&mut self) {
+        #[cfg(target_os = "macos")]
+        unsafe {
+            unsafe extern "C" {
+                fn desktop_panel_scale(scale: f64);
+            }
+            desktop_panel_scale(self.scale as f64 / 2.);
+        }
+        for d in [
+            self.setup.display.as_mut(),
+            self.library.display.as_mut(),
+            self.museum.as_mut().map(|b| &mut b.display),
+            self.dialog.as_mut().map(|d| &mut d.display),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let size = d.window.inner_size().to_logical::<f64>(d.panel_dpi());
+            let (w, h) = (size.width.round(), size.height.round());
+            if w == 0. || h == 0. {
+                continue;
+            }
+            let zoom = panel_zoom(self.scale, w, h, available(&d.window));
+            if (zoom - d.panel_zoom).abs() > 0.0001 {
+                d.panel_zoom = zoom;
+                if d.window.is_resizable() {
+                    d.window
+                        .set_min_inner_size(Some(LogicalSize::new(740. * zoom, 340. * zoom)));
+                }
+                let _ = d
+                    .window
+                    .request_inner_size(LogicalSize::new(w * zoom, h * zoom));
+            }
+            d.window.request_redraw();
+        }
+    }
+}
 impl Display {
+    pub(crate) fn panel_dpi(&self) -> f64 {
+        self.window.scale_factor() * self.panel_zoom
+    }
+
     #[cfg(target_os = "macos")]
     pub fn theme_titlebar(&self) {
         unsafe extern "C" {
@@ -76,6 +181,7 @@ impl Display {
             mask: Default::default(),
             mask_key: None,
             dpi: window.scale_factor(),
+            panel_zoom: 1.,
             window,
             surface,
             cursor: PhysicalPosition::default(),

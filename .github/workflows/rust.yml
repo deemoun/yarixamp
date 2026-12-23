@@ -78,7 +78,7 @@ jobs:
         if: runner.os == 'macOS' && !matrix.intel
         run: |
           test "$(uname -m)" = arm64
-          clang -fobjc-arc -framework AppKit -framework MediaPlayer -framework CoreAudio -framework Carbon scripts/tests/MacIntegration.m -o target/mac-integration
+          clang -fobjc-arc -framework AppKit -framework MediaPlayer -framework CoreAudio -framework Carbon -framework UserNotifications -framework CoreImage -framework ImageIO -framework Security scripts/tests/MacIntegration.m -o target/mac-integration
           target/mac-integration
       - name: Check the Unix launcher
         if: runner.os != 'Windows' && !matrix.intel

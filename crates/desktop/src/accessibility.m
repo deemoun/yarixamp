@@ -48,6 +48,12 @@ extern void desktop_action(const char *, double);
 }
 - (void)update:(NSDictionary *)control {
     NSArray *range = control[@"range"];
+    if (control[@"checked"]) {
+        self.accessibilityRole = NSAccessibilityCheckBoxRole;
+        self.accessibilityLabel = control[@"label"];
+        [super setAccessibilityValue:control[@"checked"]];
+        return;
+    }
     self.accessibilityRole = self.step ? NSAccessibilitySliderRole :
         (self.command.length ? NSAccessibilityButtonRole : NSAccessibilityStaticTextRole);
     self.accessibilityLabel = control[@"label"];

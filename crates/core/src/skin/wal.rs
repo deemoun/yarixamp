@@ -1,0 +1,371 @@
+//! Static Wasabi artwork mapped onto the native controls. Never interpret scripts.
+use super::{BTreeMap, Skin};
+use image::imageops::{crop_imm, thumbnail};
+use std::collections::BTreeSet;
+
+type Assets = BTreeMap<String, Vec<u8>>;
+
+#[derive(Default)]
+struct Elements {
+    bitmaps: BTreeMap<String, Bitmap>,
+    buttons: BTreeMap<String, (String, String)>,
+    colors: BTreeMap<String, String>,
+    background: String,
+}
+
+struct Bitmap {
+    file: String,
+    rect: [Option<u32>; 4],
+}
+
+impl Bitmap {
+    fn region(file: &str, x: u32, y: u32, w: u32, h: u32) -> Self {
+        Self {
+            file: file.into(),
+            rect: [x, y, w, h].map(Some),
+        }
+    }
+}
+
+fn elements(files: &Assets, root: &str) -> Option<Elements> {
+    let mut out = Elements::default();
+    let mut pending = vec!["skin.xml".to_string()];
+    let mut seen = BTreeSet::new();
+    let mut budget = 100_000usize;
+    let mut text_budget = 8usize << 20;
+    while let Some(path) = pending.pop() {
+        if !seen.insert(path.clone()) {
+            continue;
+        }
+        let Some(bytes) = files.get(&format!("{root}{path}")) else {
+            continue;
+        };
+        text_budget = text_budget.checked_sub(bytes.len())?;
+        let text = String::from_utf8_lossy(bytes);
+        let text = text.trim_start_matches('\u{feff}').trim_start();
+        let fragment;
+        let text = if path == "skin.xml" {
+            text
+        } else {
+            // Included files may contain multiple sibling elements.
+            let body = if text.starts_with("<?xml ") {
+                text.split_once("?>")?.1
+            } else {
+                text
+            };
+            fragment = format!("<fragment>{body}</fragment>");
+            &fragment
+        };
+        let options = roxmltree::ParsingOptions {
+            nodes_limit: budget as u32,
+            ..Default::default()
+        };
+        let Ok(doc) = roxmltree::Document::parse_with_options(text, options) else {
+            if path == "skin.xml" {
+                return None;
+            }
+            continue;
+        };
+        if path == "skin.xml"
+            && !matches!(
+                doc.root_element()
+                    .tag_name()
+                    .name()
+                    .to_ascii_lowercase()
+                    .as_str(),
+                "wasabixml" | "winampabstractionlayer"
+            )
+        {
+            return None;
+        }
+        budget = budget.checked_sub(doc.descendants().count())?;
+        let dir = path.rsplit_once('/').map_or("", |(d, _)| d);
+        for node in doc.descendants().filter(|n| n.is_element()) {
+            let attr = |key: &str| {
+                node.attributes()
+                    .find(|a| a.name().eq_ignore_ascii_case(key))
+                    .map(|a| a.value().trim())
+            };
+            let value = |key| attr(key).unwrap_or("").to_ascii_lowercase();
+            let file = || {
+                value("file")
+                    .replace('\\', "/")
+                    .trim_start_matches("./")
+                    .to_owned()
+            };
+            match node.tag_name().name().to_ascii_lowercase().as_str() {
+                "include" => {
+                    let file = file();
+                    if file.len() + dir.len() < 512
+                        && file.ends_with(".xml")
+                        && !file.contains([':', '@'])
+                        && !file.split('/').any(|s| s == "..")
+                    {
+                        let local = if dir.is_empty() {
+                            file.clone()
+                        } else {
+                            format!("{dir}/{file}")
+                        };
+                        pending.push(if files.contains_key(&format!("{root}{local}")) {
+                            local
+                        } else {
+                            file
+                        });
+                    }
+                }
+                "bitmap" if attr("id").is_some() => {
+                    let rect = ["x", "y", "w", "h"]
+                        .map(|key| attr(key).map(|v| v.parse().unwrap_or(u32::MAX)));
+                    out.bitmaps
+                        .insert(value("id"), Bitmap { file: file(), rect });
+                }
+                "color" => {
+                    out.colors.insert(value("id"), value("value"));
+                }
+                "layout" if out.background.is_empty() && value("id") == "normal" => {
+                    out.background = value("background");
+                }
+                "button" | "slider" if attr("image").is_some() => {
+                    let action = value("action");
+                    if !action.is_empty() && !value("image").contains("shade") {
+                        out.buttons
+                            .insert(action, (value("image"), value("downimage")));
+                    }
+                }
+                _ => (),
+            }
+        }
+    }
+    Some(out)
+}
+
+impl Elements {
+    fn color(&self, keys: &[&str]) -> Option<u32> {
+        keys.iter().find_map(|key| {
+            let mut v = self.colors.get(*key)?;
+            for _ in 0..8 {
+                if let Some(hex) = v.strip_prefix('#').filter(|s| s.len() == 6) {
+                    return u32::from_str_radix(hex, 16).ok();
+                }
+                if v.contains(',') {
+                    let mut rgb = v.split(',').map(|n| n.trim().parse::<u8>().ok());
+                    return Some(u32::from_be_bytes([
+                        0,
+                        rgb.next()??,
+                        rgb.next()??,
+                        rgb.next()??,
+                    ]));
+                }
+                v = self.colors.get(v)?;
+            }
+            None
+        })
+    }
+}
+
+pub(super) fn decode(files: Assets) -> Option<Skin> {
+    let root = files
+        .keys()
+        .filter(|p| *p == "skin.xml" || p.ends_with("/skin.xml"))
+        .min_by_key(|p| p.len())?
+        .strip_suffix("skin.xml")?;
+    if root.len() > 512 {
+        return None;
+    }
+    let mut e = elements(&files, root)?;
+    // ClassicPro supplies sprite definitions in an external engine. Read its fixed sheet locally.
+    let cpro = files.contains_key(&format!("{root}mainframe.png"))
+        && files.contains_key(&format!("{root}buttons.png"));
+    if cpro {
+        for (i, action) in ["previous", "play", "pause", "stop", "next"]
+            .iter()
+            .enumerate()
+        {
+            for (suffix, y) in [("", 28), (".pressed", 56)] {
+                e.bitmaps.insert(
+                    format!("player.button.{action}{suffix}"),
+                    Bitmap::region("buttons.png", 28 * i as u32, y, 27, 27),
+                );
+            }
+        }
+        e.bitmaps.insert(
+            "mainframe.png".into(),
+            Bitmap::region("mainframe.png", 0, 26, 141, 45),
+        );
+    }
+    let mut remaining = super::MAX_PIXELS;
+    let mut cache = BTreeMap::new();
+    let mut sprite = |id: &str, w, h| {
+        let bitmap = e.bitmaps.get(id);
+        let file = bitmap.map_or(id, |b| b.file.as_str());
+        if file.contains([':', '@']) || file.starts_with('/') || file.split('/').any(|p| p == "..")
+        {
+            return None;
+        }
+        if !file.ends_with(".png") && !file.ends_with(".bmp") {
+            return None;
+        }
+        let bytes = files.get(&format!("{root}{file}"))?;
+        let img = cache
+            .entry(file.to_owned())
+            .or_insert_with(|| {
+                let img = super::decode_image(bytes, remaining, false)?;
+                remaining -= u64::from(img.width()) * u64::from(img.height());
+                Some(img)
+            })
+            .as_ref()?;
+        let [x, y, width, height] = bitmap.map_or([None; 4], |b| b.rect);
+        let (x, y) = (x.unwrap_or(0), y.unwrap_or(0));
+        let (width, height) = (width.unwrap_or(img.width()), height.unwrap_or(img.height()));
+        if width == 0
+            || height == 0
+            || x.checked_add(width)? > img.width()
+            || y.checked_add(height)? > img.height()
+        {
+            return None;
+        }
+        if w < 25 && (width > height * 2 || height > width * 2) {
+            return None;
+        }
+        let view = crop_imm(img, x, y, width, height);
+        let scaled = thumbnail(&*view, w, h);
+        scaled.pixels().any(|p| p[3] > 32).then_some(scaled)
+    };
+    let frame = [
+        "player.normal.background",
+        "player.main.background",
+        "player.background",
+        e.background.as_str(),
+        "main.background",
+        "main.bg",
+        "player.main",
+        "main",
+        "background",
+        "window/main.png",
+        "player/mainbase.png",
+        "player/background.png",
+        "main.png",
+        "background.png",
+        "mainframe.png",
+        "player.main.bg",
+        "wasabi.frame.basetexture",
+        "wasabi.button.middle",
+        "wasabi.button.center",
+    ]
+    .into_iter()
+    .find_map(|id| sprite(id, 275, 116));
+    let bg = e.color(&[
+        "wasabi.list.background",
+        "studio.list.background",
+        "color.display.bg",
+    ]);
+    let ink = e.color(&["wasabi.list.text", "studio.list.text", "display.text"]);
+    let mut skin = super::load_wsz(include_bytes!("../../../../resources/Afterglow.wsz"))?;
+    let accent = e
+        .color(&["wasabi.list.text.current", "font.display", "display.text"])
+        .or(ink)
+        .unwrap_or(0xb7dcff);
+    let bg = bg.unwrap_or(0x111923);
+    for (key, c) in [
+        ("NORMALBG", bg),
+        ("NORMAL", ink.unwrap_or(0xffffff)),
+        ("CURRENT", accent),
+        (
+            "SELECTEDBG",
+            e.color(&[
+                "wasabi.list.text.selected.background",
+                "studio.list.item.selected",
+            ])
+            .unwrap_or(0x426799),
+        ),
+    ] {
+        skin.colors.insert(key.into(), c);
+    }
+    // Keep contrast on the native displays even when the playlist is light.
+    let [_, r, g, b] = bg.to_be_bytes();
+    let mut tint = [r, g, b];
+    if let Some(img) = &frame {
+        let sample = img.get_pixel(137, 58);
+        if sample[3] > 128 {
+            for (ch, &v) in tint.iter_mut().zip(&sample.0) {
+                *ch = ch.midpoint(v);
+            }
+        }
+    }
+    for sheet in skin.images.values_mut() {
+        for p in sheet.pixels_mut() {
+            let [r, g, b, _] = p.0;
+            let gray = (u32::from(r) * 2 + u32::from(g) * 5 + u32::from(b)) / 8;
+            for (ch, t) in p.0[..3].iter_mut().zip(tint) {
+                *ch = (gray * (176 + u32::from(t)) / 255).min(255) as u8;
+            }
+        }
+    }
+    skin.palette.clear();
+    let mut used = false;
+    if let Some(img) = frame {
+        let main = skin.images.get_mut("MAIN")?;
+        for (x, y, p) in img.enumerate_pixels() {
+            if y >= 14
+                && !(y < 65 && (18..105).contains(&x) || y < 55 && x >= 106 || y >= 86 && x >= 245)
+            {
+                image::Pixel::blend(main.get_pixel_mut(x, y), p);
+            }
+        }
+        used = true;
+    }
+    let main = skin.images.remove("MAIN")?;
+    for target in super::sprites::catalog() {
+        let action = match target.name.as_str() {
+            "PREV" => "previous",
+            "PLAY" => "play",
+            "PAUSE" => "pause",
+            "NEXT" => "next",
+            "STOP" => "stop",
+            "EJECT" => "eject",
+            "POS_THUMB" => "seek",
+            "VOL_THUMB" => "volume",
+            "BAL_THUMB" => "balance",
+            _ => continue,
+        };
+        let (x, y, w, h) = (target.x, target.y, target.width, target.height);
+        let short = if action == "previous" { "prev" } else { action };
+        let button = e.buttons.get(action).or_else(|| e.buttons.get(short));
+        let ids = [
+            button.map_or(String::new(), |b| b.0.clone()),
+            format!("player.button.{action}"),
+            format!("player.main.{action}"),
+            format!("button.{action}"),
+            format!("{action}button"),
+            format!("player.shade.{short}"),
+            format!("player/button{action}.png"),
+            format!("shade.button.{action}"),
+        ];
+        let Some((id, normal)) = ids
+            .iter()
+            .find_map(|id| sprite(id, w, h).map(|img| (id, img)))
+        else {
+            continue;
+        };
+        let sheet = skin.images.get_mut(target.sheet)?;
+        if target.sheet != "CBUTTONS" {
+            image::imageops::overlay(sheet, &normal, x.into(), y.into());
+            continue;
+        }
+        let pressed = button
+            .filter(|(image, _)| image == id)
+            .and_then(|b| sprite(&b.1, w, h))
+            .or_else(|| sprite(&format!("{id}.pressed"), w, h))
+            .unwrap_or_else(|| image::imageops::brighten(&normal, -32));
+        for (y, img) in [(0, &normal), (h, &pressed)] {
+            for (dx, dy, p) in img.enumerate_pixels() {
+                let mut back = *main.get_pixel(16 + x + dx, 88 + dy);
+                image::Pixel::blend(&mut back, p);
+                sheet.put_pixel(x + dx, y + dy, back);
+            }
+        }
+        used = true;
+    }
+    skin.images.insert("MAIN".into(), main);
+    used.then_some(skin)
+}

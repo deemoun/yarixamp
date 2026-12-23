@@ -70,7 +70,7 @@ void cd_choose(void *context) {
     if (paths.count > 1) {
         NSAlert *alert = [NSAlert new];
         alert.messageText = @"Choose an audio CD";
-        NSPopUpButton *menu = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,320,28)];
+        NSPopUpButton *menu = [[YarixPopup alloc] initWithFrame:NSMakeRect(0,0,320,28)];
         [menu addItemsWithTitles:paths];
         alert.accessoryView = menu;
         [alert addButtonWithTitle:@"Open"];
@@ -95,7 +95,7 @@ void cd_tracks(const char *title, const char *lines, void *context) {
     scroll.hasVerticalScroller = YES;
     NSView *view = [[NSView alloc] initWithFrame:NSMakeRect(0,0,400,26*names.count)];
     for (NSUInteger i=0; i<names.count; i++) {
-        NSButton *button = [NSButton checkboxWithTitle:names[i] target:nil action:nil];
+        NSButton *button = [YarixCheck checkboxWithTitle:names[i] target:nil action:nil];
         button.frame = NSMakeRect(0,26*(names.count-i-1),398,25);
         button.state = NSControlStateValueOn;
         button.tag = i;

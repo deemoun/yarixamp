@@ -86,7 +86,10 @@ and missing third-party notices before public distribution.
 ### Native desktop
 
 Keep the app, CLI, core, tests and packaging independent of Swift.
-Use `crates/desktop/src/support.rs` for the skinned About and support windows.
+Use `crates/desktop/src/support.rs` for About, support and update consent.
+Keep scheduled GitHub checks opt-in per profile in updates.rs. Store consent
+outside TOML imports. Smoke and benchmark launches must skip automatic checks.
+Reuse the Museum's offline list for the skin dropdown in setup/choices.rs.
 Preserve the profile's `support-prompt-answered` marker across upgrades and
 open external pages only on explicit user action.
 Use resources/ for skins, AVS presets and document icons, assets/macos/
@@ -152,9 +155,15 @@ sample continuity and fade envelopes. Phase 5 needs native device tests.
 
 Keep Afterglow as the only bundled skin and default (`None`). Accept the
 legacy `builtin:Afterglow` setting. Keep Museum access opt-in in museum.rs and museum/.
+Use App::panel and Display::panel_dpi for drawing and hit testing in auxiliary
+windows. Use YarixCheck and YarixPopup in native panels (theme.m). Preserve
+saved zoom and default new profiles to 1×. Confirm removal and validate the
+download inside the profile's Skins directory before touching the file.
 Open Installed locally. Only explicit online searches, pagination, installation
 and Get Classic may contact the Museum. Build URLs from fixed hosts and validated
-IDs. Keep restoration, hotkeys and automated tests offline. Regenerate
+IDs. Map static WAL resources in crates/core/src/skin/wal.rs. Never execute
+MAKI or resolve external resources. WAL previews and installs share validated
+archive bytes only on the requested page. Keep restoration, hotkeys and automated tests offline. Regenerate
 `resources/Afterglow.wsz` with `cargo run --locked -p yarixamp-core --example afterglow`.
 Append `-- --icons` on macOS to regenerate the app, menu and Finder artwork.
 Refresh the preview with `YARIXAMP_SNAPSHOT_DIR="$PWD/guide/images" cargo test --locked -p yarixamp-desktop afterglow`.
@@ -185,10 +194,12 @@ Keep REGION.TXT clipping and hit testing together in `shape.rs`. Decode CUR
 and RIFF ACON files in memory in `cursor.rs`. Schedule animation wakes only
 while the corresponding cursor is active. Test partial skins, failed
 replacement, shade, mixed DPI, monitor removal and edge docking.
-Set `YARIXAMP_SKIN_TEST_DIR` to a local folder of WSZ and MSZ fixtures to run
+Set `YARIXAMP_SKIN_TEST_DIR` to a local folder of WSZ, MSZ and WAL fixtures to run
 `cargo test --locked -p yarixamp-desktop cursor::skin_archives -- --nocapture`.
 Use a separate output directory for `YARIXAMP_SNAPSHOT_DIR`. Use `YARIXAMP_PREVIEW_SKIN` with `YARIXAMP_SNAPSHOT_DIR` to render the player, menus,
-Settings, Media Library and support dialogs with one local archive. Keep third-party
+Settings, Media Library, Skin Museum and support dialogs with one local archive.
+At 1× and 2× player zoom, standard displays use half and normal panel density,
+while Retina uses normal and double. Keep label clipping in logical coordinates. Keep third-party
 archives and rendered images under ignored build paths.
 ### Playlist editor
 
@@ -396,7 +407,8 @@ and add `-- --include-ignored`. Only the temporary test copy may be modified.
 ### Library, bookmarks and interface
 
 Keep library activation and local view state in `library/options.rs`,
-macOS preference controls in `setup/pages.rs` and native dialogs in
+skinned checkboxes in `setup/pages.rs`, shared dropdowns in
+`setup/choices.rs` and native dialogs in
 `preferences.m`. Store filter history outside TOML. Use the existing
 profile lock, portable path checks and atomic bookmark edits. Never enable
 startup scans, random skin selection, Dock changes or login items through
@@ -459,6 +471,9 @@ access codes and QR links out of the profile.
 
 Validate controls, layout batches and sprite bounds in desktop `plugins/skin.rs`.
 Keep AppKit drawing and input in `plugins/panel.m` and `plugins/skin.inc`.
+Keep list windows resizable and constrain their stacks to the content view.
+Reserve the themed 275-point title strip for the five bundled layouts with
+the standard close button. Preserve third-party sprite titles.
 Route library and menu requests by process UUID in `plugins/extensions.rs`.
 Use the existing server browser for paging, playback and disconnect. Require
 a current network grant before resolving audio. Never save resolved URLs.

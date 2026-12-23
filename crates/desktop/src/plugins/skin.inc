@@ -42,6 +42,7 @@ static NSImage *cover(NSString *text){
 @property NSImage *sheet;
 @property NSArray *controls;
 @property NSArray *background,*inactive;
+@property BOOL playerTitle;
 @property CGFloat scale;
 - (void)refresh:(NSDictionary *)data;
 @end
@@ -54,6 +55,7 @@ static NSImage *cover(NSString *text){
         self.sheet=[[NSImage alloc] initWithContentsOfFile:data[@"path"]];
         self.sheet.size=NSMakeSize([bounds[0] doubleValue],[bounds[1] doubleValue]);
     }
+    self.playerTitle=[data[@"playerTitle"] boolValue];
     self.scale=MAX(1,MIN(4,[data[@"scale"] integerValue]));
     NSSize logical=NSMakeSize([size[0] doubleValue],[size[1] doubleValue]);
     [self.window setContentSize:NSMakeSize(logical.width*self.scale,logical.height*self.scale)];
@@ -115,7 +117,9 @@ static NSImage *cover(NSString *text){
 - (void)drawRect:(NSRect)dirty {
     NSGraphicsContext.currentContext.imageInterpolation=NSImageInterpolationNone;
     [self sprite:self.background rect:self.bounds];
-    if(self.inactive&&!self.window.keyWindow){
+    if(self.playerTitle){
+        desktop_plugin_title(self.window.title,self.window.keyWindow);
+    }else if(self.inactive&&!self.window.keyWindow){
         NSRect title=box(self.inactive,NSZeroSize);
         title.origin=NSZeroPoint;
         [self sprite:self.inactive rect:title];

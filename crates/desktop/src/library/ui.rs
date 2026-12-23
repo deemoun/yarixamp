@@ -71,9 +71,8 @@ impl App {
         }
         let attrs = Window::default_attributes()
             .with_title("YarixAmp Media Library")
-            .with_inner_size(LogicalSize::new(920, 510))
-            .with_min_inner_size(LogicalSize::new(740, 340));
-        let d = Display::new(el, attrs);
+            .with_resizable(true);
+        let d = self.panel(el, attrs, 920, 510);
         d.window.set_ime_allowed(true);
         self.library.display = Some(d);
         self.library.compact = self.setup.library.compact;
@@ -156,10 +155,7 @@ impl App {
         let Some(d) = &self.library.display else {
             return;
         };
-        let size = d
-            .window
-            .inner_size()
-            .to_logical::<u32>(d.window.scale_factor());
+        let size = d.window.inner_size().to_logical::<u32>(d.panel_dpi());
         let (w, h) = (size.width.max(640) as usize, size.height.max(200) as usize);
         self.library.last = None;
         self.library_click(x, y, w, h, (h - TOP - FOOT) / self.library.row_height());
@@ -325,7 +321,7 @@ impl App {
         let b = &mut self.library;
         let row_height = b.row_height();
         let d = b.display.as_mut().unwrap();
-        let dpi = d.window.scale_factor();
+        let dpi = d.panel_dpi();
         let size = d.window.inner_size().to_logical::<u32>(dpi);
         let (w, h) = (size.width.max(640) as usize, size.height.max(200) as usize);
         let rows = (h - TOP - FOOT) / row_height;

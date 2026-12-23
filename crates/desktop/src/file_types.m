@@ -94,7 +94,7 @@ char *desktop_type_panel(const char *input) {
     CGFloat y = rows.frame.size.height;
     for (NSDictionary *row in data[@"rows"]) {
         y -= 26;
-        NSButton *check = [NSButton checkboxWithTitle:row[@"label"] target:nil action:nil];
+        NSButton *check = [YarixCheck checkboxWithTitle:row[@"label"] target:nil action:nil];
         check.frame = NSMakeRect(7,y,450,26);
         check.state = [row[@"ours"] boolValue];
         check.tag = [row[@"audio"] boolValue] ? 2 : 0;
@@ -111,11 +111,11 @@ char *desktop_type_panel(const char *input) {
         b.tag = i;
         [view addSubview:b];
     }
-    NSButton *enqueue = [NSButton checkboxWithTitle:@"Enqueue Finder files when the playlist has tracks" target:nil action:nil];
+    NSButton *enqueue = [YarixCheck checkboxWithTitle:@"Enqueue Finder files when the playlist has tracks" target:nil action:nil];
     enqueue.frame = NSMakeRect(0,132,490,24);
     enqueue.state = [data[@"enqueue"] boolValue];
     [view addSubview:enqueue];
-    NSButton *maintain = [NSButton checkboxWithTitle:@"Reapply selected defaults at launch" target:nil action:nil];
+    NSButton *maintain = [YarixCheck checkboxWithTitle:@"Reapply selected defaults at launch" target:nil action:nil];
     maintain.frame = NSMakeRect(0,106,490,24);
     maintain.enabled = ![data[@"portable"] boolValue];
     maintain.state = [data[@"maintain"] boolValue];
@@ -124,7 +124,7 @@ char *desktop_type_panel(const char *input) {
     for (NSInteger i=0; i<2; i++) {
         NSString *name = i ? @"Playlist icon" : @"Audio icon";
         label(view,name,NSMakeRect(i*245,76,200,22));
-        NSPopUpButton *picker = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(i*245,33,225,40) pullsDown:NO];
+        NSPopUpButton *picker = [[YarixPopup alloc] initWithFrame:NSMakeRect(i*245,33,225,40) pullsDown:NO];
         picker.accessibilityLabel = name;
         for (NSNumber *number in data[@"choices"]) {
             NSString *title = [NSString stringWithFormat:@"yarix-icon-%@",number];

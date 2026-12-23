@@ -129,7 +129,7 @@ if __name__ == "__main__":
     parser.add_argument("players", choices=["rust", "baseline"], nargs="+")
     parser.add_argument("--seconds", type=float, default=4)
     parser.add_argument("--rounds", type=int, default=3)
-    parser.add_argument("--skin", default="afterglow", help="afterglow or a local WSZ/MSZ path")
+    parser.add_argument("--skin", default="afterglow", help="afterglow or a local WSZ/MSZ/WAL path")
     parser.add_argument("--scale", type=int, choices=range(1, 5))
     args = parser.parse_args()
     if args.rounds < 1 or not 1 <= args.seconds <= 3600:

@@ -1,5 +1,6 @@
+mod render;
 use super::{
-    catalog::{self, Entry, PAGE},
+    catalog::{self, Entry, Mode, PAGE},
     *,
 };
 use crate::{
@@ -9,7 +10,6 @@ use crate::{
 use image::RgbImage;
 use std::sync::{Arc, Weak};
 use winit::{
-    dpi::LogicalSize,
     event::{ElementState, MouseButton, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoopProxy},
     keyboard::{Key, ModifiersState, NamedKey},
@@ -18,15 +18,17 @@ use winit::{
 
 const W: usize = 736;
 const H: usize = 602;
-const FIRST: usize = 5;
+const FIRST: usize = 6;
+const MODERN: usize = 2;
 const SEARCH: usize = 1;
-const INSTALLED: usize = 2;
-const PREV: usize = 3;
-const NEXT: usize = 4;
+const INSTALLED: usize = 3;
+const PREV: usize = 4;
+const NEXT: usize = 5;
 fn rect(i: usize) -> [usize; 4] {
     match i {
-        0 => [12, 12, 432, 24],
-        SEARCH => [452, 12, 140, 24],
+        0 => [12, 12, 306, 24],
+        SEARCH => [326, 12, 132, 24],
+        MODERN => [466, 12, 126, 24],
         INSTALLED => [600, 12, 124, 24],
         PREV => [12, 566, 112, 24],
         NEXT => [612, 566, 112, 24],
@@ -48,7 +50,7 @@ pub struct Browser {
 struct State {
     input: String,
     query: String,
-    online: bool,
+    mode: Mode,
     offset: usize,
     loading: bool,
     next: bool,
@@ -101,14 +103,14 @@ impl Browser {
         &mut self,
         dir: PathBuf,
         proxy: EventLoopProxy<Message>,
-        online: bool,
+        mode: Mode,
         offset: usize,
         query: String,
     ) {
         self.state = State {
             input: query.clone(),
             query: query.clone(),
-            online,
+            mode: mode.clone(),
             offset,
             loading: true,
             ..Default::default()
@@ -124,7 +126,7 @@ impl Browser {
                     .send_event(Message::Museum(Update(token.clone(), event)))
                     .is_ok()
             };
-            let rows = match catalog::page(&dir, online, &query, offset) {
+            let rows = match catalog::page(&dir, &mode, &query, offset) {
                 Ok(rows) => rows,
                 Err(e) => {
                     send(Event::Page(Err(e.to_string())));
@@ -135,7 +137,7 @@ impl Browser {
                 return;
             }
             // Bound simultaneous preview requests and stop scheduling on close or a new search.
-            let workers = if online { 2 } else { 1 };
+            let workers = if mode.online() { 2 } else { 1 };
             std::thread::scope(|scope| {
                 for start in 0..workers {
                     let (rows, token, send) = (&rows, &token, &send);
@@ -170,6 +172,7 @@ impl Browser {
         }
         d.surface
             .resize(size.width.try_into()?, size.height.try_into()?)?;
+        let dpi = d.panel_dpi() as f32;
         let mut pixels = d.surface.buffer_mut()?;
         #[cfg(target_os = "macos")]
         let mut tree = crate::accessibility::Tree::new(W, H);
@@ -183,7 +186,7 @@ impl Browser {
                 font: &self.font,
                 width: size.width as usize,
                 pixels: &mut pixels,
-                dpi: d.window.scale_factor() as f32,
+                dpi,
                 #[cfg(target_os = "macos")]
                 access: Some(&mut tree),
             },
@@ -215,152 +218,6 @@ impl State {
         }
     }
 
-    fn render(&self, p: &mut Paint, active: Option<&Path>, busy: bool) {
-        let t = p.theme;
-        p.pixels.fill(t.face);
-        let [x, y, w, h] = self.bounds(self.focus);
-        p.rect(x - 2, y - 2, w + 4, h + 4, t.highlight);
-        p.rect(
-            12,
-            12,
-            432,
-            24,
-            if self.selected { t.selected } else { t.bg },
-        );
-        let text = if self.input.is_empty() {
-            "Search skins by name or keyword".into()
-        } else {
-            let start = self.input.chars().count().saturating_sub(48);
-            self.input.chars().skip(start).collect::<String>()
-        };
-        p.label(
-            19,
-            13,
-            416,
-            &text,
-            if self.selected {
-                t.selected_text
-            } else {
-                t.ink
-            },
-        );
-        #[cfg(target_os = "macos")]
-        if let Some(tree) = p.access.as_deref_mut() {
-            tree.click(&format!("Search skins, {}", self.input), rect(0));
-        }
-        for (i, title, primary) in [
-            (SEARCH, "Search online", self.online),
-            (INSTALLED, "Installed", !self.online),
-            (PREV, "Previous", false),
-            (NEXT, "Next", false),
-        ] {
-            let [x, y, w, _] = rect(i);
-            if !self.visible(i) {
-                continue;
-            }
-            p.action(x, y, w, title, primary);
-        }
-        let hint = if self.online {
-            "Online   /   Click a preview to enlarge it. Choose Installed to return offline."
-        } else {
-            "Offline   /   Search online sends your query to the Winamp Skin Museum and loads previews."
-        };
-        p.label(13, 44, W - 26, hint, t.label);
-        for (i, e) in self.entries.iter().enumerate() {
-            if !self.visible(i + FIRST) {
-                continue;
-            }
-            let [x, y, w, h] = self.bounds(i + FIRST);
-            let current = e.path.as_deref() == active;
-            p.rect(x, y, w, h, t.bg);
-            if current {
-                p.rect(x, y, w, 3, t.accent);
-            }
-            p.label(
-                x + 8,
-                y + 3,
-                w - 16,
-                &e.name,
-                if current { t.accent } else { t.ink },
-            );
-            match &self.images[i] {
-                Some(Some(img)) => {
-                    let (width, height) = if self.zoom.is_some() {
-                        (330, 418)
-                    } else {
-                        (140, 178)
-                    };
-                    thumbnail(p, x + (w - width) / 2, y + 24, width, height, img);
-                    #[cfg(target_os = "macos")]
-                    if let Some(tree) = p.access.as_deref_mut() {
-                        tree.click(&format!("Toggle preview of {}", e.name), [x, y, w, h - 30]);
-                    }
-                }
-                Some(None) => p.label(x + 55, y + 102, 160, "Preview unavailable", t.ink),
-                None => p.label(x + 72, y + 102, 160, "Loading…", t.ink),
-            }
-            let action = if current {
-                "Active"
-            } else if e.installed() {
-                "Apply"
-            } else {
-                "Install & apply"
-            };
-            p.action(x + 6, y + h - 29, w - 12, action, current);
-            #[cfg(target_os = "macos")]
-            if let Some(tree) = p.access.as_deref_mut() {
-                tree.describe_last(format!("{action} {}", e.name));
-            }
-        }
-        if !self.online && self.entries.len() == 1 && self.query.is_empty() && self.offset == 0 {
-            p.sized_label(20., 275, 134, 430, "Discover classic skins", t.accent);
-            p.label(
-                275,
-                171,
-                430,
-                "Choose Search online to browse the museum.",
-                t.label,
-            );
-            p.label(
-                275,
-                194,
-                430,
-                "You can also type a name or style before connecting.",
-                t.label,
-            );
-            p.label(
-                275,
-                228,
-                430,
-                "Installed skins stay available offline.",
-                t.label,
-            );
-        }
-        if self.entries.is_empty() {
-            let hint = self.error.as_deref().unwrap_or(if self.loading {
-                "Loading skins…"
-            } else {
-                "No matching skins. Try a different search."
-            });
-            p.rect(12, 76, W - 24, 480, t.bg);
-            p.sized_label(18., 36, 267, W - 72, hint, t.ink);
-        }
-        let status = if busy {
-            "Installing skin…".to_owned()
-        } else if self.zoom.is_some() {
-            "Click the preview or press Esc to return".into()
-        } else if self.loading {
-            "Loading…".into()
-        } else {
-            format!(
-                "Page {}     ·     {}     ·     Enter to search, Tab to navigate",
-                self.offset / PAGE + 1,
-                if self.online { "Online" } else { "Offline" }
-            )
-        };
-        p.label(180, 567, 420, &status, t.label);
-    }
-
     fn type_text(&mut self, text: &str) {
         if self.selected {
             self.input.clear();
@@ -371,22 +228,6 @@ impl State {
         let space = 96 - self.input.chars().count();
         self.input
             .extend(text.chars().filter(|c| !c.is_control()).take(space));
-    }
-}
-
-fn thumbnail(p: &mut Paint, x: usize, y: usize, width: usize, height: usize, img: &RgbImage) {
-    let (w, h) = (p.px(width), p.px(height));
-    let (left, top) = (p.px(x), p.px(y));
-    for dy in 0..h.min((p.pixels.len() / p.width).saturating_sub(top)) {
-        for dx in 0..w.min(p.width.saturating_sub(left)) {
-            let [r, g, b] = img
-                .get_pixel(
-                    (dx * img.width() as usize / w) as u32,
-                    (dy * img.height() as usize / h) as u32,
-                )
-                .0;
-            p.pixels[(top + dy) * p.width + left + dx] = u32::from_be_bytes([0, r, g, b]);
-        }
     }
 }
 
@@ -404,9 +245,8 @@ impl App {
         };
         let attrs = Window::default_attributes()
             .with_title("YarixAmp   ·   Winamp Skin Museum")
-            .with_inner_size(LogicalSize::new(W as u32, H as u32))
             .with_resizable(false);
-        let display = Display::new(el, attrs);
+        let display = self.panel(el, attrs, W, H);
         display.window.set_ime_allowed(true);
         let mut browser = Browser {
             display,
@@ -417,7 +257,7 @@ impl App {
         browser.load(
             profile.dir.join("Skins"),
             self.proxy.clone(),
-            false,
+            Mode::Installed,
             0,
             String::new(),
         );
@@ -454,8 +294,62 @@ impl App {
                 if x < l + 6 || x >= l + w - 6 || y >= t + h - 5 {
                     return;
                 }
+                if s.entries[i - FIRST].removable() {
+                    if x >= l + w - 82 {
+                        return self.delete_skin(i - FIRST);
+                    }
+                    if x >= l + w - 88 {
+                        return;
+                    }
+                }
             }
             self.museum_action(i);
+        }
+    }
+
+    fn delete_skin(&mut self, i: usize) {
+        let (Some(b), Some(profile)) = (&mut self.museum, &self.profile) else {
+            return;
+        };
+        let s = &b.state;
+        let Some(entry) = s.entries.get(i).filter(|e| e.removable()) else {
+            return;
+        };
+        let Some(path) = entry.path.as_deref() else {
+            return;
+        };
+        let dir = profile.dir.join("Skins");
+        let active = self.canvas.selection() == Some(path);
+        let fallback = if active {
+            "\nThe player will switch to Afterglow."
+        } else {
+            ""
+        };
+        let question = if cfg!(target_os = "macos") {
+            "Move to Trash?"
+        } else {
+            "Permanently delete this file?"
+        };
+        if !profile::confirm(format!("{question}\n{}{fallback}", path.display())) {
+            return;
+        }
+        if let Err(error) = remove_download(&dir, path) {
+            return profile::warn(format!("Could not remove skin: {error}"));
+        }
+        let offset = if s.entries.len() == 1 && !s.next {
+            s.offset.saturating_sub(PAGE)
+        } else {
+            s.offset
+        };
+        b.load(
+            dir,
+            self.proxy.clone(),
+            Mode::Installed,
+            offset,
+            s.query.clone(),
+        );
+        if active {
+            self.change_skin(None);
         }
     }
 
@@ -478,24 +372,36 @@ impl App {
                 let path = e.path.clone();
                 self.change_skin(path.as_deref());
             } else if let (Some(path), Some(id)) = (e.path.clone(), e.id.clone()) {
-                self.download_skin(path, &id);
+                if e.wal.is_some() && !matches!(s.images[i - FIRST], Some(Some(_))) {
+                    return;
+                }
+                let wal = e.wal.clone();
+                self.download_skin(path, &id, wal);
             }
             return;
         }
-        if s.loading && s.online && i != INSTALLED {
+        if s.loading && s.mode.online() && i != INSTALLED {
             return;
         }
-        let (online, offset, query) = match i {
-            SEARCH => (true, 0, s.input.trim().to_owned()),
-            INSTALLED => (false, 0, String::new()),
-            PREV if s.offset > 0 => (s.online, s.offset - PAGE, s.query.clone()),
-            NEXT if s.next => (s.online, s.offset + PAGE, s.query.clone()),
+        let (mode, offset, query) = match i {
+            MODERN => (
+                match &s.mode {
+                    Mode::Modern(_) => s.mode.clone(),
+                    _ => Mode::Modern(Default::default()),
+                },
+                0,
+                s.input.trim().to_owned(),
+            ),
+            SEARCH => (Mode::Classic, 0, s.input.trim().to_owned()),
+            INSTALLED => (Mode::Installed, 0, String::new()),
+            PREV if s.offset > 0 => (s.mode.clone(), s.offset - PAGE, s.query.clone()),
+            NEXT if s.next => (s.mode.clone(), s.offset + PAGE, s.query.clone()),
             _ => return,
         };
         b.load(
             profile.dir.join("Skins"),
             self.proxy.clone(),
-            online,
+            mode,
             offset,
             query,
         );
@@ -521,10 +427,7 @@ impl App {
                 state: ElementState::Pressed,
                 ..
             } => {
-                let point = b
-                    .display
-                    .cursor
-                    .to_logical::<f64>(b.display.window.scale_factor());
+                let point = b.display.cursor.to_logical::<f64>(b.display.panel_dpi());
                 self.museum_click(point.x as usize, point.y as usize);
             }
             WindowEvent::ModifiersChanged(m) => b.mods = m.state(),
@@ -538,6 +441,12 @@ impl App {
                 match event.logical_key.as_ref() {
                     Key::Named(NamedKey::Escape) if s.zoom.is_some() => s.zoom = None,
                     Key::Named(NamedKey::Escape) => self.museum = None,
+                    Key::Named(NamedKey::Delete | NamedKey::Backspace)
+                        if s.focus >= FIRST && !event.repeat =>
+                    {
+                        let index = s.focus - FIRST;
+                        self.delete_skin(index)
+                    }
                     Key::Named(NamedKey::Space) if s.focus >= FIRST && !event.repeat => {
                         s.zoom = if s.zoom.is_some() {
                             None
@@ -567,19 +476,27 @@ impl App {
                         }
                     }
                     Key::Named(NamedKey::Enter) if !event.repeat => {
-                        if s.focus == 0 && !s.online {
+                        if s.focus == 0 && !s.mode.online() {
                             if let Some(profile) = &self.profile {
                                 let query = s.input.trim().to_string();
                                 b.load(
                                     profile.dir.join("Skins"),
                                     self.proxy.clone(),
-                                    false,
+                                    Mode::Installed,
                                     0,
                                     query,
                                 );
                             }
                         } else {
-                            let i = if s.focus == 0 { SEARCH } else { s.focus };
+                            let i = if s.focus == 0 {
+                                if matches!(s.mode, Mode::Modern(_)) {
+                                    MODERN
+                                } else {
+                                    SEARCH
+                                }
+                            } else {
+                                s.focus
+                            };
                             self.museum_action(i);
                         }
                     }

@@ -46,6 +46,14 @@
             <array><string>m3u</string><string>m3u8</string><string>pls</string><string>xspf</string><string>cue</string></array>
         </dict>
         <dict>
+            <key>CFBundleTypeName</key><string>Modern Skin</string>
+            <key>CFBundleTypeIconFile</key><string>WinampSkin</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>CFBundleTypeExtensions</key>
+            <array><string>wal</string></array>
+        </dict>
+        <dict>
             <key>CFBundleTypeName</key><string>Classic Skin</string>
             <key>CFBundleTypeIconFile</key><string>WinampSkin</string>
             <key>CFBundleTypeRole</key><string>Viewer</string>
@@ -128,6 +136,23 @@
             <dict>
                 <key>public.filename-extension</key>
                 <string>msz</string>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.zip-archive</string>
+            </array>
+            <key>UTTypeDescription</key>
+            <string>Winamp Modern Skin</string>
+            <key>UTTypeIdentifier</key>
+            <string>com.nullsoft.winamp.modern-skin</string>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>wal</string>
+                </array>
             </dict>
         </dict>
         <dict>

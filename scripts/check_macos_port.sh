@@ -12,7 +12,7 @@ if [[ -n "$legacy" ]]; then
     echo "Unexpected legacy source or project: $legacy" >&2
     exit 1
 fi
-clang -fobjc-arc -framework AppKit -framework MediaPlayer -framework CoreAudio -framework Carbon \
+clang -fobjc-arc -framework AppKit -framework MediaPlayer -framework CoreAudio -framework Carbon -framework UserNotifications -framework CoreImage -framework ImageIO -framework Security \
     scripts/tests/MacIntegration.m -o "$work/integration"
 "$work/integration"
 mkdir -p "$work/assets" "$work/build/projectm" "$work/scripts"

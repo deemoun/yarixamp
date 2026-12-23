@@ -108,17 +108,17 @@ fn classic_window_and_panels() {
         let frame = preview.draw(&state, &view, panel);
         assert_eq!(frame.len(), WIDTH * HEIGHT * d * d);
         if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
-            let zoom = 3;
-            let image =
-                image::RgbaImage::from_fn((WIDTH * zoom) as u32, (HEIGHT * zoom) as u32, |x, y| {
-                    let [_, r, g, b] = frame
-                        [(y as usize * d / zoom) * WIDTH * d + x as usize * d / zoom]
-                        .to_be_bytes();
+            for (zoom, suffix) in [(1, "-1x"), (2, "-2x"), (3, "")] {
+                let (w, h) = (WIDTH * zoom, HEIGHT * zoom);
+                let mut pixels = vec![0; w * h];
+                crate::windows::scale_pixels(frame, WIDTH * d, &mut pixels, w);
+                image::RgbaImage::from_fn(w as u32, h as u32, |x, y| {
+                    let [_, r, g, b] = pixels[y as usize * w + x as usize].to_be_bytes();
                     image::Rgba([r, g, b, 255])
-                });
-            image
-                .save(std::path::PathBuf::from(&dir).join(format!("desktop-{name}.png")))
+                })
+                .save(std::path::PathBuf::from(&dir).join(format!("desktop-{name}{suffix}.png")))
                 .unwrap();
+            }
         }
     }
 

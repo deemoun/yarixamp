@@ -5,7 +5,7 @@ unsafe extern "C" {
     fn desktop_login(toggle: bool) -> i32;
     fn desktop_login_settings();
 }
-const STEP: usize = 28;
+pub(super) const STEP: usize = 28;
 const PAGES: &[(&str, NamedKey)] = &[
     ("General", NamedKey::F1),
     ("Audio", NamedKey::F2),
@@ -68,9 +68,9 @@ const GENERAL: &[&str] = &[
     "Show remaining time",
     "Always on top",
     "Player size",
-    "Choose skin...",
-    "Classic from Skin Museum",
-    "Use Afterglow skin",
+    "Player skin",
+    "Skin Museum",
+    "Automatic update checks",
     "Import settings (.toml)...",
     "Export settings (.toml)...",
     #[cfg(target_os = "macos")]
@@ -80,7 +80,67 @@ const GENERAL: &[&str] = &[
     #[cfg(target_os = "macos")]
     "Open at login",
 ];
+fn checkbox(p: &mut Paint, y: usize, _name: &str, checked: bool) {
+    let x = 468;
+    let t = p.theme;
+    p.rect(x, y + 2, 20, 20, t.edge);
+    p.rect(x + 2, y + 4, 16, 16, t.bg);
+    if checked {
+        p.rect(x + 2, y + 4, 16, 16, t.accent);
+        for i in 0..11 {
+            let dy = if i < 4 { 10 + i } else { 17 - i };
+            p.rect(x + 4 + i, y + dy, 2, 3, t.button_text(true));
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(tree) = p.access.as_deref_mut() {
+        tree.checkbox(_name, checked, [15, y, 475, 24]);
+    }
+}
+
 impl Setup {
+    fn toggle_state(&self, i: usize, state: &State, view: &View) -> Option<bool> {
+        let d = view.display;
+        Some(match (self.page, i) {
+            (0, 0) => view.restore_session,
+            (0, 1) => view.resume_position,
+            (0, 2) => view.remaining,
+            (0, 3) => view.pinned,
+            (0, 10) => view.global_shortcuts,
+            #[cfg(target_os = "macos")]
+            (0, 12) if matches!(self.login, 0 | 1) => self.login == 1,
+            (DISPLAY, _) => *{ d }.flag(i),
+            (PLAYBACK, _) => [
+                state.shuffle,
+                state.repeat,
+                state.manual,
+                state.eq,
+                state.auto_eq,
+                d.eq_linked,
+                d.single_click,
+            ][i],
+            #[cfg(target_os = "macos")]
+            (3, _) => *{ view.video }.flag(i),
+            #[cfg(target_os = "macos")]
+            (6, 1) => self.library.whole_query,
+            #[cfg(target_os = "macos")]
+            (6, 2) => !self.library.single_from_playlist,
+            #[cfg(target_os = "macos")]
+            (6, 3) => self.library.remember,
+            #[cfg(target_os = "macos")]
+            (6, 4) => self.library.rescan,
+            #[cfg(target_os = "macos")]
+            (6, 6) => self.library.compact,
+            #[cfg(target_os = "macos")]
+            (7, 1..=5) => [d.clutter, d.tips, d.marquee, d.zero, d.extensions][i - 1],
+            #[cfg(target_os = "macos")]
+            (7, 8..=10) => [d.menu_bar, !d.hide_dock, d.random_skin][i - 8],
+            #[cfg(target_os = "macos")]
+            (9, 2..=4) => !self.library.disabled_sources[i - 2],
+            _ => return None,
+        })
+    }
+
     pub(super) fn page_key(&self, key: NamedKey) -> Option<usize> {
         if self.mods.control_key()
             && matches!(key, NamedKey::Tab | NamedKey::PageUp | NamedKey::PageDown)
@@ -213,7 +273,7 @@ impl Setup {
             &format!("Page {} of {}", self.page + 1, PAGES.len()),
             p.theme.ink,
         );
-        p.label(15, 400, SIDE - 26, "Ctrl+Tab to cycle", p.theme.ink);
+        p.label(15, 400, SIDE - 26, "Ctrl+Tab cycles", p.theme.ink);
         p.label(15, 420, SIDE - 26, "Esc to close", p.theme.ink);
         let offset = (SIDE as f32 * p.dpi).round() as usize;
         let Some(pixels) = p.pixels.get_mut(offset..) else {
@@ -232,6 +292,12 @@ impl Setup {
             width: p.width,
             pixels,
         };
+        self.render_page(p, state, view, scale);
+        if let Some(menu) = &self.dropdown {
+            menu.paint(p);
+        }
+    }
+    fn render_page(&self, p: &mut Paint, state: &State, view: &View, scale: usize) {
         if self.page == 1 {
             return self.audio(p, state);
         }
@@ -249,7 +315,7 @@ impl Setup {
                 #[cfg(target_os = "macos")]
                 6 => "Shift reverses Play and Enqueue. Drag a header edge to resize.",
                 #[cfg(target_os = "macos")]
-                8 => "Select multiple files with Shift or Command. Radio opens separately.",
+                8 => "Shift or Command selects files. Radio opens separately.",
                 #[cfg(target_os = "macos")]
                 9 => "Filters use the local cache. Downloads are always manual.",
                 PLAYBACK => "Manual advance stops at the end of each track.",
@@ -265,138 +331,79 @@ impl Setup {
                 p.rect(10, y, 3, 24, p.theme.accent);
             }
             p.label(20, y, 310, name, p.theme.label);
-            #[cfg(target_os = "macos")]
-            if self.page >= 6 {
-                let l = &self.library;
-                let d = view.display;
-                let flag = |b| if b { "On" } else { "Off" };
-                let value = match self.page {
-                    6 => match i {
-                        0 => {
-                            if l.enqueue {
-                                "Enqueue"
-                            } else {
-                                "Play"
-                            }
-                        }
-                        1 => flag(l.whole_query),
-                        2 => flag(!l.single_from_playlist),
-                        3 => flag(l.remember),
-                        4 => flag(l.rescan),
-                        5 => {
-                            if !l.bolt_library {
-                                "About"
-                            } else {
-                                "Library"
-                            }
-                        }
-                        6 => flag(l.compact),
-                        7 => ["Adjacent", "Selected", "Proportional"][l.resize as usize],
-                        8 => "Reset",
-                        9 => "Browse...",
-                        _ => "Scan",
-                    }
-                    .to_owned(),
-                    7 => match i {
-                        0 => format!("{} px", d.snap_distance),
-                        6 => ["Skin bitmap", "Helvetica", "Menlo", "Times"][d.font as usize]
-                            .to_string(),
-                        7 if d.font == 0 => "Bitmap".into(),
-                        7 => format!("{} px", d.font_size),
-                        _ => flag(
-                            [
-                                false,
-                                d.clutter,
-                                d.tips,
-                                d.marquee,
-                                d.zero,
-                                d.extensions,
-                                false,
-                                false,
-                                d.menu_bar,
-                                !d.hide_dock,
-                                d.random_skin,
-                            ][i],
-                        )
-                        .into(),
-                    },
-                    8 => if i == 0 { "Open..." } else { "Add" }.into(),
-                    _ => match i {
-                        0 => l.limit().to_string(),
-                        1 => {
-                            if l.languages.is_empty() {
-                                "All...".into()
-                            } else {
-                                l.languages.clone()
-                            }
-                        }
-                        _ => flag(!l.disabled_sources[i - 2]).into(),
-                    },
-                };
-                p.action(340, y, 150, &value, value == "On");
-                #[cfg(target_os = "macos")]
-                if let Some(tree) = p.access.as_deref_mut() {
-                    tree.describe_last(format!("{name}, {value}"));
-                }
+            if let Some((labels, index)) = self.preset(i, state, view, scale) {
+                choices::field(p, self.page, i, name, labels[index]);
                 continue;
             }
-            let status = if self.page != 0 {
-                let on = match self.page {
-                    DISPLAY => *{ view.display }.flag(i),
-                    PLAYBACK => [
-                        state.shuffle,
-                        state.repeat,
-                        state.manual,
-                        state.eq,
-                        state.auto_eq,
-                        view.display.eq_linked,
-                        view.display.single_click,
-                    ][i],
-                    #[cfg(target_os = "macos")]
-                    3 => *{ view.video }.flag(i),
-                    _ => false,
-                };
-                if on {
-                    "On".to_owned()
+            if self.page == 0 && matches!(i, 5 | 7) {
+                let v = if i == 5 {
+                    self.skin_name.as_deref().unwrap_or("Afterglow")
                 } else {
-                    "Off".to_owned()
-                }
-            } else {
-                let flag = match i {
-                    0 => Some(view.restore_session),
-                    1 => Some(view.resume_position),
-                    2 => Some(view.remaining),
-                    3 => Some(view.pinned),
-                    10 => Some(view.global_shortcuts),
-                    _ => None,
+                    self.updates
+                        .frequency
+                        .unwrap_or(updates::Frequency::Off)
+                        .label()
                 };
-                match flag {
-                    Some(true) => "On".into(),
-                    Some(false) => "Off".into(),
-                    #[cfg(target_os = "macos")]
-                    None if i == 12 => match self.login {
-                        0 => "Off",
-                        1 => "On",
-                        2 => "Needs approval",
-                        _ => "Unavailable",
-                    }
-                    .into(),
-                    None if i == 11 => "Configure...".into(),
-                    None if i == 4 => format!("{scale}x"),
-                    None => [
-                        "Browse...",
-                        "Get / apply",
-                        "Afterglow",
-                        "Import...",
-                        "Export...",
-                    ][i - 5]
-                        .into(),
+                choices::field(p, self.page, i, name, v);
+                continue;
+            }
+            if let Some(on) = self.toggle_state(i, state, view) {
+                checkbox(p, y, name, on);
+                continue;
+            }
+            let action: String = match (self.page, i) {
+                (0, 6) => "Browse skins...".into(),
+                (0, 8) => "Import...".into(),
+                (0, 9) => "Export...".into(),
+                #[cfg(target_os = "macos")]
+                (0, 11) => "Configure...".into(),
+                #[cfg(target_os = "macos")]
+                (0, 12) => if self.login == 2 {
+                    "Needs approval"
+                } else {
+                    "Unavailable"
                 }
+                .into(),
+                #[cfg(target_os = "macos")]
+                (6, 8) => "Reset".into(),
+                #[cfg(target_os = "macos")]
+                (6, 9) => "Browse...".into(),
+                #[cfg(target_os = "macos")]
+                (6, 10) => "Scan".into(),
+                #[cfg(target_os = "macos")]
+                (7, 0) => format!("{} px", view.display.snap_distance),
+                #[cfg(target_os = "macos")]
+                (7, 7) => {
+                    p.label(217, y, 270, "Fixed by bitmap font", p.theme.label);
+                    if let Some(tree) = p.access.as_deref_mut() {
+                        tree.add(
+                            "Title size fixed by bitmap font",
+                            "",
+                            [SIDE + 210, y, 280, 24],
+                        );
+                    }
+                    continue;
+                }
+                #[cfg(target_os = "macos")]
+                (8, 0) => "Open...".into(),
+                #[cfg(target_os = "macos")]
+                (8, _) => "Add".into(),
+                #[cfg(target_os = "macos")]
+                (9, 0) => self.library.limit().to_string(),
+                #[cfg(target_os = "macos")]
+                (9, 1) => {
+                    if self.library.languages.is_empty() {
+                        "All...".into()
+                    } else {
+                        self.library.languages.clone()
+                    }
+                }
+                _ => unreachable!(),
             };
-            p.action(340, y, 150, &status, status == "On");
+            p.button(340, y, 150, &action);
             #[cfg(target_os = "macos")]
             if let Some(tree) = p.access.as_deref_mut() {
-                tree.describe_last(format!("{name}, {status}"));
+                tree.describe_last(format!("{name}, {action}"));
             }
         }
         p.label(
@@ -422,6 +429,7 @@ impl App {
         if page == 0 && !self.smoke {
             self.setup.login = unsafe { desktop_login(false) }
         }
+        self.setup.dropdown = None;
         self.setup.page = page;
         self.setup.dragging = false;
         self.setup.focus = 0;
@@ -432,6 +440,11 @@ impl App {
         self.setup.redraw();
     }
     pub(crate) fn setup_click(&mut self, x: usize, y: usize) {
+        if self.setup.dropdown.is_some() {
+            self.dropdown_click(x, y);
+            self.setup.redraw();
+            return;
+        }
         if x < SIDE {
             if (9..9 + PAGES.len() * 32).contains(&y) {
                 self.select_page((y - 9) / 32);
@@ -460,6 +473,13 @@ impl App {
     }
     pub(super) fn apply_option(&mut self) {
         let i = self.setup.focus;
+        if self
+            .setup
+            .preset(i, &self.state, &self.view, self.scale)
+            .is_some()
+        {
+            return self.open_dropdown(i);
+        }
         match self.setup.page {
             #[cfg(target_os = "macos")]
             6..=9 => return self.advanced_option(i),
@@ -508,10 +528,10 @@ impl App {
                 match i {
                     2 => self.view.remaining ^= true,
                     3 => self.pin(),
-                    4 => self.zoom(),
-                    5 => self.pick_skin(),
-                    6 => self.classic(true),
-                    7 => self.change_skin(None),
+                    5 | 7 => self.open_dropdown(i),
+                    6 => {
+                        let _ = self.proxy.send_event(Message::OpenMuseum);
+                    }
                     #[cfg(target_os = "macos")]
                     11 => self.file_types(),
                     #[cfg(target_os = "macos")]

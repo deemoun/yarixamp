@@ -146,7 +146,19 @@ build commands and ownership are in README.md and AGENTS.md.
       Use skinned About and support windows with keyboard controls.
       Open the support page only on request.
 - [x] Offer a manual stable release check with an optional GitHub Releases
-      link. Keep startup offline.
+      link. Keep startup offline by default.
+- [x] Ask once per profile about scheduled checks, persist consent separately
+      and expose the interval, installed skins and Skin Museum in General.
+- [x] Standardize checkboxes and dropdowns across desktop Settings. Keep
+      audio device changes explicit and radio source selection local.
+- [x] Share themed controls across macOS panels, scale auxiliary windows
+      with the player, start new profiles at 1× and support offline removal
+      of downloaded skins from Installed.
+- [x] Check 1× and 2× panel rendering with Afterglow, Winamp Classic,
+      AmigaPPC-dark and MacOSXAqua1-5. Test label visibility below the
+      midpoint of dialogs on standard and high-density displays.
+- [x] Check native dialogs, plug-in controls and the five bundled plug-in
+      skins at 1× and 2×. Verify table space and editable fields after resize.
 - [x] Raise the visible macOS player panels together and restrict window
       transparency to panels with a skin mask.
 - [x] Reproduce the idle startup stall with covered panels. Request the
@@ -235,6 +247,10 @@ build commands and ownership are in README.md and AGENTS.md.
 - [x] Browse Winamp Skin Museum from the Skins menu. Open Installed offline,
       fetch only requested search pages and bounded previews, and validate
       classic WSZ files before installing and applying them.
+- [x] Add static WAL compatibility, local filename search in the opt-in
+      modern catalog, native previews and offline reuse of installed skins.
+- [ ] Expand declarative Wasabi layout and sprite coverage beyond the native
+      player geometry. Keep executable skin code disabled.
 - [ ] Add per-track EQ overrides ahead of genre matching, headless PNG window
       renders for regression tests and optional HTML playlist export.
 - [x] Add Linux AppImages and a desktop release checksum manifest.

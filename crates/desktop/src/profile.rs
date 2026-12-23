@@ -1,7 +1,8 @@
 mod bookmarks;
 use crate::{App, Command, State, is_skin, list::Row};
+pub(crate) use bookmarks::confirm;
 #[cfg(target_os = "macos")]
-pub(crate) use bookmarks::{confirm, public_station};
+pub(crate) use bookmarks::public_station;
 use serde::{Deserialize, Serialize};
 use std::{
     env, fs,
@@ -349,7 +350,7 @@ impl Settings {
         if let Some(skin) = &mut s.skin {
             *skin = resolve(skin, base)?;
             if !is_skin(skin) {
-                return Err("Expected a WSZ or MSZ skin".into());
+                return Err("Expected a WSZ, MSZ or WAL skin".into());
             }
         }
         Ok(s)
@@ -483,6 +484,7 @@ impl App {
             self.pin();
         }
         self.scale = s.scale;
+        self.scale_panels();
         if startup && s.output.is_some() {
             self.send(Command::Output(s.output.clone()));
         }

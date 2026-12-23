@@ -5,6 +5,7 @@ fn main() {
         println!("cargo:rerun-if-changed=src/plugins/panel.m");
         println!("cargo:rerun-if-changed=src/macos.m");
         println!("cargo:rerun-if-changed=src/theme.h");
+        println!("cargo:rerun-if-changed=src/theme.m");
         println!("cargo:rerun-if-changed=src/file_info.m");
         println!("cargo:rerun-if-changed=src/video.m");
         println!("cargo:rerun-if-changed=src/movie_view.m");
@@ -19,6 +20,7 @@ fn main() {
             .file("src/accessibility.m")
             .file("src/plugins/panel.m")
             .file("src/macos.m")
+            .file("src/theme.m")
             .file("src/studio.m")
             .file("src/studio/panel.m")
             .file("src/cd.m")

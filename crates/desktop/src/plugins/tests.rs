@@ -457,11 +457,18 @@ fn preset_pack_lifecycle() -> Result<()> {
 #[test]
 #[ignore = "Requires locally built skinned plug-ins"]
 fn package_skins() -> Result<()> {
-    for name in ["Enhancer", "Sleep Timer", "Listening Stats"] {
+    for name in [
+        "Enhancer",
+        "Sleep Timer",
+        "Listening Stats",
+        "Radio Recorder",
+        "Signal Processing Studio",
+    ] {
         let path =
             PathBuf::from("../../build/plugins").join(format!("YarixAmp {name}.macampplugin"));
         let p = package::read(&path)?;
         let s = skin::load(&path, p.general.as_ref().unwrap(), &json!({}))?.unwrap();
+        assert_eq!(s["playerTitle"], true, "{name}");
         assert!(s["controls"].as_array().unwrap().len() > 1);
     }
     Ok(())

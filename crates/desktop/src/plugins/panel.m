@@ -57,7 +57,7 @@ static id decode(const char *data) {
     self.title=@"Plug-ins";
     self.releasedWhenClosed=NO;
     self.hidesOnDeactivate=NO;
-    _packages=[NSPopUpButton new];
+    _packages=[YarixPopup new];
     _packages.target=self;
     _packages.action=@selector(selectPackage:);
     [_packages setAccessibilityLabel:@"Installed plug-ins"];
@@ -69,11 +69,13 @@ static id decode(const char *data) {
     _status=[NSTextField wrappingLabelWithString:@""];
     _status.selectable=YES;
     [self add:_status x:20 y:104 width:490 height:92];
-    _settings=[NSPopUpButton new];
+    _settings=[YarixPopup new];
     [_settings setAccessibilityLabel:@"Plug-in settings"];
     [self add:_settings x:16 y:64 width:365 height:30];
     _edit=[self button:@"Configure…" action:@"edit" x:392 y:64 width:122];
-    _toggle=[self button:@"Enable" action:@"toggle" x:16 y:15 width:112];
+    _toggle=[YarixCheck checkboxWithTitle:@"Enabled" target:self action:@selector(performCommand:)];
+    _toggle.identifier=@"toggle";
+    [self add:_toggle x:16 y:15 width:112 height:32];
     _network=[self button:@"Allow Network Once…" action:@"network" x:126 y:15 width:166];
     _showWindow=[self button:@"Show" action:@"show" x:298 y:15 width:86];
     _removeButton=[self button:@"Remove…" action:@"remove" x:392 y:15 width:122];
@@ -93,7 +95,7 @@ static id decode(const char *data) {
     self.status.stringValue=row ? [NSString stringWithFormat:@"%@  •  %@\n%@",enabled ? @"Enabled":@"Disabled",
         online ? @"Network allowed for this run" : @"Offline",row[@"status"]] : @"";
     self.toggle.enabled=[row[@"available"] boolValue];
-    self.toggle.title=enabled ? @"Disable":@"Enable";
+    self.toggle.state=enabled ? NSControlStateValueOn : NSControlStateValueOff;
     self.showWindow.enabled=enabled && [row[@"window"] boolValue];
     self.network.enabled=enabled && [row[@"network"] boolValue];
     self.network.title=online ? @"Revoke Network" : @"Allow Network Once…";
@@ -138,24 +140,25 @@ char *desktop_plugin_edit(const char *data) {
     [alert addButtonWithTitle:readOnly ? @"Close":@"Apply"];
     if (!readOnly) [alert addButtonWithTitle:@"Cancel"];
     NSRect rect=NSMakeRect(0,0,340,26);
-    NSButton *check=nil;
+    NSButton *check=nil,*remember=nil;
     NSPopUpButton *popup=nil;
     NSTextField *field=nil;
     if ([kind isEqual:@"choice"]) {
-        popup=[[NSPopUpButton alloc] initWithFrame:rect pullsDown:NO];
+        popup=[[YarixPopup alloc] initWithFrame:rect pullsDown:NO];
         [popup addItemsWithTitles:s[@"choices"]];
         [popup selectItemWithTitle:value];
         alert.accessoryView=popup;
     } else if ([kind isEqual:@"checkbox"]) {
-        check=[NSButton checkboxWithTitle:@"Enabled" target:nil action:nil];
+        check=[YarixCheck checkboxWithTitle:@"Enabled" target:nil action:nil];
         check.state=[value boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
         alert.accessoryView=check;
     } else {
         if (secret) {
-            alert.showsSuppressionButton=![input[@"sessionOnly"] boolValue];
-            alert.suppressionButton.title=@"Remember in macOS Keychain";
-            alert.suppressionButton.state=[input[@"remember"] boolValue];
-            alert.informativeText=alert.showsSuppressionButton ? @"Clear the field to forget a saved password." : @"Stored for this session only.";
+            if (![input[@"sessionOnly"] boolValue]) {
+                remember=[YarixCheck checkboxWithTitle:@"Remember in macOS Keychain" target:nil action:nil];
+                remember.state=[input[@"remember"] boolValue];
+            }
+            alert.informativeText=remember ? @"Clear the field to forget a saved password." : @"Stored for this session only.";
         }
         if (number) alert.informativeText=[NSString stringWithFormat:@"Whole number from %@ to %@",s[@"min"],s[@"max"]];
         field=secret ? [[NSSecureTextField alloc] initWithFrame:rect] : [[NSTextField alloc] initWithFrame:rect];
@@ -163,6 +166,14 @@ char *desktop_plugin_edit(const char *data) {
         field.editable=!readOnly;
         field.selectable=YES;
         alert.accessoryView=field;
+        if (remember) {
+            NSView *box=[[NSView alloc] initWithFrame:NSMakeRect(0,0,340,58)];
+            remember.frame=rect;
+            field.frame=NSOffsetRect(rect,0,32);
+            [box addSubview:field];
+            [box addSubview:remember];
+            alert.accessoryView=box;
+        }
         if(readOnly && field.stringValue.length && field.stringValue.length<=1500){
             CIFilter *code=[CIFilter filterWithName:@"CIQRCodeGenerator"];
             [code setValue:[field.stringValue dataUsingEncoding:NSUTF8StringEncoding] forKey:@"inputMessage"];
@@ -182,12 +193,12 @@ char *desktop_plugin_edit(const char *data) {
         }
     }
     [alert.accessoryView setAccessibilityLabel:s[@"title"]];
-    alert.window.initialFirstResponder=alert.accessoryView;
+    alert.window.initialFirstResponder=remember ? field : alert.accessoryView;
     if (desktop_modal(alert)!=NSAlertFirstButtonReturn || readOnly) return NULL;
     if (popup) return encode(popup.titleOfSelectedItem);
     if (check) return encode(@(check.state==NSControlStateValueOn));
     if (number) return strdup(field.stringValue.UTF8String);
-    if(secret)return encode(@[field.stringValue,@(alert.showsSuppressionButton && alert.suppressionButton.state==NSControlStateValueOn)]);
+    if(secret)return encode(@[field.stringValue,@(remember && remember.state==NSControlStateValueOn)]);
     return encode(field.stringValue);
 }
 
@@ -198,7 +209,6 @@ char *desktop_plugin_edit(const char *data) {
 @property NSArray *lines;
 @property NSMutableDictionary<NSString *,NSControl *> *fields;
 @property NSStackView *top,*bottom;
-@property NSColor *ink;
 - (void)emit:(NSString *)event;
 - (void)sendEventData:(NSDictionary *)event;
 @property NSTableView *table;
@@ -236,9 +246,16 @@ char *desktop_plugin_edit(const char *data) {
     stack.orientation=NSUserInterfaceLayoutOrientationVertical;
     stack.alignment=NSLayoutAttributeLeading;
     stack.spacing=2;
-    stack.frame=self.contentView.bounds;
-    stack.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+    stack.translatesAutoresizingMaskIntoConstraints=NO;
     [self.contentView addSubview:stack];
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:5],
+        [stack.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-5],
+        [stack.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:5],
+        [stack.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor constant:-5]
+    ]];
+    [scroll setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationVertical];
+    _top.spacing=_bottom.spacing=4;
     for(NSView *bar in @[_top,scroll,_bottom]){
         [bar.widthAnchor constraintEqualToAnchor:stack.widthAnchor].active=YES;
     }
@@ -252,7 +269,7 @@ char *desktop_plugin_edit(const char *data) {
     field.font=self.textFont ?: [NSFont systemFontOfSize:13];
     field.alignment=self.alignment;
     field.toolTip=field.stringValue;
-    if(self.ink)field.textColor=self.ink;
+    field.textColor=[column.dataCell textColor];
     return field;
 }
 - (void)remember:(NSString *)reason {
@@ -310,23 +327,26 @@ char *desktop_plugin_edit(const char *data) {
     for(NSControl *field in self.fields.allValues)[field removeFromSuperview];
     [self.fields removeAllObjects];
     self.top.hidden=self.bottom.hidden=YES;
+    self.top.distribution=self.bottom.distribution=NSStackViewDistributionGravityAreas;
     for(NSDictionary *c in controls){
         NSString *kind=c[@"type"];
         NSControl *field;
         if([kind isEqual:@"button"]) field=[YarixButton buttonWithTitle:@"" target:self action:@selector(control:)];
         else if([kind isEqual:@"check"]){
-            field=[NSButton checkboxWithTitle:@"" target:self action:@selector(control:)];
+            field=[YarixCheck checkboxWithTitle:@"" target:self action:@selector(control:)];
             field.tag=1;
         }else if([kind isEqual:@"edit"]){
             field=[NSTextField new];
             [[field cell] setSendsActionOnEndEditing:NO];
             field.target=self;field.action=@selector(control:);
+            [field setContentCompressionResistancePriority:250 forOrientation:NSLayoutConstraintOrientationHorizontal];
             [field setContentHuggingPriority:100 forOrientation:NSLayoutConstraintOrientationHorizontal];
         }else field=[NSTextField labelWithString:@""];
         field.identifier=c[@"id"];
         self.fields[field.identifier]=field;
         NSStackView *bar=[c[@"bar"] isEqual:@"bottom"] ? self.bottom:self.top;
         bar.hidden=NO;
+        if([kind isEqual:@"edit"])bar.distribution=NSStackViewDistributionFill;
         [bar addArrangedSubview:field];
         if(c[@"width"]){
             NSLayoutConstraint *constraint=[field.widthAnchor constraintEqualToConstant:[c[@"width"] doubleValue]];
@@ -386,14 +406,6 @@ void desktop_plugin_event(const char *data) {
         [(PluginArt *)skin.contentView refresh:v];
         if([cmd isEqual:@"skin"]){[skin orderFront:nil];[skin emit:@"window_shown"];}
         else if(skin.visible && !NSEqualSizes(oldSize,skin.frame.size))[skin remember:@"resize"];
-        return;
-    }
-    if([cmd isEqual:@"palette"]){
-        for(PluginLines *win in group.allValues){
-            win.table.backgroundColor=ink(v[@"lcdBg"]);
-            win.ink=ink(v[@"text"]);
-            [win.table reloadData];
-        }
         return;
     }
     if([cmd isEqual:@"show"]){

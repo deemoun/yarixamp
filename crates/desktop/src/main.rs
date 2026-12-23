@@ -144,6 +144,7 @@ enum Message {
     Release(Result<semver::Version, String>),
     SkinDownload(Result<PathBuf, String>),
     Museum(museum::Update),
+    OpenMuseum,
     #[cfg(target_os = "macos")]
     ServerAction(remote::Action),
     #[cfg(target_os = "macos")]
@@ -214,7 +215,7 @@ struct App {
     canvas: Canvas,
     dialog: Option<support::Dialog>,
     support_pending: bool,
-    checking_release: bool,
+    checking_release: Option<updates::Check>,
     // While downloading, a newer skin choice cancels application but keeps the cache.
     apply_download: Option<bool>,
     museum: Option<museum::Browser>,
@@ -232,8 +233,11 @@ struct App {
 }
 
 fn is_skin(path: &std::path::Path) -> bool {
-    path.extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("wsz") || ext.eq_ignore_ascii_case("msz"))
+    path.extension().is_some_and(|ext| {
+        ["wsz", "msz", "wal"]
+            .iter()
+            .any(|e| ext.eq_ignore_ascii_case(e))
+    })
 }
 // A built-in selection is independent of the bundle location and portable root.
 const AFTERGLOW: &str = "builtin:Afterglow";
@@ -247,7 +251,11 @@ impl App {
         let _ = self.tx.send(c);
     }
     fn zoom(&mut self) {
-        self.scale = self.scale % 4 + 1;
+        self.set_zoom(self.scale % 4 + 1);
+    }
+    fn set_zoom(&mut self, scale: usize) {
+        self.scale = scale;
+        self.scale_panels();
         #[cfg(target_os = "macos")]
         self.plugin_colors(true);
         self.resize();
@@ -275,12 +283,15 @@ impl App {
             assert!(!self.smoke, "Failed to load test skin");
             rfd::MessageDialog::new()
                 .set_title("YarixAmp")
-                .set_description("Invalid skin. Choose a WSZ or MSZ with a complete main bitmap.")
+                .set_description(
+                    "Unsupported or damaged skin. Choose a compatible WSZ, MSZ or WAL file.",
+                )
                 .show();
         }
         self.reset_cursors();
     }
     fn reset_cursors(&mut self) {
+        self.setup.skin_name = self.canvas.selection().map(museum::skin_name);
         self.refresh_museum();
         #[cfg(target_os = "macos")]
         self.canvas.theme.apply_native();
@@ -517,7 +528,7 @@ impl App {
     }
     fn pick_skin(&mut self) {
         if let Some(path) = rfd::FileDialog::new()
-            .add_filter("Classic skins", &["wsz", "msz"])
+            .add_filter("Winamp skins", &["wsz", "msz", "wal"])
             .pick_file()
         {
             self.change_skin(Some(&path));
@@ -591,12 +602,7 @@ impl App {
                 "a" => self.pin(),
                 "w" => self.shade(p),
                 "d" => self.zoom(),
-                "1" | "2" | "3" | "4" => {
-                    self.scale = c.parse().unwrap();
-                    #[cfg(target_os = "macos")]
-                    self.plugin_colors(true);
-                    self.resize();
-                }
+                "1" | "2" | "3" | "4" => self.set_zoom(c.parse().unwrap()),
                 "p" => self.toggle(Panel::Playlist),
                 "e" => self.toggle(Panel::Eq),
                 "s" => self.send(Command::Shuffle),
@@ -632,6 +638,7 @@ impl ApplicationHandler<Message> for App {
     }
     fn resumed(&mut self, el: &ActiveEventLoop) {
         self.sync_windows(el);
+        self.scale_panels();
         #[cfg(target_os = "macos")]
         {
             self.canvas.theme.apply_native();
@@ -649,10 +656,8 @@ impl ApplicationHandler<Message> for App {
     }
     fn user_event(&mut self, _el: &ActiveEventLoop, message: Message) {
         let state = match message {
-            Message::Release(result) => {
-                self.checking_release = false;
-                return updates::show(result);
-            }
+            Message::Release(result) => return self.release_result(result),
+            Message::OpenMuseum => return self.open_museum(_el),
             Message::SkinDownload(result) => return self.finish_skin_download(result),
             Message::Museum(update) => {
                 if let Some(browser) = &mut self.museum {
@@ -887,18 +892,22 @@ impl ApplicationHandler<Message> for App {
         if std::mem::take(&mut self.check_monitors) {
             self.sync_monitors(el);
         }
-        if self.support_pending && self.displays[0].as_ref().is_some_and(|d| d.painted) {
+        if self.support_pending
+            && self.dialog.is_none()
+            && self.displays[0].as_ref().is_some_and(|d| d.painted)
+        {
             self.support_pending = false;
-            if self.dialog.is_none()
-                && self
-                    .profile
-                    .as_ref()
-                    .is_some_and(|p| support::first_offer(&p.dir))
-            {
-                self.show_dialog(el, support::Kind::Invite);
+            if let Some(profile) = &self.profile {
+                if self.setup.updates.frequency.is_none() {
+                    self.show_dialog(el, support::Kind::Updates);
+                    self.support_pending = self.dialog.is_some();
+                } else if support::first_offer(&profile.dir) {
+                    self.show_dialog(el, support::Kind::Invite);
+                }
             }
         }
         self.animate_cursor(el);
+        self.scheduled_updates(el);
         #[cfg(target_os = "macos")]
         self.refresh_paused_frame(el);
         #[cfg(target_os = "macos")]
@@ -961,6 +970,7 @@ impl ApplicationHandler<Message> for App {
                     self.museum.as_ref().unwrap().display.verify_access();
                     self.museum_event(WindowEvent::CloseRequested);
                     self.verify_dialogs(el);
+                    self.verify_dropdowns();
                 }
                 if std::env::var_os("YARIXAMP_TEST_STUDIO").is_some() {
                     self.verify_studio();
@@ -1373,7 +1383,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         canvas: Canvas::new(skin),
         dialog: None,
         support_pending: !smoke && !cfg!(feature = "benchmark"),
-        checking_release: false,
+        checking_release: None,
         apply_download: None,
         museum: None,
         view: View {
@@ -1386,7 +1396,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         tx: audio::spawn(el.create_proxy()),
         source: Panel::Main,
         drag: None,
-        scale: 2,
+        scale: 1,
         check_audio: smoke && files.iter().any(|p| !is_skin(p)),
         files,
         smoke,
@@ -1421,6 +1431,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         profile::warn(format!(
             "Profile unavailable. Changes will not be saved.\n{e}"
         ));
+    }
+    if let Some(profile) = &app.profile {
+        app.setup.updates = updates::Schedule::read(&profile.dir);
     }
     #[cfg(feature = "benchmark")]
     if let Ok(scale) = std::env::var("YARIXAMP_BENCH_SCALE") {

@@ -31,7 +31,7 @@ impl Browser {
     }
     fn paint(&self, d: &mut Display, canvas: &Canvas) -> Result<()> {
         let size = d.window.inner_size();
-        let dpi = d.window.scale_factor();
+        let dpi = d.panel_dpi();
         let logical = size.to_logical::<u32>(dpi);
         let (w, h) = (logical.width as usize, logical.height as usize);
         if w < 640 || h < 200 {
@@ -114,7 +114,7 @@ impl Browser {
                 "Type to search, or ? for a query".into()
             }
         } else {
-            let font = p.font.as_scaled(14. * p.dpi);
+            let font = p.font.as_scaled(16. * p.dpi);
             let mut remaining = p.px(width - 18) as f32;
             let mut tail = q.len();
             for (i, c) in q.char_indices().rev() {
@@ -215,7 +215,7 @@ impl Browser {
             }
             let x = if group || i == 0 { 15 } else { 23 };
             p.clipped_label(
-                14.,
+                16.,
                 [x, y, SIDE - x - 9],
                 label,
                 if chosen {
@@ -284,7 +284,13 @@ impl Browser {
                 .enumerate()
             {
                 p.clipped_label(
-                    if self.compact { 11. } else { 14. },
+                    if self.compact {
+                        12.
+                    } else if cols[j + 1] - cols[j] < 120 {
+                        14.
+                    } else {
+                        16.
+                    },
                     [cols[j] + 6, y, cols[j + 1] - cols[j] - 9],
                     text,
                     if chosen { active } else { fg },
@@ -402,6 +408,9 @@ fn render_catalog() {
         data: Arc::new(data),
         ..Default::default()
     };
+    crate::controls::panel_preview("library", canvas.theme, &font, 920, 510, |p| {
+        b.render(p, 920, 510)
+    });
     for (w, h, dpi) in [(920, 510, 1), (740, 340, 2)] {
         let render = |b: &Browser| {
             let mut pixels = vec![0; w * h * dpi * dpi];

@@ -234,10 +234,11 @@ impl Paint<'_> {
         }
     }
     pub fn label(&mut self, x: usize, y: usize, w: usize, s: &str, color: u32) {
-        self.sized_label(14., x, y, w, s, color)
+        self.sized_label(16., x, y, w, s, color)
     }
     pub fn sized_label(&mut self, size: f32, x: usize, y: usize, w: usize, s: &str, color: u32) {
-        self.clipped_label(size, [x, y, w], s, color, 0..self.pixels.len() / self.width);
+        // The clip is logical. The pixel buffer already bounds the entire label.
+        self.clipped_label(size, [x, y, w], s, color, 0..usize::MAX);
     }
     pub fn clipped_label(
         &mut self,
@@ -303,7 +304,7 @@ impl Paint<'_> {
             20,
             if primary { t.accent } else { t.button },
         );
-        let font = self.font.as_scaled(14. * self.dpi);
+        let font = self.font.as_scaled(16. * self.dpi);
         let width = label
             .chars()
             .map(|c| font.h_advance(font.glyph_id(c)))
@@ -311,5 +312,43 @@ impl Paint<'_> {
             / self.dpi;
         let pad = (w.saturating_sub(width.round() as usize) / 2).max(4);
         self.label(x + pad, y + 1, w - pad - 3, label, t.button_text(primary));
+    }
+}
+
+#[cfg(test)]
+pub fn panel_preview(
+    name: &str,
+    theme: Palette,
+    font: &FontVec,
+    w: usize,
+    h: usize,
+    mut draw: impl FnMut(&mut Paint),
+) {
+    for dpi in [0.5, 1., 2.] {
+        let width = (w as f32 * dpi).round() as usize;
+        let height = (h as f32 * dpi).round() as usize;
+        let mut pixels = vec![0; width * height];
+        draw(&mut Paint {
+            theme,
+            font,
+            pixels: &mut pixels,
+            width,
+            dpi,
+            #[cfg(target_os = "macos")]
+            access: None,
+        });
+        if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
+            let suffix = match dpi {
+                0.5 => "-half",
+                1. => "",
+                _ => "-double",
+            };
+            image::RgbImage::from_fn(width as u32, height as u32, |x, y| {
+                let [_, r, g, b] = pixels[y as usize * width + x as usize].to_be_bytes();
+                image::Rgb([r, g, b])
+            })
+            .save(std::path::Path::new(&dir).join(format!("{name}{suffix}.png")))
+            .unwrap();
+        }
     }
 }

@@ -1,6 +1,8 @@
 // In-process checks need neither Accessibility permission nor the user's clipboard.
 #import "../../crates/desktop/src/accessibility.m"
+#import "../../crates/desktop/src/theme.m"
 #import "../../crates/desktop/src/macos.m"
+#import "../../crates/desktop/src/plugins/panel.m"
 #include <assert.h>
 
 static NSString *lastAction;
@@ -41,16 +43,66 @@ static void checkPanelStack(void) {
     for (NSWindow *w in windows) [w orderOut:nil];
 }
 
+static void checkPluginLayout(void) {
+    PluginLines *list = [PluginLines new];
+    list.lines = @[@"One", @"Two"];
+    NSArray *controls = @[
+        @{@"id":@"input", @"type":@"edit", @"text":@""},
+        @{@"id":@"add", @"type":@"button", @"text":@"Add"},
+        @{@"id":@"all", @"type":@"check", @"text":@"All", @"bar":@"bottom"}
+    ];
+    for (int scale = 1; scale <= 2; scale++) {
+        desktop_panel_scale(scale * 0.5);
+        [list setContentSize:NSMakeSize(230 * scale, 150 * scale)];
+        [list controls:controls];
+        desktop_panel(list);
+        [list.contentView layoutSubtreeIfNeeded];
+        assert(list.fields[@"input"].frame.size.width > 100);
+        assert(list.table.enclosingScrollView.frame.size.height > 80);
+        assert(NSMinY(list.top.frame) >= NSMaxY(list.table.enclosingScrollView.frame));
+        assert(NSMaxY(list.bottom.frame) <= NSMinY(list.table.enclosingScrollView.frame));
+        [list controls:@[]];
+        [list.contentView layoutSubtreeIfNeeded];
+        assert(list.table.enclosingScrollView.frame.size.height >= 150 * scale - 12);
+    }
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp finishLaunching];
         checkPanelStack();
         desktop_theme(0x191e39, 0x070c1d, 0xbbc7ef, 0x4cfff2, 0x343b5b, 0xbbc7ef, true);
-        NSPanel *panel = [NSPanel new];
+        checkPluginLayout();
+        NSPanel *panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,400,200)
+            styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+        YarixCheck *check = [YarixCheck checkboxWithTitle:@"Enabled" target:nil action:nil];
+        check.frame = NSMakeRect(12,10,170,24);
+        [panel.contentView addSubview:check];
+        [check performClick:nil];
+        assert(check.state == NSControlStateValueOn);
+        YarixPopup *popup = [[YarixPopup alloc] initWithFrame:NSMakeRect(12,46,220,26) pullsDown:NO];
+        [popup addItemsWithTitles:@[@"First", @"Second"]];
+        [popup selectItemAtIndex:1];
+        [panel.contentView addSubview:popup];
         NSTextField *field = [NSTextField textFieldWithString:@"Test title"];
+        field.frame=NSMakeRect(12,120,196,24);
         [panel.contentView addSubview:field];
         desktop_panel(panel);
+        if (getenv("YARIXAMP_SNAPSHOT_DIR")) {
+            NSView *view = panel.contentView;
+            NSBitmapImageRep *bitmap = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
+            [view cacheDisplayInRect:view.bounds toBitmapImageRep:bitmap];
+            NSString *file=[@(getenv("YARIXAMP_SNAPSHOT_DIR")) stringByAppendingPathComponent:@"native-panel.png"];
+            assert([[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:file atomically:YES]);
+        }
+        desktop_panel_scale(0.5);
+        assert(panel.contentView.bounds.size.width == 400 && panel.contentView.frame.size.width == 200);
+        NSPoint point=[check convertPoint:NSMakePoint(40,12) toView:panel.contentView.superview];
+        assert([panel.contentView hitTest:point] == check);
+        desktop_panel_scale(1.);
+        assert(panel.contentView.frame.size.width == 400 && check.frame.size.width == 170);
+        assert([popup.titleOfSelectedItem isEqual:@"Second"]);
         assert([field.backgroundColor isEqual:rgbColor(0x070c1d)]);
         assert([field.textColor isEqual:rgbColor(0xbbc7ef)]);
         desktop_theme(0xeeeeee, 0xffffff, 0, 0x152048, 0xcccccc, 0, false);

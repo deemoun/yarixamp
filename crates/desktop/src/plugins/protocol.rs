@@ -287,6 +287,10 @@ impl App {
                     h.refresh_skin()
                 }
             }
+            h.api.sent = true;
+            if !h.api.colors {
+                continue;
+            }
             let colors = &self.canvas.skin().colors;
             let color = |key: &str, default| {
                 format!(
@@ -298,19 +302,12 @@ impl App {
                 Some(p) => p.file_stem().and_then(|n| n.to_str()).unwrap_or("Custom"),
                 None => "Afterglow",
             };
-            let mut palette = json!({"event":"skin","base":self.canvas.selection().is_none(),"name":name,
+            let palette = json!({"event":"skin","base":self.canvas.selection().is_none(),"name":name,
                 "windowBg":color("NORMALBG",0),"windowText":color("NORMAL",0xff00),"border":"#55556B",
                 "accent":color("CURRENT",0xffffff),"buttonBg":"#B8BAC8","buttonText":"#000000",
                 "lcdBg":color("NORMALBG",0),"text":color("NORMAL",0xff00),"currentText":color("CURRENT",0xffffff),
                 "selectedBg":color("SELECTEDBG",0xc6)});
-            if h.api.colors {
-                h.post(palette.clone())
-            }
-            if h.api.window {
-                palette["cmd"] = json!("palette");
-                h.ui(&palette)
-            }
-            h.api.sent = true;
+            h.post(palette)
         }
     }
     pub(super) fn remote_options(&self, token: Uuid, v: &Value) {

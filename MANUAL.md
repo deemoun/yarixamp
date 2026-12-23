@@ -24,22 +24,38 @@ All desktop builds include Afterglow. On macOS open `build/YarixAmp Desktop.app`
 
 ### Choose a skin
 
-Open **Skins → Skin Museum** from the player menu or **File → Skins → Skin Museum**
+Use **Settings → General → Player skin** to choose Afterglow, an installed
+skin or **Open skin file...**. Select **Browse skins** to open the Museum.
+You can also open **Skins → Skin Museum** from the player menu or **File → Skins → Skin Museum**
 on macOS. It starts on **Installed** every time. This view reads Afterglow
-and local WSZ or MSZ files from the profile's `Skins` folder.
+and local WSZ, MSZ or WAL files from the profile's `Skins` folder.
 
 1. Type a name and press **Enter** to filter the current view.
-2. Choose **Search online** to send the query to the Winamp Skin Museum.
+2. Choose **Classic online** to send a search to the Museum or **WAL online**
+   to download the modern index and search filenames locally.
    Leave the field empty to browse. **Next** and **Previous** change pages.
 3. Click a thumbnail to enlarge it. Click again or press **Esc** to return.
-4. Choose **Install & apply** to save a classic skin and switch to it.
+4. Choose **Install & apply** to save a skin and switch to it.
    **Apply** reuses a local copy. Choose **Installed** to return offline.
+
+To remove a download, open **Installed** and click **Delete** on its card
+or press **Delete** or **Backspace** while the card has focus. Check the
+file path before confirming. macOS moves the archive to Trash. Other platforms
+delete it permanently. Removing the active skin switches to Afterglow.
+The built-in skin and files outside the profile's Skins folder are protected.
 
 Use **Tab** or **Shift+Tab** to move between controls, **Space** to preview
 a focused skin and **Enter** to activate it. Use **Command+A** or **Ctrl+A**
 to replace the search. **Esc** closes the browser from the grid.
-The catalog uses the Museum's content filter. Community uploads and
-previews may vary in quality. Modern WAL skins are unsupported.
+The classic catalog uses the Museum's content filter. WAL uploads can be
+unrated. Each WAL page downloads up to six archives (8 MiB each) into memory
+to show how they will look in YarixAmp. Installation saves the previewed copy.
+
+**Modern WAL compatibility** maps supported Wasabi artwork, transport buttons,
+slider handles and colors onto the standard player, equalizer and playlist.
+Missing controls use matching native fallbacks. Freeform layouts, MAKI scripts,
+animations and external engines are unsupported. A skin with no usable
+artwork cannot be applied. You can also open a local WAL with **K** offline.
 
 Afterglow is built in and selected by default. Press **9** to return to it.
 For [Classic 2.91](https://skins.webamp.org/skin/2f245e741b6bd4e1a122a28489f0c7b7),
@@ -78,8 +94,11 @@ together, even with gaps between them. Drag the equalizer or playlist by
 its own title bar to move it independently. Resize the playlist from
 its lower-right corner. Right-click for the menu, **W** to fold the active
 window, **A** to toggle always on top and **1–4** to select a scale.
+New profiles start at **1×**. Existing profiles keep their saved scale.
+About, Settings, the library and the Skin Museum follow the player scale
+within the available screen space.
 
-Press **K** to choose a local WSZ or MSZ skin, drop one on any window or
+Press **K** to choose a local WSZ, MSZ or WAL skin, drop one on any window or
 pass it alongside audio files, e.g. `./run.sh --gui my-skin.msz song.flac`.
 The Mac player reads shaped
 window regions and static or animated skin cursors. Afterglow keeps the
@@ -183,7 +202,7 @@ See the [Mac inventory](ROADMAP.md#macos-migration-inventory) for remaining work
 ### macOS menus and shortcuts
 
 Use Finder's **Open With → YarixAmp Desktop** for MP3, MP2, M4A, AIF, AIFF, WAV, FLAC, OGG, OGA, OPUS, AAC, AU, SND, MID, MIDI, RMI, KAR, MP4, M4V, MOV, MKV, AVI,
-M3U, M3U8, PLS, XSPF, CUE, WSZ and MSZ files. Opening media or playlists
+M3U, M3U8, PLS, XSPF, CUE, WSZ, MSZ and WAL files. Opening media or playlists
 replaces the queue and starts playback by default. Opening a skin keeps the queue.
 Finder Services also offers **Play in YarixAmp** and **Enqueue in YarixAmp**.
 
@@ -306,7 +325,8 @@ Choose **File → Radio Directory…** or **Settings → Radio directory**.
 Select Radio Browser, SomaFM, Icecast / Xiph or a custom M3U/PLS source.
 Confirm **Download list…** once to cache up to 5,000 stations per source.
 Type to search locally by station, genre, country, language or codec.
-Use the arrow keys to switch sources or select a station. Press **Enter**
+Click the source list or press **Tab** to open it. Left/Right switches sources
+and Up/Down selects a station when the list is closed. Press **Enter**
 or **Connect…** to review the URL before connecting. The cache stores
 full station URLs locally. Use public lists without access tokens.
 
@@ -374,8 +394,9 @@ Press **U**, choose **Window → Audio Settings…**, or open **Settings → Aud
 Use **Tab** or Up/Down to select a control and Left/Right to change it.
 Click or drag a slider for larger changes. **Esc** closes the window.
 
-- **Output** lists the system default and local playback devices. Use the
-  arrows to choose one, then **Apply** or Enter on the output row. **F5**
+- **Output** lists the system default and local playback devices. Open the
+  dropdown with a click or **Space**. Choose a device, then click **Apply**
+  or press **Enter** on the output row to switch. **F5**
   refreshes the list. Switching during playback reopens the current track
   at its position. A failed switch keeps the previous stream. When stopped,
   the device opens on Play. If a saved device is missing, choose System
@@ -424,7 +445,10 @@ from macOS. Settings imports leave login, Dock, menu bar, random skins
 and automatic rescanning unchanged.
 
 Use **Tab** and **Shift+Tab** to move between options. **Home** and **End**
-jump to the first and last controls. Press **Enter** to change an option.
+jump to the first and last controls. Click a checkbox or its row to toggle
+it, or press **Space**. Click a dropdown or press **Enter** to open it.
+Use the arrow keys to highlight a choice, **Enter** to select it and
+**Esc** to cancel. Long lists support scrolling and **Page Up/Down**.
 **Ctrl+Page Up** and **Ctrl+Page Down** cycle through pages in either
 direction. **Esc** closes Settings.
 The radio directory keeps its own search and station navigation keys.
@@ -433,6 +457,17 @@ size, skins and TOML import and export. Exports
 include the absolute custom skin path, zoom, pinning, clock mode, audio
 controls and restore preferences. The output device ID stays in the local
 profile. Exports exclude it, the queue and the listening position.
+
+The first launch with no saved update preference offers **Keep offline** and
+**Check weekly**. Closing the prompt or pressing **Esc** keeps checks off.
+**Check weekly** checks GitHub immediately and then every seven days while
+YarixAmp is running. If a check is overdue, it runs at the next launch.
+Use **Settings → General → Automatic update checks** to turn checks off,
+choose daily, weekly or every 30 days, or run **Check GitHub now...** once.
+Manual checks work with the schedule off. Only a new stable release triggers
+an automatic notification. Confirm to open the project's GitHub Releases page.
+The player never installs updates. The schedule stays in the current profile
+and is independent of TOML imports and exports.
 
 On clean exit the player saves `settings.toml` and `session.json` locally.
 The session contains file paths, playlist labels, cue ranges, shuffle order,

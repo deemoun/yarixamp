@@ -175,7 +175,7 @@ void desktop_info(const char *json, const void *bytes, size_t length,
             [legacy addObject:field];
             [body addSubview:field];
         }
-        genre=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(94,89,190,26) pullsDown:NO];
+        genre=[[YarixPopup alloc] initWithFrame:NSMakeRect(94,89,190,26) pullsDown:NO];
         genre.accessibilityLabel=@"ID3v1 genre";
         for (NSString *name in input[@"genres"]) {
             [genre addItemWithTitle:[NSString stringWithFormat:@"%ld · %@",(long)genre.numberOfItems,name]];
@@ -193,8 +193,8 @@ void desktop_info(const char *json, const void *bytes, size_t length,
         target.legacy=legacy;
         target.modern=fields;
         target.genre=genre;
-        v1=[NSButton checkboxWithTitle:@"ID3v1" target:target action:@selector(toggle:)];
-        v2=[NSButton checkboxWithTitle:@"ID3v2" target:target action:@selector(toggle:)];
+        v1=[YarixCheck checkboxWithTitle:@"ID3v1" target:target action:@selector(toggle:)];
+        v2=[YarixCheck checkboxWithTitle:@"ID3v2" target:target action:@selector(toggle:)];
         v1.frame=NSMakeRect(12,91,80,22);
         v2.frame=NSMakeRect(480,412,86,22);
         v1.tag=1;

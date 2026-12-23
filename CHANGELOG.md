@@ -4,8 +4,17 @@
 
 - Play local music offline with the shared Rust desktop and CLI. The macOS
   player uses its own profile and leaves MacAmp data alone.
-- Start with Afterglow, switch to a local WSZ or MSZ, or explicitly install
-  Classic from the Skin Museum. The player remembers the selection offline.
+- Start with Afterglow, switch to a local WSZ, MSZ or WAL, or explicitly install
+  a skin from the Skin Museum. The player remembers the selection offline.
+- Remove downloaded skins from Installed with confirmation.
+- Keep plug-in tables and text fields visible on resize, theme bundled
+  plug-in titles and reserve space for play counts in Listening Stats.
+- Start new profiles at 1×, scale auxiliary windows with the player and
+  match macOS panel checkboxes and dropdowns to the current skin.
+- Choose an installed skin and browse the Museum in General settings.
+  Opt into scheduled GitHub release checks or keep them off.
+- Use skin-colored checkboxes and dropdowns throughout Settings, including
+  audio devices, visualization, radio sources and library behavior.
 - Choose from four original Finder icons and six new AVS presets. The macOS
   release check verifies the artwork and exercises AVS, MilkDrop and GOOM.
 - Browse the library, edit playlists, save EQ presets and configure gapless
