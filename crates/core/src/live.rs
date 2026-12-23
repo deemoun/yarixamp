@@ -202,6 +202,79 @@ impl Read for Segments {
     }
 }
 
+fn icy(response: Response, updates: Updates) -> Result<Icy<impl Read + Send + Sync>, &'static str> {
+    if let Some(info) = updates.as_ref().and_then(Weak::upgrade) {
+        let header = |key: &str| {
+            response
+                .headers()
+                .get(key)
+                .map(|v| crate::tags::radio_text(v.as_bytes()))
+                .unwrap_or_default()
+        };
+        *info.lock().unwrap() = Info {
+            station: header("icy-name"),
+            genre: header("icy-genre"),
+            bitrate: header("icy-br").parse().unwrap_or_default(),
+            title: String::new(),
+        };
+    }
+    let interval = match response.headers().get("icy-metaint") {
+        None => 0,
+        Some(v) => v
+            .to_str()
+            .ok()
+            .and_then(|s| s.parse::<usize>().ok())
+            .ok_or("invalid ICY interval")?,
+    };
+    Ok(Icy {
+        reader: response.into_body().into_reader(),
+        interval,
+        left: interval,
+        updates,
+    })
+}
+
+/// A recording is one direct encoded stream. Never save a playlist as audio.
+pub fn recording(
+    raw: &str,
+    owner: Weak<Mutex<Info>>,
+) -> Result<(impl Read, &'static str, bool), &'static str> {
+    let updates = Some(owner);
+    let (url, response) = request(address(raw)?, &updates, true, None)?;
+    let mime = response
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let path = url.path().to_ascii_lowercase();
+    let extension = path.rsplit('.').next().unwrap_or_default();
+    if ["mpegurl", "scpls", "x-mpequrl", "text/", "json", "html"]
+        .iter()
+        .any(|s| mime.contains(s))
+        || matches!(extension, "m3u" | "m3u8" | "pls")
+    {
+        return Err("Playlist recording is unsupported");
+    }
+    let kind = match mime.split(';').next().unwrap_or_default().trim() {
+        "audio/aac" | "audio/aacp" | "audio/x-aac" => "aac",
+        "audio/ogg" | "application/ogg" => "ogg",
+        "audio/opus" => "opus",
+        "audio/flac" => "flac",
+        "audio/mp3" | "audio/mpeg" => "mp3",
+        _ => match extension {
+            "aac" => "aac",
+            "ogg" => "ogg",
+            "opus" => "opus",
+            "flac" => "flac",
+            _ => "mp3",
+        },
+    };
+    let stream = icy(response, updates)?;
+    let metadata = stream.interval > 0;
+    Ok((stream, kind, metadata))
+}
+
 fn connect(raw: &str, updates: Updates) -> Result<impl Source + Send + 'static, &'static str> {
     let mut target = address(raw)?;
     let mut depth = 0;
@@ -254,35 +327,7 @@ fn connect(raw: &str, updates: Updates) -> Result<impl Source + Send + 'static, 
             depth += 1;
             continue;
         }
-        if let Some(info) = updates.as_ref().and_then(Weak::upgrade) {
-            let header = |key: &str| {
-                response
-                    .headers()
-                    .get(key)
-                    .map(|v| crate::tags::radio_text(v.as_bytes()))
-                    .unwrap_or_default()
-            };
-            *info.lock().unwrap() = Info {
-                station: header("icy-name"),
-                genre: header("icy-genre"),
-                bitrate: header("icy-br").parse().unwrap_or_default(),
-                title: String::new(),
-            };
-        }
-        let interval = match response.headers().get("icy-metaint") {
-            None => 0,
-            Some(v) => v
-                .to_str()
-                .ok()
-                .and_then(|s| s.parse::<usize>().ok())
-                .ok_or("invalid ICY interval")?,
-        };
-        break Box::new(Icy {
-            reader: response.into_body().into_reader(),
-            interval,
-            left: interval,
-            updates,
-        });
+        break Box::new(icy(response, updates)?);
     };
     Decoder::builder()
         .with_data(ReadOnlySource::new(reader))
@@ -446,7 +491,7 @@ fn produce(
             }
             thread::sleep(Duration::from_millis(10));
         }
-        if pcm.queued() >= u64::from(rate.get()) * 3 / 4
+        if crate::audio::stream::ready(&pcm)
             && let Some(live) = waiting.take()
             && tx.send(Ok(live)).is_err()
         {
@@ -467,6 +512,41 @@ fn produce(
 mod tests {
     use super::*;
     use std::{io::Write, net::TcpListener};
+
+    #[test]
+    fn recorder_strips_metadata_rejects_playlists_and_stops_on_revocation() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/live", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            for mime in ["audio/mpeg", "application/vnd.apple.mpegurl"] {
+                let (mut peer, _) = listener.accept().unwrap();
+                let mut req = vec![];
+                while !req.ends_with(b"\r\n\r\n") {
+                    let mut byte = [0];
+                    peer.read_exact(&mut byte).unwrap();
+                    req.push(byte[0]);
+                }
+                assert!(
+                    String::from_utf8(req)
+                        .unwrap()
+                        .to_lowercase()
+                        .contains("icy-metadata: 1")
+                );
+                write!(peer,"HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nicy-metaint: 3\r\nConnection: close\r\n\r\nabc\x01StreamTitle='X';def").unwrap();
+            }
+        });
+        let owner = Arc::new(Mutex::new(Info::default()));
+        let (mut stream, kind, meta) = recording(&url, Arc::downgrade(&owner)).unwrap();
+        assert!(meta && kind == "mp3");
+        let mut audio = [0; 6];
+        stream.read_exact(&mut audio).unwrap();
+        assert_eq!(&audio, b"abcdef");
+        assert_eq!(owner.lock().unwrap().title, "X");
+        assert!(recording(&url, Arc::downgrade(&owner)).is_err());
+        drop(owner);
+        assert!(stream.read(&mut audio).is_err());
+        server.join().unwrap();
+    }
 
     #[test]
     fn fragmented_titles_preserve_audio_and_cancel() {

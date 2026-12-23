@@ -33,4 +33,4 @@ A plug-in is ready only when:
 - Do not inject code, dylibs, or hooks into YarixAmp.
 - Do not read or modify YarixAmp's app bundle or private folders; store temporary/cache data only under `hello.cache` or explicit user-configured paths.
 - Do not store passwords, API tokens, or secrets in `Info.plist`, settings, `stdout`, or `stderr`.
-- Do not add external Swift packages or third-party Python dependencies unless strictly required and bundled inside the `.macampplugin`.
+- Do not add external dependencies or third-party Python dependencies unless strictly required and bundled inside the `.macampplugin`.

@@ -3,7 +3,6 @@
 set -euo pipefail
 
 VERSION="1.0"
-MIN_MACOS="14.0"
 TOOL="gen_stats"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$DIR/../.." && pwd)"
@@ -11,15 +10,10 @@ PLUGIN_CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-gen-stats.XXXXXX")"
 PLUGIN="$ROOT/build/plugins/YarixAmp Listening Stats.macampplugin"
 ZIP="$ROOT/build/YarixAmp-Listening-Stats-$VERSION.zip"
-SDK="$(xcrun --show-sdk-path)"
-SOURCES=("$DIR/$TOOL.swift" "$DIR/$TOOL+Store.swift" "$DIR/$TOOL+Art.swift" "$DIR/$TOOL+SelfTest.swift")
 trap 'rm -rf "$WORK"' EXIT
 
-for arch in arm64 x86_64; do
-    xcrun swiftc -O -parse-as-library -target "$arch-apple-macos$MIN_MACOS" -sdk "$SDK" "${SOURCES[@]}" -o "$WORK/$TOOL-$arch"
-done
-lipo -create "$WORK/$TOOL-arm64" "$WORK/$TOOL-x86_64" -output "$WORK/$TOOL"
-"$WORK/$TOOL" --selftest # plays counted, the Top 10, the chart, the window's lines, play keys, covers
+cargo test --locked --manifest-path "$ROOT/Cargo.toml" -p yarixamp-plugins --bin gen_stats
+"$DIR/../tools/build-rust" "$TOOL" "$WORK/$TOOL"
 
 rm -rf "$PLUGIN"
 mkdir -p "$PLUGIN/Contents/MacOS" "$PLUGIN/Contents/Resources"
@@ -41,9 +35,11 @@ cat > "$PLUGIN/Contents/Info.plist" <<PLIST
     <key>MacAmpPluginTitle</key><string>YarixAmp Listening Stats $VERSION [gen_stats]</string>
     <key>MacAmpPluginAPI</key><integer>1</integer>
     <key>MacAmpPluginNetwork</key><false/>
+    <key>MacAmpPluginPlaylistPages</key><true/>
     <key>MacAmpPluginRequires</key>
     <array>
         <string>playlist.read</string>
+        <string>track.file</string>
         <string>window.skin</string>
         <string>window.skin.layout</string>
         <string>settings.button</string>

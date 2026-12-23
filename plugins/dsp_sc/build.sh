@@ -14,7 +14,7 @@ PLUGIN_CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
 CACHE="$ROOT/build/shoutcast-plugin"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-dsp-sc.XXXXXX")"
 PLUGIN="$ROOT/build/plugins/YarixAmp SHOUTcast Source.macampplugin"
-SDK="$(xcrun --show-sdk-path)"
+export MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS"
 trap 'rm -rf "$WORK"' EXIT
 
 mkdir -p "$CACHE"
@@ -32,11 +32,10 @@ for pair in arm64:aarch64-apple-darwin x86_64:x86_64-apple-darwin; do
             CC="clang -arch $arch" CFLAGS="-O2 -mmacosx-version-min=$MIN_MACOS" LDFLAGS="-mmacosx-version-min=$MIN_MACOS" > configure.log
         make -j"$(sysctl -n hw.ncpu)" > make.log 2>&1 && make install >> make.log 2>&1
     fi
-    xcrun swiftc -O -target "$arch-apple-macos$MIN_MACOS" -sdk "$SDK" -import-objc-header "$DIR/lame_bridge.h" \
-        -Xcc -I"$prefix/include" -L"$prefix/lib" -lmp3lame "$DIR/$TOOL.swift" -o "$WORK/$TOOL-$arch"
+    cargo rustc --release --locked --manifest-path "$DIR/Cargo.toml" --target-dir "$CACHE/target" --target "$host" -- -L "native=$prefix/lib"
+    cp "$CACHE/target/$host/release/$TOOL" "$WORK/$TOOL-$arch"
 done
 lipo -create "$WORK/$TOOL-arm64" "$WORK/$TOOL-x86_64" -output "$WORK/$TOOL"
-"$WORK/$TOOL" --selftest
 python3 -I "$DIR/fake_server_test.py" "$WORK/$TOOL"
 
 rm -rf "$PLUGIN"

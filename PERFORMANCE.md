@@ -1,9 +1,47 @@
 # Desktop performance on macOS
 
+## Phase 9 macOS candidate
+
+Apple Silicon, macOS 27.2.1, arm64 Release with frame probes. Two rounds
+of three seconds per mode after a 1.5 s warm-up, per-scale medians.
+Launch combines idle and playback runs. CPU is percent of one core.
+
+| Scale | Launch ms | Idle CPU % | Play CPU % | Idle footprint MiB | Play footprint MiB | Draws/s playing | ms/draw |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1× | 278 | 1.60 | 3.60 | 22.86 | 23.80 | 27.68 | 0.72 |
+| 2× | 260 | 0.71 | 3.66 | 22.78 | 23.59 | 27.49 | 0.78 |
+| 3× | 260 | 3.71 | 5.04 | 23.10 | 23.60 | 27.76 | 0.58 |
+| 4× | 264 | 1.62 | 5.24 | 22.78 | 23.66 | 27.51 | 0.88 |
+
+At 2× the 120 s muted WAV run advanced 120.001 s at 27.45 draws/s.
+CPU averaged 3.78%. Median physical footprint was 23.80 MiB and the
+last sample exceeded the first by 0.09 MiB. The largest change in the
+displayed playback position was 46 ms. This measures UI updates only.
+A separate 20 s idle sample used 1.07% CPU and 23.06 MiB. The short idle
+samples varied widely. Startup and idle CPU need more profiling before
+drawing a comparison with phase 5.7. Playback footprint at 2× increased
+by about 2.4 MiB since that baseline.
+
+A subsequent six-second 2× playback check reported a median 36.80 MiB
+footprint and a 0.20 MiB increase within the run. Two five-second repeats
+reported 23.27 and 23.30 MiB with idle CPU of 0.03% in both. The higher
+reading remains unexplained. Recheck over hours with allocation profiling.
+
+The first unpinned run failed after three playback retries. A longer
+unpinned measurement jumped 51.5 s between successive draws. A covered
+window can suppress redraws while playback continues. The cause of each
+earlier gap is unknown. The instrumented player now pins the main window
+and reports occlusion. All 16 short measurements then ran without retries.
+The shipping app keeps the user's window preference.
+
+The extracted standalone app is 22.19 MiB and the ZIP is 9.3 MiB.
+These sizes include three visualizer engines, their packaged notices
+and bundled source archives. Optional plug-ins are separate.
+
 ## Phase 5.7 results
 
 Apple M5, 16 GiB, macOS 27.2.1. Native arm64 Release builds. The reference
-is the Swift app in this checkout. The baseline is the Rust GUI before
+was the Swift app before retirement. Use revision `d175926` for the legacy build. The baseline is the Rust GUI before
 the rendering changes, with the same frame probes.
 
 At 2× Rust process CPU fell by 43% and mean draw time by 68%. At 4×
@@ -87,17 +125,15 @@ Sprite blits read contiguous RGBA rows and skip transparent pixels.
 
 Run from the repository root on a Mac with Xcode, Python 3, Rust and the
 normal build prerequisites installed. Keep the windows unobscured.
-The script rejects stalled playback and retries up to twice.
+Only an explicitly obscured window gets up to two retries. Fail the run
+on early exit, zero footprint, less than 90% progress or a position step
+over 500 ms. For longer runs use `--scale 2 --rounds 1 --seconds 120`.
 
 ```sh
 mkdir -p build/perf
 cargo build --locked -p yarixamp-desktop --release --features benchmark
 cp target/release/yarixamp-desktop build/perf/rust
-xcodebuild -quiet -scheme YarixAmp -configuration Release \
-  -destination "platform=macOS,arch=$(uname -m)" -derivedDataPath build/perf/swift \
-  SWIFT_ACTIVE_COMPILATION_CONDITIONS=YARIXAMP_BENCHMARK \
-  ONLY_ACTIVE_ARCH=YES CODE_SIGN_IDENTITY=- build
-caffeinate -di python3 scripts/benchmark_desktop.py rust swift \
+caffeinate -di python3 scripts/benchmark_desktop.py rust \
   --rounds 2 --seconds 3 > build/perf/results.jsonl
 ```
 

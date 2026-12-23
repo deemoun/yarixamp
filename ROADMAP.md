@@ -2,18 +2,15 @@
 
 YarixAmp is an independent MIT-licensed fork of [MacAmp](https://github.com/alexrel/macamp).
 Keep the classic skinned player fast, usable offline and free of telemetry.
-Rust is the default macOS launcher. Keep the Swift client as a fallback for
-features still being ported and remove duplicate code one feature at a time.
-
-**Current phase 7 — visualizers and plug-ins on macOS.** Step 7.7 covers system integration, accessibility and Swift removal checks. The Swift fallback remains available until the remaining Mac features are covered. Remaining API 1 compatibility checks are listed below. Studio hardware validation is still open. Steps 6.1–6.7 are implemented. Physical CD drive, real server and interactive system checks are pending. Resume Linux and Windows hardware work later.
-Phase 5.7 still needs measurements on a physical Intel Mac.
-Keep layout and input portable across macOS, Linux and Windows. Phase 4 still tracks Mac backend and hardware parity.
+**Phase 9 is in progress. The macOS arm64 candidate is under test.** The desktop, command line,
+optional tools and tests build without Swift or an Xcode project. Apple
+Silicon macOS is the current validation target. Hardware, live services
+and release checks remain open before distribution.
 
 ### macOS migration inventory
 
 Keep this inventory in the repository. The desktop uses Rust, Objective-C
-system adapters and C plug-in helpers. It runs independently of the fallback
-and never reads its profile. Keep platform migration out of the player UI.
+system adapters and C plug-in helpers. It preserves the desktop profile. Keep platform migration out of the player UI.
 
 | Area | Rust desktop today | Remaining Mac work |
 | --- | --- | --- |
@@ -24,18 +21,16 @@ and never reads its profile. Keep platform migration out of the player UI.
 | Disc and export | Playlist export, Disk Writer, Audio CD playback and ripping | Physical drive tests |
 | Visualization and extensions | Spectrum, waveform, AVS editor, MilkDrop, GOOM Cube, Studio settings, FFmpeg, renderer and DSP plug-ins, ReplayGain, lyrics, notifications, multi-song renderers, remote commands, skinned windows, library and menu integration | Live third-party compatibility and audible DSP transition checks |
 
-Keep the Swift app in `YarixAmp/` until these paths have replacements.
-Phase 7 covers visualizers and plug-ins. Phase 8 separately tracks the
-Swift client, Xcode and C bridges used only by that client, Swift tools
-and tests in `scripts/`, and optional Swift plug-in examples in `plugins/`.
-Preserve compatibility with existing plug-ins regardless of their language.
+Phases 0–7 record historical decisions, including references to the retired
+host. Use revision `d175926` for the final comparison source. Current
+build commands and ownership are in README.md and AGENTS.md.
 
 ## Migration rules
 
 - Keep the Mac app working after each change. Capture existing behavior in fixtures,
-  compare Swift and Rust on the same inputs, switch callers, then retire duplicate code.
+  compare against the historical host at `d175926` when checking parity.
 - Share one Rust library between the CLI and macOS app. Keep platform APIs, windows, hotkeys and accessibility
-  in the host. Keep the Swift bridge small.
+  in the host.
   Document ownership, errors and threading at the boundary.
 - Test invalid inputs and preserve existing playlists, settings and user files.
   Measure idle CPU, memory and playback performance before replacing an engine.
@@ -479,8 +474,8 @@ ships the required notices and calls the portable core on both Mac architectures
       and keep existing server sessions intact.
 - [ ] Verify Keychain prompts across app upgrades, window placement on two
       displays, VoiceOver, LAN and Tailscale access, Plex and Jellyfin on
-      real servers. Keep the Swift fallback until parity tests pass.
-- [ ] Retire GeneralPluginHost and PluginWindows with their Swift client
+      real servers.
+- [x] Retire GeneralPluginHost and PluginWindows with their Swift client
       callers. Keep the two C launchers used by the Rust desktop.
 - [ ] Check live Finder installation, live
       LRCLIB opt-in, Notification Center and additional third-party packages.
@@ -573,23 +568,74 @@ ships the required notices and calls the portable core on both Mac architectures
       renders for regression tests and optional HTML playlist export.
 - [ ] Revisit Linux packages and checksummed release archives after Mac parity.
 
-## Phase 8 — Retire the macOS fallback
+## Phase 8 — Retire the macOS fallback and migrate independent tools
 
-- [ ] Preserve YarixAmp/{Resources,Assets.xcassets,Vendor} and update build
-      and fixture paths before deleting the Swift source tree. Keep the
-      Objective-C SDK adapters and plug-in helpers. Audit each C entry
-      point for remaining Rust, native and test callers.
-- [ ] Replace remaining Swift-only test coverage and examples, then remove
-      the fallback launch option, Xcode project and Swift workflow steps
-      together. Repeat the clean build and test existing desktop profiles.
-
-- [ ] Compare Rust and Swift builds on the same Mac with the same tracks,
-      skins and display settings. Measure startup, memory, CPU, GPU, energy,
-      latency and dropouts. Check accessibility and platform integrations.
-- [ ] Retire Swift UI and unused bridges only after feature, performance and
-      data migration checks pass. Keep the working Mac release until then.
+- [x] Move the bundled skins, document icons and AVS presets to resources/,
+      image catalogs to assets/macos/ and engine sources to vendor/.
+      Keep the demo under scripts/fixtures.
+- [x] Remove the Swift UI, Xcode project, static library, module maps,
+      fallback launch command and comparison workflow. Keep the desktop
+      profile, Objective-C platform adapters and signed C launchers.
+- [x] Retain only yarixamp_video_tiles in the core C header and verify
+      linked symbols in the extracted desktop. Call shared logic from Rust.
+- [x] Replace the old test runner with workspace tests, native AppKit
+      checks and a clean build. Add playlist metadata, CUE, export and
+      large edit regressions. Existing Rust suites cover playback, library,
+      profile recovery, skin pixels, layout, visualizers and helper roles.
+      Swift view implementation tests were retired with their views.
+- [x] Port the starter template, Discord and Finder Tags. Check the JSONL
+      contract, local Discord socket and disposable Finder attributes.
+- [x] Port the remaining external tools independently and exercise local fixtures.
+      - [x] Radio Recorder and SHOUTcast Source with local stream and server tests
+      - [x] Signal Processing Studio with the seven factory programs, portable EEL2,
+            SPS import and the shared Enhancer process ring
+      - [x] Listening Stats with compatible SQLite tables, local chart, replay and covers
+      - [x] Auto-Tag with MusicBrainz fixtures and confirmed host writes for MP3, FLAC and M4A
+      - [x] Jellyfin and Plex with local service fixtures, shared Keychain
+            storage and a loopback relay for byte ranges and covers
+- [x] Verify a clean arm64 build, playback from the extracted app, five
+      accessible windows on two displays and disposable installs of all
+      18 packaged plug-ins. Run signed helper and Keychain tests separately.
+- [ ] Verify live Plex sign-in, failover, Quick Connect, reporting and shared
+      playlist changes with disposable accounts. Test write permissions for
+      Finder Tags and Radio Recorder in the signed helper containers.
+- [ ] Check remaining user behavior against the historical suite, especially
+      keyboard navigation, custom dialogs, hardware recovery and long playback.
+      Recheck CPU, memory, energy, latency, GPU usage and dropouts.
 
 ## Phase 9 — Stable release
+
+### 9.1 — macOS arm64 candidate
+
+- [x] Use a fresh bundle for the desktop ZIP and verify its extracted
+      contents, helper entitlements, architecture, signature, version,
+      bundled notices and SHA-256. Exclude benchmark probes and local
+      Rust build paths. Share the packager with manual CI.
+- [x] Run 186 workspace tests, 20 signed desktop and device tests, both
+      disposable Keychain tests and the native AppKit integration checks.
+      Exercise playback, damaged profile recovery, five accessible windows
+      on two displays, three visualization engines and the AVS editor.
+- [x] Record launch, CPU, memory and frame timing at four scales and
+      repeat playback at 2× for 120 seconds. See [PERFORMANCE.md](PERFORMANCE.md).
+- [x] Sample the extracted app at startup and idle with a disposable
+      profile and a positive loopback control. See [NETWORK.md](NETWORK.md).
+- [x] Document the local candidate build and draft release notes.
+
+### 9.2 — Before public macOS distribution
+
+- [ ] Resolve provenance of the bundled skin, icons and preset artwork.
+      Ship original YarixAmp Classic artwork and recheck local WSZ and MSZ.
+      Review package notices, including crates without root license files.
+      Audit optional plug-in distributions separately.
+- [ ] Test sustained idle and multi-hour playback, dropouts, memory growth,
+      sleep and physical device removal. Check VoiceOver, custom dialogs,
+      Finder Services, media keys, physical CDs and videos on real hardware.
+- [ ] Close the live account and signed plug-in write checks listed in phase 8.
+- [ ] Test the manual workflow and a clean Mac installation. Verify
+      Developer ID signing, notarization, Gatekeeper and upgrade behavior.
+      Run the optional Intel package on Intel before advertising support.
+
+### Other distributions
 
 - [ ] Complete regression, privacy and license checks for each distribution.
       Verify macOS, Windows and Linux packages on clean systems.

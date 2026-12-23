@@ -4,7 +4,7 @@ set -euo pipefail
 ARCHS="${ARCHS:-$(uname -m)}"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SOURCE="$ROOT/YarixAmp/Vendor/AVS"
+SOURCE="$ROOT/vendor/AVS"
 WORK="$ROOT/build/avs"
 LIBRARY="$WORK/libavs.dylib"
 LICENSE="$WORK/AVS-LICENSES.txt"

@@ -9,14 +9,10 @@ VERSION="1.0"
 ZIP="$OUT/YarixAmp-Jellyfin-$VERSION.zip"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-jellyfin.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
-SDK="$(xcrun --show-sdk-path)"
-xcrun swiftc -parse-as-library -sdk "$SDK" "$DIR/Jellyfin.swift" "$DIR/Catalog.swift" "$DIR/Playback.swift" "$DIR/tests/Checks.swift" -o "$WORK/checks"
-"$WORK/checks"
-for arch in arm64 x86_64; do
-    xcrun swiftc -O -parse-as-library -target "$arch-apple-macos14.0" -sdk "$SDK" "$DIR"/*.swift -o "$WORK/$arch"
-done
+cargo test --locked --manifest-path "$DIR/../../Cargo.toml" -p yarixamp-plugins --bin gen_jellyfin
+"$DIR/../tools/build-rust" gen_jellyfin "$WORK/gen_jellyfin"
 mkdir -p "$PLUGIN/Contents/MacOS"
-lipo -create "$WORK/arm64" "$WORK/x86_64" -output "$PLUGIN/Contents/MacOS/gen_jellyfin"
+cp "$WORK/gen_jellyfin" "$PLUGIN/Contents/MacOS/gen_jellyfin"
 strip -x "$PLUGIN/Contents/MacOS/gen_jellyfin"
 cat > "$PLUGIN/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -32,6 +28,7 @@ cat > "$PLUGIN/Contents/Info.plist" <<PLIST
     <key>MacAmpPluginTitle</key><string>YarixAmp Jellyfin $VERSION [gen_jellyfin]</string>
     <key>MacAmpPluginAPI</key><integer>1</integer>
     <key>MacAmpPluginNetwork</key><true/>
+    <key>MacAmpPluginPlaylistPages</key><true/>
     <key>MacAmpPluginRequires</key>
     <array>
         <string>library.source</string><string>track.resolve</string><string>cache</string>

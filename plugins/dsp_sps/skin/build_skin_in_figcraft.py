@@ -22,7 +22,7 @@ W, H = 275, 116
 TITLE = "SIGNAL PROCESSING STUDIO"  # the nameplate
 
 # Layout (1x points). skin.json and the plug-in read these places; the plug-in moves the slider columns
-# (Preset.Layout in dsp_sps+Presets.swift), so a slider's groove is a sprite, not part of the background.
+# (Panel::show in main.rs), so a slider's groove is a sprite, not part of the background.
 LCD = (6, 18, 205, 16)
 PRESET_TEXT = (10, 20, 197, 12)
 SLIDERS = (6, 37, 205, 73)

@@ -18,7 +18,6 @@ if sys.platform != "darwin":
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build/perf"
-SWIFT = BUILD / "swift/Build/Products/Release/YarixAmp.app/Contents/MacOS/YarixAmp"
 SYSTEM = c.CDLL(None, use_errno=True)
 TIMEBASE = (c.c_uint32 * 2)()
 if SYSTEM.mach_timebase_info(TIMEBASE):
@@ -47,15 +46,9 @@ def measure(name, scale, playing, seconds, home):
     env = dict(os.environ, HOME=str(home), CFFIXED_USER_HOME=str(home),
                YARIXAMP_TEST_HOME=str(home), YARIXAMP_BENCH_SCALE=str(scale))
     env.pop("YARIXAMP_BENCH_FILE", None)
-    if name == "swift":
-        folder = home / "Library/Application Support/YarixAmp"
-        folder.mkdir(parents=True)
-        (folder / "session.json").write_text("{}")  # Skip the first-launch demo.
-        args = [SWIFT]
-    else:
-        binary = home / "player"
-        os.link(BUILD / name, binary)
-        args = [binary, "--portable"]
+    binary = home / "player"
+    os.link(BUILD / name, binary)
+    args = [binary, "--portable"]
     if playing:
         path = home / "tone.wav"
         with wave.open(str(path), "wb") as audio:
@@ -64,10 +57,7 @@ def measure(name, scale, playing, seconds, home):
             tone = b"".join(struct.pack("<hh", x, x) for x in samples)
             for _ in range(math.ceil(seconds) + 12):
                 audio.writeframesraw(tone)
-        if name == "swift":
-            env["YARIXAMP_BENCH_FILE"] = str(path)
-        else:
-            args.append(path)
+        args.append(path)
 
     log = home / "stderr"
     with log.open("wb") as output:
@@ -82,19 +72,37 @@ def measure(name, scale, playing, seconds, home):
         time.sleep(1.5)
         offset = len(frames(log))
         begin = time.monotonic()
-        cpu, *_ = usage(process.pid)
+
+        def sample():
+            code = process.poll()
+            if code is not None:
+                tail = log.read_text(errors="replace")[-700:]
+                raise RuntimeError(f"{name} exited during measurement ({code}): {tail}")
+            counters = usage(process.pid)
+            if counters[2] <= 0:
+                raise RuntimeError(f"{name} has no physical footprint, status {process.poll()}")
+            return counters
+
+        cpu, *_ = sample()
         samples = []
         while time.monotonic() - begin < seconds:
             time.sleep(0.1)
-            samples.append(usage(process.pid))
+            samples.append(sample())
         elapsed = time.monotonic() - begin
         data = frames(log)
-        if playing and (len(data) <= offset or data[-1][0] - data[offset-1][0] < elapsed * 0.7):
-            raise RuntimeError(f"{name} playback stalled or obscured: {data[-3:]}")
+        if b"OCCLUDED true " in log.read_bytes():
+            raise RuntimeError(f"{name} window obscured during measurement")
+        positions = [position for position, _ in data[offset - 1:]]
+        progress = positions[-1] - positions[0]
+        step = max((b - a for a, b in zip(positions, positions[1:])), default=0)
+        if playing and (progress < elapsed * 0.9 or step > 0.5):
+            raise RuntimeError(f"{name} playback stalled: {progress=}, {step=}, {elapsed=}")
         if not playing and any(pos > 0 for pos, _ in data):
             raise RuntimeError("Unexpected playback in idle test")
         draws = data[offset:]
         return dict(player=name, scale=scale, mode="play" if playing else "idle",
+                    progress_s=round(progress, 3), max_step_s=round(step, 3),
+                    footprint_delta_mib=round(samples[-1][2] - samples[0][2], 2),
                     launch_ms=round(launch * 1000, 1),
                     cpu_pct=round(100 * (samples[-1][0] - cpu) / elapsed, 2),
                     rss_mib=round(stats.median(x[1] for x in samples), 2),
@@ -113,7 +121,7 @@ def measure(name, scale, playing, seconds, home):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("players", choices=["swift", "rust", "baseline"], nargs="+")
+    parser.add_argument("players", choices=["rust", "baseline"], nargs="+")
     parser.add_argument("--seconds", type=float, default=4)
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--scale", type=int, choices=range(1, 5))
@@ -121,15 +129,13 @@ if __name__ == "__main__":
     if args.rounds < 1 or not 1 <= args.seconds <= 120:
         parser.error("Use at least one round and 1 to 120 seconds per sample")
     for name in args.players:
-        binary = SWIFT if name == "swift" else BUILD / name
+        binary = BUILD / name
         if not binary.is_file() or b"YARIXAMP_BENCH_SCALE" not in binary.read_bytes():
             parser.error(f"Missing instrumented build at {binary}. See PERFORMANCE.md")
     for trial in range(args.rounds):
         for scale in ([args.scale] if args.scale else range(1, 5)):
             for playing in [False, True]:
                 for name in (args.players if trial % 2 == 0 else reversed(args.players)):
-                    if name == "swift" and scale > 2:
-                        continue
                     for attempt in range(3):
                         try:
                             with tempfile.TemporaryDirectory(dir=BUILD) as home:
@@ -137,6 +143,6 @@ if __name__ == "__main__":
                             print(json.dumps(dict(trial=trial + 1, **result)), flush=True)
                             break
                         except RuntimeError as error:
-                            if attempt == 2 or "stalled or obscured" not in str(error):
+                            if attempt == 2 or "window obscured" not in str(error):
                                 raise
                             print(f"Discarding invalid sample: {error}", file=sys.stderr)

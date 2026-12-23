@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds libprojectM (Milkdrop engine, LGPL-2.1) as a macOS dylib: build/projectm/install/{lib,include}
-# Xcode runs this before linking. The copy in the shipped source archive builds that source directly.
+# The copy in the shipped source archive builds that source directly.
 set -euo pipefail
 ARCHS="${ARCHS:-$(uname -m)}"
 
@@ -16,7 +16,6 @@ LICENSE="$WORK/projectM-LGPL-2.1.txt"
 
 build_library() {
     local source_dir="$1" output_dir="$2" prefix="$3"
-    # Xcode's Finder-launched PATH may omit Homebrew and CMake.app.
     export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:/Applications/CMake.app/Contents/bin"
     command -v cmake >/dev/null || { echo "error: projectM requires CMake 3.21 or later." >&2; exit 1; }
     cmake -S "$source_dir" -B "$output_dir/cmake" -DCMAKE_BUILD_TYPE=Release \

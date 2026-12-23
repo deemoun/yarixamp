@@ -296,13 +296,13 @@ struct Envelope {
 impl Envelope {
     fn advance(&mut self, frame: u64) {
         self.gain = if self.tail > 0 && frame >= self.end - self.tail {
-            yarixamp_fade(
+            fade(
                 self.end.saturating_sub(frame + 1) as f64 / self.tail as f64,
                 0.,
                 1.,
             )
         } else if frame < self.start {
-            yarixamp_fade(frame as f64 / self.start as f64, 0., 1.)
+            fade(frame as f64 / self.start as f64, 0., 1.)
         } else {
             1.
         };
@@ -470,8 +470,8 @@ fn effects_follow_controls_and_seek() {
 }
 
 use crate::{
-    audio::mixer::{yarixamp_crossfade, yarixamp_fade},
-    player::{Player, Status, yarixamp_seek_target},
+    audio::mixer::{self, fade},
+    player::{Player, Status, seek_target},
     scheduler::{self, CROSSFADE, GAPLESS},
 };
 
@@ -535,7 +535,7 @@ impl Session {
 
     /// Fade-in is latched at load. End fades also respond to the next control tick.
     pub fn set_fades(&mut self, start: f64, end: f64) {
-        self.fade_in = scheduler::yarixamp_start_fade(start, 0., 0.);
+        self.fade_in = scheduler::start_fade(start, 0., 0.);
         self.fade_out = scheduler::length(end);
     }
 
@@ -692,7 +692,7 @@ impl Session {
 
     pub fn seek(&mut self, seconds: f64) -> Result<()> {
         let track = self.player.track();
-        let target = yarixamp_seek_target(seconds, track.duration, track.live);
+        let target = seek_target(seconds, track.duration, track.live);
         if target < 0. {
             return Err("invalid seek or live source".into());
         }
@@ -754,7 +754,7 @@ impl Session {
         }
         if let Some((old, length)) = &self.outgoing {
             if !old.empty() && time < *length {
-                let levels = yarixamp_crossfade(time / length, volume, volume);
+                let levels = mixer::crossfade(time / length, volume, volume);
                 old.set_volume(levels.outgoing);
                 current.set_volume(levels.incoming);
                 return None;

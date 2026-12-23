@@ -397,7 +397,7 @@ fn multi_song() -> Result<()> {
     assert_eq!(fs::read(&path)?, nsf);
     let src = Path::new("../../build/chiptune-plugin/src-0.6.5");
     if src.join("test.nsf").exists() {
-        // The same local libgme fixtures and three-song header used by PluginTests.swift.
+        // Exercise the local libgme fixtures and three-song header.
         let root = tmp.path().join("album");
         fs::create_dir(&root)?;
         let mut soundtrack = fs::read(src.join("test.nsf"))?;

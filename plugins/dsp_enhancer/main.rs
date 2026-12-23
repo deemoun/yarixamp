@@ -5,12 +5,15 @@ use filter::Filter;
 use serde_json::Value;
 use std::{
     f64::consts::TAU,
-    fs::{File, OpenOptions},
-    io::{self, BufRead, Read, Seek, SeekFrom, Write},
+    io::{self, BufRead},
     sync::mpsc,
     thread,
     time::Duration,
 };
+
+#[path = "../process_ring.rs"]
+mod process_ring;
+use process_ring::Ring;
 
 struct Delay {
     samples: Vec<f64>,
@@ -167,76 +170,6 @@ impl Effect {
         }
     }
 }
-struct Ring {
-    file: File,
-    effect: Effect,
-    capacity: u64,
-    cursor: u64,
-    buffer: Vec<u8>,
-}
-impl Ring {
-    fn open(v: &Value, s: &Value) -> Option<Self> {
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(v["path"].as_str()?)
-            .ok()?;
-        let mut header = [0; 24];
-        file.read_exact(&mut header).ok()?;
-        let n = |i: usize| u32::from_le_bytes(header[i..i + 4].try_into().unwrap());
-        let (rate, ch, frames) = (n(8), n(12), n(16));
-        if n(0) != 0x5244414D
-            || n(4) != 1
-            || !(8000..=384000).contains(&rate)
-            || !(1..=8).contains(&ch)
-            || !frames.is_power_of_two()
-            || frames > 1 << 20
-            || file.metadata().ok()?.len() < 4096 + 8 * frames as u64 * ch as u64
-        {
-            return None;
-        }
-        Some(Self {
-            file,
-            effect: Effect::new(rate as f64, ch as usize, s),
-            capacity: frames as u64,
-            cursor: 0,
-            buffer: vec![0; 4096 * ch as usize * 4],
-        })
-    }
-    fn pass(&mut self) -> io::Result<()> {
-        let mut count = [0; 8];
-        self.file.seek(SeekFrom::Start(64))?;
-        self.file.read_exact(&mut count)?;
-        let end = u64::from_le_bytes(count);
-        let ch = self.effect.channels.len();
-        self.cursor = self.cursor.max(end.saturating_sub(self.capacity));
-        while self.cursor < end {
-            let offset = self.cursor % self.capacity;
-            let n = (end - self.cursor).min(self.capacity - offset).min(4096);
-            let buf = &mut self.buffer[..n as usize * ch * 4];
-            let pos = 4096 + offset * ch as u64 * 4;
-            self.file.seek(SeekFrom::Start(pos))?;
-            self.file.read_exact(buf)?;
-            for frame in buf.chunks_exact_mut(ch * 4) {
-                let mut values = [0.; 8];
-                for (x, b) in values.iter_mut().zip(frame.as_chunks::<4>().0) {
-                    *x = f32::from_le_bytes(*b) as f64
-                }
-                self.effect.process(&mut values[..ch]);
-                for (x, b) in values.iter().zip(frame.as_chunks_mut::<4>().0) {
-                    *b = (*x as f32).to_le_bytes()
-                }
-            }
-            self.file
-                .seek(SeekFrom::Start(pos + self.capacity * ch as u64 * 4))?;
-            self.file.write_all(buf)?;
-            self.cursor += n;
-            self.file.seek(SeekFrom::Start(128))?;
-            self.file.write_all(&self.cursor.to_le_bytes())?;
-        }
-        Ok(())
-    }
-}
 fn selftest() {
     let mut e = Effect::new(44100., 2, &serde_json::json!({"surround":100}));
     let mut f = [0.4, 0.];
@@ -263,7 +196,7 @@ fn main() {
     });
     let mut playing = false;
     let mut settings = Value::Null;
-    let mut ring: Option<Ring> = None;
+    let mut ring: Option<Ring<Effect>> = None;
     loop {
         let wait = if playing && ring.is_some() {
             Duration::from_millis(2)
@@ -292,7 +225,7 @@ fn main() {
                     }
                 }
                 Some("audio_ready") => {
-                    ring = Ring::open(&v, &settings);
+                    ring = Ring::open(&v, |rate, ch| Effect::new(rate, ch, &settings));
                     if ring.is_none() {
                         println!(
                             "{}",
@@ -311,7 +244,7 @@ fn main() {
         }
         if playing
             && let Some(r) = &mut ring
-            && r.pass().is_err()
+            && r.pass(Effect::process).is_err()
         {
             ring = None;
         }
@@ -320,4 +253,35 @@ fn main() {
 #[test]
 fn stereo_and_bypass() {
     selftest()
+}
+
+#[test]
+fn process_ring_wraps_and_publishes_progress() {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    let event = serde_json::json!({"path":file.path()});
+    file.as_file().set_len(4096 + 32).unwrap();
+    assert!(Ring::open(&event, |_, _| ()).is_none());
+    for n in [0x5244414du32, 1, 44100, 2, 2] {
+        file.write_all(&n.to_le_bytes()).unwrap();
+    }
+    file.seek(SeekFrom::Start(64)).unwrap();
+    file.write_all(&3u64.to_le_bytes()).unwrap();
+    file.seek(SeekFrom::Start(4096)).unwrap();
+    for n in [0.2f32, 0.4, 0.6, 0.8] {
+        file.write_all(&n.to_le_bytes()).unwrap();
+    }
+    let mut ring = Ring::open(&event, |rate, ch| assert_eq!((rate, ch), (44100., 2))).unwrap();
+    ring.pass(|_, frame| frame.reverse()).unwrap();
+    ring.pass(|_, _| panic!("processed twice")).unwrap();
+    file.seek(SeekFrom::Start(128)).unwrap();
+    let mut bytes = [0; 8];
+    file.read_exact(&mut bytes).unwrap();
+    assert_eq!(u64::from_le_bytes(bytes), 3);
+    file.seek(SeekFrom::Start(4096 + 16)).unwrap();
+    for n in [0.4f32, 0.2, 0.8, 0.6] {
+        let mut bytes = [0; 4];
+        file.read_exact(&mut bytes).unwrap();
+        assert_eq!(f32::from_le_bytes(bytes), n);
+    }
 }

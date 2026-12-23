@@ -22,8 +22,8 @@ menu, with the other plug-in windows.
 | TRACKS / ARTISTS / STATIONS | What the list ranks: songs and artists by plays, stations by time listened |
 | 3 DAYS / WEEK / MONTH | The period. The chart shows listening time per 6 hours over 3 days, per day over a week or a month; today is on the right. Hover a column for its day, plays and time |
 | The list | The first with its cover big, then 2 to 10, each with a bar against the first. A song heard on the radio says on which station |
-| ▶ | Plays it: where it is in the playlist, or added to its end. A station plays the station; an artist, their most played song |
-| MISSING | The file was moved or deleted; its ▶ is off |
+| ▶ | Plays an available playlist entry. Add removed files to the playlist before replaying them. Radio entries use session identifiers and receive no private stream URL |
+| MISSING | The file or station is unavailable to the plug-in |
 | The bottom line | The period's total time and plays |
 
 ## What counts
@@ -36,6 +36,6 @@ menu, with the other plug-in windows.
 
 ## Where it's kept
 
-`~/Library/Application Support/YarixAmp/Plugins/com.yarixamp.plugin.stats/stats.sqlite`, a SQLite file you can open with
+`~/Library/Application Support/YarixAmp/Plugins/com.yarixamp.plugin.stats/stats.sqlite`, relative to the helper home directory. This is a SQLite file you can open with
 any SQLite tool. **Clear cache** in Preferences doesn't touch it. To start over, press **Reset statistics...** in the
 plug-in's Configure and confirm: every play, song and cover is deleted, and what plays now counts from that moment.

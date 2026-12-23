@@ -255,7 +255,7 @@ pub fn for_genre(genre: &str, users: &[Preset]) -> Option<Preset> {
 fn named_presets_and_genre_matching() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(USER_FILE);
-    let source = dir.path().join("swift.json");
+    let source = dir.path().join("legacy.json");
     let json = br#"[{"name":"Rock","preampDb":2,"bandsDb":[0,1,2,3,4,5,6,7,8,9]}]"#;
     std::fs::write(&source, json).unwrap();
     let mut rock = edit_users(&path, Edit::Import(&source)).unwrap().remove(0);

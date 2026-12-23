@@ -593,3 +593,26 @@ fn remote_pages_and_control() -> Result<()> {
     assert_eq!(command, json!({"cmd":"play","index":10000}));
     Ok(())
 }
+
+#[test]
+fn station_links_require_both_grants() {
+    let mut s = State {
+        station: Some(("https://example.invalid/live".into(), String::new())),
+        ..Default::default()
+    };
+    assert_eq!(
+        station_url(&s, true, true),
+        Some("https://example.invalid/live")
+    );
+    assert_eq!(station_url(&s, false, true), None);
+    assert_eq!(station_url(&s, true, false), None);
+    for address in [
+        "https://user@example.invalid/live",
+        "https://example.invalid/?secret",
+        "https://example.invalid/#key",
+        "file:///tmp/test",
+    ] {
+        s.station = Some((address.into(), String::new()));
+        assert_eq!(station_url(&s, true, true), None);
+    }
+}

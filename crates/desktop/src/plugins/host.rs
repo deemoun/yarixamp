@@ -16,7 +16,7 @@ const TIMEOUT: Duration = Duration::from_secs(2);
 
 enum Input {
     Line(Vec<u8>),
-    Playlist(crate::list::Rows, usize, bool, bool),
+    Playlist(crate::list::Rows, usize, bool, bool, Uuid),
 }
 pub(super) struct Host {
     pub api: super::protocol::Api,
@@ -75,6 +75,7 @@ impl Host {
             offset,
             all,
             self.api.gain || self.api.reread,
+            self.token,
         ))
     }
     fn send(&mut self, input: Input) {
@@ -165,8 +166,8 @@ fn run(
         for _ in 0..16 {
             match rx.try_recv() {
                 Ok(Input::Line(bytes)) => socket.write_all(&bytes)?,
-                Ok(Input::Playlist(rows, start, all, gain)) => {
-                    write_pages(&mut socket, &rows, start, all, gain)?
+                Ok(Input::Playlist(rows, start, all, gain, token)) => {
+                    write_pages(&mut socket, &rows, start, all, gain, token)?
                 }
                 Err(TryRecvError::Disconnected) => return Ok(()),
                 Err(TryRecvError::Empty) => break,
@@ -221,6 +222,7 @@ fn write_pages(
     start: usize,
     all: bool,
     gain: bool,
+    owner: Uuid,
 ) -> Result<()> {
     let mut offset = start.min(rows.len());
     loop {
@@ -228,7 +230,7 @@ fn write_pages(
         let mut next = offset;
         for (i, row) in rows.iter().enumerate().skip(offset) {
             let mut item = json!({"index":i+1,"title":row.track.title,"artist":row.track.artist,"duration":row.duration,
- "stream":!row.local(),"url":format!("yarixamp://track/{}",row.id)});
+ "stream":!row.local(),"url":row_url(row,owner)});
             if gain && row.local() {
                 item["file"] = json!(row.track.path)
             }
@@ -284,7 +286,7 @@ fn large_playlist_pages() -> Result<()> {
     row.track.title = "Music".into();
     rows.resize(10000, std::sync::Arc::new(row));
     let mut bytes = vec![];
-    write_pages(&mut bytes, &rows.into(), 0, true, false)?;
+    write_pages(&mut bytes, &rows.into(), 0, true, false, Uuid::nil())?;
     let mut seen = 0;
     for line in std::str::from_utf8(&bytes)?.lines() {
         assert!(line.len() < LINE && !line.contains("/private"));

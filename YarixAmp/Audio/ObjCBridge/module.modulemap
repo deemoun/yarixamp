@@ -1,6 +1,0 @@
-module YarixAmpObjC {
-    requires objc
-    header "ObjCExceptionCatcher.h"
-    header "YarixAmpDSPUnit.h"
-    export *
-}

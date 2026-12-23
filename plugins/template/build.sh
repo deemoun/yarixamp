@@ -9,7 +9,6 @@ BUNDLE_NAME="My Plugin"
 ZIP_BASENAME="My-Plugin"
 VERSION="1.0"
 TOOL="gen_myplugin"
-SOURCE="my_plugin.swift"
 TITLE="My Plugin $VERSION [$TOOL]"
 NETWORK="false"
 MIN_MACOS="14.0"
@@ -21,12 +20,13 @@ BUILD_DIR="$DIR/build"
 PLUGIN="$BUILD_DIR/$BUNDLE_NAME.macampplugin"
 ZIP="$BUILD_DIR/$ZIP_BASENAME-$VERSION.zip"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-plugin-build.XXXXXX")"
-SDK="$(xcrun --show-sdk-path)"
 trap 'rm -rf "$WORK"' EXIT
 
-xcrun swiftc -O -target "arm64-apple-macos$MIN_MACOS" -sdk "$SDK" "$DIR/$SOURCE" -o "$WORK/$TOOL-arm64"
-xcrun swiftc -O -target "x86_64-apple-macos$MIN_MACOS" -sdk "$SDK" "$DIR/$SOURCE" -o "$WORK/$TOOL-x86_64"
-lipo -create "$WORK/$TOOL-arm64" "$WORK/$TOOL-x86_64" -output "$WORK/$TOOL"
+export MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS"
+for arch in aarch64 x86_64; do
+    cargo build --release --locked --manifest-path "$DIR/Cargo.toml" --target-dir "$BUILD_DIR/target" --target "$arch-apple-darwin"
+done
+lipo -create "$BUILD_DIR/target"/{aarch64,x86_64}-apple-darwin/release/gen_myplugin -output "$WORK/$TOOL"
 
 rm -rf "$PLUGIN"
 mkdir -p "$PLUGIN/Contents/MacOS"

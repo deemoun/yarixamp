@@ -769,7 +769,7 @@ def png_size(path):
 
 
 def validate_skin(bundle, settings_by_key, report, kind="general"):
-    """window.skin: Contents/Resources/skin.json checked as YarixAmp checks it (PluginSkin.swift); True when absent"""
+    """window.skin: Contents/Resources/skin.json checked as YarixAmp checks it; True when absent"""
     resources = os.path.join(bundle, "Contents", "Resources")
     path = os.path.join(resources, "skin.json")
     if not os.path.exists(path):

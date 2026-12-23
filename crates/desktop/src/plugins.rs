@@ -10,6 +10,7 @@ mod placement;
 mod protocol;
 mod secrets;
 mod skin;
+mod tags;
 use crate::{
     App, Message,
     audio::{Command, State},
@@ -197,10 +198,24 @@ impl Entry {
     }
 }
 
+fn row_url(row: &crate::list::Row, owner: Uuid) -> String {
+    row.remote
+        .as_ref()
+        .and_then(|r| r.owned_url(owner))
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("yarixamp://track/{}", row.id))
+}
+
+fn station_url(state: &State, online: bool, recorder: bool) -> Option<&str> {
+    let (address, _) = state.station.as_ref()?;
+    (online && recorder && profile::public_station(address)).then_some(address)
+}
+
 fn publish(h: &mut Host, old: Option<&State>, s: &State) {
     h.events(old, s);
     if old.is_none_or(|o| {
-        o.current != s.current
+        o.station != s.station
+            || o.current != s.current
             || o.title != s.title
             || o.duration != s.duration
             || o.channels != s.channels
@@ -217,6 +232,15 @@ fn publish(h: &mut Host, old: Option<&State>, s: &State) {
         };
         let mut track = json!({"event":"track","url":format!("yarixamp://track/{}",s.current),
             "bitrate":s.bitrate,"sampleRate":s.rate,"channels":s.channels,"index":index,"title":title,"artist":artist,"duration":s.duration,"stream":s.station.is_some()});
+        if let Some((_, row)) = &s.playing_row
+            && row.id == s.current
+            && s.station.is_none()
+        {
+            track["url"] = json!(row_url(row, h.token));
+        }
+        if let Some(url) = station_url(s, h.online, h.api.recorder) {
+            track["stationURL"] = json!(url);
+        }
         if h.api.files
             && let Some(path) = protocol::local(s)
         {
@@ -365,6 +389,9 @@ impl Manager {
             {
                 access.push_str("When enabled, this tool receives local track paths.\n");
             }
+            if g.requires.iter().any(|s| s == "radio.record") {
+                access.push_str("Network approval also shares public radio URLs.\n");
+            }
             if g.requires.iter().any(|s| s == "playlist.read") {
                 access.push_str("It can read playlist details.\n");
             }
@@ -510,6 +537,9 @@ impl App {
     }
     pub fn plugin_event(&mut self, token: Uuid, event: Event) {
         if let Event::Command(v) = &event {
+            if v["cmd"] == "review_tags" {
+                return self.review_tags(token, v);
+            }
             if v["cmd"] == "enqueue" {
                 return self.plugin_enqueue(token, v);
             }

@@ -86,6 +86,9 @@ impl Manager {
                 if event["window"] == "@skin" {
                     h.api.skin_open = event["event"] != "window_hidden";
                 }
+                if h.api.review && event["event"] == "window_control" && event["id"] == "apply" {
+                    h.api.apply = Some(std::time::Instant::now());
+                }
                 h.post(event)
             }
             return Ok(());
@@ -164,8 +167,16 @@ impl Manager {
                 let online = !e.host.as_ref().is_some_and(|h| h.online);
                 if !online
                     || profile::confirm(format!(
-                        "Allow {} to make and accept network connections for this run? It can share playback details and files it can read.",
-                        p.title
+                        "Allow {} to make and accept network connections for this run? It can share playback details and files it can read.{}",
+                        p.title,
+                        if p.general
+                            .as_ref()
+                            .is_some_and(|g| g.requires.iter().any(|c| c == "radio.record"))
+                        {
+                            " This includes radio station addresses and paths for recording. Do not use private station links."
+                        } else {
+                            ""
+                        }
                     ))
                 {
                     e.start(r, online, state)

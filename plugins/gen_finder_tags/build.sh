@@ -11,14 +11,10 @@ PLUGIN_CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-gen-finder-tags.XXXXXX")"
 PLUGIN="$ROOT/build/plugins/YarixAmp Finder Tags.macampplugin"
 ZIP="$ROOT/build/YarixAmp-Finder-Tags-$VERSION.zip"
-SDK="$(xcrun --show-sdk-path)"
 trap 'rm -rf "$WORK"' EXIT
 
-xcrun swiftc -O -parse-as-library -target "arm64-apple-macos$MIN_MACOS" -sdk "$SDK" "$DIR/$TOOL.swift" -o "$WORK/$TOOL-arm64"
-xcrun swiftc -O -parse-as-library -target "x86_64-apple-macos$MIN_MACOS" -sdk "$SDK" "$DIR/$TOOL.swift" -o "$WORK/$TOOL-x86_64"
-lipo -create "$WORK/$TOOL-arm64" "$WORK/$TOOL-x86_64" -output "$WORK/$TOOL"
-"$WORK/$TOOL" --selftest # tags written and read back as Finder stores them
-
+export MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS"
+"$DIR/../tools/build-rust" "$TOOL" "$WORK/$TOOL"
 rm -rf "$PLUGIN"
 mkdir -p "$PLUGIN/Contents/MacOS"
 cp "$WORK/$TOOL" "$PLUGIN/Contents/MacOS/$TOOL"

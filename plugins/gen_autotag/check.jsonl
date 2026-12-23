@@ -5,7 +5,7 @@
 {"expect":{"cmd":"window_lines","window":"autotag","lines":["      03 - Daft Punk - One More Time","      Artist - Title"]},"timeout":3.0}
 {"expect":{"cmd":"window_set","window":"autotag","id":"status","text":"2 files. Look up asks MusicBrainz."},"timeout":3.0}
 {"event":"window_control","window":"autotag","id":"lookup","values":{"all":true}}
-{"expect":{"cmd":"window_set","window":"autotag","id":"status","text":"Internet is off in Preferences."},"timeout":3.0}
+{"expect":{"cmd":"window_set","window":"autotag","id":"status","text":"Offline. Use Allow Network Once in Plug-ins."},"timeout":3.0}
 {"event":"window_click","window":"autotag","line":0}
 {"expect":{"cmd":"window_lines"},"forbid":true,"timeout":1.0}
 {"event":"playlist","tracks":[]}

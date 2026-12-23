@@ -136,7 +136,7 @@ These bundles do not execute code:
   refuses web enqueue, stream resolution and remote artwork requests.
 - A role change restarts the process and can change its container home. Handle
   quit promptly and restore state from the next hello event.
-- `codesign` printing "replacing existing signature" during a build is harmless: `swiftc` already ad-hoc signs its output.
+- `codesign` printing "replacing existing signature" during a build is harmless: the compiler can already sign its output.
 
 ### Transport (JSON Lines)
 
@@ -182,6 +182,7 @@ YarixAmp's plug-in contract follows six rules:
 | `settings.secret` | `secret` setting: a password the user types, kept encrypted outside `session.json`, dots in Configure (since 0.18) |
 | `settings.button` | `button` setting: a push button in Configure, with a warning to accept first (`confirm`), `button` event (since 0.19) |
 | `cache` | `hello.cache` per-plug-in cache directory |
+| `radio.record` | Optional `stationURL` on radio track events after explicit network approval. No credentials, queries or fragments. |
 | `track.file` | Local `file` path on `track` events |
 | `errors` | `error` event and optional `req` correlation field |
 | `window` | `window`, `window_show`, `window_hide` commands; `window_shown`, `window_hidden` events |
@@ -196,6 +197,7 @@ YarixAmp's plug-in contract follows six rules:
 | `window.skin` | Its own skinned window from `Contents/Resources/skin.json`, its controls bound to the plug-in's settings; `skin_text` fills its text fields (section 4b, since 0.16) |
 | `window.skin.layout` | `skin_set` moves, hides, turns off, fills and gives tooltips to controls of the skinned window in one line; `bar`, `image` and `button` controls of the plug-in's own, `skin_click` event (section 4b, since 0.19) |
 | `window.controls` | `window_controls` and `window_set` commands, `window_control` event: buttons, text fields, checks and labels in bars above and below a lines window (section 6, since 0.18) |
+| `tags.review` | After a user Apply action, propose up to ten edits for desktop confirmation. Requires playlist.read and tags.reread. |
 | `tags.reread` | `reread` command: after the plug-in wrote a file's tags, the playlist reads them again (section 6, since 0.19) |
 | `track.resolve` | `enqueue` of the plug-in's own `plugin://` entries, `resolve` event and `resolved` command: the plug-in gives an entry's stream each time it plays (section 6, since 0.19) |
 | `library.source` | The plug-in's own section in the Library: `browse` and `search` events, `items` and `library_changed` commands; needs `track.resolve` too (section 6, since 0.19) |
@@ -653,6 +655,18 @@ Every command may optionally include `"req"` (string ≤ 64 chars or integer) fo
   that require `playlist.read`.
 - `setting`: updates one of the plug-in's own declared keys (`not_found` if undeclared, `invalid` if wrong type or out
   of range), saves it, refreshes an open Configure window, and returns a `settings` event.
+
+### Tag review
+
+The desktop accepts one `review_tags` command within five seconds of a user
+click on the window control named `apply`. Send an `items` array containing
+one to ten objects with a local `file` and six `fields` strings in title,
+artist, album, year, track and total order. Empty optional strings preserve
+existing values. Each file must occur once in the playlist and must be a
+whole MP3, FLAC or M4A file. The host requests native confirmation, stages
+and verifies edits independently and returns `tag_results.saved` in order.
+An empty array means cancellation or invalid input. No helper gains write
+access.
 
 ### Tags read again (`tags.reread`, since 0.19)
 
@@ -1150,7 +1164,7 @@ A `--script` file contains one JSON object per line. Each line is one of:
 
 ## 11. Examples
 
-- **Starter template:** [template/](template/) — minimal Swift plug-in (`my_plugin.swift`, `build.sh`,
+- **Starter template:** [template/](template/) — minimal Rust plug-in (`main.rs`, `build.sh`,
   `AGENTS.md`). Copy it anywhere and run `./build.sh`.
 - **Sleep Timer:** [gen_sleep/](gen_sleep/) — settings (`choice`), single wall-clock deadline timer,
   `fadeout`/`stop`/`pause`, `stop_after_current`, zero idle CPU. Build with `plugins/gen_sleep/build.sh`.

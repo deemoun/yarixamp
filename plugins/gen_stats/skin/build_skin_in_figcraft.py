@@ -6,7 +6,7 @@ of listening time (solid amber columns on a faint grid, not LED segments: nothin
 the Top 10 under smoked glass (the first with its cover big, the rest with a small one, a level bar and a play key)
 and the period's total. Each period has its own set of columns (wide for a week, narrow for a month); the plug-in
 shows one, fills the texts, levels and covers with skin_set, places the day labels and turns play keys off
-(gen_stats.swift, Layout). Drawn with the shared kit,
+(stats/chart.rs, Layout). Drawn with the shared kit,
 plugins/tools/figcraft_skin.py; FigCraft must run with local automation and a write root for the output:
 
   /Applications/FigCraft.app/Contents/MacOS/FigCraft --control 19876 \\
@@ -25,7 +25,7 @@ W, H = 275, 319  # the playlist's height steps: 58 + 29·n
 TITLE = "LISTENING STATS"
 KEY_TEXT = 6.2
 
-# Layout (1x points); gen_stats.swift's Layout holds the chart's numbers too
+# Layout (1x points); stats/chart.rs's Layout holds the chart's numbers too
 KEYS = [  # setting, value, label, rect
     ("view", "Tracks", "TRACKS", (6, 19, 42, 12)), ("view", "Artists", "ARTISTS", (50, 19, 42, 12)),
     ("view", "Stations", "STATIONS", (94, 19, 46, 12)),
@@ -34,7 +34,7 @@ KEYS = [  # setting, value, label, rect
 ]
 CHART = (6, 35, 263, 76)
 CHART_Y, BAR_H = 39, 58
-# Per period: id prefix, columns, column width, pitch (gen_stats.swift Layout.columns)
+# Per period: id prefix, columns, column width, pitch (stats/chart.rs Layout.columns)
 SETS = [("days", 12, 14, 20), ("week", 7, 26, 36), ("month", 30, 6, 8)]
 TICKS, TICK_Y, TICK_W, TICK_H = 7, 100, 34, 7
 LIST = (6, 114, 263, 189)  # 4 under the last row as over the first

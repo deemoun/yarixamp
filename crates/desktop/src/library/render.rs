@@ -336,10 +336,8 @@ impl Browser {
 fn render_catalog() {
     let Some(font) = font() else { return };
     let canvas = Canvas::new(
-        skin::load(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../YarixAmp/Resources/base-2.91.wsz"),
-        )
-        .unwrap(),
+        skin::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/base-2.91.wsz"))
+            .unwrap(),
     );
     let mut data = Snapshot::default();
     data.folders.push("Music".into());

@@ -318,6 +318,9 @@ fn plugin_enqueue_is_lazy_and_session_bound() {
             &json!({"url":item,"duration":33}),
         )
         .unwrap();
+    let resource = entry.remote.as_ref().unwrap();
+    assert_eq!(resource.owned_url(token), Some(item));
+    assert_eq!(resource.owned_url(uuid::Uuid::new_v4()), None);
     assert_eq!(entry.duration, 33.);
     assert_eq!(entry.track.title, "one");
     assert_eq!(server.hits.load(Ordering::Relaxed), 0);

@@ -20,8 +20,7 @@ pub(crate) fn length(seconds: f64) -> f64 {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn yarixamp_start_fade(start: f64, first: f64, minimum: f64) -> f64 {
+pub fn start_fade(start: f64, first: f64, minimum: f64) -> f64 {
     let first = length(first);
     length(minimum).max(if first > 0. { first } else { length(start) })
 }
@@ -53,8 +52,7 @@ impl Scheduler {
 
 impl Player {
     /// A zero lead disables prequeueing. Pass zero overlap when no successor is available.
-    #[unsafe(export_name = "yarixamp_schedule")]
-    pub extern "C" fn schedule(
+    pub fn schedule(
         &self,
         generation: usize,
         end: f64,
@@ -80,7 +78,7 @@ impl Player {
             return none;
         }
         let overlap = length(overlap);
-        if crate::audio::mixer::yarixamp_crossfade_due(end, t.track.position, overlap) {
+        if crate::audio::mixer::crossfade_due(end, t.track.position, overlap) {
             drop(t);
             if self.finish(generation, left) {
                 return Transition {
@@ -134,6 +132,6 @@ fn boundaries_follow_the_active_segment() {
     p.play();
     assert_eq!(p.schedule(next, 10., 1., 0., 1.).action, FADE_OUT);
     assert_eq!(end_fade(2., 1., 0.), 0.);
-    assert_eq!(yarixamp_start_fade(0.4, 0.2, 0.03), 0.2);
-    assert_eq!(yarixamp_start_fade(0., f64::NAN, 0.03), 0.03);
+    assert_eq!(start_fade(0.4, 0.2, 0.03), 0.2);
+    assert_eq!(start_fade(0., f64::NAN, 0.03), 0.03);
 }

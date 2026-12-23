@@ -99,6 +99,12 @@ fn art_url(reply: &Value) -> Option<Url> {
     Url::parse(reply["art"].as_str()?).ok().filter(web)
 }
 impl Media {
+    pub(crate) fn owned_url(&self, owner: uuid::Uuid) -> Option<&str> {
+        match &self.resource {
+            Resource::Plugin(token, url) if *token == owner => Some(url),
+            _ => None,
+        }
+    }
     pub fn plugin_info(&self) -> Option<Value> {
         let Resource::Plugin(token, url) = &self.resource else {
             return None;

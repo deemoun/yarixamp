@@ -88,6 +88,7 @@
     { "name": "settings", "status": "stable", "kinds": ["general", "dsp"] },
     { "name": "settings.number", "status": "stable", "kinds": ["general", "dsp"] },
     { "name": "cache", "status": "stable", "kinds": ["general", "dsp"] },
+    { "name": "radio.record", "status": "stable", "kinds": ["general"] },
     { "name": "track.file", "status": "stable", "kinds": ["general", "dsp"] },
     { "name": "errors", "status": "stable", "kinds": ["general", "dsp"] },
     { "name": "window", "status": "stable", "kinds": ["general", "dsp"] },
@@ -103,6 +104,7 @@
     { "name": "window.skin", "status": "stable", "kinds": ["general", "dsp"] },
     { "name": "settings.secret", "status": "stable", "kinds": ["general", "dsp"] },
     { "name": "window.controls", "status": "stable", "kinds": ["general", "dsp"] },
+    { "name": "tags.review", "status": "stable", "kinds": ["general"] },
     { "name": "tags.reread", "status": "stable", "kinds": ["general", "dsp"] },
     { "name": "track.resolve", "status": "stable", "kinds": ["general", "dsp"] },
     { "name": "window.skin.layout", "status": "stable", "kinds": ["general", "dsp"] },
@@ -198,6 +200,7 @@
         "duration": { "type": "number", "required": true },
         "index": { "type": "integer", "required": true, "min": 1 },
         "stream": { "type": "boolean", "required": true },
+        "stationURL": { "type": "string", "required": false, "capability": "radio.record" },
         "file": { "type": "string", "required": false, "capability": "track.file" },
         "bitrate": { "type": "integer", "required": false, "min": 1, "rule": "kbps of the loaded track, as the main window shows it; a stream may send track again when it changes" },
         "sampleRate": { "type": "integer", "required": false, "min": 1, "rule": "Hz of the loaded track (a stream: the kHz its server announced, times 1000)" },
@@ -316,6 +319,13 @@
         "request": { "type": "integer", "required": true, "rule": "Give it back in items" },
         "query": { "type": "string", "required": true, "minLength": 1, "rule": "What the user typed" },
         "offset": { "type": "integer", "required": true, "min": 0, "rule": "Items already received for this search" }
+      }
+    },
+    "tag_results": {
+      "capability": "tags.review",
+      "rule": "Sent after review_tags. An empty list means the review was declined or invalid.",
+      "fields": {
+        "saved": { "type": "array<boolean>", "required": true, "maxItems": 10, "rule": "Success per item in request order" }
       }
     },
     "playlist": {
@@ -529,6 +539,13 @@
       "fields": {
         "url": { "type": "string", "required": true, "rule": "The url of a recent prepare, else not_found" },
         "db": { "type": "number", "required": true, "min": -60, "max": 60 }
+      }
+    },
+    "review_tags": {
+      "capability": "tags.review",
+      "rule": "Propose edits to distinct local playlist files after Apply. Only the desktop writes, after native confirmation.",
+      "fields": {
+        "items": { "type": "array<object>", "required": true, "maxItems": 10, "rule": "Each contains file and fields [title, artist, album, year, track, total]. Empty values leave existing fields unchanged." }
       }
     },
     "reread": {

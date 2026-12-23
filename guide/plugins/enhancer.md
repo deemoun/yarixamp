@@ -8,7 +8,7 @@ Select a control and choose **Configure…** while a song plays. Enabling
 a second DSP plug-in turns off the first. The effect uses about 100 ms of
 audio buffering. Late blocks use the original audio.
 
-The custom skinned controls pictured below are available in the fallback client.
+The desktop loads custom controls from the installed plug-in skin.
 
 ## The window
 

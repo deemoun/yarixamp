@@ -5,8 +5,6 @@ edition = "2024"
 license = "MIT"
 publish = false
 
-[lib]
-crate-type = ["rlib", "staticlib"]
 
 [dependencies]
 aes = { version = "0.8", optional = true }

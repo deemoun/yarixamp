@@ -1,6 +1,18 @@
 # YarixAmp changelog
 
-## Unreleased
+## 1.0.0 — macOS release candidate (unreleased)
+
+- Build the desktop ZIP in a fresh folder. Include a SHA-256 sidecar,
+  a Rust dependency inventory and available package notices. Verify
+  signed helper permissions and profile recovery after extraction.
+
+- Retire the Swift application, Xcode project and standalone Swift test runner.
+  Keep the existing desktop bundle ID, profile, skin and plug-in protocol.
+- Move Discord, Finder Tags, Radio Recorder, SHOUTcast Source, Signal
+  Processing Studio, Listening Stats, Auto-Tag, Plex, Jellyfin and the
+  standalone plug-in template to Rust. Auto-Tag now asks the desktop to
+  review and verify each batch. Recording a public station requires
+  the radio.record capability and an explicit session network grant.
 
 - Add keyboard focus to the macOS player and equalizer and expose controls
   in five windows to accessibility tools. Use Option-Command-4 for AVS.

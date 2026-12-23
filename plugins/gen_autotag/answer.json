@@ -1,0 +1,11 @@
+{"recordings":[
+     {"score":100,"title":"One More Time (Live)","length":330000,"artist-credit":[{"name":"Daft Punk","joinphrase":""}],
+      "releases":[{"title":"Alive 2007","status":"Official","date":"2007-11-19","release-group":{"primary-type":"Album","secondary-types":["Live"]},"media":[{"track-offset":5,"track-count":12}]}]},
+     {"score":98,"title":"One More Time","length":320357,"artist-credit":[{"name":"Daft Punk","joinphrase":""}],
+      "releases":[{"title":"One More Time","status":"Official","date":"2000-11-13","release-group":{"primary-type":"Single"},"media":[{"track-offset":0,"track-count":3}]},
+                  {"title":"Musique Vol. 1","status":"Official","date":"2006-04-03","release-group":{"primary-type":"Album","secondary-types":["Compilation"]},"media":[{"track-offset":10,"track-count":15}]},
+                  {"title":"Discovery","status":"Official","date":"2001-03-12","release-group":{"primary-type":"Album"},"media":[{"track-offset":0,"track-count":14}]}]},
+     {"score":100,"title":"One More Time","length":320000,"artist-credit":[{"name":"Daft Punk","joinphrase":""}],
+      "releases":[{"title":"Essentials","status":"Official","date":"2000","release-group":{"primary-type":"Album"},"media":[{"track-offset":4,"track-count":20}]}]},
+     {"score":95,"title":"One More Time","length":200000,"artist-credit":[{"name":"Daft Punk","joinphrase":""}],
+      "releases":[{"title":"Edit","status":"Official","date":"1999","release-group":{"primary-type":"Album"},"media":[{"track-offset":0,"track-count":1}]}]}]}

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds the DSP/Effect Signal Processing Studio: build/YarixAmp-Signal-Processing-Studio-1.0.zip.
 # EEL2 (Cockos WDL, zlib licence), the expression language its presets are written in, is the copy AVS uses
-# (YarixAmp/Vendor/AVS), compiled portable (no code generation at run time) and linked in statically.
+# (vendor/AVS), compiled portable (no code generation at run time) and linked in statically.
 set -euo pipefail
 
 VERSION="1.0"
@@ -9,11 +9,10 @@ MIN_MACOS="14.0"
 TOOL="dsp_sps"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$DIR/../.." && pwd)"
-EEL="$ROOT/YarixAmp/Vendor/AVS/avs/3rdparty/WDL-EEL2"
+EEL="$ROOT/vendor/AVS/avs/3rdparty/WDL-EEL2"
 PLUGIN_CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-dsp-sps.XXXXXX")"
 PLUGIN="$ROOT/build/plugins/YarixAmp Signal Processing Studio.macampplugin"
-SDK="$(xcrun --show-sdk-path)"
 trap 'rm -rf "$WORK"' EXIT
 
 for arch in arm64 x86_64; do
@@ -22,13 +21,14 @@ for arch in arm64 x86_64; do
         xcrun clang -c -O2 -w -arch "$arch" -mmacosx-version-min="$MIN_MACOS" -DEEL_TARGET_PORTABLE \
             "$source" -o "$WORK/eel-$arch/$(basename "$source" .c).o"
     done
-    libtool -static -o "$WORK/libeel2-$arch.a" "$WORK/eel-$arch"/*.o
-    xcrun swiftc -O -parse-as-library -target "$arch-apple-macos$MIN_MACOS" -sdk "$SDK" \
-        -import-objc-header "$DIR/sps_bridge.h" -Xcc -I"$EEL/eel2" "$WORK/libeel2-$arch.a" \
-        "$DIR/$TOOL.swift" "$DIR/$TOOL+Presets.swift" -o "$WORK/$TOOL-$arch"
+    libtool -static -o "$WORK/libeel2.a" "$WORK/eel-$arch"/*.o
+    target="${arch/arm64/aarch64}-apple-darwin"
+    MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS" cargo rustc --release --locked --manifest-path "$DIR/Cargo.toml" \
+        --target "$target" --target-dir "$ROOT/build/sps-target" -- -L "native=$WORK"
+    cp "$ROOT/build/sps-target/$target/release/$TOOL" "$WORK/$TOOL-$arch"
 done
 lipo -create "$WORK/$TOOL-arm64" "$WORK/$TOOL-x86_64" -output "$WORK/$TOOL"
-"$WORK/$TOOL" --selftest # the presets, a .sps file and a ring as YarixAmp makes it
+"$WORK/$TOOL" --selftest # factory presets and .sps parsing
 
 rm -rf "$PLUGIN"
 mkdir -p "$PLUGIN/Contents/MacOS" "$PLUGIN/Contents/Resources"

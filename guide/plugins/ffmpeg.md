@@ -36,15 +36,6 @@ the desktop app, then the installed bundle at
 `~/Library/Application Support/YarixAmp/Plug-ins/YarixAmp FFmpeg.macampplugin`.
 An invalid explicit path fails closed. No converter is downloaded at runtime.
 
-## Swift fallback
-
-Use **File → Audio CD… → Rip…** in YarixAmp Desktop for tagged MP3 or Ogg output.
-The Swift app forwards movies to Desktop and uses the installed plug-in for
-extra audio input formats. Unzip and open
-`YarixAmp FFmpeg.macampplugin` in the Swift app to install it, or copy the
-bundle to the installed location above. Audio conversions use the Swift cache
-under **Preferences ▸ Setup**.
-
 ## Local macOS build with the converter included
 
 Build the plug-in once with `scripts/build_ffmpeg_plugin.sh` if it is missing.

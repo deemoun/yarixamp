@@ -6,11 +6,7 @@ use objc2::{
 use objc2_avf_audio::{AVAudioFile, AVAudioPCMBuffer};
 use objc2_foundation::NSURL;
 use rodio::{ChannelCount, SampleRate, Source, source::SeekError};
-use std::{
-    ffi::{CStr, c_char},
-    path::Path,
-    time::Duration,
-};
+use std::{path::Path, time::Duration};
 
 const BLOCK: u32 = 4096;
 pub(crate) struct Native {
@@ -110,6 +106,7 @@ impl Source for Native {
     }
 }
 
+#[cfg(feature = "local-playback")]
 pub(crate) fn edges(source: &mut dyn Source, db: f64, seconds: f64) -> Option<(u64, u64)> {
     if !(-48.0..=0.).contains(&db) || !(0.0..=10.).contains(&seconds) {
         return None;
@@ -147,26 +144,4 @@ pub(crate) fn edges(source: &mut dyn Source, db: f64, seconds: f64) -> Option<(u
         return None;
     }
     Some((lead, tail))
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn yarixamp_silent_edges(
-    path: *const c_char,
-    db: f64,
-    seconds: f64,
-    trail: *mut i64,
-) -> i64 {
-    if path.is_null() || trail.is_null() {
-        return 0;
-    }
-    let path = Path::new(
-        <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(
-            unsafe { CStr::from_ptr(path) }.to_bytes(),
-        ),
-    );
-    let (a, b) = Native::open(path)
-        .and_then(|mut f| edges(&mut f, db, seconds))
-        .unwrap_or_default();
-    unsafe { *trail = b as i64 };
-    a as i64
 }

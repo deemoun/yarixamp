@@ -1,17 +1,22 @@
 //! Offline General MIDI synthesis with the system instrument bank.
+#[cfg(feature = "local-playback")]
 use objc2::{AnyThread, msg_send, rc::autoreleasepool};
+#[cfg(feature = "local-playback")]
 use objc2_audio_toolbox::AudioComponentDescription;
+#[cfg(feature = "local-playback")]
 use objc2_avf_audio::*;
+#[cfg(feature = "local-playback")]
 use objc2_foundation::{NSData, NSError};
+#[cfg(feature = "local-playback")]
 use std::{
     fs::File,
     io::{BufWriter, Read},
-    os::fd::BorrowedFd,
 };
 
 pub(crate) const TAIL: f64 = 1.5;
 pub(crate) const RATE: u32 = 44100;
 
+#[cfg(feature = "local-playback")]
 pub(crate) fn render(input: File, output: File) -> Result<(), Box<dyn std::error::Error>> {
     let mut bytes = Vec::new();
     input.take((16 << 20) + 1).read_to_end(&mut bytes)?;
@@ -99,23 +104,4 @@ pub(crate) fn render(input: File, output: File) -> Result<(), Box<dyn std::error
         wav.finalize()?;
         Ok(())
     })
-}
-
-// The host owns both fresh descriptors and publishes the output only on success.
-#[unsafe(no_mangle)]
-unsafe extern "C" fn yarixamp_render_midi(input: i32, output: i32) -> bool {
-    if input < 0 || output < 0 || input == output {
-        return false;
-    }
-    std::panic::catch_unwind(|| {
-        let file = |fd| {
-            unsafe { BorrowedFd::borrow_raw(fd) }
-                .try_clone_to_owned()
-                .map(File::from)
-        };
-        render(file(input).ok()?, file(output).ok()?).ok()
-    })
-    .ok()
-    .flatten()
-    .is_some()
 }

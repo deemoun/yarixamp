@@ -149,12 +149,12 @@ fn stereo_balance_is_independent_of_eq() {
 #[test]
 fn overlap_mixes_both_players_without_hardware() {
     use rodio::{buffer::SamplesBuffer, mixer::mixer};
-    use yarixamp_core::audio::mixer::yarixamp_crossfade;
+    use yarixamp_core::audio::mixer::crossfade;
     use yarixamp_core::playback::start;
     let channels = 2.try_into().unwrap();
     let rate = 48000.try_into().unwrap();
     let (bus, mut stream) = mixer(channels, rate);
-    let levels = yarixamp_crossfade(0.5, 1., 0.5);
+    let levels = crossfade(0.5, 1., 0.5);
     let _left = start(
         &bus,
         SamplesBuffer::new(channels, rate, [1., 0.].repeat(2048)),

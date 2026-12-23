@@ -78,6 +78,8 @@ enum Message {
     #[cfg(target_os = "macos")]
     Plugin(uuid::Uuid, plugins::Event),
     #[cfg(target_os = "macos")]
+    TagResults(uuid::Uuid, Vec<bool>),
+    #[cfg(target_os = "macos")]
     PluginRequest(plugins::Request),
     #[cfg(target_os = "macos")]
     PluginArt(std::sync::Arc<remote::Media>),
@@ -544,6 +546,8 @@ impl ApplicationHandler<Message> for App {
             Message::PluginRequest(req) => return self.plugins.request(req),
             #[cfg(target_os = "macos")]
             Message::Plugin(id, event) => return self.plugin_event(id, event),
+            #[cfg(target_os = "macos")]
+            Message::TagResults(id, results) => return self.tag_results(id, results),
             #[cfg(target_os = "macos")]
             Message::Mac(name, value) => return self.mac_action(&name, value, _el),
             #[cfg(target_os = "macos")]
@@ -1053,6 +1057,10 @@ impl ApplicationHandler<Message> for App {
                 }
             }
             WindowEvent::Occluded(hidden) => {
+                #[cfg(feature = "benchmark")]
+                if p == Panel::Main {
+                    eprintln!("OCCLUDED {hidden} {}", self.state.position);
+                }
                 self.displays[i].as_mut().unwrap().hidden = hidden;
                 if hidden {
                     self.cursors.leave(p);
@@ -1086,10 +1094,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     {
         skin::load(&exe.with_file_name("../Resources/base-2.91.wsz"))
     } else {
-        skin::load(std::path::Path::new("YarixAmp/Resources/base-2.91.wsz"))
+        skin::load(std::path::Path::new("resources/base-2.91.wsz"))
     };
     #[cfg(not(target_os = "macos"))]
-    let skin = skin::load_wsz(include_bytes!("../../../YarixAmp/Resources/base-2.91.wsz"));
+    let skin = skin::load_wsz(include_bytes!("../../../resources/base-2.91.wsz"));
     let skin = skin.ok_or("Missing classic skin")?;
     let smoke = args.next_if(|arg| arg == "--smoke-test").is_some();
     #[cfg(target_os = "macos")]
@@ -1172,6 +1180,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     if let Ok(scale) = std::env::var("YARIXAMP_BENCH_SCALE") {
         app.scale = scale.parse()?;
         assert!((1..=4).contains(&app.scale));
+        // A covered window stops drawing even while the audio worker advances.
+        app.view.pinned = true;
         app.send(Command::Volume(0.));
     }
     #[cfg(target_os = "macos")]

@@ -5,7 +5,7 @@ if [[ -d /Applications/Xcode.app/Contents/Developer ]]; then
     export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 fi
 export PATH="$PWD/build/tools/cmake/data/bin:$PATH"
-app="build/YarixAmp Desktop.app"
+app="${YARIXAMP_STAGE:-build}/YarixAmp Desktop.app"
 resources="$app/Contents/Resources"
 bin=yarixamp-desktop
 dest="$app/Contents/MacOS/$bin"
@@ -42,7 +42,7 @@ for lib in build/avs/libavs.dylib build/goom/libgoom.dylib build/projectm/instal
     cp -L "$lib" "$frameworks/"
     codesign --force --sign - "$frameworks/${lib##*/}"
 done
-ditto YarixAmp/Resources/AVS "$resources/AVS"
+ditto resources/AVS "$resources/AVS"
 cp build/avs/AVS-LICENSES.txt build/goom/{GOOM-LICENSE.txt,GOOM-source.zip} \
     build/projectm/{projectM-LGPL-2.1.txt,projectM-source.tar.gz} "$resources/"
 helper_tmp=$(mktemp -d)
@@ -53,22 +53,22 @@ SRCROOT="$PWD" TARGET_BUILD_DIR="$PWD" CONTENTS_FOLDER_PATH="$app/Contents" \
 for helper in "$app"/Contents/Helpers/*PluginHost; do
     codesign --verify --strict "$helper"
 done
-# The desktop and its two helpers must launch independently of the Swift fallback.
+# Keep the desktop and both helpers independent of external app bundles.
 links=$(otool -arch all -L "$dest" "$app"/Contents/Helpers/*PluginHost)
 if grep -Eq '/libswift[^/]*\.dylib|/YarixAmp\.app/Contents/' <<<"$links"; then
     echo "Unexpected Swift dependency in the Rust desktop or a plug-in helper" >&2
     exit 1
 fi
-cp LICENSE YarixAmp/Resources/base-2.91.wsz "$resources/"
+cp LICENSE resources/base-2.91.wsz "$resources/"
 cp -R crates/desktop/licenses "$resources/"
 icons=build/Desktop.iconset
 mkdir -p "$icons"
-for image in YarixAmp/Assets.xcassets/AppIcon.appiconset/*.png; do
+for image in assets/macos/AppIcon.appiconset/*.png; do
     name="${image##*/}"
     cp "$image" "$icons/${name/@1x/}"
 done
 iconutil -c icns "$icons" -o "$resources/AppIcon.icns"
-docs=YarixAmp/Resources/DocumentIcons
+docs=resources/DocumentIcons
 cp "$docs"/WinampSkin*.icns "$resources/"
 # Keep local choices across run.sh builds only when they match a shipped icon.
 for name in WinampAudioFile.icns WinampPlaylist.icns; do

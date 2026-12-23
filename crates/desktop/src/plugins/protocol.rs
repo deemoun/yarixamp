@@ -16,10 +16,13 @@ pub(super) struct Api {
     pub saved: BTreeMap<String, placement::Saved>,
     pub ext: extensions::Extensions,
     pub files: bool,
+    pub recorder: bool,
     dsp: bool,
     pub(super) gain: bool,
     pub playlist: bool,
     pub reread: bool,
+    pub review: bool,
+    pub apply: Option<std::time::Instant>,
     reads: Arc<()>,
     pages: bool,
     options: bool,
@@ -39,11 +42,13 @@ impl Api {
         let has = |s: &str| requires.iter().any(|v| v == s);
         self.ext.configure(p, requires);
         self.files = has("track.file") || p.id == "com.yarixamp.plugin.lyrics";
+        self.recorder = has("radio.record");
         self.dsp = p.kind == "dsp" && has("audio.process");
         self.gain = has("track.gain");
         self.pages = p.pages;
         self.playlist = has("playlist.read");
         self.reread = has("tags.reread");
+        self.review = has("tags.review") && self.reread && self.playlist;
         self.options = has("player.options") || has("player.eq");
         self.notify = has("notify");
         self.colors = has("skin.colors");

@@ -51,27 +51,18 @@ impl Player {
         self.timeline.lock().unwrap().track
     }
 
-    #[unsafe(export_name = "yarixamp_begin_load")]
-    pub extern "C" fn begin_load(&self) -> usize {
+    pub fn begin_load(&self) -> usize {
         let mut t = self.timeline.lock().unwrap();
         t.request = t.request.wrapping_add(1).max(1);
         t.request
     }
 
-    #[unsafe(export_name = "yarixamp_load_token")]
-    pub extern "C" fn load_token(&self) -> usize {
+    pub fn load_token(&self) -> usize {
         self.timeline.lock().unwrap().request
     }
 
     /// A gapless handoff retains the generation of the already scheduled segment.
-    #[unsafe(export_name = "yarixamp_commit_load")]
-    pub extern "C" fn commit_load(
-        &self,
-        token: usize,
-        duration: f64,
-        live: bool,
-        gapless: bool,
-    ) -> bool {
+    pub fn commit_load(&self, token: usize, duration: f64, live: bool, gapless: bool) -> bool {
         let mut t = self.timeline.lock().unwrap();
         if token == 0
             || token != t.request
@@ -97,13 +88,11 @@ impl Player {
         true
     }
 
-    #[unsafe(export_name = "yarixamp_generation")]
-    pub extern "C" fn generation(&self) -> usize {
+    pub fn generation(&self) -> usize {
         self.timeline.lock().unwrap().generation
     }
 
-    #[unsafe(export_name = "yarixamp_reschedule")]
-    pub extern "C" fn reschedule(&self) -> usize {
+    pub fn reschedule(&self) -> usize {
         let mut t = self.timeline.lock().unwrap();
         t.generation = t.generation.wrapping_add(1);
         t.finished = false;
@@ -111,18 +100,15 @@ impl Player {
         t.generation
     }
 
-    #[unsafe(export_name = "yarixamp_duration")]
-    pub extern "C" fn duration(&self) -> f64 {
+    pub fn duration(&self) -> f64 {
         self.track().duration
     }
 
-    #[unsafe(export_name = "yarixamp_position")]
-    pub extern "C" fn position(&self) -> f64 {
+    pub fn position(&self) -> f64 {
         self.track().position
     }
 
-    #[unsafe(export_name = "yarixamp_progress")]
-    pub extern "C" fn progress(&self, generation: usize, seconds: f64) -> bool {
+    pub fn progress(&self, generation: usize, seconds: f64) -> bool {
         let mut t = self.timeline.lock().unwrap();
         if generation != t.generation || !seconds.is_finite() || seconds < 0. {
             return false;
@@ -135,8 +121,7 @@ impl Player {
         true
     }
 
-    #[unsafe(export_name = "yarixamp_finished")]
-    pub extern "C" fn finish(&self, generation: usize, overlap: f64) -> bool {
+    pub fn finish(&self, generation: usize, overlap: f64) -> bool {
         let mut t = self.timeline.lock().unwrap();
         if generation != t.generation || t.finished || !overlap.is_finite() || overlap < 0. {
             return false;

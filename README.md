@@ -1,6 +1,6 @@
 # YarixAmp 1.0.0
 
-YarixAmp is an independent fork of [MacAmp](https://github.com/alexrel/macamp) by AlexReL, used under the [MIT License](LICENSE). The [roadmap](ROADMAP.md) tracks the move to a native Rust desktop. The Swift client remains available on macOS for features still being ported.
+YarixAmp is an independent fork of [MacAmp](https://github.com/alexrel/macamp) by AlexReL, used under the [MIT License](LICENSE). See the [roadmap](ROADMAP.md) for progress on the Rust player and optional plug-ins.
 
 ## Build and run
 
@@ -10,7 +10,6 @@ release mode, including local edits. It never pulls changes from Git.
 | Platform | Command | Requirements |
 | --- | --- | --- |
 | macOS Rust desktop (default) | `./run.sh song.flac` | Xcode, CMake 3.21+ and macOS 14+ for visualizers |
-| macOS Swift fallback | `./run.sh --swift` | See Swift build below |
 | Linux Rust desktop preview | `./run.sh --gui song.flac` | Linux CLI dependencies, X11 or Wayland, libxkbcommon and DejaVu Sans |
 | Windows Rust desktop preview | `run.bat --gui "C:\Music\song.mp3"` | Same build tools as the Windows CLI |
 | Linux CLI | `./run.sh music.m3u` | ALSA development files and pkg-config (`sudo apt install libasound2-dev pkg-config` on Debian or Ubuntu) |
@@ -33,17 +32,14 @@ its lower-right corner. Right-click for the menu, **W** to fold the active
 window, **A** to toggle always on top and **1–4** to select a scale.
 
 Press **K** to choose a local WSZ or MSZ skin, drop one on any window or
-pass it alongside audio files, e.g. `./run.sh --gui YarixAmp/Resources/base-2.91-hd.msz song.flac`.
+pass it alongside audio files, e.g. `./run.sh --gui resources/base-2.91-hd.msz song.flac`.
 Press **0** to restore the built-in skin. The Mac preview reads shaped
 window regions and static or animated skin cursors. Windows retain their
 logical size when the display scale changes. If a monitor disappears,
 the player tries to bring unreachable title bars back onto a visible screen.
 
 On macOS `./run.sh` and `make run` start the Rust player. `--gui` remains an alias.
-Use `./run.sh --swift` for remaining legacy plug-in features. The two players use separate profiles. Switching launchers does
-not import or overwrite Swift settings, presets, sessions or library data.
-Both launchers build
-for the current Mac architecture. The Rust preview still supports an explicit
+Builds target the current Mac architecture. For a universal bundle, use
 `./scripts/build_desktop.sh --universal` with both Darwin Rust targets installed.
 See the [macOS performance comparison](PERFORMANCE.md) for measurements and reproduction steps.
 
@@ -79,6 +75,13 @@ appear as selectable text. FFmpeg changes apply to new conversions.
 | ReplayGain | Select Track or Album mode. Untagged audio can be measured in the background. |
 | Lyrics | Read embedded text or a matching local LRC. Click a timed line to seek. |
 | Notifications | Show title and artist after a second of uninterrupted playback. |
+| Listening Stats | Review local play counts, album covers and listening time. |
+| Finder Tags | Inspect tags on selected readable files. The helper cannot write tags in read-only Music folders. |
+| Auto-Tag | Look up metadata after a network grant. Apply opens desktop confirmation for up to ten files. |
+| Radio Recorder | Record a direct public stream after a network grant. Use a writable location within the helper container. |
+| Signal Processing Studio | Try the seven bundled effects or open a local SPS preset. |
+| Plex and Jellyfin | Grant network access and sign in to browse a server. Disconnect to remove its stored login. |
+| Discord and SHOUTcast Source | Use the session network grant to publish playback information or stream audio. |
 | Remote | Allow network access once and use the QR link on a trusted network. |
 
 Build [Remote](guide/plugins/remote.md) with `plugins/gen_remote/build.sh`.
@@ -86,7 +89,7 @@ Reinstall the latest Remote and ReplayGain packages to receive all pages of
 large playlists. Replacement resets the package settings.
 Build Sleep Timer with `plugins/gen_sleep/build.sh` and Library Example with
 `plugins/gen_library_example/build.sh` (output in `plugins/gen_library_example/build/`).
-Build the other Rust examples individually with `plugins/dsp_enhancer/build.sh`,
+Build additional Rust examples individually with `plugins/dsp_enhancer/build.sh`,
 `plugins/gen_replaygain/build.sh`, `plugins/gen_lyrics/build.sh` and
 `plugins/gen_notify/build.sh`. Packages appear in `build/plugins/`.
 Use `YARIXAMP_PLUGIN_UNIVERSAL=1` with both Mac Rust targets for a universal tool.
@@ -239,8 +242,7 @@ Compatible video is copied. Other video uses H.264 via VideoToolbox.
 Audio tracks and supported text subtitles are retained. Image subtitles are skipped.
 Playlists, sidecar subtitles and saved sessions refer to the original file.
 
-The Swift fallback opens movies in YarixAmp Desktop. Install both apps side
-by side or use `./run.sh --swift` to build both locally.
+
 
 ### Internet radio on macOS
 
@@ -594,26 +596,10 @@ and cached radio stations. It scans folders, indexes paths and modification
 times, and evaluates quick searches and saved views. The CLI does not open a library database.
 
 The shared Rust reader extracts local tags, audio properties, embedded covers
-and MIDI timing. Playlist and library scans skip cover data. The Swift client
-uses Rust to decode supported local mono and stereo files into queued PCM
-buffers and to run fades, balance, the EQ, preamp, pitch shift and reverb.
-Rust routes the Mac output through CoreAudio and computes FFTs for the main
-display, AVS and spectrogram. The Rust mixer sums both file players and
-decoded radio, computes transition gains per frame and applies master volume
-after the visualizer tap. Rust converts supported PCM to the graph sample
-rate on producer threads and drives a CoreAudio HAL output unit. The Mac
-host uses AVAudioEngine for scheduling, format adaptation and variable speed.
-One Rust graph orders mixing, built-in effects, the optional plug-in callback,
-visualizer capture and master gain. The UI drains captured PCM while visible.
-Native output remains available if the HAL unit cannot be opened at startup.
-
-In the Swift fallback, the existing Mac network sessions handle ICY and HLS.
-AudioFileStream splits packets. Rust decodes MP3, AAC-LC and Ogg Vorbis,
-buffers stereo audio and starts playback after 750 ms. Other profiles can
-use system codecs. Encrypted HLS and fMP4 can fall back to AVPlayer outside
-the graph, with AVPlayer volume and no built-in DSP.
-The Mac host also handles plug-ins. Rust handles tag writes, bookmark
-edits and deduplication. The app keeps bookmarks in the existing session.json file.
+and MIDI timing. Playlist and library scans skip cover data. Rust handles local
+playback, queue transitions, EQ, built-in DSP and spectrum analysis.
+The CLI and desktop share the playback session. macOS uses native SDK
+adapters for windows, media keys and video presentation.
 
 ```sh
 ./run.sh --cli --check scripts/fixtures/tone.flac
@@ -624,10 +610,8 @@ edits and deduplication. The app keeps bookmarks in the existing session.json fi
 In GitHub Actions, select **YarixAmp → Run workflow** and choose a branch.
 Each successful platform job uploads a native CLI archive. Linux and Windows
 also upload the Rust desktop as a tar.gz and ZIP respectively. The macOS job
-uploads the Rust desktop ZIP for the runner architecture. Select
-**Include the legacy macOS Swift app for comparison** to package the fallback too.
-Select **Also build separate macOS Intel (x86_64) archives** for a separate
-Intel CLI and the selected apps. Both options default to off. Pushes and pull requests test native builds
+uploads the Rust desktop ZIP for the runner architecture. Select **Also build separate macOS Intel (x86_64) archives** for a separate
+Intel CLI and desktop. The option defaults to off. Pushes and pull requests test native builds
 and decode fixtures on all three systems. The workflow does not publish releases.
 
 ## Build the Linux and Windows desktop
@@ -642,70 +626,43 @@ fonts-dejavu-core`. Use a desktop session with an XDG file chooser portal
 for file dialogs. For headless X11 tests install `xvfb xauth` and run
 `xvfb-run -a python3 scripts/package_desktop.py`.
 
-## Swift build on macOS
+## Build and verify on macOS
 
-Use full Xcode, CMake 3.21 or later and stable Rust with Cargo. The first
-build downloads locked Cargo dependencies and the pinned projectM source.
-Debug and Release use only the host Rust target by default.
+Install stable Rust, the macOS SDK and CMake 3.21 or later. The first build
+can fetch Cargo dependencies and the pinned projectM source archive.
 
 ```sh
-cargo test --workspace --locked
-./build.sh test
-./build.sh run
 ./build.sh release
+./build.sh test
+./build.sh dmg
 ```
 
-Open `YarixAmp.xcodeproj` and choose the YarixAmp scheme to build in Xcode.
-The Rust build phase compiles the active architectures and links the static
-library into the player. The standalone Swift test runner requires Apple Silicon.
-If Command Line Tools are selected, set
-`export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` in your shell.
+The release bundle is `build/YarixAmp Desktop.app`. The test command runs
+the Rust workspace, native integration tests and a clean build in a temporary
+directory. Run it from a logged-in desktop with a display. The disk image
+uses a local ad-hoc signature. Distribution requires separate signing and
+notarization. Optional plug-ins build independently. See the
+[developer kit](plugins/README.md) and [network audit](NETWORK.md).
 
-## Swift profile and offline settings
+### macOS release candidate
 
-YarixAmp starts with a fresh profile. It does not migrate MacAmp settings, playlists,
-credentials, skins or installed plug-ins. The original files stay in place.
+From a clean checkout on a logged-in Mac with Python 3.9+, full Xcode,
+CMake and stable Rust, run the workspace tests above, then run
+`python3 scripts/package_macos.py`. The manual GitHub Actions build runs
+the same command. For a separate Intel build on Apple Silicon install the
+`x86_64-apple-darwin` Rust target and add `--intel`. Test that ZIP on Intel.
 
-| Data | Location |
-| --- | --- |
-| Preferences and system registration | `com.deemoun.YarixAmp` |
-| Session, playlists, library, skins and plug-ins | `~/Library/Application Support/YarixAmp/` |
-| Media, plug-in and conversion caches | `~/Library/Caches/YarixAmp/` |
+The packager uses the locked dependencies and a new staging directory.
+It checks the extracted signatures, helper permissions, architecture and
+resources. On the host architecture it also checks the version, starts the
+app and recovers damaged settings and session files in a disposable profile.
+The ZIP contains the desktop and its built-in engines. Install optional
+plug-ins separately. Verify the downloaded arm64 archive next to its checksum
+with `shasum -a 256 -c YarixAmp-Desktop-1.0.0-macOS-arm64.zip.sha256`.
 
-Both players can open the same music files. Tag edits and explicitly selected
-default file handlers affect those files and macOS, respectively. Use the
-[plug-ins built from this fork](plugins/README.md) for separate settings and
-Keychain services. Third-party executables control their own storage.
-
-**YarixAmp starts offline.** Enable Internet access in Preferences ▸ Setup to
-use streams. Press Refresh to load radio stations manually. See the
-[network audit](NETWORK.md) for destinations, plug-ins and stored URLs.
-
-Plug-ins run in an [App Sandbox prototype](NETWORK.md#app-sandbox-prototype).
-In the Swift client, enable the plug-in and select **Allow network when online
-for this session** in its configuration. The permission includes listening ports.
-Converters always run offline. Direct access to custom file locations may fail.
-
-## Swift client features
-
-- **Main window, Equalizer and Playlist Editor** with magnetic docking, shade modes and Double Size (2x);
-  interface scale of 100%, 150% or 200% for large and high-resolution displays.
-- **Classic skins** support Winamp 2.x `.wsz` archives, 4x `.msz` archives and skin folders.
-  The Rust core loads assets in memory and matches Cyrillic lettering to the skin's font colors.
-  Both classic and HD versions of the base 2.91 skin are bundled. More skins are available
-  in the [Winamp Skin Museum](https://skins.webamp.org).
-- **Playback:** MP3, AAC/M4A, FLAC, WAV/AIFF, Ogg Vorbis/Opus, MP2, AU, MIDI; crossfade and fades,
-  follows the system output device.
-- **10-band equalizer** with preamp, presets and auto-load by genre; DSP effects (pitch/tempo, reverb).
-- **Playlists:** M3U/M3U8, PLS, XSPF and CUE sheets, authentic shuffle/repeat, sort, Jump to File/Time, bookmarks.
-- **Internet radio:** SHOUTcast and Icecast streams with live titles.
-- **Media Library** with local media, playlists and Internet Radio. Media servers and movies open in the Rust desktop.
-- **Visualizer:** spectrum and oscilloscope in the main window, full-screen Visualizer Studio, MilkDrop through projectM, What A Goom! 1.99.4, and Advanced Visualization Studio 2.81d with its editor.
-- **Track Info** with ID3 tag editing, Winamp-style Preferences, About, context menus and the 2.95 hotkeys
-  (on any keyboard layout), global hotkeys and media keys.
-- **Plug-ins** include optional decoders, effects, lyrics, local statistics and server integrations.
-  See the [guide](guide/README.md) and [developer kit](plugins/README.md).
-  The original `.macampplugin` format and `MacAmpPlugin*` manifest keys remain supported.
+These are ad-hoc test builds. Build timestamps and signatures can change
+the checksum. Review the [release checklist](ROADMAP.md#phase-9--stable-release)
+before distributing any archive.
 
 ## Visualization
 

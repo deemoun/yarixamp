@@ -87,8 +87,20 @@ impl Extensions {
         url.as_str().is_some_and(|u| {
             !self.owner.is_empty()
                 && u.len() <= 2048
-                && u.strip_prefix(&self.owner)
-                    .is_some_and(|s| !s.is_empty() && !s.contains(['?', '#', '\0']))
+                && u.strip_prefix(&self.owner).is_some_and(|s| {
+                    let path = if let Some((p, n)) = s.split_once("?copy=") {
+                        if n.starts_with('0')
+                            || !n.bytes().all(|b| b.is_ascii_digit())
+                            || n.parse::<u32>().is_err()
+                        {
+                            return false;
+                        }
+                        p
+                    } else {
+                        s
+                    };
+                    !path.is_empty() && !path.contains(['?', '#', '\0'])
+                })
         })
     }
 }
@@ -218,7 +230,7 @@ impl Host {
     }
 }
 
-fn selection(list: &crate::list::List, mut event: Value) -> Value {
+fn selection(owner: Uuid, list: &crate::list::List, mut event: Value) -> Value {
     let mut tracks = vec![];
     let mut size = 0;
     for (i, (row, _)) in list
@@ -228,7 +240,7 @@ fn selection(list: &crate::list::List, mut event: Value) -> Value {
         .enumerate()
         .filter(|(_, (_, flag))| **flag != 0)
     {
-        let mut track = json!({"index":i+1,"title":row.track.title,"artist":row.track.artist,"duration":row.duration,"stream":!row.local(),"url":format!("yarixamp://track/{}",row.id)});
+        let mut track = json!({"index":i+1,"title":row.track.title,"artist":row.track.artist,"duration":row.duration,"stream":!row.local(),"url":row_url(row,owner)});
         if row.local() {
             track["file"] = json!(row.track.path);
             track["url"] = track["file"].clone()
@@ -262,7 +274,7 @@ impl App {
                 .collect::<Vec<_>>();
             if h.api.ext.last.as_ref() != Some(&ids) {
                 h.api.ext.last = Some(ids);
-                h.post(selection(list, json!({"event":"selection"})))
+                h.post(selection(h.token, list, json!({"event":"selection"})))
             }
         }
     }
@@ -293,6 +305,7 @@ impl App {
             }
         } else if h.api.ext.items.iter().any(|(k, _)| k == id) {
             h.post(selection(
+                h.token,
                 &self.view.editor.list,
                 json!({"event":"menu_click","id":id}),
             ))
@@ -373,7 +386,10 @@ fn validate_menus_and_sources() {
         ..Default::default()
     };
     assert!(ext.owns(&json!("plugin://org.example/item")));
+    assert!(ext.owns(&json!("plugin://org.example/item?copy=2")));
     for url in [
+        "plugin://org.example/item?copy=02",
+        "plugin://org.example/item?copy=1&token=x",
         "plugin://org.example/",
         "plugin://org.example.bad/item",
         "plugin://org.example/item?token=x",

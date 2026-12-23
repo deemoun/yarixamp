@@ -1,0 +1,130 @@
+"""Build a clean macOS desktop ZIP and verify its extracted contents."""
+import argparse
+from collections import defaultdict
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import plistlib
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = "YarixAmp Desktop.app"
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+
+def cargo_home():
+    return Path(os.getenv("CARGO_HOME", Path.home() / ".cargo")).resolve()
+
+
+def notices(target, destination):
+    tree = subprocess.check_output([
+        "cargo", "tree", "--locked", "--target", target, "-p", "yarixamp-desktop",
+        "-e", "normal", "--prefix", "none", "--no-dedupe",
+    ], text=True)
+    dependencies = {tuple(line.split()[:2]) for line in tree.splitlines()}
+    metadata = json.loads(subprocess.check_output([
+        "cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target,
+    ]))
+    texts = defaultdict(list)
+    inventory = []
+    for package in metadata["packages"]:
+        key = package["name"], "v" + package["version"]
+        if key not in dependencies:
+            continue
+        dependencies.remove(key)
+        if not package["source"]:
+            continue
+        name = " ".join(key)
+        folder = Path(package["manifest_path"]).parent
+        files = [f for f in folder.iterdir() if f.is_file() and
+                 f.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE"))]
+        if package["license_file"]:
+            files.append(folder / package["license_file"])
+        require(package["license"] or files, f"Missing license for {name}")
+        inventory.append(f"{name} | {package['license'] or 'see notice'} | "
+                         f"https://crates.io/crates/{key[0]}/{package['version']}")
+        for file in sorted(set(files)):
+            texts[file.read_text().strip()].append(name + " / " + file.name)
+    require(inventory and not dependencies, f"Incomplete Cargo inventory: {dependencies}")
+    with destination.open("w", encoding="utf-8") as out:
+        print("Rust dependencies and available package notices", *sorted(inventory), sep="\n", file=out)
+        for text, names in sorted(texts.items()):
+            print("", *sorted(names), "", text, sep="\n", file=out)
+    print(f"Included {len(inventory)} Rust dependencies and {len(texts)} distinct notices")
+
+
+def verify(app, arch):
+    contents = app / "Contents"
+    resources = contents / "Resources"
+    subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
+    info = plistlib.loads((contents / "Info.plist").read_bytes())
+    require(info["CFBundleIdentifier"] == "com.deemoun.YarixAmp.desktop", "Wrong app identity")
+    binary = contents / "MacOS" / info["CFBundleExecutable"]
+    image = binary.read_bytes()
+    require(b"YARIXAMP_BENCH_SCALE" not in image, "Benchmark build")
+    for path in (Path.home(), ROOT, cargo_home()):
+        require(os.fsencode(path) + b"/" not in image, "Local build path in desktop executable")
+    for folder in ("MacOS", "Helpers", "Frameworks"):
+        for file in (contents / folder).iterdir():
+            slices = subprocess.check_output(["lipo", "-archs", file], text=True).strip()
+            require(slices == arch, f"Wrong architecture: {file}")
+    for name in ("LICENSE", "AVS-LICENSES.txt", "GOOM-LICENSE.txt", "GOOM-source.zip",
+                 "projectM-LGPL-2.1.txt", "projectM-source.tar.gz", "Rust-notices.txt",
+                 "base-2.91.wsz", "AppIcon.icns"):
+        require((resources / name).stat().st_size, f"Empty {name}")
+    expected = plistlib.loads(Path("PluginHost/PluginHost.entitlements").read_bytes())
+    for name in ("PluginHost", "NetworkPluginHost"):
+        if name == "NetworkPluginHost":
+            expected.update({f"com.apple.security.network.{role}": True for role in ("client", "server")})
+        signed = subprocess.check_output(["codesign", "-d", "--entitlements", "-", "--xml",
+                                          contents / "Helpers" / name])
+        require(plistlib.loads(signed) == expected, f"Unexpected permissions: {name}")
+    if arch == platform.machine():
+        version = subprocess.check_output([binary, "--version"], text=True).strip()
+        require(version == "YarixAmp Desktop " + info["CFBundleShortVersionString"], version)
+        subprocess.run([binary, "--smoke-test"], check=True, timeout=60, cwd=app.parent,
+                       env=dict(os.environ, YARIXAMP_TEST_RECOVERY="1"))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--intel", action="store_true")
+    args = parser.parse_args()
+    os.chdir(ROOT)
+    arch = "x86_64" if args.intel else platform.machine()
+    target = ("aarch64" if arch == "arm64" else arch) + "-apple-darwin"
+    Path("build").mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir="build") as tmp:
+        stage = Path(tmp).resolve().relative_to(ROOT)
+        resources = stage / APP / "Contents/Resources"
+        resources.mkdir(parents=True)
+        notices(target, resources / "Rust-notices.txt")
+        flags = os.environ.get("CARGO_ENCODED_RUSTFLAGS")
+        flags = flags.split("\x1f") if flags else os.environ.get("RUSTFLAGS", "").split()
+        for path, alias in ((Path.home(), "home"), (cargo_home(), "cargo"), (ROOT, "yarixamp")):
+            flags.append(f"--remap-path-prefix={path}={alias}")
+        subprocess.run(["scripts/build_desktop.sh"] + (["--intel"] if args.intel else []),
+                       env=dict(os.environ, YARIXAMP_STAGE=str(stage),
+                                CARGO_ENCODED_RUSTFLAGS="\x1f".join(flags)), check=True)
+        version = plistlib.loads((stage / APP / "Contents/Info.plist").read_bytes())["CFBundleShortVersionString"]
+        archive = stage / f"YarixAmp-Desktop-{version}-macOS-{arch}.zip"
+        subprocess.run(["ditto", "-c", "-k", "--keepParent", stage / APP, archive], check=True)
+        extracted = stage / "verified"
+        subprocess.run(["ditto", "-x", "-k", archive, extracted], check=True)
+        verify((extracted / APP).resolve(), arch)
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        checksum = archive.with_suffix(".zip.sha256")
+        checksum.write_text(f"{digest}  {archive.name}\n")
+        for artifact in (archive, checksum):
+            print(artifact.replace(Path("build") / artifact.name))
+
+
+if __name__ == "__main__":
+    main()

@@ -10,13 +10,10 @@ ROOT="$(cd "$DIR/../.." && pwd)"
 PLUGIN_CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-gen-discord.XXXXXX")"
 PLUGIN="$ROOT/build/plugins/YarixAmp Discord.macampplugin"
-SDK="$(xcrun --show-sdk-path)"
 trap 'rm -rf "$WORK"' EXIT
 
-xcrun swiftc -O -target "arm64-apple-macos$MIN_MACOS" -sdk "$SDK" "$DIR/gen_discord.swift" -o "$WORK/$TOOL-arm64"
-xcrun swiftc -O -target "x86_64-apple-macos$MIN_MACOS" -sdk "$SDK" "$DIR/gen_discord.swift" -o "$WORK/$TOOL-x86_64"
-lipo -create "$WORK/$TOOL-arm64" "$WORK/$TOOL-x86_64" -output "$WORK/$TOOL"
-"$WORK/$TOOL" --self-test
+export MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS"
+"$DIR/../tools/build-rust" "$TOOL" "$WORK/$TOOL"
 python3 -I "$DIR/fake_discord_test.py" "$WORK/$TOOL"
 
 rm -rf "$PLUGIN"

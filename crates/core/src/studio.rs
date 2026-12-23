@@ -1,5 +1,5 @@
-//! The classic visualizer input format and render adapters shared by the two Mac hosts.
-use crate::audio::analyzer::{Analyzer, yarixamp_bins};
+//! The classic visualizer input format and render adapters.
+use crate::audio::analyzer::Analyzer;
 use std::ffi::{c_char, c_void};
 
 pub struct VisData {
@@ -30,14 +30,7 @@ impl VisData {
         let mut level = 0;
         for ch in 0..2 {
             let mut bins = [0.; 512];
-            unsafe {
-                yarixamp_bins(
-                    &mut self.fft,
-                    self.history[ch..].as_ptr(),
-                    2,
-                    bins.as_mut_ptr(),
-                )
-            }
+            self.fft.stereo_bins(&self.history[ch..], &mut bins);
             let mut sum = 0;
             for i in 0..576 {
                 bytes[ch * 576 + i] = ((bins[i * 512 / 576] + 60.) / 60. * 255.) as u8;
@@ -62,34 +55,11 @@ impl VisData {
         false
     }
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn yarixamp_vis_new() -> *mut VisData {
-    Box::into_raw(Box::default())
-}
-/// # Safety
-/// Release a live handle exactly once.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn yarixamp_vis_free(v: *mut VisData) {
-    unsafe { drop(Box::from_raw(v)) }
-}
-/// # Safety
-/// Pass a live, exclusive handle and frames interleaved stereo pairs.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn yarixamp_vis_append(v: *mut VisData, pcm: *const f32, frames: usize) {
-    unsafe { (*v).append(std::slice::from_raw_parts(pcm, frames * 2)) }
-}
-/// # Safety
-/// Pass a live, exclusive handle and a writable AVS buffer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn yarixamp_vis_analyze(v: *mut VisData, bytes: *mut [u8; 2304]) -> bool {
-    unsafe { (*v).analyze(&mut *bytes) }
-}
 pub type GoomRender =
     unsafe extern "C" fn(*const f32, u32, i32, f32, *const c_char, *const c_char) -> *const u32;
 /// # Safety
 /// The initialized GOOM singleton owns the result until the next call. Supply frames stereo pairs.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn yarixamp_goom_frame(
+pub unsafe fn goom_frame(
     render: GoomRender,
     pcm: *const f32,
     frames: usize,
@@ -110,8 +80,7 @@ pub unsafe extern "C" fn yarixamp_goom_frame(
 pub type MilkInput = unsafe extern "C" fn(*mut c_void, *const f32, u32, i32);
 /// # Safety
 /// Use a live projectM instance with its GL context current and frames stereo pairs.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn yarixamp_milk_input(
+pub unsafe fn milk_input(
     add: MilkInput,
     handle: *mut c_void,
     pcm: *const f32,
@@ -145,70 +114,9 @@ fn legacy_stereo_and_beat() {
     );
 }
 
-/// The fallback host only lends its tap buffer under a lock. Copy before rendering.
-#[derive(Default)]
-pub struct Frame(Vec<f32>);
-#[unsafe(no_mangle)]
-pub extern "C" fn yarixamp_frame_new() -> *mut Frame {
-    Box::into_raw(Box::new(Frame(Vec::with_capacity(4096))))
-}
-/// # Safety
-/// Release a live handle exactly once.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn yarixamp_frame_free(ptr: *mut Frame) {
-    unsafe { drop(Box::from_raw(ptr)) }
-}
-/// # Safety
-/// Pass an exclusive handle and frames stereo pairs, or null to clear.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn yarixamp_frame_copy(ptr: *mut Frame, pcm: *const f32, frames: usize) {
-    let buf = unsafe { &mut (*ptr).0 };
-    buf.clear();
-    if !pcm.is_null() {
-        let n = frames.min(buf.capacity() / 2);
-        buf.extend_from_slice(unsafe {
-            std::slice::from_raw_parts(pcm.add(2 * (frames - n)), 2 * n)
-        });
-    }
-}
-/// # Safety
-/// Use a live buffer with the initialized singleton on its render thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn yarixamp_frame_goom(
-    ptr: *const Frame,
-    render: GoomRender,
-    effect: i32,
-) -> *const u32 {
-    let buf = unsafe { &(*ptr).0 };
-    unsafe { yarixamp_goom_frame(render, buf.as_ptr(), buf.len() / 2, effect) }
-}
-/// # Safety
-/// Use the matching live projectM instance and its current OpenGL context.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn yarixamp_frame_milk(
-    ptr: *mut Frame,
-    handle: *mut c_void,
-    add: MilkInput,
-    max: u32,
-    draw: unsafe extern "C" fn(*mut c_void),
-) {
-    let buf = unsafe { &mut (*ptr).0 };
-    unsafe {
-        yarixamp_milk_input(add, handle, buf.as_ptr(), buf.len() / 2, max);
-        draw(handle)
-    }
-    buf.clear();
-}
 /// # Safety
 /// The two inputs and disjoint output contain count pixels.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn yarixamp_vis_blend(
-    a: *const u32,
-    b: *const u32,
-    out: *mut u32,
-    count: usize,
-    mix: u32,
-) {
+pub unsafe fn vis_blend(a: *const u32, b: *const u32, out: *mut u32, count: usize, mix: u32) {
     let mix = mix.min(256);
     for i in 0..count {
         let (a, b) = unsafe { (*a.add(i), *b.add(i)) };

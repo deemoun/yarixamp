@@ -2,8 +2,7 @@ use super::*;
 #[test]
 fn classic_window_and_panels() {
     let skin = yarixamp_core::skin::load(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../YarixAmp/Resources/base-2.91.wsz"),
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/base-2.91.wsz"),
     )
     .unwrap();
     let mut canvas = Canvas::new(skin);
@@ -122,16 +121,16 @@ fn classic_window_and_panels() {
         assert_ne!(rows, canvas.draw(&state, &view, Panel::Playlist));
     }
     view.editor.dialog = None;
-    let classic = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../YarixAmp/Resources/base-2.91.wsz");
+    let classic =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/base-2.91.wsz");
     assert!(canvas.select(Some(&classic)));
     let expected = canvas.draw(&state, &view, Panel::Main).to_vec();
     let sheets = &mut canvas.custom.as_mut().unwrap().images;
     sheets.insert("CBUTTONS".into(), image::RgbaImage::new(1, 1));
     sheets.remove("VOLUME");
     assert_eq!(canvas.draw(&state, &view, Panel::Main), expected);
-    let hd = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../YarixAmp/Resources/base-2.91-hd.msz");
+    let hd =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/base-2.91-hd.msz");
     assert!(canvas.select(Some(&hd)));
     assert!(!canvas.select(Some(&hd.with_extension("bad"))));
     view.extra = (50, 58);
@@ -150,8 +149,7 @@ fn spectrum_waveform_and_off() {
     use crate::audio::Visual;
     let mut canvas = Canvas::new(
         yarixamp_core::skin::load(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../YarixAmp/Resources/base-2.91.wsz"),
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/base-2.91.wsz"),
         )
         .unwrap(),
     );
@@ -196,10 +194,8 @@ fn spectrum_waveform_and_off() {
 #[cfg(target_os = "macos")]
 #[test]
 fn movie_frame_falls_back_by_sheet_and_density() {
-    let base = yarixamp_core::skin::load_wsz(include_bytes!(
-        "../../../../YarixAmp/Resources/base-2.91.wsz"
-    ))
-    .unwrap();
+    let base = yarixamp_core::skin::load_wsz(include_bytes!("../../../../resources/base-2.91.wsz"))
+        .unwrap();
     let mut canvas = Canvas::new(base);
     let mut skin = Skin {
         scale: 4,

@@ -1,7 +1,7 @@
 """Sample the packaged macOS player and a loopback control without root privileges."""
 
 import http.server
-import json
+import shutil
 import os
 from pathlib import Path
 import signal
@@ -28,10 +28,12 @@ def suspended(home, *command):
 
 def sample(home, port):
     root = Path(__file__).resolve().parents[1]
-    app = root / "DerivedData/Build/Products/Release/YarixAmp.app/Contents/MacOS/YarixAmp"
-    if not app.is_file():
-        raise SystemExit("Build the app with ./build.sh release first.")
-    player = suspended(home, app)
+    app = Path(os.environ.get("YARIXAMP_TEST_APP", root / "build/YarixAmp Desktop.app"))
+    if not (app / "Contents/MacOS/yarixamp-desktop").is_file():
+        raise SystemExit(f"Missing desktop executable in {app}")
+    bundle = Path(home) / "YarixAmp Desktop.app"
+    shutil.copytree(app, bundle, symlinks=True)
+    player = suspended(home, bundle / "Contents/MacOS/yarixamp-desktop", "--portable")
     control = suspended(home, "/usr/bin/curl", "-q", "--noproxy", "*", "--max-time", "10",
                         "-fsS", f"http://127.0.0.1:{port}/control")
     pids = [str(player.pid), str(control.pid)]
@@ -59,7 +61,7 @@ def sample(home, port):
                 if control.wait(timeout=3) or player.poll() is not None:
                     raise SystemExit("Control failed or the app exited early.")
                 player.terminate()
-                if player.wait(timeout=6) or meter.wait(timeout=10):
+                if player.wait(timeout=6) not in (0, -signal.SIGTERM) or meter.wait(timeout=10):
                     raise SystemExit("The app or nettop exited abnormally.")
             finally:
                 if meter.poll() is None:
@@ -73,11 +75,8 @@ def sample(home, port):
                 process.kill()
                 process.wait()
 
-    profile = Path(home) / "Library/Application Support/YarixAmp"
-    state = json.loads((profile / "session.json").read_text())
-    track = json.loads((profile / "playlist.json").read_text())[0]
-    if not state.get("networkOfflineStorage", True) or not track["url"].endswith("/demo.mp3") or track["duration"] <= 0:
-        raise SystemExit("Expected the first-run offline profile and bundled demo.")
+    if not (Path(home) / "YarixAmp Desktop Data").is_dir():
+        raise SystemExit("Missing disposable portable profile.")
 
     def observations(pid):
         traffic = [row for row in rows if row.split(",")[0].endswith("." + pid)]

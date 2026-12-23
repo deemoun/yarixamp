@@ -253,8 +253,8 @@ fn malformed_and_roles() {
 #[test]
 fn skin_archives() {
     use crate::view::{Canvas, PANELS, View};
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../YarixAmp/Resources/base-2.91.wsz");
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/base-2.91.wsz");
     let mut canvas = Canvas::new(yarixamp_core::skin::load(&root).unwrap());
     let mut files = vec![root];
     let output = std::env::var_os("YARIXAMP_SNAPSHOT_DIR").map(std::path::PathBuf::from);
@@ -334,8 +334,8 @@ fn animated_cursor_sequence_and_timing() {
         }
         out
     }
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../YarixAmp/Resources/base-2.91.wsz");
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/base-2.91.wsz");
     let skin = yarixamp_core::skin::load(&path).unwrap();
     let icon = chunk(b"icon", &skin.cursors["CLOSE"]);
     let mut body = b"ACON".to_vec();

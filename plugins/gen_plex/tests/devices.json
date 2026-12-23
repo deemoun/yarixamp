@@ -1,0 +1,5 @@
+[{"name":"TV","clientIdentifier":"tv","provides":"client,player","owned":true,"connections":[]},
+     {"name":"Friend","clientIdentifier":"friend","provides":"server","owned":false,"connections":[]},
+     {"name":"Home","clientIdentifier":"home1","provides":"server","owned":true,"accessToken":"server-token","connections":[
+       {"uri":"https://home.test:32400","local":true,"relay":false},{"uri":"http://192.0.2.5:32400","local":true,"relay":false},
+       {"uri":"https://away.test:32400","local":false,"relay":false},{"uri":"https://relay.test","local":false,"relay":true}]}]

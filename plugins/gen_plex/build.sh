@@ -10,18 +10,11 @@ VERSION="1.0"
 ZIP="$OUT/YarixAmp-Plex-$VERSION.zip"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-plex.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
-SDK="$(xcrun --show-sdk-path)"
-
-# The client and the relay against a made-up plex.tv and server: no network
-xcrun swiftc -parse-as-library -sdk "$SDK" "$DIR/Plex.swift" "$DIR/Relay.swift" "$DIR/tests/Checks.swift" -o "$WORK/checks"
-"$WORK/checks"
-
-for arch in arm64 x86_64; do
-    xcrun swiftc -O -parse-as-library -target "$arch-apple-macos14.0" -sdk "$SDK" "$DIR"/*.swift -o "$WORK/$arch"
-done
+cargo test --locked --manifest-path "$DIR/../../Cargo.toml" -p yarixamp-plugins --bin gen_plex
+"$DIR/../tools/build-rust" gen_plex "$WORK/gen_plex"
 rm -rf "$PLUGIN" "$ZIP"
 mkdir -p "$PLUGIN/Contents/MacOS"
-lipo -create "$WORK/arm64" "$WORK/x86_64" -output "$PLUGIN/Contents/MacOS/gen_plex"
+cp "$WORK/gen_plex" "$PLUGIN/Contents/MacOS/gen_plex"
 strip -x "$PLUGIN/Contents/MacOS/gen_plex"
 cat > "$PLUGIN/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

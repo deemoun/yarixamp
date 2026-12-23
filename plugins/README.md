@@ -25,7 +25,7 @@ validator runs without the player.
   types, ranges, limits, error codes)
 - [tools/plugin-check](tools/plugin-check) — standalone validator ("YarixAmp in a box", Python 3 standard library only)
 - [tools/figcraft_skin.py](tools/figcraft_skin.py) — the drawing kit YarixAmp's own plug-in window skins share (FigCraft vectors to `skin.png` / `skin@2x.png` / `skin@4x.png` / `skin.json`); optional, any PNG editor works
-- [template/](template/) — ready-to-build Swift starter plug-in (`my_plugin.swift`, `build.sh`, `AGENTS.md`)
+- [template/](template/) — ready-to-build Rust starter plug-in (`main.rs`, `build.sh`, `AGENTS.md`)
 - [gen_sleep/](gen_sleep/) — complete small example (Sleep Timer: settings, a minute-by-minute countdown, transport commands, a skinned window with `skin_text`)
 - [gen_jellyfin/](gen_jellyfin/) — Jellyfin music and playlists in the Library tree (`library.source`), selected song actions in the Playlist Editor (`menu.items`), playback through `track.resolve` and a playlist editor. See the [guide](../guide/plugins/jellyfin.md).
 - [gen_plex/](gen_plex/) — Plex music libraries, playlists and search in the Library tree (`library.source`), sign-in in the browser from a `button` setting, and playback through `track.resolve` with a small relay that keeps the token out of the stream address. See the [guide](../guide/plugins/plex.md).
@@ -38,36 +38,36 @@ validator runs without the player.
 - [dsp_enhancer/](dsp_enhancer/) — Enhancer: a DSP/Effect plug-in (`dsp`, `audio.process`) that changes the sound YarixAmp plays through a shared ring, with its own skinned window (`window.skin`, drawn in FigCraft)
 - [dsp_sc/](dsp_sc/) — SHOUTcast Source: reads the `audio.process` ring without changing the sound, encodes MP3 with LAME (static, LGPL) and streams to SHOUTcast 1 / Icecast 2 with titles (`settings.secret` password, `settings.qr` status, fake servers in `build.sh`)
 - [dsp_sps/](dsp_sps/) — Signal Processing Studio: a DSP/Effect plug-in that runs scripted presets (EEL2, linked in statically) over the `audio.process` ring, reads Winamp's `.sps` files, a skinned window whose labels come from the preset (`skin_text`), only the sliders a preset uses, centred, and its unused trigger keys turned off (`skin_set`), momentary keys (checkboxes the plug-in sets back) and a lines window listing the presets (`window.lines`, `window.controls`)
-- [gen_autotag/](gen_autotag/) — Auto-Tag: fixes the playlist files' tags from MusicBrainz after the user checks what was found (`playlist.read`, `window.controls`, `tags.reread`, writes ID3v2, FLAC and M4A tags, a self-test)
+- [gen_autotag/](gen_autotag/) — Auto-Tag: fixes the playlist files' tags from MusicBrainz after the user checks what was found (`playlist.read`, `window.controls`, `tags.reread`, `tags.review`, confirmed desktop edits for MP3, FLAC and M4A)
 - [gen_finder_tags/](gen_finder_tags/) — Finder Tags: an item in the playlist's right-click menu (`menu.items`) opens a lines window that follows the selection (`playlist.selection`) and watches the files (kqueue) of Finder's colour tags and the selected files' own (`window.controls`); a click puts a tag on every selected file or takes it off, written as Finder writes them; a self-test
-- [gen_stats/](gen_stats/) — Listening Stats: counts plays into SQLite (`track`, `state`, a monotonic clock), a skinned window with a chart (`bar` columns, a set per period), the Top 10 with covers (`image`, JPEG thumbnails in the database) and play keys (`button`, `skin_click`, `enqueue` then `play` by `playlist.read`), all in one `skin_set` line of changes; a self-test on a database in memory
+- [gen_stats/](gen_stats/) — Listening Stats: counts plays into SQLite (`track`, `state`, a monotonic clock), a skinned window with a chart (`bar` columns, a set per period), the Top 10 with covers (`image`, JPEG thumbnails in the database) and play keys (`button`, `skin_click`, `enqueue` then `play` by `playlist.read`), batched `skin_set` changes; a self-test on a database in memory
 - [gen_lyrics/](gen_lyrics/) — complete example with a window (Lyrics: skinned window, style settings, `track.file`, optional LRCLIB lookup, click-to-seek)
 
 ## Rust examples
 
-Enhancer, Lyrics, Notifications and ReplayGain use the Cargo workspace.
+Discord, Finder Tags, Enhancer, Lyrics, Notifications and ReplayGain use the Cargo workspace.
 Their build scripts run the existing JSONL contract tests and package the
 host architecture. Set `YARIXAMP_PLUGIN_UNIVERSAL=1` to include both Mac
-architectures. The desktop currently supports one native lines window per
-tool. Custom skinned controls still need the fallback client.
+architectures. The standalone template builds both Mac architectures by default.
+Install both with `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
 
 ## Prerequisites
 
 - Stable Rust and Cargo for Rust tools
 
-- macOS 14+ with Xcode Command Line Tools (`xcode-select --install`): `swiftc`, `lipo`, `codesign`, `strip`, `ditto`
+- macOS 14+ with Xcode Command Line Tools (`xcode-select --install`): `lipo`, `codesign`, `strip`, `ditto`
 - `python3` (for `tools/plugin-check`, uses only the standard library)
 
 ## Quick start (5 steps)
 
 1. **Copy the template:**
    ```sh
-   cp -R plugins/template my-plugin
-   cd my-plugin
+   cp -R plugins/template plugins/my-plugin
+   cd plugins/my-plugin
    ```
 2. **Edit variables in `build.sh`:** set `BUNDLE_ID`, `BUNDLE_NAME`, `TOOL`, `TITLE`, `NETWORK`, and
    `MacAmpPluginSettings` (if needed).
-3. **Write your plug-in logic** in `my_plugin.swift` (keep the `readLine()` loop, JSON output flushing, and `quit`
+3. **Write your plug-in logic** in `main.rs` (keep the blocking input loop, JSON output flushing, and `quit`
    handling).
 4. **Build and verify without YarixAmp:**
    ```sh

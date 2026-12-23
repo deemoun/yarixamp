@@ -7,9 +7,7 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
-use yarixamp_core::studio::{
-    GoomRender, MilkInput, VisData, yarixamp_goom_frame, yarixamp_milk_input,
-};
+use yarixamp_core::studio::{GoomRender, MilkInput, VisData, goom_frame, milk_input};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 type Handle = *mut c_void;
@@ -462,7 +460,7 @@ impl Studio {
                         && frame(old.id, old.pixels.as_mut_ptr(), 640, 480, -1, beat, 0)
                     {
                         self.blended.resize(pixels.len(), 0);
-                        yarixamp_core::studio::yarixamp_vis_blend(
+                        yarixamp_core::studio::vis_blend(
                             old.pixels.as_ptr(),
                             pixels.as_ptr(),
                             self.blended.as_mut_ptr(),
@@ -490,13 +488,12 @@ impl Studio {
                         size(*id, w, h);
                         *dimensions = (w, h);
                     }
-                    yarixamp_milk_input(*audio, *id, pcm.as_ptr(), 1024, *max);
+                    milk_input(*audio, *id, pcm.as_ptr(), 1024, *max);
                     frame(*id);
                     studio_present(std::ptr::null(), 0, 0)
                 }
                 Engine::Goom { effect, frame, .. } => {
-                    let pixels =
-                        yarixamp_goom_frame(*frame, pcm.as_ptr(), 1024, std::mem::take(effect));
+                    let pixels = goom_frame(*frame, pcm.as_ptr(), 1024, std::mem::take(effect));
                     if pixels.is_null() {
                         return Err("GOOM render failed".into());
                     }

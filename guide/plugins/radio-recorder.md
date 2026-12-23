@@ -1,14 +1,17 @@
 # Radio Recorder (gen_record)
 
-**Version 1.2** · General Purpose plug-in · needs YarixAmp 0.14 · uses the network ·
+**Version 1.2** · General Purpose plug-in · requires radio.record · uses the network ·
 [source](../../plugins/gen_record/)
 
 Saves the internet radio station YarixAmp plays to files, a file for each song, as Streamripper did for Winamp.
 
 ## Turning it on
 
-Install the plug-in and turn it on in **Preferences ▸ Plug-ins ▸ General Purpose ▸ Configure**. While it is on and
-**Record** is ticked, every radio stream YarixAmp plays is recorded; local files and Subsonic tracks are not.
+Enable the plug-in in **Plug-ins** and choose **Allow Network Once**.
+With **Record** enabled, the plug-in opens a second connection to the
+playing station. The desktop only shares direct public station addresses
+without credentials, query strings or fragments. Local files and private
+media servers are excluded. Use a folder writable by the helper.
 
 ## The window
 
@@ -42,4 +45,4 @@ applies from the next song: the file being written isn't cut when you click it. 
 - When the station's server fails or drops the connection, the recorder reconnects a few times; the song goes on in
   a new file.
 - HLS and other playlist-style stations can't be saved this way and are skipped (the reason is in the plug-in's log).
-- Nothing is recorded while **Preferences ▸ Setup** says **No Internet connection available**.
+- Recording stops when you revoke network access.

@@ -1,6 +1,6 @@
 # Auto-Tag (gen_autotag)
 
-**Version 1.0** · General Purpose plug-in · needs YarixAmp 0.19 · uses the network ·
+**Version 1.0** · General Purpose plug-in · requires tags.review · uses the network ·
 [source](../../plugins/gen_autotag/)
 
 Fixes the tags of the files in your playlist from [MusicBrainz](https://musicbrainz.org): artist, title, album, year
@@ -17,13 +17,13 @@ the main menu (right-click the player or ⌥F) ▸ **Auto-Tag**.
 ## Tagging files
 
 1. Put the files in the playlist. The window lists the MP3, FLAC and M4A files in it.
-2. Click **Look up**. Each file is looked up by its artist, title and length, one a second (MusicBrainz asks clients
+2. Choose **Allow Network Once** and click **Look up**. Each file is looked up by its artist, title and length, one a second (MusicBrainz asks clients
    to go no faster), so 100 files take about two minutes. **Stop** ends it early. When MusicBrainz is busy a file
    shows "lookup failed": click **Look up** again and it asks only for the files it has no match for yet, keeping
    what it found.
 3. Under each file the window shows what it found: `→ Artist - Title · Album (Year) #track`. Click a file to uncheck
    it, or use **All** to check or uncheck them all.
-4. Click **Apply**. Only checked files are written; the playlist shows the new names at once.
+4. Click **Apply** and review up to ten checked files in the desktop confirmation dialog. Repeat for larger sets.
 
 Only these five tags change. Cover art, genre, comments, ReplayGain and other tags stay as they were.
 
@@ -42,13 +42,10 @@ With **Preferences ▸ Setup ▸ No Internet connection available**, Look up doe
 
 ## How the files are written
 
-- **MP3:** an ID3v2 tag (the version the file already has, or ID3v2.3), and the ID3v1 tag at the end if there is one.
-- **FLAC:** Vorbis comments.
-- **M4A:** iTunes tags; AVFoundation copies the audio into a new file without re-encoding it.
-
-When the new tags fit in the space the old ones left, only the start of the file changes. Otherwise YarixAmp writes a
-copy next to the file and puts it in the file's place, so the file is never half-written. A read-only file, or one
-with an unusual tag, shows "not written" and the reason.
+The desktop uses its local tag editor for MP3, FLAC and M4A. It writes a
+temporary copy next to each original, verifies audio and tags and replaces
+the original only if verification succeeds. Each file is independent.
+The plug-in receives no extra filesystem permissions.
 
 ## Settings
 

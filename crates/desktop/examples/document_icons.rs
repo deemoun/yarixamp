@@ -61,7 +61,7 @@ fn build(image: &RgbaImage, output: &Path) -> Result<()> {
 }
 
 fn main() -> Result<()> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../YarixAmp/Resources/DocumentIcons");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/DocumentIcons");
     for file in fs::read_dir(root.join("Source"))? {
         let path = file?.path();
         if path.extension().is_none_or(|e| e != "png") {

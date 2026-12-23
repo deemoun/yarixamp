@@ -1,9 +1,6 @@
 //! Shared player state. One control thread issues commands. Backends schedule
 //! audio and report successful transitions, including restoration to paused.
-use crate::{
-    audio::{dsp::Controls, mixer::Mix},
-    playlist::MAX_SECONDS,
-};
+use crate::{audio::dsp::Controls, playlist::MAX_SECONDS};
 pub use crate::{
     queue::Queue,
     timeline::{Event, TrackState},
@@ -42,8 +39,7 @@ impl Default for Player {
 }
 
 impl Player {
-    #[unsafe(export_name = "yarixamp_player_status")]
-    pub extern "C" fn status(&self) -> Status {
+    pub fn status(&self) -> Status {
         match self.status.load(Relaxed) {
             1 => Status::Playing,
             2 => Status::Paused,
@@ -63,57 +59,47 @@ impl Player {
         true
     }
 
-    #[unsafe(export_name = "yarixamp_player_play")]
-    pub extern "C" fn play(&self) -> bool {
+    pub fn play(&self) -> bool {
         self.transition(Status::Playing)
     }
 
-    #[unsafe(export_name = "yarixamp_player_pause")]
-    pub extern "C" fn pause(&self) -> bool {
+    pub fn pause(&self) -> bool {
         self.transition(Status::Paused)
     }
 
-    #[unsafe(export_name = "yarixamp_player_stop")]
-    pub extern "C" fn stop(&self) -> bool {
+    pub fn stop(&self) -> bool {
         self.transition(Status::Stopped)
     }
 
-    #[unsafe(export_name = "yarixamp_player_volume")]
-    pub extern "C" fn volume(&self) -> f32 {
+    pub fn volume(&self) -> f32 {
         f32::from_bits(self.volume.load(Relaxed))
     }
 
-    #[unsafe(export_name = "yarixamp_player_set_volume")]
-    pub extern "C" fn set_volume(&self, value: f32) {
+    pub fn set_volume(&self, value: f32) {
         if value.is_finite() {
             self.volume.store(value.clamp(0., 1.).to_bits(), Relaxed);
         }
     }
 
-    #[unsafe(export_name = "yarixamp_player_balance")]
-    pub extern "C" fn set_balance(&self, pan: f32) {
+    pub fn set_balance(&self, pan: f32) {
         self.controls.set(15, pan.clamp(-1., 1.));
     }
 
-    #[unsafe(export_name = "yarixamp_player_eq")]
-    pub extern "C" fn set_eq_band(&self, index: usize, db: f32) {
+    pub fn set_eq_band(&self, index: usize, db: f32) {
         if index < 10 {
             self.controls.set(index, db.clamp(-12., 12.));
         }
     }
 
-    #[unsafe(export_name = "yarixamp_player_preamp")]
-    pub extern "C" fn set_preamp(&self, db: f32) {
+    pub fn set_preamp(&self, db: f32) {
         self.controls.set(10, db.clamp(-12., 12.));
     }
 
-    #[unsafe(export_name = "yarixamp_player_eq_enabled")]
-    pub extern "C" fn enable_eq(&self, enabled: bool) {
+    pub fn enable_eq(&self, enabled: bool) {
         self.controls.set(11, (!enabled) as u8 as f32);
     }
 
-    #[unsafe(export_name = "yarixamp_player_reverb")]
-    pub extern "C" fn set_reverb(&self, percent: f32, preset: u32) {
+    pub fn set_reverb(&self, percent: f32, preset: u32) {
         if preset <= 6 {
             self.controls.set(14, preset as f32);
             self.controls.set(13, percent.clamp(0., 100.));
@@ -125,8 +111,7 @@ impl Player {
     }
 
     /// The backend changes speed and pitch together. Compensate in the vocoder.
-    #[unsafe(export_name = "yarixamp_player_speed")]
-    pub extern "C" fn set_speed(&self, rate: f32, pitch: f32) -> f32 {
+    pub fn set_speed(&self, rate: f32, pitch: f32) -> f32 {
         if rate.is_finite() && pitch.is_finite() {
             let rate = rate.clamp(0.5, 2.);
             self.controls
@@ -137,15 +122,8 @@ impl Player {
     }
 }
 
-// The Mac host borrows the player for the lifetime of its mixer.
-#[unsafe(no_mangle)]
-pub extern "C" fn yarixamp_player(mix: &Mix) -> &Player {
-    &mix.player
-}
-
 /// Negative means rejected. A zero duration means the length is unknown.
-#[unsafe(no_mangle)]
-pub extern "C" fn yarixamp_seek_target(seconds: f64, duration: f64, live: bool) -> f64 {
+pub fn seek_target(seconds: f64, duration: f64, live: bool) -> f64 {
     if live
         || !seconds.is_finite()
         || !duration.is_finite()
@@ -179,8 +157,8 @@ fn transport_and_controls_survive_track_changes() {
     assert!(p.play());
     assert_eq!(p.volume(), 0.4);
     assert_eq!(p.rate(), 2.);
-    assert_eq!(yarixamp_seek_target(90., 60., false), 60.);
-    assert_eq!(yarixamp_seek_target(12., 0., false), 12.);
-    assert_eq!(yarixamp_seek_target(12., 0., true), -1.);
-    assert_eq!(yarixamp_seek_target(f64::NAN, 90., false), -1.);
+    assert_eq!(seek_target(90., 60., false), 60.);
+    assert_eq!(seek_target(12., 0., false), 12.);
+    assert_eq!(seek_target(12., 0., true), -1.);
+    assert_eq!(seek_target(f64::NAN, 90., false), -1.);
 }

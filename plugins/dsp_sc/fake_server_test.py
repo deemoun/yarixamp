@@ -139,7 +139,7 @@ def main(tool):
 
     # Offline: off the air at once
     send({"event": "settings", "offline": True, "settings": settings})
-    wait_status("Offline: Preferences ▸ Setup ▸ Internet settings")
+    wait_status("Offline: use Allow Network Once in Plug-ins")
 
     send({"event": "quit"})
     plugin.wait(timeout=1)

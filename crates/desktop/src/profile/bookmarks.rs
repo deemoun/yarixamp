@@ -90,20 +90,24 @@ fn candidate(row: &Row, id: String) -> Result<Candidate> {
     })
 }
 
+pub(crate) fn public_station(value: &str) -> bool {
+    value.len() <= 8192
+        && Url::parse(value).is_ok_and(|url| {
+            matches!(url.scheme(), "http" | "https")
+                && url.host().is_some()
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.query().is_none()
+                && url.fragment().is_none()
+                && url.as_str() == value
+        })
+}
+
 fn validate_mark(b: &Bookmark) -> Result<()> {
     if b.url.starts_with("file:") {
         bookmark_row(b)?;
     } else {
-        let url = Url::parse(&b.url)?;
-        if !matches!(url.scheme(), "http" | "https")
-            || url.host().is_none()
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some()
-            || url.as_str() != b.url
-            || b.url.len() > 8192
-        {
+        if !public_station(&b.url) {
             return Err(
                 "Use a public station URL without credentials, query or fragment for bookmarks."
                     .into(),

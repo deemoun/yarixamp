@@ -4,10 +4,6 @@ name: YarixAmp
   pull_request:
   workflow_dispatch:
     inputs:
-      swift_fallback:
-        description: Include the legacy macOS Swift app for comparison
-        type: boolean
-        default: false
       macos_intel:
         description: Also build separate macOS Intel (x86_64) archives
         type: boolean
@@ -38,6 +34,11 @@ jobs:
       - run: rustup default stable
       - run: cargo test --locked --workspace
         if: ${{ !matrix.intel }}
+      - name: Check macOS menus, services and accessibility
+        if: runner.os == 'macOS' && !matrix.intel
+        run: |
+          clang -fobjc-arc -framework AppKit -framework MediaPlayer -framework CoreAudio -framework Carbon scripts/tests/MacIntegration.m -o target/mac-integration
+          target/mac-integration
       - name: Check the Unix launcher
         if: runner.os != 'Windows' && !matrix.intel
         run: ./run.sh --cli --check scripts/fixtures/tone.flac scripts/fixtures/tone.mp3 scripts/fixtures/tone.ogg
@@ -75,23 +76,8 @@ jobs:
         run: |
           export ARCHS=$(uname -m)
           if [[ "${{ matrix.intel }}" == true ]]; then ARCHS=x86_64; fi
-          ./scripts/build_desktop.sh ${{ matrix.intel && '--intel' || '' }}
-          desktop="build/YarixAmp Desktop.app"
-          for bin in dist/yarixamp "$desktop"/Contents/{MacOS,Helpers,Frameworks}/*; do
-            test "$(lipo -archs "$bin")" = "$ARCHS"
-          done
-          ditto -c -k --keepParent "$desktop" "build/YarixAmp-Desktop-macOS-$ARCHS.zip"
-      - name: Package optional macOS Swift fallback
-        if: github.event_name == 'workflow_dispatch' && runner.os == 'macOS' && inputs.swift_fallback
-        run: |
-          export ARCHS=$(uname -m)
-          if [[ "${{ matrix.intel }}" == true ]]; then ARCHS=x86_64; fi
-          ./build.sh release
-          swift=DerivedData/Build/Products/Release/YarixAmp.app
-          for bin in "$swift"/Contents/{MacOS,Helpers,Frameworks}/*; do
-            test "$(lipo -archs "$bin")" = "$ARCHS"
-          done
-          ditto -c -k --keepParent "$swift" "build/YarixAmp-macOS-$ARCHS.zip"
+          test "$(lipo -archs dist/yarixamp)" = "$ARCHS"
+          python3 scripts/package_macos.py ${{ matrix.intel && '--intel' || '' }}
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:
@@ -99,6 +85,7 @@ jobs:
           path: |
             YarixAmp-CLI-*.tar.gz
             build/YarixAmp*-macOS-*.zip
+            build/YarixAmp*-macOS-*.zip.sha256
             build/YarixAmp-Desktop-Linux-*.tar.gz
             build/YarixAmp-Desktop-Windows-*.zip
           if-no-files-found: error

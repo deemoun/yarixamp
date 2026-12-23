@@ -64,79 +64,15 @@ impl Deck {
         n
     }
 }
-
-#[cfg(unix)]
-#[unsafe(no_mangle)]
-/// # Safety
-/// The caller must keep the file descriptor open during this call.
-pub unsafe extern "C" fn yarixamp_deck_open(
-    fd: i32,
-    start: u64,
-    frames: u64,
-    rate: u32,
-    channels: u32,
-) -> *mut Deck {
-    use std::os::fd::BorrowedFd;
-    if fd < 0 {
-        return std::ptr::null_mut();
-    }
-    std::panic::catch_unwind(|| {
-        let file = unsafe { BorrowedFd::borrow_raw(fd) }
-            .try_clone_to_owned()
-            .ok()?;
-        let deck = Deck::open(file.into(), start, frames)?;
-        if deck.rate() != rate || u32::from(deck.channels()) != channels {
-            return None;
-        }
-        Some(Box::into_raw(Box::new(deck)))
-    })
-    .ok()
-    .flatten()
-    .unwrap_or_default()
-}
-
-/// # Safety
-/// The deck is exclusively owned by the worker. Output planes are disjoint and writable for count frames.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn yarixamp_deck_read(
-    deck: *mut Deck,
-    left: *mut f32,
-    right: *mut f32,
-    count: u32,
-) -> u32 {
-    if deck.is_null() || left.is_null() || left == right || count > 65536 {
-        return 0;
-    }
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
-        let left = std::slice::from_raw_parts_mut(left, count as usize);
-        let right =
-            (!right.is_null()).then(|| std::slice::from_raw_parts_mut(right, count as usize));
-        (*deck).render(left, right) as u32
-    }))
-    .unwrap_or(0)
-}
-
-/// # Safety
-/// Close once after all reads have finished.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn yarixamp_deck_close(deck: *mut Deck) {
-    if !deck.is_null() {
-        unsafe { drop(Box::from_raw(deck)) }
-    }
-}
-
 pub mod analyzer;
-#[cfg(target_os = "macos")]
-mod device;
 pub mod dsp;
-pub mod graph;
 pub mod mixer;
 #[cfg(target_os = "macos")]
 pub(crate) mod native;
 mod pitch;
 pub mod presets;
-pub mod resample;
-pub mod stream;
+#[cfg(any(test, feature = "playback"))]
+pub(crate) mod stream;
 
 #[cfg(target_os = "macos")]
 pub(crate) mod midi;

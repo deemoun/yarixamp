@@ -9,6 +9,7 @@ DerivedData/
 
 # Build
 /target/
+/plugins/*/target/
 /build/
 /dist/
 /YarixAmp-CLI-*.tar.gz
@@ -69,7 +70,7 @@ Pods/
 # Carthage
 Carthage/Build/
 
-# Swift Package Manager
+# Local build directories
 .build/
 
 # Fastlane

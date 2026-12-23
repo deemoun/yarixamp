@@ -10,14 +10,10 @@ ROOT="$(cd "$DIR/../.." && pwd)"
 PLUGIN_CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-gen-record.XXXXXX")"
 PLUGIN="$ROOT/build/plugins/YarixAmp Radio Recorder.macampplugin"
-SDK="$(xcrun --show-sdk-path)"
 trap 'rm -rf "$WORK"' EXIT
 
-xcrun swiftc -O -target "arm64-apple-macos$MIN_MACOS" -sdk "$SDK" "$DIR/gen_record.swift" -o "$WORK/$TOOL-arm64"
-xcrun swiftc -O -target "x86_64-apple-macos$MIN_MACOS" -sdk "$SDK" "$DIR/gen_record.swift" -o "$WORK/$TOOL-x86_64"
-lipo -create "$WORK/$TOOL-arm64" "$WORK/$TOOL-x86_64" -output "$WORK/$TOOL"
-"$WORK/$TOOL" --selftest # the window's display wording
-
+export MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS"
+"$DIR/../tools/build-rust" "$TOOL" "$WORK/$TOOL"
 rm -rf "$PLUGIN"
 mkdir -p "$PLUGIN/Contents/MacOS"
 cp "$WORK/$TOOL" "$PLUGIN/Contents/MacOS/$TOOL"
@@ -42,7 +38,7 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
     <key>NSAppTransportSecurity</key>
     <dict><key>NSAllowsArbitraryLoads</key><true/></dict>
     <key>MacAmpPluginRequires</key>
-    <array><string>settings</string></array>
+    <array><string>settings</string><string>radio.record</string></array>
     <key>MacAmpPluginSettings</key>
     <array>
         <dict>

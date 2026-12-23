@@ -8,16 +8,16 @@ use zip::{ZipWriter, write::SimpleFileOptions};
 
 #[test]
 fn embedded_classic_skin() {
-    let bytes = include_bytes!("../../../YarixAmp/Resources/base-2.91.wsz");
+    let bytes = include_bytes!("../../../resources/base-2.91.wsz");
     let skin = skin::load_wsz(bytes).unwrap();
     assert_eq!(skin.images["MAIN"].dimensions(), (275, 116));
     assert!(skin::load_wsz(&bytes[..20]).is_none());
 }
 
 #[test]
-fn swift_reference_pixels() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../YarixAmp/Resources");
-    // All 18 sheets concatenated in key order after the original Swift chroma key pass.
+fn reference_pixels() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources");
+    // All 18 sheets concatenated in key order after the original chroma key pass.
     for (name, scale, crc) in [
         ("base-2.91.wsz", 1, 0xedd4cc00),
         ("base-2.91-hd.msz", 4, 0xd6e7d112),

@@ -1,5 +1,5 @@
 //! SQLite storage shared by native frontends. Paths and timestamps retain the v2 disk format.
-mod bridge;
+
 mod query;
 pub use query::Query;
 mod radio;

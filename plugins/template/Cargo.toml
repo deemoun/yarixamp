@@ -1,0 +1,14 @@
+[workspace]
+
+[package]
+name = "gen_myplugin"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+serde_json = "1"
+
+[[bin]]
+name = "gen_myplugin"
+path = "main.rs"

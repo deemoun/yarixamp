@@ -262,7 +262,6 @@ impl Edit {
             enabled: draft.v2,
             legacy: draft.v1.then(|| draft.tag.clone()),
             values: draft.values.clone(),
-            artwork: None,
         };
         self.write(Some(&mp3), verify)
     }
@@ -401,14 +400,10 @@ impl Edit {
     }
 }
 
-// The fallback has independently switchable ID3v1 and ID3v2 tabs.
-#[derive(serde::Deserialize)]
-pub(crate) struct Legacy {
+struct Legacy {
     enabled: bool,
     values: Fields,
     legacy: Option<crate::tags::Id3v1>,
-    #[serde(skip)]
-    pub(crate) artwork: Option<Vec<u8>>,
 }
 impl Legacy {
     fn write_tail(&self, mut file: File) -> Result<()> {
@@ -453,19 +448,5 @@ impl Legacy {
             }
         }
         Ok(())
-    }
-    pub(crate) fn save(mut self, path: &Path) -> Result<()> {
-        let mut edit = Edit::open(path)?;
-        self.values[3] = edit.values[3].clone();
-        edit.artwork = self.artwork.take();
-        edit.write(Some(&self), |tmp| {
-            let mut a = crate::audio::decode(File::open(path)?)?;
-            let mut b = crate::audio::decode(File::open(tmp)?)?;
-            let first = a.next();
-            if first.is_none() || first != b.next() || !a.eq(b) {
-                return Err("MP3 audio changed".into());
-            }
-            Ok(())
-        })
     }
 }

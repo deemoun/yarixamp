@@ -2,6 +2,7 @@ mod bookmarks;
 use crate::{App, Command, State, is_skin, list::Row};
 #[cfg(target_os = "macos")]
 pub(crate) use bookmarks::confirm;
+pub(crate) use bookmarks::public_station;
 use serde::{Deserialize, Serialize};
 use std::{
     env, fs,

@@ -3,7 +3,7 @@ set -euo pipefail
 ARCHS="${ARCHS:-$(uname -m)}"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SOURCE="$ROOT/YarixAmp/Vendor/GOOM"
+SOURCE="$ROOT/vendor/GOOM"
 WORK="$ROOT/build/goom"
 LIBRARY="$WORK/libgoom.dylib"
 LICENSE="$WORK/GOOM-LICENSE.txt"
@@ -35,7 +35,7 @@ trap 'rm -rf "$STAGING"' EXIT
 for arch in $ARCHS; do lipo "$STAGING/libgoom.dylib" -verify_arch "$arch"; done
 (
     cd "$ROOT"
-    zip -qr "$STAGING/GOOM-source.zip" YarixAmp/Vendor/GOOM scripts/build_goom.sh
+    zip -qr "$STAGING/GOOM-source.zip" vendor/GOOM scripts/build_goom.sh
 )
 cp "$SOURCE/GOOM-LICENSE.txt" "$STAGING/GOOM-LICENSE.txt"
 mv -f "$STAGING/GOOM-LICENSE.txt" "$LICENSE"
