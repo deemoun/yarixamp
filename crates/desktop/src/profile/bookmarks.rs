@@ -285,17 +285,20 @@ mod tests {
 
     #[test]
     fn song_bookmark_round_trip() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("Name#track=3.flac");
+        let file = Url::from_file_path(&path).unwrap();
         let mut b = Bookmark {
             id: Uuid::new_v4().to_string(),
-            url: "file:///Music/Name%23track=3.flac#track=2".into(),
+            url: format!("{file}#track=2"),
             title: "Second".into(),
         };
         let row = bookmark_row(&b)?;
         assert_eq!(row.song.unwrap().get(), 2);
-        assert_eq!(row.track.path, Path::new("/Music/Name#track=3.flac"));
+        assert_eq!(row.track.path, path);
         assert_eq!(candidate(&row, b.id.clone())?.bookmark.url, b.url);
         for n in ["0", "-1", "65536", "1#t=3", "x"] {
-            b.url = format!("file:///Music/Demo.flac#track={n}");
+            b.url = format!("{file}#track={n}");
             assert!(bookmark_row(&b).is_err())
         }
         Ok(())

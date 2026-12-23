@@ -5,34 +5,14 @@ impl State {
         p.pixels.fill(t.face);
         let [x, y, w, h] = self.bounds(self.focus);
         p.rect(x - 2, y - 2, w + 4, h + 4, t.highlight);
-        p.rect(
-            12,
-            12,
-            306,
-            24,
-            if self.selected { t.selected } else { t.bg },
+        self.caret.draw(
+            p,
+            rect(0),
+            ["Search skins", "Search skins by name or keyword"],
+            &self.input,
+            self.selected,
+            self.visible(CLEAR),
         );
-        let text = if self.input.is_empty() {
-            "Search skins by name or keyword".into()
-        } else {
-            let start = self.input.chars().count().saturating_sub(32);
-            self.input.chars().skip(start).collect::<String>()
-        };
-        p.label(
-            19,
-            13,
-            290,
-            &text,
-            if self.selected {
-                t.selected_text
-            } else {
-                t.ink
-            },
-        );
-        #[cfg(target_os = "macos")]
-        if let Some(tree) = p.access.as_deref_mut() {
-            tree.click(&format!("Search skins, {}", self.input), rect(0));
-        }
         for (i, title, primary) in [
             (SEARCH, "Classic online", matches!(self.mode, Mode::Classic)),
             (MODERN, "WAL online", matches!(self.mode, Mode::Modern(_))),
@@ -215,4 +195,43 @@ fn installed_preview() {
     controls::panel_preview("museum", crate::Canvas::preview().theme, &font, W, H, |p| {
         state.render(p, None, false)
     });
+}
+
+#[test]
+fn search_caret_and_clear() {
+    let Some(font) = controls::font() else { return };
+    let mut state = State::default();
+    let now = std::time::Instant::now();
+    assert!(!state.visible(CLEAR));
+    state.type_text("WWWW Широкий поиск синего скина WWWWWWWW Я");
+    let next = state.caret.tick(now, true).unwrap();
+    assert!(state.caret.visible && state.visible(CLEAR));
+    let [x, _, w, _] = state.bounds(0);
+    assert_eq!(x + w, rect(CLEAR)[0]);
+    controls::panel_preview(
+        "museum-search",
+        crate::Canvas::preview().theme,
+        &font,
+        W,
+        H,
+        |p| {
+            state.render(p, None, false);
+            let (tail, advance) = p.visible_query(&state.input, w - 16);
+            assert!(tail.len() < state.input.len() && tail.ends_with(" Я"));
+            let caret = x + 7 + advance;
+            assert!(caret + 2 < rect(CLEAR)[0]);
+            assert_eq!(p.pixels[p.px(24) * p.width + p.px(caret)], p.theme.accent);
+        },
+    );
+    state.caret.tick(next, true);
+    assert!(!state.caret.visible);
+    state.type_text("!");
+    state.caret.tick(next, true);
+    assert!(state.caret.visible);
+    assert_eq!(state.caret.tick(next, false), None);
+    assert!(!state.caret.visible);
+    state.focus = CLEAR;
+    state.clear_search();
+    assert!(state.input.is_empty() && !state.visible(CLEAR));
+    assert_eq!(state.focus, 0);
 }

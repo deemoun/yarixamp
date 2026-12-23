@@ -31,6 +31,7 @@ on macOS. It starts on **Installed** every time. This view reads Afterglow
 and local WSZ, MSZ or WAL files from the profile's `Skins` folder.
 
 1. Type a name and press **Enter** to filter the current view.
+   Click **×** to clear the field and keep typing. Clearing sends no request.
 2. Choose **Classic online** to send a search to the Museum or **WAL online**
    to download the modern index and search filenames locally.
    Leave the field empty to browse. **Next** and **Previous** change pages.
@@ -325,6 +326,7 @@ Choose **File → Radio Directory…** or **Settings → Radio directory**.
 Select Radio Browser, SomaFM, Icecast / Xiph or a custom M3U/PLS source.
 Confirm **Download list…** once to cache up to 5,000 stations per source.
 Type to search locally by station, genre, country, language or codec.
+Click **×** to clear the search and show all saved stations.
 Click the source list or press **Tab** to open it. Left/Right switches sources
 and Up/Down selects a station when the list is closed. Press **Enter**
 or **Connect…** to review the URL before connecting. The cache stores
@@ -482,10 +484,16 @@ saved session on clean exit. Edit settings while the player is closed.
 | Linux | `$XDG_CONFIG_HOME/yarixamp-desktop/` or `~/.config/yarixamp-desktop/` |
 | Windows | `%APPDATA%\YarixAmp Desktop\` |
 
+These are per-user folders. The desktop keeps settings, session, bookmarks,
+downloaded skins and the library database together. On Windows, open
+`%APPDATA%\YarixAmp Desktop` in File Explorer. On Linux, an empty or relative
+`XDG_CONFIG_HOME` falls back to `~/.config`. Replacing the executable or
+AppImage keeps the same normal profile.
+
 For portable use run `./run.sh --gui --portable` or `run.bat --gui --portable` each time or place an empty
 `YarixAmp.portable` file beside the application. The profile lives in
 `YarixAmp Desktop Data/` beside the executable or outside the macOS
-`.app` bundle in its parent folder. Use a writable folder. Move the marker,
+`.app` bundle in its parent folder. For AppImage, put the marker beside the AppImage file. The temporary mount is read-only. Use a writable folder. Move the marker,
 profile, application, music and skins together. Paths under that folder
 are relative and other paths stay absolute. Profiles are independent.
 On macOS, launching `./run.sh` again without arguments brings the running
@@ -532,7 +540,7 @@ Prefix an expression with `?` to use the core query language, for example
 Lengths are in seconds. **Save…** stores the query for reuse across the whole
 library. On macOS, give the view a name and optionally enable artist and album
 browsing. Select a smart view in the sidebar to run it on the current catalog.
-Typing narrows those results. **Clear** resets the extra search and artist
+Typing narrows those results. **×** resets the extra search and artist
 and album choices. Select **All music** to leave the view.
 
 **Audio** and **Video** are built in. Choose **Audio → Artists and albums…**

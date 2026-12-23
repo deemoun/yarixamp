@@ -2,6 +2,27 @@ use super::*;
 use render::{FOOT, SIDE, TOP};
 use winit::event::Ime;
 impl Browser {
+    pub fn blink(&mut self, el: &ActiveEventLoop) {
+        if let Some(d) = &self.display {
+            self.caret
+                .blink(d, el, self.caret.focused && !self.select_text);
+        }
+    }
+    pub(super) fn can_clear(&self) -> bool {
+        !self.filter.search.is_empty()
+            || self.filter.artist.is_some()
+            || self.filter.album.is_some()
+    }
+    fn focus_search(&mut self) {
+        self.select_text = !self.filter.search.is_empty();
+        self.caret.reset();
+    }
+    fn clear_search(&mut self) {
+        self.filter.search.clear();
+        self.filter.artist = None;
+        self.filter.album = None;
+        self.edit("");
+    }
     pub fn side_len(&self) -> usize {
         self.plugin_sources.len()
             + self.data.folders.len()
@@ -34,12 +55,14 @@ impl Browser {
             self.scroll.reveal(n, rows);
         }
         self.select_text = false;
+        self.caret.focused = false;
     }
     fn edit(&mut self, text: &str) {
         if self.select_text {
             self.filter.search.clear();
         }
         self.select_text = false;
+        self.caret.reset();
         let q = &mut self.filter.search;
         q.extend(
             text.chars()
@@ -163,11 +186,13 @@ impl App {
     }
     fn library_click(&mut self, x: usize, y: usize, w: usize, h: usize, rows: usize) {
         #[cfg(target_os = "macos")]
-        if (8..32).contains(&y) && (w - 213..w - 133).contains(&x) {
+        if (8..32).contains(&y) && (w - 153..w - 73).contains(&x) {
             return self.open_servers();
         }
         let b = &mut self.library;
         b.select_text = false;
+        b.caret.focused = false;
+        let rect = render::search_rect(w);
         if (8..32).contains(&y) {
             if (7..95).contains(&x) && b.job.is_none() {
                 self.scan_library(true)
@@ -178,12 +203,13 @@ impl App {
                 } else {
                     self.library_job(Job::Scan(vec![]))
                 }
-            } else if (w - 128..w - 72).contains(&x) {
-                b.filter.search.clear();
-                b.filter.artist = None;
-                b.filter.album = None;
-                b.edit("");
-                self.search();
+            } else if (rect[0]..rect[0] + rect[2]).contains(&x) {
+                if b.can_clear() && x >= controls::clear_rect(rect)[0] {
+                    b.clear_search();
+                    self.search();
+                } else {
+                    b.focus_search();
+                }
             } else if (w - 68..w - 7).contains(&x) && b.job.is_none() {
                 let mut q = b.filter.search.clone();
                 if q.is_empty()
@@ -201,8 +227,6 @@ impl App {
                 self.edit_view(view);
                 #[cfg(not(target_os = "macos"))]
                 self.library_job(Job::Save(view));
-            } else if (SIDE + 58..w - 132).contains(&x) {
-                b.select_text = true
             }
         } else if (h - FOOT + 6..h - FOOT + 30).contains(&y) {
             #[cfg(target_os = "macos")]
@@ -329,6 +353,7 @@ impl App {
         let (x, y) = (pos.x as usize, pos.y as usize);
         let ctrl = b.mods.control_key() || b.mods.super_key();
         match event {
+            WindowEvent::Occluded(hidden) => d.hidden = hidden,
             WindowEvent::RedrawRequested => {
                 if let Err(e) = b.draw(&self.canvas) {
                     eprintln!("Library draw failed: {e}");
@@ -439,7 +464,7 @@ impl App {
                     Key::Character("a" | "A") if ctrl => {
                         b.selected.extend(0..b.hits.len());
                     }
-                    Key::Character("f" | "F") if ctrl => b.select_text = true,
+                    Key::Character("f" | "F") if ctrl => b.focus_search(),
                     Key::Character("w" | "W") if ctrl => {
                         return self.library_event(WindowEvent::CloseRequested);
                     }
@@ -472,7 +497,12 @@ fn selection_keyboard_and_search_replacement() {
     assert_eq!(browser.selected, BTreeSet::from([2, 3, 5, 6, 7, 8]));
     assert_eq!(browser.scroll.row(), 4);
     browser.edit("first");
-    browser.select_text = true;
+    browser.focus_search();
     browser.edit("Новый запрос");
     assert_eq!(browser.filter.search, "Новый запрос");
+    browser.filter.search.clear();
+    browser.filter.album = Some("Album".into());
+    assert!(browser.can_clear());
+    browser.clear_search();
+    assert!(!browser.can_clear() && browser.caret.focused && !browser.select_text);
 }

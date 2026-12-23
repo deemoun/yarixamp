@@ -8,6 +8,20 @@ pub(super) const SOURCES: [(&str, &str); 4] = [
     ("custom", "Custom M3U or PLS"),
 ];
 const ROWS: usize = 11;
+const SEARCH: [usize; 4] = [75, 99, 417, 24];
+
+impl Setup {
+    pub fn blink_radio(&mut self, el: &ActiveEventLoop) {
+        if let Some(d) = &self.display {
+            let caret = &mut self.radio.caret;
+            caret.blink(
+                d,
+                el,
+                self.page == 2 && self.dropdown.is_none() && caret.focused,
+            );
+        }
+    }
+}
 
 #[derive(Default)]
 pub struct Directory {
@@ -15,6 +29,7 @@ pub struct Directory {
     rows: Vec<Station>,
     matches: Vec<usize>,
     query: String,
+    pub(super) caret: controls::SearchCaret,
     selected: usize,
     pub busy: bool,
     error: Option<String>,
@@ -30,6 +45,21 @@ impl Directory {
                 self.filter();
             }
             Err(e) => self.error = Some(e),
+        }
+    }
+    pub(super) fn edit(&mut self, text: &str) {
+        if self.query.len() < 120 {
+            self.query.push_str(text);
+        }
+        self.caret.reset();
+        self.filter();
+    }
+    fn click_search(&mut self, x: usize) {
+        if x >= controls::clear_rect(SEARCH)[0] && !self.query.is_empty() {
+            self.query.clear();
+            self.edit("");
+        } else {
+            self.caret.reset();
         }
     }
     fn filter(&mut self) {
@@ -49,6 +79,7 @@ impl Directory {
         self.selected = 0;
     }
     pub fn step(&mut self, n: isize) {
+        self.caret.focused = false;
         self.selected = self
             .selected
             .saturating_add_signed(n)
@@ -77,26 +108,14 @@ impl Directory {
             },
         );
         p.label(15, 99, 63, "Search", p.theme.label);
-        p.rect(75, 99, 350, 24, p.theme.bg);
-        if let Some(tree) = p.access.as_deref_mut() {
-            tree.add(
-                &format!("Search stations, {}", self.query),
-                "",
-                [tree.offset + 75, 99, 350, 24],
-            );
-        }
-        p.label(
-            81,
-            99,
-            340,
-            if self.query.is_empty() {
-                "Type a name, genre or country"
-            } else {
-                &self.query
-            },
-            p.theme.ink,
+        self.caret.draw(
+            p,
+            SEARCH,
+            ["Search stations", "Type a name, genre or country"],
+            &self.query,
+            false,
+            !self.query.is_empty(),
         );
-        p.button(430, 99, 62, "Clear");
         p.rect(14, 132, 478, ROWS * 23, p.theme.bg);
         for (i, &idx) in self.matches.iter().enumerate().skip(self.top()).take(ROWS) {
             let s = &self.rows[idx];
@@ -257,13 +276,11 @@ impl App {
     }
     pub(super) fn radio_click(&mut self, x: usize, y: usize) {
         let r = &mut self.setup.radio;
+        r.caret.focused = false;
         match (x, y) {
             (14..294, 65..89) => self.open_dropdown(0),
             (308..492, 65..89) => self.download(),
-            (430..492, 99..123) => {
-                r.query.clear();
-                r.filter();
-            }
+            (75..492, 99..123) => r.click_search(x),
             (14..492, 132..385) => {
                 let i = r.top() + (y - 132) / 23;
                 if i < r.matches.len() {
@@ -292,16 +309,10 @@ impl App {
             Key::Named(F5) if !repeat => self.download(),
             Key::Named(Backspace) => {
                 r.query.pop();
-                r.filter();
+                r.edit("");
             }
-            Key::Character(c) if r.query.len() < 120 => {
-                r.query.push_str(c);
-                r.filter();
-            }
-            Key::Named(Space) if r.query.len() < 120 => {
-                r.query.push(' ');
-                r.filter();
-            }
+            Key::Character(c) => r.edit(c),
+            Key::Named(Space) => r.edit(" "),
             _ => {}
         }
     }
@@ -320,10 +331,14 @@ fn offline_search_and_failed_refresh() {
             ..Default::default()
         },
     ]));
-    d.query = "рок".into();
-    d.filter();
+    d.edit("рок");
+    d.click_search(463);
+    assert_eq!(d.query, "рок");
     d.loaded(Err("offline".into()));
     d.step(1);
     assert_eq!(d.matches, [1]);
     assert_eq!(d.selected, 0);
+    d.click_search(464);
+    assert!(d.query.is_empty() && d.caret.focused);
+    assert_eq!(d.matches, [0, 1]);
 }

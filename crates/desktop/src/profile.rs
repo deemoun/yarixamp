@@ -1,11 +1,14 @@
 mod bookmarks;
+mod paths;
 use crate::{App, Command, State, is_skin, list::Row};
 pub(crate) use bookmarks::confirm;
 #[cfg(target_os = "macos")]
 pub(crate) use bookmarks::public_station;
+#[cfg(target_os = "linux")]
+pub(crate) use paths::appimage_exe;
 use serde::{Deserialize, Serialize};
 use std::{
-    env, fs,
+    fs,
     io::Write,
     path::{Component, Path, PathBuf},
     sync::{Arc, mpsc},
@@ -196,21 +199,6 @@ pub struct Profile {
     _lock: fs::File,
 }
 
-fn normal_dir() -> Option<PathBuf> {
-    #[cfg(target_os = "macos")]
-    return Some(env::home_dir()?.join("Library/Application Support/YarixAmp Desktop"));
-    #[cfg(windows)]
-    return Some(PathBuf::from(env::var_os("APPDATA")?).join("YarixAmp Desktop"));
-    #[cfg(target_os = "linux")]
-    return Some(
-        env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .or_else(|| env::home_dir().map(|p| p.join(".config")))?
-            .join("yarixamp-desktop"),
-    );
-}
-
 pub fn resolve(path: &Path, base: Option<&Path>) -> Result<PathBuf> {
     let local = local_path(path.to_str().ok_or("Invalid profile path")?)?;
     if local.is_absolute() {
@@ -236,17 +224,21 @@ pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
 impl Profile {
     pub(crate) fn open(exe: &Path, portable: bool) -> Result<Self> {
         let mut base = exe.parent().ok_or("Missing application directory")?;
-        if base.ends_with("Contents/MacOS") {
+        if cfg!(target_os = "macos") && base.ends_with("Contents/MacOS") {
             base = exe.ancestors().nth(4).ok_or("Missing bundle directory")?;
         }
         let portable = portable || base.join("YarixAmp.portable").try_exists()?;
         let dir = if portable {
             base.join("YarixAmp Desktop Data")
         } else {
-            normal_dir()
+            paths::normal_dir()
                 .filter(|p| p.is_absolute())
                 .ok_or("Missing profile directory")?
         };
+        Self::lock(dir, portable)
+    }
+
+    fn lock(dir: PathBuf, portable: bool) -> Result<Self> {
         fs::create_dir_all(&dir)?;
         let lock = fs::File::options()
             .read(true)
@@ -497,7 +489,6 @@ impl App {
 
     pub fn restore(&mut self, exe: &Path, portable: bool) -> Result<()> {
         let profile = Profile::open(exe, portable)?;
-        self.view.portable = profile.portable;
         use yarixamp_core::audio::presets;
         match presets::users(&profile.dir.join(presets::USER_FILE)) {
             Ok(list) => self.set_presets(list),
@@ -699,8 +690,20 @@ mod tests {
     #[test]
     fn portable_install_upgrade_and_removal_keep_user_files() -> Result<()> {
         let root = tempfile::tempdir()?;
-        let bundle = root.path().join("YarixAmp Desktop.app");
-        let exe = bundle.join("Contents/MacOS/yarixamp-desktop");
+        let exe = root.path().join(if cfg!(target_os = "macos") {
+            "YarixAmp Desktop.app/Contents/MacOS/yarixamp-desktop"
+        } else if cfg!(windows) {
+            "yarixamp-desktop.exe"
+        } else {
+            "YarixAmp.AppImage"
+        });
+        let uninstall = || {
+            if cfg!(target_os = "macos") {
+                fs::remove_dir_all(root.path().join("YarixAmp Desktop.app"))
+            } else {
+                fs::remove_file(&exe)
+            }
+        };
         fs::write(root.path().join("YarixAmp.portable"), "")?;
         let install = || -> Result<Profile> {
             fs::create_dir_all(exe.parent().unwrap())?;
@@ -715,14 +718,14 @@ mod tests {
         let media = root.path().join("Song.flac");
         fs::write(&media, b"original")?;
         drop(first);
-        fs::remove_dir_all(&bundle)?;
+        uninstall()?;
         let upgraded = install()?;
         let saved = Settings::read(&settings, upgraded.base())?;
         assert!(saved.skin.is_none());
         assert_eq!(saved.sound, crate::audio::Sound::default());
         write(&settings, toml::to_string(&saved)?.as_bytes())?;
         drop(upgraded);
-        fs::remove_dir_all(bundle)?;
+        uninstall()?;
         assert_eq!(Settings::read(&settings, Some(root.path()))?.volume, 0.25);
         assert_eq!(fs::read(media)?, b"original");
         Ok(())
@@ -759,7 +762,7 @@ mod tests {
         let root = temp.path().join("portable");
         fs::create_dir(&root)?;
         fs::write(root.join("YarixAmp.portable"), "")?;
-        let exe = Path::new("Player.app/Contents/MacOS/player");
+        let exe = Path::new("player");
         let profile = Profile::open(&root.join(exe), false)?;
         assert_eq!(profile.base(), Some(root.as_path()));
         assert!(Profile::open(&root.join(exe), true).is_err());

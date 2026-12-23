@@ -424,6 +424,7 @@ pub struct Browser {
     mods: winit::keyboard::ModifiersState,
     last: Option<(usize, std::time::Instant)>,
     select_text: bool,
+    caret: controls::SearchCaret,
     drag_scroll: bool,
     pub(crate) compact: bool,
     pub(crate) column_mode: u8,

@@ -65,7 +65,6 @@ pub struct View {
     pub edit_name: String,
     pub restore_session: bool,
     pub resume_position: bool,
-    pub portable: bool,
 }
 impl View {
     pub fn position(&self, s: &State) -> f64 {

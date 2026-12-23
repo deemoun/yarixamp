@@ -907,6 +907,12 @@ impl ApplicationHandler<Message> for App {
             }
         }
         self.animate_cursor(el);
+        if let Some(browser) = &mut self.museum {
+            browser.blink(el);
+        }
+        self.library.blink(el);
+        #[cfg(target_os = "macos")]
+        self.setup.blink_radio(el);
         self.scheduled_updates(el);
         #[cfg(target_os = "macos")]
         self.refresh_paused_frame(el);
@@ -1332,17 +1338,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
     let exe = std::env::current_exe()?;
-    // The AppImage mount is temporary and read-only. Portable data belongs beside the image.
     #[cfg(target_os = "linux")]
-    let exe = if let (Some(dir), Some(image)) =
-        (std::env::var_os("APPDIR"), std::env::var_os("APPIMAGE"))
-        && exe.starts_with(&dir)
-        && std::path::Path::new(&image).is_absolute()
-    {
-        PathBuf::from(image)
-    } else {
-        exe
-    };
+    let exe = profile::appimage_exe(
+        exe,
+        std::env::var_os("APPDIR").map(PathBuf::from),
+        std::env::var_os("APPIMAGE").map(PathBuf::from),
+    );
     let skin = skin::load_wsz(include_bytes!("../../../resources/Afterglow.wsz"))
         .ok_or("Invalid built-in Afterglow skin")?;
     let smoke = args.next_if(|arg| arg == "--smoke-test").is_some();

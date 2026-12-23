@@ -55,6 +55,11 @@ fn controls_and_preview() {
     .enumerate()
     {
         setup.page = page;
+        #[cfg(target_os = "macos")]
+        if page == 2 {
+            setup.radio.edit("Рок");
+            setup.radio.caret.tick(std::time::Instant::now(), true);
+        }
         crate::controls::panel_preview(
             &format!("desktop-{name}"),
             theme,

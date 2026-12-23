@@ -1,11 +1,19 @@
 use super::*;
 use crate::controls::*;
-use ab_glyph::{Font, ScaleFont};
 pub const SIDE: usize = 176;
 pub const TOP: usize = 68;
 pub const ROW: usize = 23;
 pub const FOOT: usize = 66;
 pub const HEADERS: [&str; 6] = ["Artist", "Title", "Album", "Genre", "Year", "Time"];
+pub fn search_rect(w: usize) -> [usize; 4] {
+    let left = SIDE + 58;
+    [
+        left,
+        8,
+        w - left - if cfg!(target_os = "macos") { 157 } else { 72 },
+        24,
+    ]
+}
 pub fn columns(w: usize) -> [usize; 7] {
     let free = w.saturating_sub(SIDE + 126);
     [
@@ -88,58 +96,28 @@ impl Browser {
             },
         );
         p.label(SIDE, 9, 52, "Search", p.theme.label);
-        let left = SIDE + 58;
-        let width = w - left - if cfg!(target_os = "macos") { 217 } else { 132 };
-        p.rect(left, 8, width, 24, p.theme.edge);
-        p.rect(
-            left + 1,
-            9,
-            width - 2,
-            22,
-            if self.select_text { sel } else { p.theme.bg },
-        );
-        let q = &self.filter.search;
-        #[cfg(target_os = "macos")]
-        if let Some(tree) = p.access.as_deref_mut() {
-            tree.click(&format!("Search library, {q}"), [left, 8, width, 24]);
-        }
-        let text = if q.is_empty() && !self.select_text {
-            if self.filter.artist.is_some() || self.filter.album.is_some() {
-                format!(
-                    "{} / {}",
-                    self.filter.artist.as_deref().unwrap_or("All artists"),
-                    self.filter.album.as_deref().unwrap_or("All albums")
-                )
-            } else {
-                "Type to search, or ? for a query".into()
-            }
+        let rect = search_rect(w);
+        let [x, y, width, h_field] = rect;
+        p.rect(x - 1, y - 1, width + 2, h_field + 2, p.theme.edge);
+        let placeholder = if self.filter.artist.is_some() || self.filter.album.is_some() {
+            format!(
+                "{} / {}",
+                self.filter.artist.as_deref().unwrap_or("All artists"),
+                self.filter.album.as_deref().unwrap_or("All albums")
+            )
         } else {
-            let font = p.font.as_scaled(16. * p.dpi);
-            let mut remaining = p.px(width - 18) as f32;
-            let mut tail = q.len();
-            for (i, c) in q.char_indices().rev() {
-                remaining -= font.h_advance(font.glyph_id(c));
-                if remaining < 0. {
-                    break;
-                }
-                tail = i;
-            }
-            format!("{}|", &q[tail..])
+            "Type to search, or ? for a query".into()
         };
-        p.label(
-            left + 5,
-            9,
-            width - 9,
-            &text,
-            if self.select_text {
-                active
-            } else {
-                p.theme.ink
-            },
+        self.caret.draw(
+            p,
+            rect,
+            ["Search library", &placeholder],
+            &self.filter.search,
+            self.select_text,
+            self.can_clear(),
         );
         #[cfg(target_os = "macos")]
-        p.button(w - 213, 8, 80, "Servers…");
-        p.button(w - 128, 8, 56, "Clear");
+        p.button(w - 153, 8, 80, "Servers…");
         p.button(w - 68, 8, 61, "Save…");
         p.rect(7, 42, SIDE - 13, h - 42 - FOOT, p.theme.bg);
         for (i, y, clip) in self
@@ -155,7 +133,7 @@ impl Browser {
                     self.filter.folder.is_none()
                         && self.filter.playlist.is_none()
                         && self.filter.view.is_none()
-                        && q.is_empty(),
+                        && self.filter.search.is_empty(),
                     false,
                 ),
                 1 => ("Folders", false, true),
@@ -410,6 +388,11 @@ fn render_catalog() {
     };
     crate::controls::panel_preview("library", canvas.theme, &font, 920, 510, |p| {
         b.render(p, 920, 510)
+    });
+    b.filter.search = "Новый запрос ".repeat(8);
+    b.caret.tick(std::time::Instant::now(), true);
+    panel_preview("library-search", canvas.theme, &font, 640, 360, |p| {
+        b.render(p, 640, 360)
     });
     for (w, h, dpi) in [(920, 510, 1), (740, 340, 2)] {
         let render = |b: &Browser| {

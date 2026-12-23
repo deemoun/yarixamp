@@ -255,26 +255,6 @@ impl Setup {
                 },
             );
         }
-        p.label(
-            15,
-            441,
-            SIDE - 26,
-            if view.portable {
-                "Portable profile"
-            } else {
-                "Local profile"
-            },
-            p.theme.ink,
-        );
-        p.label(
-            15,
-            372,
-            SIDE - 26,
-            &format!("Page {} of {}", self.page + 1, PAGES.len()),
-            p.theme.ink,
-        );
-        p.label(15, 400, SIDE - 26, "Ctrl+Tab cycles", p.theme.ink);
-        p.label(15, 420, SIDE - 26, "Esc to close", p.theme.ink);
         let offset = (SIDE as f32 * p.dpi).round() as usize;
         let Some(pixels) = p.pixels.get_mut(offset..) else {
             return;

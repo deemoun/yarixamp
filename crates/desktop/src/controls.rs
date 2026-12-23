@@ -221,6 +221,102 @@ impl Palette {
     }
 }
 
+use std::time::{Duration, Instant};
+use winit::event_loop::{ActiveEventLoop, ControlFlow};
+
+pub fn clear_rect([x, y, w, h]: [usize; 4]) -> [usize; 4] {
+    [x + w - 28, y, 28, h]
+}
+
+#[derive(Default)]
+pub struct SearchCaret {
+    pub visible: bool,
+    pub focused: bool,
+    next_blink: Option<Instant>,
+}
+
+impl SearchCaret {
+    pub fn reset(&mut self) {
+        self.focused = true;
+        self.next_blink = None;
+    }
+
+    pub fn blink(&mut self, display: &crate::Display, el: &ActiveEventLoop, focused: bool) {
+        let win = &display.window;
+        let active = focused && !display.hidden && win.has_focus();
+        let before = self.visible;
+        if let Some(next) = self.tick(Instant::now(), active)
+            && !matches!(el.control_flow(), ControlFlow::WaitUntil(t) if t <= next)
+        {
+            el.set_control_flow(ControlFlow::WaitUntil(next));
+        }
+        if before != self.visible {
+            win.request_redraw();
+        }
+    }
+
+    pub fn tick(&mut self, now: Instant, active: bool) -> Option<Instant> {
+        if !active {
+            self.visible = false;
+            self.next_blink = None;
+        } else if self.next_blink.is_none_or(|t| now >= t) {
+            self.visible = self.next_blink.is_none() || !self.visible;
+            self.next_blink = Some(now + Duration::from_millis(500));
+        }
+        self.next_blink
+    }
+
+    pub fn draw(
+        &self,
+        p: &mut Paint,
+        rect: [usize; 4],
+        [_label, placeholder]: [&str; 2],
+        input: &str,
+        selected: bool,
+        clearable: bool,
+    ) {
+        let [x, y, width, h] = rect;
+        let w = if clearable {
+            clear_rect(rect)[0] - x
+        } else {
+            width
+        };
+        let t = p.theme;
+        p.rect(x, y, w, h, if selected { t.selected } else { t.bg });
+        let (text, advance) = p.visible_query(input, w - 16);
+        if input.is_empty() {
+            p.label(x + 11, y + 1, w - 16, placeholder, t.ink);
+        } else {
+            p.label(
+                x + 7,
+                y + 1,
+                w - 12,
+                text,
+                if selected { t.selected_text } else { t.ink },
+            );
+        }
+        if self.visible && !selected {
+            p.rect(x + 7 + advance, y + 4, 2, h - 8, t.accent);
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(tree) = p.access.as_deref_mut() {
+            tree.click(&format!("{_label}, {input}"), [x, y, w, h]);
+        }
+        if clearable {
+            let [left, top, width, height] = clear_rect(rect);
+            p.rect(left, top, width, height, t.button);
+            for i in 0..10 {
+                p.rect(left + 8 + i, top + 6 + i, 3, 3, t.button_text(false));
+                p.rect(left + 17 - i, top + 6 + i, 3, 3, t.button_text(false));
+            }
+            #[cfg(target_os = "macos")]
+            if let Some(tree) = p.access.as_deref_mut() {
+                tree.click("Clear search", clear_rect(rect));
+            }
+        }
+    }
+}
+
 impl Paint<'_> {
     pub fn px(&self, v: usize) -> usize {
         (v as f32 * self.dpi).round() as usize
@@ -233,6 +329,21 @@ impl Paint<'_> {
             self.pixels[r * self.width + x1..r * self.width + x2].fill(c);
         }
     }
+    pub fn visible_query<'a>(&self, input: &'a str, width: usize) -> (&'a str, usize) {
+        let font = self.font.as_scaled(16. * self.dpi);
+        let mut pixels = 0.;
+        let mut start = input.len();
+        for (i, ch) in input.char_indices().rev() {
+            let next = pixels + font.h_advance(font.glyph_id(ch));
+            if next > self.px(width) as f32 {
+                break;
+            }
+            pixels = next;
+            start = i;
+        }
+        (&input[start..], (pixels / self.dpi).ceil() as usize)
+    }
+
     pub fn label(&mut self, x: usize, y: usize, w: usize, s: &str, color: u32) {
         self.sized_label(16., x, y, w, s, color)
     }

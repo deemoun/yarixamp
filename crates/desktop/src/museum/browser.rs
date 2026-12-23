@@ -18,15 +18,17 @@ use winit::{
 
 const W: usize = 736;
 const H: usize = 602;
-const FIRST: usize = 6;
-const MODERN: usize = 2;
-const SEARCH: usize = 1;
-const INSTALLED: usize = 3;
-const PREV: usize = 4;
-const NEXT: usize = 5;
+const CLEAR: usize = 1;
+const SEARCH: usize = 2;
+const MODERN: usize = 3;
+const INSTALLED: usize = 4;
+const PREV: usize = 5;
+const NEXT: usize = 6;
+const FIRST: usize = 7;
 fn rect(i: usize) -> [usize; 4] {
     match i {
         0 => [12, 12, 306, 24],
+        CLEAR => controls::clear_rect(rect(0)),
         SEARCH => [326, 12, 132, 24],
         MODERN => [466, 12, 126, 24],
         INSTALLED => [600, 12, 124, 24],
@@ -57,6 +59,7 @@ struct State {
     focus: usize,
     zoom: Option<usize>,
     selected: bool,
+    caret: controls::SearchCaret,
     error: Option<String>,
     entries: Vec<Entry>,
     images: [Option<Option<RgbImage>>; PAGE],
@@ -69,6 +72,12 @@ enum Event {
 }
 
 impl Browser {
+    pub(crate) fn blink(&mut self, el: &ActiveEventLoop) {
+        let s = &mut self.state;
+        s.caret
+            .blink(&self.display, el, s.focus == 0 && !s.selected);
+    }
+
     pub(crate) fn ready(&self) -> bool {
         !self.state.loading
             && self.display.painted
@@ -203,7 +212,10 @@ impl Browser {
 
 impl State {
     fn bounds(&self, i: usize) -> [usize; 4] {
-        if self.zoom == Some(i) {
+        if i == 0 && self.visible(CLEAR) {
+            let [x, y, w, h] = rect(0);
+            [x, y, w - rect(CLEAR)[2], h]
+        } else if self.zoom == Some(i) {
             [12, 76, W - 24, 480]
         } else {
             rect(i)
@@ -211,6 +223,7 @@ impl State {
     }
     fn visible(&self, i: usize) -> bool {
         match i {
+            CLEAR => !self.input.is_empty(),
             PREV => self.offset > 0,
             NEXT => self.next,
             FIRST.. => self.zoom.is_none_or(|z| z == i),
@@ -218,10 +231,16 @@ impl State {
         }
     }
 
+    fn clear_search(&mut self) {
+        self.input.clear();
+        self.type_text("");
+    }
+
     fn type_text(&mut self, text: &str) {
         if self.selected {
             self.input.clear();
         }
+        self.caret.reset();
         self.focus = 0;
         self.zoom = None;
         self.selected = false;
@@ -286,6 +305,7 @@ impl App {
                 if y < t + h - 29 {
                     if matches!(s.images[i - FIRST], Some(Some(_))) {
                         s.zoom = if s.zoom.is_some() { None } else { Some(i) };
+                        s.selected = false;
                         s.focus = i;
                         b.display.window.request_redraw();
                     }
@@ -360,7 +380,12 @@ impl App {
         let s = &mut b.state;
         b.display.window.request_redraw();
         s.selected = false;
+        if i == CLEAR {
+            s.clear_search();
+            return;
+        }
         if i == 0 {
+            s.caret.reset();
             s.focus = 0;
             return;
         }
@@ -421,6 +446,7 @@ impl App {
                     eprintln!("Skin Museum draw failed: {e}");
                 }
             }
+            WindowEvent::Occluded(hidden) => b.display.hidden = hidden,
             WindowEvent::CursorMoved { position, .. } => b.display.cursor = position,
             WindowEvent::MouseInput {
                 button: MouseButton::Left,
@@ -457,7 +483,7 @@ impl App {
                     Key::Character("w" | "W") if ctrl => self.museum = None,
                     Key::Character("a" | "A") if ctrl => {
                         s.focus = 0;
-                        s.selected = true;
+                        s.selected = !s.input.is_empty();
                     }
                     Key::Named(NamedKey::Backspace) => {
                         if !s.selected {
@@ -499,6 +525,9 @@ impl App {
                             };
                             self.museum_action(i);
                         }
+                    }
+                    Key::Named(NamedKey::Space) if s.focus == CLEAR && !event.repeat => {
+                        self.museum_action(CLEAR)
                     }
                     Key::Named(NamedKey::Space) if !ctrl => s.type_text(" "),
                     Key::Character(text) if !ctrl => s.type_text(text),

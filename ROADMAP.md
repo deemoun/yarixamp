@@ -159,6 +159,10 @@ build commands and ownership are in README.md and AGENTS.md.
       midpoint of dialogs on standard and high-density displays.
 - [x] Check native dialogs, plug-in controls and the five bundled plug-in
       skins at 1× and 2×. Verify table space and editable fields after resize.
+- [x] Check Windows roaming and Linux XDG settings paths, profile round trips
+      and portable AppImage placement with disposable directories.
+- [x] Share a blinking caret, scrolling text and inline clear button across
+      Skin Museum, library and radio searches. Clearing stays offline.
 - [x] Raise the visible macOS player panels together and restrict window
       transparency to panels with a skin mask.
 - [x] Reproduce the idle startup stall with covered panels. Request the

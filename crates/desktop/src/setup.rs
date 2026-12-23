@@ -425,6 +425,7 @@ impl App {
         let dpi = d.panel_dpi();
         let pos = d.cursor.to_logical::<f64>(dpi);
         match event {
+            WindowEvent::Occluded(hidden) => d.hidden = hidden,
             WindowEvent::RedrawRequested => {
                 if let Err(e) =
                     self.setup

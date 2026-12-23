@@ -219,7 +219,9 @@ Keep page labels and shortcuts together in setup/pages.rs. Keep settings
 navigation local to the window and use setup/advanced.rs for macOS actions.
 Opening the directory reads the local cache. Only download on request.
 
-Keep settings, session validation and portable paths in `profile.rs`.
+Keep settings and session validation in `profile.rs`. Test Windows roaming,
+Linux XDG and AppImage location rules in `profile/paths.rs` using temporary
+folders. Keep the existing profile names across upgrades.
 Keep desktop data separate from legacy profiles. Use the executable or
 the macOS bundle parent as the portable root. Never write inside the bundle.
 Keep TOML exports free of playlist history. Validate paths before opening
