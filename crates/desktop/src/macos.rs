@@ -246,8 +246,20 @@ impl App {
             "video-close" if el.exiting() => {}
             key if key.starts_with("video-") => self.video_action(key),
             "close" if self.close_movie() => {}
-            "about" => about(),
+            "about" => self.show_dialog(el, support::Kind::About),
+            "dialog-left" => self.dialog_button(0),
+            "dialog-right" => self.dialog_button(1),
+            "dialog-close" => self.dialog_button(2),
+            "close"
+                if self
+                    .dialog
+                    .as_ref()
+                    .is_some_and(|d| d.display.window.has_focus()) =>
+            {
+                self.dialog = None
+            }
             "updates" => self.check_updates(),
+            "support" => open_browser(support::URL),
             "quit" => el.exit(),
             "close" => {
                 if let Some(p) = panel {
@@ -333,6 +345,7 @@ impl App {
                 }
             }
             "skin" => self.pick_skin(),
+            "skin-museum" => self.open_museum(el),
             "skin-classic" => self.classic(true),
             "skin-afterglow" => self.change_skin(None),
             "bookmark" | "bookmark-selection" => {
@@ -458,14 +471,6 @@ impl App {
     }
 }
 
-pub fn about() {
-    unsafe extern "C" {
-        fn desktop_about(repository: *const c_char);
-    }
-    let repository = CString::new(env!("CARGO_PKG_REPOSITORY")).unwrap();
-    unsafe { desktop_about(repository.as_ptr()) }
-}
-
 pub fn prompt<T: serde::de::DeserializeOwned>(
     input: &str,
     dialog: unsafe extern "C" fn(*const c_char) -> *mut c_char,
@@ -538,7 +543,7 @@ impl App {
                 (164..=209, 89..=103) => "Shuffle",
                 (210..=237, 89..=103) => "Repeat",
                 (253..=265, 91..=105) => {
-                    if self.setup.library.bolt_about {
+                    if !self.setup.library.bolt_library {
                         "About"
                     } else {
                         "Media Library"

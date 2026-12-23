@@ -7,14 +7,14 @@ use winit::window::WindowLevel;
 fn units(dpi: f64) -> f64 {
     if cfg!(target_os = "macos") { dpi } else { 1. }
 }
-fn position(x: i32, y: i32) -> winit::dpi::Position {
+pub(super) fn position(x: i32, y: i32) -> winit::dpi::Position {
     if cfg!(target_os = "macos") {
         winit::dpi::LogicalPosition::new(x, y).into()
     } else {
         PhysicalPosition::new(x, y).into()
     }
 }
-fn monitor(m: winit::monitor::MonitorHandle) -> Rect {
+pub(super) fn monitor(m: winit::monitor::MonitorHandle) -> Rect {
     #[cfg(target_os = "macos")]
     if let Some(area) = macos::work_area(&m) {
         return area;
@@ -44,6 +44,16 @@ pub struct Display {
 }
 
 impl Display {
+    #[cfg(target_os = "macos")]
+    pub fn theme_titlebar(&self) {
+        unsafe extern "C" {
+            fn desktop_titlebar(view: *mut std::ffi::c_void);
+        }
+        if let Some(view) = accessibility::view(&self.window) {
+            unsafe { desktop_titlebar(view) }
+        }
+    }
+
     pub fn new(el: &ActiveEventLoop, attrs: winit::window::WindowAttributes) -> Self {
         #[cfg(not(target_os = "macos"))]
         let attrs = {
@@ -181,7 +191,7 @@ impl App {
             self.displays[i] = Some(display);
         }
     }
-    fn level(&self) -> WindowLevel {
+    pub(super) fn level(&self) -> WindowLevel {
         if self.view.pinned {
             WindowLevel::AlwaysOnTop
         } else {
@@ -240,7 +250,18 @@ impl App {
             d.mask_key = Some(key);
         }
         #[cfg(target_os = "macos")]
-        d.accessible(accessibility::Tree::skin(p, &self.state, &self.view));
+        {
+            let mut tree = accessibility::Tree::skin(p, &self.state, &self.view);
+            if p == Panel::Main && !key.2 && !key.3 {
+                let (name, action) = if self.setup.library.bolt_library {
+                    ("Media Library", "library")
+                } else {
+                    ("About YarixAmp", "about")
+                };
+                tree.add(name, action, [253, 91, 13, 15]);
+            }
+            d.accessible(tree);
+        }
         let stride = self.view.size(p).0 * self.canvas.scale();
         let src = self.canvas.draw(&self.state, &self.view, p);
         let height = src.len() / stride;
@@ -467,7 +488,7 @@ impl App {
     }
 }
 
-fn scale_pixels(src: &[u32], stride: usize, pixels: &mut [u32], width: usize) {
+pub(super) fn scale_pixels(src: &[u32], stride: usize, pixels: &mut [u32], width: usize) {
     let height = src.len() / stride;
     let rows = pixels.len() / width;
     if stride == width && height == rows {

@@ -1,7 +1,7 @@
 //! Desktop settings. Device discovery never opens an output stream.
 use super::*;
 use audio::{Sound, Visual};
-use controls::{BLUE, FACE, INK, Paint, WHITE};
+use controls::{Paint, Palette};
 use yarixamp_core::playback;
 
 #[cfg(target_os = "macos")]
@@ -163,15 +163,22 @@ impl Setup {
             .map_or(0, |i| i + 1);
         self.redraw();
     }
-    fn draw(&mut self, state: &State, view: &View, scale: usize) -> Result<(), Box<dyn Error>> {
+    fn draw(
+        &mut self,
+        theme: Palette,
+        state: &State,
+        view: &View,
+        scale: usize,
+    ) -> Result<(), Box<dyn Error>> {
         let mut d = self.display.take().unwrap();
-        let result = self.paint(&mut d, state, view, scale);
+        let result = self.paint(&mut d, theme, state, view, scale);
         self.display = Some(d);
         result
     }
     fn paint(
         &self,
         d: &mut Display,
+        theme: Palette,
         state: &State,
         view: &View,
         scale: usize,
@@ -179,6 +186,10 @@ impl Setup {
         let size = d.window.inner_size();
         if size.width == 0 || size.height == 0 {
             return Ok(());
+        }
+        #[cfg(target_os = "macos")]
+        if !d.painted {
+            d.theme_titlebar();
         }
         d.surface
             .resize(size.width.try_into()?, size.height.try_into()?)?;
@@ -191,6 +202,7 @@ impl Setup {
         }
         self.render(
             &mut Paint {
+                theme,
                 #[cfg(target_os = "macos")]
                 access: Some(&mut tree),
                 font: self.font.as_ref().unwrap(),
@@ -214,14 +226,13 @@ impl Setup {
             (91, "Display and effects"),
             (296, "Track transitions"),
         ] {
-            p.rect(9, y, WIDTH - SIDE - 18, 22, BLUE);
-            p.label(16, y, WIDTH - SIDE - 34, name, WHITE);
+            p.section(y, name);
         }
         for (i, y) in Y.iter().copied().enumerate() {
             if i == self.focus {
-                p.rect(10, y, 3, 23, BLUE);
+                p.rect(10, y, 3, 23, p.theme.accent);
             }
-            p.label(19, y, 104, NAMES[i], INK);
+            p.label(19, y, 104, NAMES[i], p.theme.label);
             if i == 0 {
                 let label = if self.loading {
                     "Finding outputs..."
@@ -231,8 +242,8 @@ impl Setup {
                     let (id, name) = &self.devices[self.selected - 1];
                     if name.is_empty() { id } else { name }
                 };
-                p.rect(94, y, 214, 24, WHITE);
-                p.label(99, y, 204, label, INK);
+                p.rect(94, y, 214, 24, p.theme.bg);
+                p.label(99, y, 204, label, p.theme.ink);
                 p.button(311, y, 24, "<");
                 #[cfg(target_os = "macos")]
                 if let Some(tree) = p.access.as_deref_mut() {
@@ -243,7 +254,7 @@ impl Setup {
                 if let Some(tree) = p.access.as_deref_mut() {
                     tree.describe_last(format!("Next output, {label}"));
                 }
-                p.button(365, y, 55, "Apply");
+                p.action(365, y, 55, "Apply", true);
                 p.button(424, y, 72, "Refresh");
                 continue;
             }
@@ -260,17 +271,17 @@ impl Setup {
                 tree.describe_last(format!("Increase {}, {label}", NAMES[i]));
             }
             if i == 1 || i == 4 {
-                p.rect(LEFT - 4, y, RIGHT - LEFT + 9, 24, WHITE);
-                p.label(LEFT + 6, y, RIGHT - LEFT - 8, &label, INK);
+                p.rect(LEFT - 4, y, RIGHT - LEFT + 9, 24, p.theme.bg);
+                p.label(LEFT + 6, y, RIGHT - LEFT - 8, &label, p.theme.ink);
             } else {
                 let (lo, hi) = range(i);
                 let x = LEFT + (n - lo) as usize * (RIGHT - LEFT) / (hi - lo) as usize;
-                p.rect(LEFT, y + 10, RIGHT - LEFT, 4, 0x808080);
-                p.rect(LEFT, y + 10, x - LEFT, 4, BLUE);
-                p.rect(x - 5, y + 2, 11, 20, 0x404040);
-                p.rect(x - 5, y + 2, 10, 19, WHITE);
-                p.rect(x - 4, y + 3, 9, 18, FACE);
-                p.label(416, y, 77, &label, INK);
+                p.rect(LEFT, y + 10, RIGHT - LEFT, 4, p.theme.edge);
+                p.rect(LEFT, y + 10, x - LEFT, 4, p.theme.accent);
+                p.rect(x - 5, y + 2, 11, 20, p.theme.bg);
+                p.rect(x - 5, y + 2, 10, 19, p.theme.label);
+                p.rect(x - 4, y + 3, 9, 18, p.theme.highlight);
+                p.label(416, y, 77, &label, p.theme.label);
             }
         }
         let active = match &state.output {
@@ -282,17 +293,23 @@ impl Setup {
                 .map_or("Unavailable - choose another output", |d| d.1.as_str()),
         };
         if let Some(e) = self.error.as_ref().or(state.error.as_ref()) {
-            p.label(15, 64, 478, e, 0x900000);
+            p.label(15, 64, 478, e, p.theme.highlight);
         } else {
-            p.label(15, 64, 478, &format!("Selected output: {active}"), INK);
+            p.label(
+                15,
+                64,
+                478,
+                &format!("Selected output: {active}"),
+                p.theme.label,
+            );
         }
-        p.rect(10, 430, WIDTH - SIDE - 20, 1, 0x808080);
+        p.rect(10, 430, WIDTH - SIDE - 20, 1, p.theme.edge);
         p.label(
             13,
             441,
             295,
             "Tab selects, arrows adjust, Enter applies.",
-            INK,
+            p.theme.label,
         );
         p.button(310, 440, 102, "Reset effects");
         p.button(418, 440, 78, "Close");
@@ -411,7 +428,10 @@ impl App {
         let pos = d.cursor.to_logical::<f64>(dpi);
         match event {
             WindowEvent::RedrawRequested => {
-                if let Err(e) = self.setup.draw(&self.state, &self.view, self.scale) {
+                if let Err(e) =
+                    self.setup
+                        .draw(self.canvas.theme, &self.state, &self.view, self.scale)
+                {
                     eprintln!("Settings draw failed: {e}");
                 }
                 return;
@@ -520,6 +540,7 @@ fn controls_and_preview() {
     setup.outputs(Ok(vec![]), &state);
     assert!(setup.selected_id().is_none());
     let Some(font) = controls::font() else { return };
+    let theme = Canvas::preview().theme;
     let mut pixels = vec![0; WIDTH * HEIGHT];
     for (page, name) in [
         "general",
@@ -545,6 +566,7 @@ fn controls_and_preview() {
         setup.page = page;
         setup.render(
             &mut Paint {
+                theme,
                 #[cfg(target_os = "macos")]
                 access: None,
                 font: &font,
@@ -556,7 +578,7 @@ fn controls_and_preview() {
             &View::default(),
             1,
         );
-        assert!(pixels.contains(&BLUE));
+        assert!(pixels.contains(&theme.accent));
         if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
             image::RgbImage::from_fn(WIDTH as u32, HEIGHT as u32, |x, y| {
                 let [_, r, g, b] = pixels[y as usize * WIDTH + x as usize].to_be_bytes();

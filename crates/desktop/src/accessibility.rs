@@ -12,6 +12,8 @@ pub struct Tree {
     pub offset: usize,
     #[serde(skip)]
     pub settings: bool,
+    #[serde(skip)]
+    pub museum: bool,
 }
 #[derive(serde::Serialize, PartialEq)]
 struct Control {
@@ -46,7 +48,13 @@ impl Tree {
     pub fn click(&mut self, label: &str, rect: [usize; 4]) {
         let [x, y, w, h] = rect;
         let x = x + self.offset;
-        let kind = if self.settings { "setup" } else { "library" };
+        let kind = if self.museum {
+            "museum"
+        } else if self.settings {
+            "setup"
+        } else {
+            "library"
+        };
         self.add(
             label,
             &format!("ax-{kind}-{}-{}", x + w / 2, y + h / 2),
@@ -395,6 +403,9 @@ impl App {
                     if key.starts_with("ax-setup-") && self.setup.display.is_some() {
                         self.setup_click(x, y);
                         self.setup.redraw();
+                    }
+                    if key.starts_with("ax-museum-") {
+                        self.museum_click(x, y);
                     }
                     if key.starts_with("ax-library-") {
                         self.access_library(x, y);

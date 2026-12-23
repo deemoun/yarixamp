@@ -37,6 +37,10 @@ impl Browser {
         if w < 640 || h < 200 {
             return Ok(());
         }
+        #[cfg(target_os = "macos")]
+        if !d.painted {
+            d.theme_titlebar();
+        }
         d.surface
             .resize(size.width.try_into()?, size.height.try_into()?)?;
         let mut pixels = d.surface.buffer_mut()?;
@@ -44,6 +48,7 @@ impl Browser {
         let mut tree = crate::accessibility::Tree::new(w, h);
         self.render(
             &mut Paint {
+                theme: canvas.theme,
                 #[cfg(target_os = "macos")]
                 access: Some(&mut tree),
                 font: self.font.as_ref().unwrap(),
@@ -53,7 +58,6 @@ impl Browser {
             },
             w,
             h,
-            canvas,
         );
         pixels.present()?;
         #[cfg(target_os = "macos")]
@@ -61,15 +65,17 @@ impl Browser {
         d.painted = true;
         Ok(())
     }
-    fn render(&self, p: &mut Paint, w: usize, h: usize, canvas: &Canvas) {
-        let color = |k: &str, fallback| canvas.skin().colors.get(k).copied().unwrap_or(fallback);
-        let bg = color("NORMALBG", 0);
-        let fg = color("NORMAL", 0x00ff00);
-        let sel = color("SELECTEDBG", 0x0000c6);
-        let active = color("CURRENT", WHITE);
+    fn render(&self, p: &mut Paint, w: usize, h: usize) {
+        let Palette {
+            bg,
+            ink: fg,
+            selected: sel,
+            selected_text: active,
+            ..
+        } = p.theme;
         let row_height = self.row_height();
         let rows = (h - TOP - FOOT) / row_height;
-        p.pixels.fill(FACE);
+        p.pixels.fill(p.theme.face);
         p.button(7, 8, 88, "Add folder");
         p.button(
             99,
@@ -81,16 +87,16 @@ impl Browser {
                 "Rescan"
             },
         );
-        p.label(SIDE, 9, 52, "Search", INK);
+        p.label(SIDE, 9, 52, "Search", p.theme.label);
         let left = SIDE + 58;
         let width = w - left - if cfg!(target_os = "macos") { 217 } else { 132 };
-        p.rect(left, 8, width, 24, 0x555555);
+        p.rect(left, 8, width, 24, p.theme.edge);
         p.rect(
             left + 1,
             9,
             width - 2,
             22,
-            if self.select_text { BLUE } else { WHITE },
+            if self.select_text { sel } else { p.theme.bg },
         );
         let q = &self.filter.search;
         #[cfg(target_os = "macos")]
@@ -126,18 +132,16 @@ impl Browser {
             width - 9,
             &text,
             if self.select_text {
-                WHITE
-            } else if q.is_empty() {
-                0x606060
+                active
             } else {
-                INK
+                p.theme.ink
             },
         );
         #[cfg(target_os = "macos")]
         p.button(w - 213, 8, 80, "Servers…");
         p.button(w - 128, 8, 56, "Clear");
         p.button(w - 68, 8, 61, "Save…");
-        p.rect(7, 42, SIDE - 13, h - 42 - FOOT, WHITE);
+        p.rect(7, 42, SIDE - 13, h - 42 - FOOT, p.theme.bg);
         for (i, y, clip) in self
             .sidebar
             .visible(42..h - FOOT, row_height, self.side_len())
@@ -191,24 +195,35 @@ impl Browser {
                     clip.start,
                     SIDE - 13,
                     clip.len(),
-                    if group { 0xe8e8e8 } else { BLUE },
+                    if group { p.theme.face } else { sel },
+                );
+                p.rect(
+                    7,
+                    clip.start,
+                    3,
+                    clip.len(),
+                    if group {
+                        p.theme.highlight
+                    } else {
+                        p.theme.accent
+                    },
                 );
             }
             #[cfg(target_os = "macos")]
             if !group && let Some(tree) = p.access.as_deref_mut() {
                 tree.click(label, [7, clip.start, SIDE - 13, clip.len()]);
             }
-            let x = if group || i == 0 { 13 } else { 23 };
+            let x = if group || i == 0 { 15 } else { 23 };
             p.clipped_label(
                 14.,
                 [x, y, SIDE - x - 9],
                 label,
                 if chosen {
-                    WHITE
+                    active
                 } else if group {
-                    BLUE
+                    p.theme.accent
                 } else {
-                    INK
+                    p.theme.ink
                 },
                 clip,
             );
@@ -219,7 +234,13 @@ impl Browser {
             if i == self.filter.column {
                 for dy in 0..4 {
                     let span = if self.filter.reverse { 3 - dy } else { dy };
-                    p.rect(cols[i + 1] - 10 - span, 52 + dy, 2 * span + 1, 1, INK);
+                    p.rect(
+                        cols[i + 1] - 8 - span,
+                        if cols[i + 1] - cols[i] < 60 { 45 } else { 52 } + dy,
+                        2 * span + 1,
+                        1,
+                        p.theme.button_text(false),
+                    );
                 }
             }
         }
@@ -279,7 +300,7 @@ impl Browser {
                 TOP + self.scroll.thumb(len - thumb, self.hits.len() - rows),
                 8,
                 thumb,
-                0x656565,
+                p.theme.accent,
             );
         }
         let y = h - FOOT + 6;
@@ -310,7 +331,7 @@ impl Browser {
             .iter()
             .enumerate()
         {
-            p.button(SIDE + 102 * i, y, 98, s);
+            p.action(SIDE + 102 * i, y, 98, s, i == 0);
         }
         p.label(
             9,
@@ -329,7 +350,7 @@ impl Browser {
                     &self.status
                 }
             ),
-            INK,
+            p.theme.label,
         );
     }
 }
@@ -337,10 +358,7 @@ impl Browser {
 #[test]
 fn render_catalog() {
     let Some(font) = font() else { return };
-    let canvas = Canvas::new(
-        skin::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/Afterglow.wsz"))
-            .unwrap(),
-    );
+    let canvas = Canvas::preview();
     let mut data = Snapshot::default();
     data.folders.push("Music".into());
     data.views.push(SavedView {
@@ -389,6 +407,7 @@ fn render_catalog() {
             let mut pixels = vec![0; w * h * dpi * dpi];
             b.render(
                 &mut Paint {
+                    theme: canvas.theme,
                     #[cfg(target_os = "macos")]
                     access: None,
                     font: &font,
@@ -398,14 +417,13 @@ fn render_catalog() {
                 },
                 w,
                 h,
-                &canvas,
             );
             pixels
         };
         b.scroll.set(0);
         b.sidebar.set(0);
         let pixels = render(&b);
-        assert!(pixels.contains(&BLUE));
+        assert!(pixels.contains(&canvas.theme.accent));
         let delta = MouseScrollDelta::PixelDelta(PhysicalPosition::new(0., -5. * dpi as f64));
         b.scroll.wheel(delta, dpi as f64, ROW, 3, 2);
         b.sidebar.wheel(delta, dpi as f64, ROW, 3, 2);

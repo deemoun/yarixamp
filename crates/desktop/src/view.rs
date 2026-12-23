@@ -122,6 +122,7 @@ impl View {
 
 pub struct Canvas {
     pixels: Vec<u32>,
+    pub theme: crate::controls::Palette,
     base: Skin,
     custom: Option<Skin>,
     selected: Option<std::path::PathBuf>,
@@ -135,6 +136,7 @@ impl Canvas {
     pub fn new(base: Skin) -> Self {
         Self {
             pixels: vec![],
+            theme: crate::controls::Palette::new(&base),
             base,
             custom: None,
             selected: None,
@@ -214,13 +216,21 @@ impl Canvas {
     fn afterglow(&self) -> bool {
         self.custom.is_none()
     }
+    pub fn valid_main(skin: &Skin) -> bool {
+        skin.images.get("MAIN").is_some_and(|main| {
+            skin.scale > 0
+                && main.width() >= 275 * skin.scale
+                && main.height() >= 116 * skin.scale - 1
+        })
+    }
     pub fn select(&mut self, path: Option<&std::path::Path>) -> bool {
         let Some(path) = path else {
             self.selected = None;
             self.custom = None;
+            self.theme = crate::controls::Palette::new(&self.base);
             return true;
         };
-        let Some(mut skin) = yarixamp_core::skin::load(path) else {
+        let Some(mut skin) = yarixamp_core::skin::load(path).filter(Self::valid_main) else {
             return false;
         };
         let Some(main) = skin.images.get_mut("MAIN") else {
@@ -228,9 +238,7 @@ impl Canvas {
         };
         let (w, h) = (275 * skin.scale, 116 * skin.scale);
         // Classic sheets may contain extra artwork below the player or omit the last row.
-        if main.width() < w || main.height() < h - 1 {
-            return false;
-        }
+
         if main.height() == h - 1 {
             let mut padded = image::RgbaImage::new(w, h);
             image::imageops::replace(&mut padded, main, 0, 0);
@@ -240,6 +248,7 @@ impl Canvas {
             *main = padded;
         }
         self.selected = Some(path.to_owned());
+        self.theme = crate::controls::Palette::new(&skin);
         self.custom = Some(skin);
         true
     }
@@ -259,13 +268,22 @@ impl Canvas {
             img.width() as usize >= (src.0 + size.0) * scale
                 && img.height() as usize >= (src.1 + size.1) * scale
         };
-        let (img, scale) = if let Some(img) = self
-            .custom
-            .as_ref()
-            .and_then(|s| s.images.get(sheet))
-            .filter(|img| fits(img, d))
-        {
+        // Some classic skins use NUMS_EX alone, or reuse VOLUME for balance.
+        let custom = self.custom.as_ref().and_then(|s| {
+            s.images.get(sheet).or_else(|| match sheet {
+                "NUMBERS" => s.images.get("NUMS_EX"),
+                "BALANCE" => s.images.get("VOLUME"),
+                _ => None,
+            })
+        });
+        let (img, scale) = if let Some(img) = custom.filter(|img| fits(img, d)) {
             (img, d)
+        } else if custom.is_some()
+            && (matches!(sheet, "VOLUME" | "BALANCE") && src.1 == 422
+                || sheet == "EQMAIN" && src.1 == 294)
+        {
+            // Older sheets bake the handle or graph into the background.
+            return;
         } else if let Some(img) = self.base.images.get(sheet).filter(|img| fits(img, 1)) {
             (img, 1)
         } else {
@@ -296,6 +314,19 @@ impl Canvas {
     }
     fn sprite(&mut self, name: &str, x: usize, y: usize) {
         let s = &self.sprites[name];
+        if s.sheet == "POSBAR"
+            && let Some(img) = self.skin().images.get("POSBAR")
+        {
+            let h = img.height() as usize / self.density;
+            if (1..10).contains(&h) {
+                return self.tile(
+                    "POSBAR",
+                    (s.x as usize, 0),
+                    (s.width as usize, h),
+                    (x, y + (10 - h) / 2),
+                );
+            }
+        }
         self.tile(
             s.sheet,
             (s.x as usize, s.y as usize),
@@ -307,7 +338,7 @@ impl Canvas {
         let (ink, paper) = if self.afterglow() {
             (0x4cfff2, 0x070c1d)
         } else {
-            (0x00ff00, 0)
+            self.theme.display
         };
         let chars: Vec<_> = msg.chars().flat_map(char::to_uppercase).collect();
         let skip = if chars.len() > max {
@@ -365,6 +396,16 @@ impl Canvas {
     fn toggle(&mut self, name: &str, on: bool, x: usize, y: usize) {
         self.sprite(&format!("{name}_{}", if on { "ON" } else { "OFF" }), x, y);
     }
+    pub fn dialog_title(&mut self, pressed: bool) -> (&[u32], usize) {
+        self.density = self.scale();
+        self.stride = WIDTH * self.density;
+        self.pixels.resize(self.stride * 14 * self.density, 0);
+        self.pixels.fill(0);
+        self.sprite("TITLEBAR_SEL", 0, 0);
+        self.sprite(if pressed { "CLOSE_P" } else { "CLOSE" }, 264, 3);
+        (&self.pixels, self.stride)
+    }
+
     pub fn draw(&mut self, s: &State, v: &View, p: Panel) -> &[u32] {
         let (w, h) = v.size(p);
         self.density = self.scale();
@@ -452,8 +493,9 @@ impl Canvas {
                     self.context(v, s, p);
                     return &self.pixels;
                 }
-                self.rect(62, 5, 151, 102, 0xbcbcbc);
-                self.rect(63, 6, 149, 100, 0);
+                let t = self.theme;
+                self.rect(62, 5, 151, 102, t.edge);
+                self.rect(63, 6, 149, 100, t.face);
                 if matches!(v.menu_kind, Menu::NamePreset | Menu::Rename(_)) {
                     let rename = matches!(v.menu_kind, Menu::Rename(_));
                     self.label(
@@ -465,20 +507,20 @@ impl Canvas {
                         68,
                         8,
                         27,
-                        (0, 0xffffff),
+                        (t.bg, t.accent),
                     );
                     self.label(
                         if rename { "TITLE" } else { "NAME OR GENRE" },
                         68,
                         26,
                         27,
-                        (0, 0xff00),
+                        (t.face, t.label),
                     );
                     let start = v.edit_name.chars().count().saturating_sub(25);
                     let text = v.edit_name.chars().skip(start).collect::<String>() + "_";
-                    self.label(&text, 68, 35, 27, (0x0000ac, 0xffffff));
-                    self.label("ENTER  SAVE", 68, 62, 27, (0, 0xff00));
-                    self.label("ESC    CANCEL", 68, 80, 27, (0, 0xff00));
+                    self.label(&text, 68, 35, 27, (t.selected, t.selected_text));
+                    self.label("ENTER  SAVE", 68, 62, 27, (t.face, t.label));
+                    self.label("ESC    CANCEL", 68, 80, 27, (t.face, t.label));
                     return &self.pixels;
                 }
                 if let Menu::Presets(index) = v.menu_kind {
@@ -490,12 +532,12 @@ impl Canvas {
                         first / PAGE + 1,
                         count.div_ceil(PAGE)
                     );
-                    self.label(&header, 68, 8, 27, (0, 0xffffff));
+                    self.label(&header, 68, 8, 27, (t.bg, t.accent));
                     for row in first..(first + PAGE).min(count) {
                         let colors = if row == index {
-                            (0x0000ac, 0xffffff)
+                            (t.selected, t.selected_text)
                         } else {
-                            (0, 0xff00)
+                            (t.face, t.label)
                         };
                         let y = 17 + (row - first) * 9;
                         self.label(
@@ -506,7 +548,7 @@ impl Canvas {
                             colors,
                         );
                         if row >= USERS {
-                            self.label("X", 198, y, 1, (0, 0xff8888));
+                            self.label("X", 198, y, 1, (t.face, t.highlight));
                         }
                     }
                     return &self.pixels;
@@ -608,9 +650,10 @@ impl Canvas {
             }
         }
         let title = s.error.as_ref().unwrap_or(&s.title);
-        let title_color = if self.afterglow() { 0x4cfff2 } else { 0x00ff00 };
+        let title_color = self.theme.display.0;
         if let Some(font) = &self.title_font {
             let mut paint = crate::controls::Paint {
+                theme: self.theme,
                 #[cfg(target_os = "macos")]
                 access: None,
                 font,
@@ -714,12 +757,13 @@ impl Canvas {
             );
             self.sprite("EQ_SLID_THUMB", x + 1, 38 + (t * 52.).round() as usize);
         }
-        let trace = if self.afterglow() { 0x4cfff2 } else { 0x50ff00 };
+
         for x in 0..113 {
             let t = x as f32 * 9. / 112.;
             let i = t as usize + 1;
             let gain = s.gains[i] + t.fract() * (s.gains[(i + 1).min(10)] - s.gains[i]);
-            self.rect(86 + x, (26 - (gain * 0.7) as i32) as usize, 1, 1, trace);
+            let row = (9 - (gain * 0.7) as i32).clamp(0, 18) as usize;
+            self.rect(86 + x, 17 + row, 1, 1, self.theme.trace[row]);
         }
     }
 }

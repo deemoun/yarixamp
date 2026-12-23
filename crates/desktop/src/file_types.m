@@ -1,5 +1,5 @@
 // Launch Services and native controls only. Rust owns the selection and restore policy.
-#import <AppKit/AppKit.h>
+#import "theme.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 static char *jsonCopy(id object) {
@@ -106,7 +106,7 @@ char *desktop_type_panel(const char *input) {
     [rows scrollPoint:NSMakePoint(0,rows.frame.size.height)];
     NSArray *groups = @[@"None", @"All", @"All audio"];
     for (NSInteger i=0; i<3; i++) {
-        NSButton *b = [NSButton buttonWithTitle:groups[i] target:selection action:@selector(selectGroup:)];
+        NSButton *b = [YarixButton buttonWithTitle:groups[i] target:selection action:@selector(selectGroup:)];
         b.frame = NSMakeRect(490-105*(i+1),158,105,30);
         b.tag = i;
         [view addSubview:b];
@@ -143,7 +143,7 @@ char *desktop_type_panel(const char *input) {
     label(view, [data[@"editable"] boolValue] ? @"Changing icons rebuilds and locally signs this copy of the app." :
         @"Icon changes require a locally signed, writable app.",NSMakeRect(0,3,490,25));
     alert.accessoryView = view;
-    if ([alert runModal] != NSAlertFirstButtonReturn) return NULL;
+    if (desktop_modal(alert) != NSAlertFirstButtonReturn) return NULL;
     return jsonCopy(@{@"selected":[selection.checks valueForKey:@"state"], @"enqueue":(enqueue.state ? @YES : @NO),
         @"maintain":(maintain.state ? @YES : @NO), @"icons":[pickers valueForKey:@"selectedTag"]});
 }

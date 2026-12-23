@@ -1,6 +1,6 @@
 #import <UserNotifications/UserNotifications.h>
 #import <CoreImage/CoreImage.h>
-#import <AppKit/AppKit.h>
+#import "../theme.h"
 extern void desktop_action(const char *, double);
 
 char *desktop_plugin_choose(void) {
@@ -45,7 +45,7 @@ static id decode(const char *data) {
     [self.contentView addSubview:view];
 }
 - (NSButton *)button:(NSString *)title action:(NSString *)action x:(CGFloat)x y:(CGFloat)y width:(CGFloat)width {
-    NSButton *button=[NSButton buttonWithTitle:title target:self action:@selector(performCommand:)];
+    NSButton *button=[YarixButton buttonWithTitle:title target:self action:@selector(performCommand:)];
     button.identifier=action;
     [self add:button x:x y:y width:width height:32];
     return button;
@@ -112,7 +112,7 @@ static id decode(const char *data) {
 static PluginPanel *panel;
 bool desktop_plugins_visible(void) { return panel.visible; }
 void desktop_plugins(const char *data, bool show) {
-    if (!panel) panel=[PluginPanel new];
+    if (!panel) { panel=[PluginPanel new]; desktop_panel(panel); }
     NSString *key=panel.packages.selectedItem.representedObject;
     NSInteger field=panel.settings.indexOfSelectedItem;
     panel.rows=decode(data);
@@ -183,7 +183,7 @@ char *desktop_plugin_edit(const char *data) {
     }
     [alert.accessoryView setAccessibilityLabel:s[@"title"]];
     alert.window.initialFirstResponder=alert.accessoryView;
-    if ([alert runModal]!=NSAlertFirstButtonReturn || readOnly) return NULL;
+    if (desktop_modal(alert)!=NSAlertFirstButtonReturn || readOnly) return NULL;
     if (popup) return encode(popup.titleOfSelectedItem);
     if (check) return encode(@(check.state==NSControlStateValueOn));
     if (number) return strdup(field.stringValue.UTF8String);
@@ -313,7 +313,7 @@ char *desktop_plugin_edit(const char *data) {
     for(NSDictionary *c in controls){
         NSString *kind=c[@"type"];
         NSControl *field;
-        if([kind isEqual:@"button"]) field=[NSButton buttonWithTitle:@"" target:self action:@selector(control:)];
+        if([kind isEqual:@"button"]) field=[YarixButton buttonWithTitle:@"" target:self action:@selector(control:)];
         else if([kind isEqual:@"check"]){
             field=[NSButton checkboxWithTitle:@"" target:self action:@selector(control:)];
             field.tag=1;
@@ -402,7 +402,7 @@ void desktop_plugin_event(const char *data) {
     }
     if([cmd isEqual:@"window"]){
         BOOL first=!w;
-        if(!w) group[key]=w=[PluginLines new];
+        if(!w) { group[key]=w=[PluginLines new]; desktop_panel(w); }
         if(v[@"height"])[w setContentSize:NSMakeSize(w.frame.size.width,29*round(MAX(116,MIN(1000,[v[@"height"] doubleValue]))/29))];
         w.token=token;
         w.key=v[@"id"];
@@ -442,7 +442,7 @@ void desktop_plugin_event(const char *data) {
     if([cmd isEqual:@"window_show"]){[w orderFront:nil];[w emit:@"window_shown"];return;}
     if([cmd isEqual:@"window_hide"]){[w close];return;}
     if([key isEqual:@"@skin"])return;
-    if([cmd isEqual:@"window_controls"]){[w controls:v[@"controls"]];return;}
+    if([cmd isEqual:@"window_controls"]){[w controls:v[@"controls"]];desktop_panel(w);return;}
     if([cmd isEqual:@"window_set"]){[w updateControl:v];return;}
     if(![w.key isEqual:v[@"window"]])return;
     if([cmd isEqual:@"window_style"]){

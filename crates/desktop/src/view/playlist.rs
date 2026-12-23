@@ -2,14 +2,8 @@ use super::*;
 use crate::editor::{Dialog, MENUS, menu_rect};
 impl Canvas {
     pub(super) fn playlist(&mut self, s: &State, v: &View, w: usize, h: usize, clock: &str) {
-        let skin = self.custom.as_ref().unwrap_or(&self.base);
-        let color = |key: &str, default| skin.colors.get(key).copied().unwrap_or(default);
-        let (bg, selected, normal, current) = (
-            color("NORMALBG", 0),
-            color("SELECTEDBG", 0xc6),
-            color("NORMAL", 0xff00),
-            color("CURRENT", 0xffffff),
-        );
+        let t = self.theme;
+        let (bg, selected, normal, current) = (t.bg, t.selected, t.ink, t.accent);
         let foot = h - 38;
         self.rect(0, 20, w, foot - 20, bg);
         let ed = &v.editor;
@@ -23,7 +17,13 @@ impl Canvas {
             let selected_row = list.selected[row] != 0;
             let paper = if selected_row { selected } else { bg };
             let ink = if s.station.is_none() && item.id == s.current {
-                current
+                if selected_row {
+                    t.selected_text
+                } else {
+                    current
+                }
+            } else if selected_row {
+                t.selected_ink
             } else {
                 normal
             };
@@ -146,37 +146,32 @@ impl Canvas {
                     .rev()
                     .collect::<String>()
             };
+            let caption = (t.face, t.accent);
             match dialog {
                 Dialog::Menu(n) => {
                     let (x, y) = menu_rect(*n, w, h);
-                    self.rect(x - 1, y - 1, 128, MENUS[*n].len() * 12 + 2, 0xbdbdbd);
-                    self.rect(x, y, 126, MENUS[*n].len() * 12, bg);
+                    self.rect(x - 1, y - 1, 128, MENUS[*n].len() * 12 + 2, t.edge);
+                    self.rect(x, y, 126, MENUS[*n].len() * 12, t.bg);
                     for (i, (label, _)) in MENUS[*n].iter().enumerate() {
-                        self.label(label, x + 5, y + 3 + i * 12, 23, (bg, normal));
+                        self.label(label, x + 5, y + 3 + i * 12, 23, (t.bg, t.ink));
                     }
                 }
                 Dialog::Jump(query) => {
-                    self.rect(24, 22, 227, 49, 0xc0c0c0);
+                    self.rect(24, 22, 227, 49, t.face);
                     self.label(
                         "JUMP TO TRACK   UP/DOWN MATCH   ESC CLOSE",
                         30,
                         26,
                         43,
-                        (0xc0c0c0, 0),
+                        caption,
                     );
-                    self.label(&format!("{}_", text(query)), 30, 38, 43, (bg, normal));
+                    self.label(&format!("{}_", text(query)), 30, 38, 43, (t.bg, t.ink));
                     let found = list
                         .find(query, list.focus, false)
                         .map(|i| list.rows[i].label())
                         .unwrap_or_else(|| "NO MATCH".into());
-                    self.label(&found, 30, 47, 43, (selected, current));
-                    self.label(
-                        "PREV   NEXT    PLAY           CANCEL",
-                        33,
-                        60,
-                        42,
-                        (0xc0c0c0, 0),
-                    );
+                    self.label(&found, 30, 47, 43, (t.selected, t.selected_text));
+                    self.label("PREV   NEXT    PLAY           CANCEL", 33, 60, 42, caption);
                 }
                 #[cfg(not(target_os = "macos"))]
                 Dialog::Tags {
@@ -186,19 +181,13 @@ impl Canvas {
                     replace,
                     ..
                 } => {
-                    self.rect(20, 23, 235, 71, 0xc0c0c0);
-                    self.label(
-                        "TRACK INFO    TAB FIELD   ESC CANCEL",
-                        26,
-                        28,
-                        44,
-                        (0xc0c0c0, 0),
-                    );
+                    self.rect(20, 23, 235, 71, t.face);
+                    self.label("TRACK INFO    TAB FIELD   ESC CANCEL", 26, 28, 44, caption);
                     for (i, (key, value)) in
                         [("TITLE", title), ("ARTIST", artist)].iter().enumerate()
                     {
                         let y = 43 + 15 * i;
-                        self.label(key, 26, y, 6, (0xc0c0c0, 0));
+                        self.label(key, 26, y, 6, caption);
                         let cursor = if i == *field { "_" } else { "" };
                         self.label(
                             &format!("{}{cursor}", text(value)),
@@ -206,9 +195,9 @@ impl Canvas {
                             y,
                             36,
                             if i == *field && *replace {
-                                (selected, current)
+                                (t.selected, t.selected_text)
                             } else {
-                                (bg, normal)
+                                (t.bg, t.ink)
                             },
                         );
                     }
@@ -217,7 +206,7 @@ impl Canvas {
                         30,
                         80,
                         43,
-                        (0xc0c0c0, 0),
+                        caption,
                     );
                 }
             }

@@ -471,7 +471,6 @@ impl App {
         };
         self.library.column_mode = s.library.resize;
         self.library.compact = s.library.compact;
-        self.library.redraw();
         self.setup.library = crate::library::Options {
             rescan,
             ..s.library.clone()

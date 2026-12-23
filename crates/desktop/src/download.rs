@@ -1,8 +1,10 @@
 //! Bounded requests for user-initiated downloads from fixed endpoints.
-const LIMIT: u64 = 128 * 1024;
+pub fn download(url: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    bounded(url, 128 * 1024)
+}
 
 #[cfg(target_os = "macos")]
-pub fn download(url: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+pub fn bounded(url: &str, limit: u64) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     use std::{
         io::Read,
         process::{Command, Stdio},
@@ -17,7 +19,7 @@ pub fn download(url: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
             "20",
             "--max-filesize",
         ])
-        .arg(LIMIT.to_string())
+        .arg(limit.to_string())
         .args(["--write-out", "%{http_code}", url])
         .stdout(Stdio::piped())
         .spawn()?;
@@ -26,11 +28,11 @@ pub fn download(url: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
         .stdout
         .take()
         .unwrap()
-        .take(LIMIT + 4)
+        .take(limit + 4)
         .read_to_end(&mut bytes);
     let status = child.wait()?;
     read?;
-    if !status.success() || bytes.len() > LIMIT as usize + 3 || !bytes.ends_with(b"200") {
+    if !status.success() || bytes.len() > limit as usize + 3 || !bytes.ends_with(b"200") {
         return Err("Download failed. Check your connection and try again.".into());
     }
     bytes.truncate(bytes.len() - 3);
@@ -38,7 +40,7 @@ pub fn download(url: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn download(url: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+pub fn bounded(url: &str, limit: u64) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     use std::time::Duration;
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .proxy(None)
@@ -53,7 +55,7 @@ pub fn download(url: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     Ok(response
         .body_mut()
         .with_config()
-        .limit(LIMIT)
+        .limit(limit)
         .read_to_vec()?)
 }
 

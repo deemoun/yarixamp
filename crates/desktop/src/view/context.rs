@@ -27,7 +27,9 @@ enum Item {
     Minimize,
     About,
     Updates,
+    Support,
     Classic,
+    Museum,
     #[cfg(target_os = "macos")]
     Radio,
     #[cfg(target_os = "macos")]
@@ -104,11 +106,13 @@ const GROUPS: &[(&str, &[Entry])] = &[
             ("Minimize", Minimize),
             ("About YarixAmp...", About),
             ("Check for Updates...", Updates),
+            ("Support YarixAmp", Support),
         ],
     ),
     (
         "Skins",
         &[
+            ("Skin Museum...", Museum),
             ("Load skin...          K", Key("k")),
             ("Afterglow             9", Key("9")),
             ("Get Classic (Museum)", Classic),
@@ -216,16 +220,14 @@ impl Canvas {
         let c = v.context;
         let entries = c.entries(v);
         let offset = c.offset(entries.len());
-        let (normal, highlight) = if self.afterglow() {
-            ((0x191e39, 0xe5faff), (0x4cfff2, 0x070c1d))
-        } else {
-            ((0xc0c0c0, 0), (0x000080, 0xffffff))
-        };
+        let t = self.theme;
+        let normal = (t.face, t.label);
+        let highlight = (t.accent, t.button_text(true));
         for (x, w, n, top) in [(3, 108, GROUPS.len(), 0), (111, 161, entries.len(), offset)] {
             let y = 6 + top * 10;
             let h = n * 10 + 4;
-            self.rect(x, y, w, h, 0x363636);
-            self.rect(x, y, w - 1, h - 1, 0xffffff);
+            self.rect(x, y, w, h, t.bg);
+            self.rect(x, y, w - 1, h - 1, t.edge);
             self.rect(x + 1, y + 1, w - 3, h - 3, normal.0);
         }
         let classic = self
@@ -236,6 +238,9 @@ impl Canvas {
             let y = 8 + i * 10;
             let colors = if active { highlight } else { normal };
             self.rect(x, y, w, 10, colors.0);
+            if active {
+                self.rect(x, y, 2, 10, t.highlight);
+            }
             if checked {
                 for (dx, dy) in [4, 5, 6, 5, 4, 3].into_iter().enumerate() {
                     self.rect(x + 2 + dx, y + dy, 1, 2, colors.1);
@@ -383,9 +388,11 @@ impl App {
             #[cfg(target_os = "macos")]
             ExportAudio => return self.disk_writer(),
             Minimize => return self.minimize(),
-            About => return crate::about(),
+            About => return self.show_dialog(el, crate::support::Kind::About),
             Updates => return self.check_updates(),
+            Support => return crate::open_browser(crate::support::URL),
             Classic => return self.classic(true),
+            Museum => return self.open_museum(el),
             #[cfg(target_os = "macos")]
             Radio => return self.open_radio(""),
             Add | Selected => self.bookmark(item == Selected),

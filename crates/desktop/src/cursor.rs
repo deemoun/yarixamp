@@ -274,6 +274,7 @@ fn skin_archives() {
     }
     for file in files {
         assert!(canvas.select(Some(&file)), "{}", file.display());
+        canvas.theme.check_contrast();
         let skin = canvas.skin();
         let mut animated = 0;
         for (name, data) in &skin.cursors {

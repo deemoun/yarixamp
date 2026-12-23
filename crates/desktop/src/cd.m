@@ -1,5 +1,5 @@
 // Mounted volumes and AppKit controls. Rust owns disc parsing and extraction.
-#import <AppKit/AppKit.h>
+#import "theme.h"
 #import <sys/mount.h>
 #import <CommonCrypto/CommonDigest.h>
 
@@ -63,7 +63,7 @@ void cd_choose(void *context) {
         NSAlert *alert = [NSAlert new];
         alert.messageText = @"No audio CD mounted";
         alert.informativeText = @"Insert an audio CD and wait for it to appear in Finder.";
-        [alert runModal];
+        desktop_modal(alert);
         return;
     }
     NSInteger index = 0;
@@ -75,7 +75,7 @@ void cd_choose(void *context) {
         alert.accessoryView = menu;
         [alert addButtonWithTitle:@"Open"];
         [alert addButtonWithTitle:@"Cancel"];
-        if ([alert runModal] != NSAlertFirstButtonReturn) return;
+        if (desktop_modal(alert) != NSAlertFirstButtonReturn) return;
         index = menu.indexOfSelectedItem;
     }
     reply(@[paths[index]],context);
@@ -106,7 +106,7 @@ void cd_tracks(const char *title, const char *lines, void *context) {
     alert.accessoryView = scroll;
     for (NSString *name in @[@"Play", @"Enqueue", @"Rip…", @"Look Up", @"Eject", @"Cancel"])
         [alert addButtonWithTitle:name];
-    NSInteger action = [alert runModal]-NSAlertFirstButtonReturn;
+    NSInteger action = desktop_modal(alert)-NSAlertFirstButtonReturn;
     if (action<0 || action>=5) return;
     NSMutableArray *indices = [NSMutableArray arrayWithObject:@(action)];
     for (NSButton *button in view.subviews)

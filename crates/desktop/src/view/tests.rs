@@ -1,4 +1,18 @@
 use super::*;
+
+impl Canvas {
+    pub(crate) fn preview() -> Self {
+        let mut canvas = Self::new(
+            yarixamp_core::skin::load_wsz(include_bytes!("../../../../resources/Afterglow.wsz"))
+                .unwrap(),
+        );
+        if let Some(path) = std::env::var_os("YARIXAMP_PREVIEW_SKIN") {
+            assert!(canvas.select(Some(path.as_ref())));
+        }
+        canvas
+    }
+}
+
 #[test]
 fn classic_window_and_panels() {
     let skin = yarixamp_core::skin::load(
@@ -29,6 +43,7 @@ fn classic_window_and_panels() {
     view.pressed = Some(1);
     assert_ne!(normal, canvas.draw(&state, &view, Panel::Main));
     view.pressed = None;
+    let mut preview = Canvas::preview();
     for (name, panel) in [
         ("main", Panel::Main),
         ("context", Panel::Main),
@@ -37,6 +52,7 @@ fn classic_window_and_panels() {
         ("user-presets", Panel::Eq),
         ("name-preset", Panel::Eq),
         ("playlist", Panel::Playlist),
+        ("playing", Panel::Main),
     ] {
         view.menu_kind = match name {
             "presets" => Menu::Presets(13),
@@ -88,14 +104,16 @@ fn classic_window_and_panels() {
             state.bitrate = 320;
             state.rate = 44;
         }
-        let frame = canvas.draw(&state, &view, panel).to_vec();
-        assert_eq!(frame.len(), WIDTH * HEIGHT);
+        let d = preview.scale();
+        let frame = preview.draw(&state, &view, panel);
+        assert_eq!(frame.len(), WIDTH * HEIGHT * d * d);
         if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
             let zoom = 3;
             let image =
                 image::RgbaImage::from_fn((WIDTH * zoom) as u32, (HEIGHT * zoom) as u32, |x, y| {
-                    let [_, r, g, b] =
-                        frame[y as usize / zoom * WIDTH + x as usize / zoom].to_be_bytes();
+                    let [_, r, g, b] = frame
+                        [(y as usize * d / zoom) * WIDTH * d + x as usize * d / zoom]
+                        .to_be_bytes();
                     image::Rgba([r, g, b, 255])
                 });
             image
@@ -129,14 +147,51 @@ fn classic_window_and_panels() {
     sheets.insert("CBUTTONS".into(), image::RgbaImage::new(1, 1));
     sheets.remove("VOLUME");
     assert_eq!(canvas.draw(&state, &view, Panel::Main), expected);
+    let sheets = &mut canvas.custom.as_mut().unwrap().images;
+    sheets.remove("NUMBERS");
+    sheets.insert(
+        "NUMS_EX".into(),
+        image::RgbaImage::from_pixel(108, 13, image::Rgba([1, 2, 3, 255])),
+    );
+    assert_eq!(
+        canvas.draw(&state, &view, Panel::Main)[26 * WIDTH + 90],
+        0x010203
+    );
+    let sheets = &mut canvas.custom.as_mut().unwrap().images;
+    sheets.insert(
+        "VOLUME".into(),
+        image::RgbaImage::from_pixel(68, 420, image::Rgba([4, 5, 6, 255])),
+    );
+    sheets.remove("BALANCE");
+    let frame = canvas.draw(&state, &view, Panel::Main);
+    assert!(
+        frame[60 * WIDTH + 107..60 * WIDTH + 175]
+            .iter()
+            .all(|&px| px == 0x040506)
+    );
+    assert_eq!(frame[60 * WIDTH + 196], 0x040506);
     let tmp = tempfile::tempdir().unwrap();
     let hd = tmp.path().join("test.msz");
     std::fs::create_dir(&hd).unwrap();
     image::RgbaImage::new(1100, 464)
         .save(hd.join("MAIN.PNG"))
         .unwrap();
+    std::fs::write(
+        hd.join("PLEDIT.TXT"),
+        "NormalBG=#ffffff\nNormal=#eeeeee\nCurrent=#152048\nSelectedBG=#152048",
+    )
+    .unwrap();
     assert!(canvas.select(Some(&hd)));
+    assert_eq!(canvas.theme.bg, 0xffffff);
+    assert_eq!(canvas.theme.ink, 0);
+    assert_eq!(canvas.theme.accent, 0x152048);
+    assert_eq!(canvas.theme.selected_text, 0xffffff);
+    view.menu = Some(Panel::Main);
+    let menu = canvas.draw(&state, &view, Panel::Main);
+    assert!(menu.contains(&0x152048));
+    view.menu = None;
     assert!(!canvas.select(Some(&hd.with_extension("bad"))));
+    assert_eq!(canvas.theme.bg, 0xffffff);
     view.extra = (50, 58);
     for p in PANELS {
         let (w, h) = view.size(p);
@@ -145,6 +200,7 @@ fn classic_window_and_panels() {
         assert_eq!(canvas.draw(&state, &view, p).len(), w * 14 * 16);
     }
     assert!(canvas.select(None));
+    assert_eq!(canvas.theme.accent, 0x4cfff2);
     assert_eq!(canvas.draw(&state, &view, Panel::Main).len(), WIDTH * 14);
 }
 

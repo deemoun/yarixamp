@@ -132,9 +132,19 @@ build commands and ownership are in README.md and AGENTS.md.
 - [x] Use the vinyl and lightning Y badge for the app and a monochrome
       lightning Y for the Mac menu bar. Use a waveform for audio files and
       list rows for playlists. Preserve existing Finder icon choices.
+- [x] Theme player menus, playlist dialogs, the tag editor and Mac utility panels.
+      Open About from the lightning bolt unless Library is explicitly selected.
+- [x] Apply the active playlist palette to Settings and Media Library,
+      including open windows, controls and macOS title bars.
+- [x] Check Museum Classic and 12 third-party WSZ files. Derive panel and
+      button colors from skin sheets, check text contrast and handle legacy
+      clock digits, short seek bars and sliders with built-in handles.
 
 ### 9.7 — macOS startup and stability
 
+- [x] Show the optional support invitation once per profile after first paint.
+      Use skinned About and support windows with keyboard controls.
+      Open the support page only on request.
 - [x] Offer a manual stable release check with an optional GitHub Releases
       link. Keep startup offline.
 - [x] Raise the visible macOS player panels together and restrict window
@@ -222,8 +232,9 @@ build commands and ownership are in README.md and AGENTS.md.
 ### Product ideas from [Ferramp](https://github.com/404-persona/ferramp)
 
 - [x] Add original player artwork alongside local classic skins (9.6).
-- [ ] Evaluate a Skin Museum browser with explicit online consent, bounded
-      previews, validated downloads and local installation. No startup requests.
+- [x] Browse Winamp Skin Museum from the Skins menu. Open Installed offline,
+      fetch only requested search pages and bounded previews, and validate
+      classic WSZ files before installing and applying them.
 - [ ] Add per-track EQ overrides ahead of genre matching, headless PNG window
       renders for regression tests and optional HTML playlist export.
 - [x] Add Linux AppImages and a desktop release checksum manifest.

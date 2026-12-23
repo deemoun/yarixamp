@@ -221,15 +221,14 @@ impl Dialog {
                     serde_json::from_slice(CStr::from_ptr(json).to_bytes()).ok();
             }
         }
-        let source = if self.embedded {
-            "Embedded artwork"
-        } else if self.cover.is_empty() {
-            "No album art"
-        } else {
-            "External artwork"
-        };
+        let mut details = self.details.clone();
+        if self.embedded {
+            details.push_str("\nEmbedded artwork");
+        } else if !self.cover.is_empty() {
+            details.push_str("\nExternal artwork");
+        }
         let input = serde_json::json!({"file":self.path.to_string_lossy(),"names":NAMES,"values":self.values,
-            "details":format!("{}\n{source}",self.details),"embedded":self.embedded,
+            "details":details,"embedded":self.embedded,
             "write":self.edit.is_some(),"playlist":self.id.is_some(),"id3":self.id3,"genres":self.id3.as_ref().map(|_|&tag_edit::GENRES[..])});
         let json = CString::new(input.to_string()).ok()?;
         let mut result: Reply = None;

@@ -24,6 +24,23 @@ All desktop builds include Afterglow. On macOS open `build/YarixAmp Desktop.app`
 
 ### Choose a skin
 
+Open **Skins → Skin Museum** from the player menu or **File → Skins → Skin Museum**
+on macOS. It starts on **Installed** every time. This view reads Afterglow
+and local WSZ or MSZ files from the profile's `Skins` folder.
+
+1. Type a name and press **Enter** to filter the current view.
+2. Choose **Search online** to send the query to the Winamp Skin Museum.
+   Leave the field empty to browse. **Next** and **Previous** change pages.
+3. Click a thumbnail to enlarge it. Click again or press **Esc** to return.
+4. Choose **Install & apply** to save a classic skin and switch to it.
+   **Apply** reuses a local copy. Choose **Installed** to return offline.
+
+Use **Tab** or **Shift+Tab** to move between controls, **Space** to preview
+a focused skin and **Enter** to activate it. Use **Command+A** or **Ctrl+A**
+to replace the search. **Esc** closes the browser from the grid.
+The catalog uses the Museum's content filter. Community uploads and
+previews may vary in quality. Modern WAL skins are unsupported.
+
 Afterglow is built in and selected by default. Press **9** to return to it.
 For [Classic 2.91](https://skins.webamp.org/skin/2f245e741b6bd4e1a122a28489f0c7b7),
 right-click the player and choose **Skins → Get Classic (Museum)**. On macOS
@@ -38,6 +55,11 @@ that file. A failed download leaves the current skin in place.
 
 Right-click the player and choose **Windows → About YarixAmp** for credits
 and the project link. On macOS you can also use the application menu.
+
+The support invitation appears once per profile. Choose **Don't ask again**
+or press **Escape** to dismiss it. Both the invitation and About follow the
+current skin. Use **Tab** and **Enter** to activate a button. **GitHub** in
+About opens the project. **Support YarixAmp** opens the donation page.
 
 Drop local files onto the window
 or press **O** to replace the queue. **Space** toggles playback, **Z/B** skip
@@ -459,6 +481,7 @@ cannot be backed up, the app warns and disables saving for that run.
 ### Media library
 
 Press **M** in the player or choose **Media Library** from its menu.
+The lightning bolt opens **About YarixAmp** by default. To open the library instead, choose **Settings → Library → Lightning bolt opens → Library**.
 Use **Add folder** or drop local folders on the library window. Recursive
 scans index MP3, FLAC, Ogg and WAV files plus the [additional Mac audio formats](#local-audio-on-macos), MP4, MOV and M4V on macOS. Use **F5** or **Rescan** after
 adding files or editing tags. Unchanged tracks reuse cached metadata.

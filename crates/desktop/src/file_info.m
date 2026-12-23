@@ -1,5 +1,5 @@
 // AppKit presentation only. Rust owns the draft, file access and commit.
-#import <AppKit/AppKit.h>
+#import "theme.h"
 #import <ImageIO/ImageIO.h>
 
 static NSImage *thumbnail(const void *bytes, size_t length) {
@@ -53,11 +53,11 @@ void desktop_art(bool show, const void *bytes, size_t length) {
     view.imageScaling = image ? NSImageScaleProportionallyUpOrDown : NSImageScaleProportionallyDown;
     view.accessibilityLabel = image ? @"Album cover" : @"No album art";
     album.contentView = view;
+    desktop_panel(album);
     if (show) [album orderFront:nil];
 }
 
-@interface InfoAction : NSObject
-@property NSInteger code;
+@interface InfoAction : NSObject <NSWindowDelegate>
 @property NSArray<NSTextField *> *modern;
 @property NSArray<NSTextField *> *legacy;
 @property NSPopUpButton *genre;
@@ -69,8 +69,11 @@ void desktop_art(bool show, const void *bytes, size_t length) {
     if (button.tag == 1) self.genre.enabled = enabled;
 }
 - (void)choose:(NSButton *)button {
-    self.code = button.tag;
-    [NSApp stopModalWithCode:NSModalResponseOK];
+    [NSApp stopModalWithCode:button.tag];
+}
+- (BOOL)windowShouldClose:(NSWindow *)window {
+    [NSApp stopModalWithCode:0];
+    return NO;
 }
 @end
 
@@ -78,30 +81,56 @@ void desktop_info(const char *json, const void *bytes, size_t length,
                   void *context, void (*reply)(void *,const char *)) {
     NSDictionary *input = [NSJSONSerialization JSONObjectWithData:
         [NSData dataWithBytes:json length:strlen(json)] options:0 error:nil];
-    NSAlert *dialog = [NSAlert new];
-    dialog.messageText = @"File Info";
-    dialog.informativeText = input[@"file"];
     BOOL writable = [input[@"write"] boolValue];
     BOOL playlist = [input[@"playlist"] boolValue];
-    [dialog addButtonWithTitle:writable ? @"Write Tags…" : @"Close"];
-    if (writable || playlist) [dialog addButtonWithTitle:@"Cancel"];
-    if (playlist) [dialog addButtonWithTitle:@"List Only"];
     NSDictionary *draft = [input[@"id3"] isKindOfClass:NSDictionary.class] ? input[@"id3"] : nil;
-    NSView *body = [[NSView alloc] initWithFrame:NSMakeRect(0,0,576,draft ? 536 : 380)];
-    dialog.accessoryView = body;
+    CGFloat height = draft ? 536 : 380;
+    __attribute__((objc_precise_lifetime)) InfoAction *target = [InfoAction new];
+    NSPanel *dialog = [[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,608,height+66)
+        styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
+    dialog.title = @"File Info";
+    dialog.delegate = target;
+    dialog.releasedWhenClosed = NO;
+    NSView *body = [[NSView alloc] initWithFrame:NSMakeRect(16,52,576,height)];
+    [dialog.contentView addSubview:body];
+    NSArray *choices = @[writable ? @"Write Tags…" : @"Close", @"Cancel", @"List Only"];
+    for (NSInteger i=0; i<3; i++) {
+        if ((i==1 && !writable) || (i==2 && !playlist)) continue;
+        NSButton *button = [YarixButton buttonWithTitle:choices[i] target:target action:@selector(choose:)];
+        button.tag = i==2 ? 4 : (i==0 && writable ? 5 : 0);
+        button.frame = NSMakeRect(i==2 ? 16 : 460-i*138,10,132,32);
+        if (!button.tag) button.keyEquivalent = @"\e";
+        [dialog.contentView addSubview:button];
+        if (i==0 && writable) dialog.defaultButtonCell = button.cell;
+    }
+    NSTextField *filename = [NSTextField labelWithString:input[@"file"]];
+    filename.font = [NSFont boldSystemFontOfSize:15];
+    filename.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    filename.toolTip = input[@"file"];
+    filename.frame = NSMakeRect(146,349,424,23);
+    [body addSubview:filename];
     NSImage *image = thumbnail(bytes,length);
     NSImageView *cover = [[NSImageView alloc] initWithFrame:NSMakeRect(0,244,132,132)];
     cover.image = image;
     cover.imageScaling = NSImageScaleProportionallyUpOrDown;
     cover.accessibilityLabel = @"Album cover";
     [body addSubview:cover];
+    if (!image) {
+        NSTextField *empty = [NSTextField labelWithString:@"No album art"];
+        empty.alignment = NSTextAlignmentCenter;
+        empty.frame = NSMakeRect(0,300,132,20);
+        [body addSubview:empty];
+    }
     NSTextField *details = [NSTextField wrappingLabelWithString:input[@"details"]];
-    details.frame = NSMakeRect(146,292,424,78);
+    details.font = [NSFont systemFontOfSize:12];
+    details.frame = NSMakeRect(146,286,424,61);
     [body addSubview:details];
-    InfoAction *target = [InfoAction new];
+    NSBox *rule = [[NSBox alloc] initWithFrame:NSMakeRect(0,238,576,1)];
+    rule.boxType = NSBoxSeparator;
+    [body addSubview:rule];
     NSArray *actions = @[@"Choose…",@"Remove",@"Export…"];
     for (NSInteger i=0;i<3;i++) {
-        NSButton *button = [NSButton buttonWithTitle:actions[i] target:target action:@selector(choose:)];
+        NSButton *button = [YarixButton buttonWithTitle:actions[i] target:target action:@selector(choose:)];
         button.frame = NSMakeRect(143+i*108,250,106,34);
         button.tag = i+1;
         button.enabled = i==2 ? image!=nil : writable && (!i || [input[@"embedded"] boolValue]);
@@ -174,7 +203,7 @@ void desktop_info(const char *json, const void *bytes, size_t length,
         for (NSButton *button in @[v1,v2]) { [body addSubview:button]; [target toggle:button]; }
         NSArray *titles=@[@"Copy to ID3v1",@"Copy to ID3v2",@"Undo Changes"];
         for (NSInteger i=0;i<3;i++) {
-            NSButton *button=[NSButton buttonWithTitle:titles[i] target:target action:@selector(choose:)];
+            NSButton *button=[YarixButton buttonWithTitle:titles[i] target:target action:@selector(choose:)];
             button.tag=6+i;
             button.frame=NSMakeRect(100+i*158,119,154,32);
             [body addSubview:button];
@@ -186,14 +215,15 @@ void desktop_info(const char *json, const void *bytes, size_t length,
         hint.lineBreakMode=NSLineBreakByWordWrapping;
         [body addSubview:hint];
     }
-    dialog.window.initialFirstResponder = fields.firstObject.enabled ? fields.firstObject : legacy.firstObject;
+    dialog.initialFirstResponder = fields.firstObject.enabled ? fields.firstObject : legacy.firstObject;
+    desktop_panel(dialog);
+    [dialog center];
+    NSInteger code;
 retry:
-    target.code=0;
-    NSModalResponse result = [dialog runModal];
-    [dialog.window orderOut:nil];
-    if (!target.code && (result==NSAlertSecondButtonReturn || (result==NSAlertFirstButtonReturn && !writable))) return;
-    if (!target.code && result!=NSAlertFirstButtonReturn && result!=NSAlertThirdButtonReturn) return;
-    NSInteger code = target.code ?: (result==NSAlertThirdButtonReturn ? 4 : 5);
+    code = [NSApp runModalForWindow:dialog];
+    [dialog orderOut:nil];
+    if (code < 1 || code > 8 || (code==4 && !playlist) ||
+        (code!=3 && code!=4 && !writable) || (code>=6 && !draft)) return;
     NSArray *values=[fields valueForKey:@"stringValue"];
     NSDictionary *updated=nil;
     if (draft) {
@@ -204,8 +234,8 @@ retry:
             if (code!=8) {
                 NSAlert *warning=[NSAlert new];
                 warning.messageText=@"Enter an ID3v1 track number from 0 to 255.";
-                [warning runModal];
-                [dialog.window makeFirstResponder:legacy.lastObject];
+                desktop_modal(warning);
+                [dialog makeFirstResponder:legacy.lastObject];
                 goto retry;
             }
         }

@@ -2,6 +2,13 @@
 
 ## Default behavior
 
+**Support YarixAmp** is a local invitation shown once per desktop profile.
+An empty `support-prompt-answered` file prevents repeats regardless of the choice.
+Only choosing support in the invitation, menu or About opens
+[the developer's support page](https://yarygintech.com/support-work/) in
+the default browser. No profile data, tracking parameters or payment details
+are sent by the player.
+
 **Check for Updates** makes one HTTPS request to
 `https://api.github.com/repos/deemoun/yarixamp/releases/latest` only on demand.
 GitHub receives the IP address and standard HTTP headers. The installed version
@@ -16,10 +23,27 @@ address and standard HTTP request headers. No playlist or profile data is sent.
 macOS uses the system HTTPS client with user curl configuration disabled.
 Linux and Windows use ureq. The download allows 20 seconds, 128 KiB and no redirects. The pinned SHA-256
 must match before installation. Startup, hotkeys and subsequent selections
-use local files only. No catalog, update check or automatic retry runs.
+use local files only. No catalog, update check or retry runs automatically.
 
-About displays the project URL locally. Only clicking the link on macOS or
-confirming the GitHub prompt on Linux or Windows opens the default browser.
+**Skin Museum** opens its Installed view offline. Local searches and previews
+read the profile's Skins folder and bundled Afterglow. **Search online**,
+submitting another online search or paging online sends the entered query
+and offset to `https://skins.webamp.org/graphql` (128 KiB response limit).
+The query requests classic results with the Museum's NSFW filter enabled.
+Each page loads up to six PNG previews (1 MiB each) from
+`https://r2.webampskins.org/screenshots/<id>.png`. **Install & apply** requests
+one missing `https://r2.webampskins.org/skins/<id>.wsz` (8 MiB maximum,
+128 KiB for pinned Classic). Only hexadecimal Museum IDs enter these URLs.
+The player validates the archive and main bitmap before a no-overwrite
+installation. Only Classic has a pinned SHA-256. All requests use the same
+20-second timeout and no redirects. The services receive the IP address and
+standard request headers. No playlist, local filename or profile information is sent.
+Search text and remote previews stay in memory. Closing or switching pages
+discards old results and stops scheduling their remaining previews. Requests
+already in flight and explicitly started installations can finish.
+
+About displays the project URL locally. Choosing **GitHub** opens the
+project page in the default browser.
 
 The Rust desktop starts offline on every launch. On macOS, **Connect Once**
 allows one HTTP(S) stream, including linked M3U/PLS and HLS playlists,
@@ -67,8 +91,7 @@ in `bookmarks.json`. URLs containing queries or fragments cannot be saved.
 Avoid tokens in URL paths. Loading, importing or displaying radio bookmarks
 never requests their URLs. Opening one still requires **Connect Once**.
 The Linux and Windows desktop builds use `local-playback`. Skin changes read WSZ and
-MSZ assets directly through the core archive loader. There is no skin catalog
-request or automatic download. Settings
+MSZ assets directly through the core archive loader. Online browsing is opt-in. Settings
 and sessions reject remote URLs and UNC paths. Startup reads the selected
 skin locally and restores queue metadata without opening audio files.
 The desktop library uses the profile's local SQLite database. Folder scans
@@ -113,6 +136,7 @@ classic skin colors named after the Minibrowser.
 
 | Feature | Trigger and destination | Data |
 | --- | --- | --- |
+| Support | Explicit browser visit to yarygintech.com | Browser IP and headers, browser cookies may apply |
 | Updates | Manual check at api.github.com, optional browser visit to github.com | IP and HTTP headers, browser cookies may apply on the releases page |
 | Streams and playlists | Open or play a URL while online. Playlists, redirects and HLS can select additional hosts. | URL, request headers, playlist and audio requests, byte ranges |
 | Radio directory | Use Download list in the desktop. Opening the directory only reads the local cache. | Directory requests to selected Radio Browser mirrors (all, de2, fi1 under api.radio-browser.info), somafm.com, dir.xiph.org or a custom URL. Search and language filters run locally. |

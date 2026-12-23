@@ -10,7 +10,10 @@ pub struct Options {
     pub remember: bool,
     pub rescan: bool,
     pub compact: bool,
-    pub bolt_about: bool,
+    pub bolt_library: bool,
+    // Old profiles always wrote bolt_about=false, even without a user choice.
+    #[serde(rename = "bolt_about", skip_serializing)]
+    pub _legacy_bolt: bool,
     pub resize: u8,
     pub station_limit: Option<usize>,
     pub languages: String,
@@ -190,6 +193,28 @@ impl App {
     }
 }
 
+#[test]
+fn lightning_bolt_defaults_to_about_on_upgrade() {
+    let mut o = Options::default();
+    assert!(!o.bolt_library);
+    for old in [true, false] {
+        let migrated: Options =
+            serde_json::from_value(serde_json::json!({"bolt_about":old})).unwrap();
+        assert!(!migrated.bolt_library);
+        assert!(
+            serde_json::to_value(migrated)
+                .unwrap()
+                .get("bolt_about")
+                .is_none()
+        );
+    }
+    o.bolt_library = true;
+    assert!(
+        toml::from_str::<Options>(&toml::to_string(&o).unwrap())
+            .unwrap()
+            .bolt_library
+    );
+}
 #[test]
 fn actions_and_column_bounds() {
     let mut o = Options::default();

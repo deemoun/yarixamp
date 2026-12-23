@@ -27,6 +27,7 @@ pub fn font() -> Option<FontVec> {
 }
 
 pub struct Paint<'a> {
+    pub theme: Palette,
     pub font: &'a FontVec,
     pub pixels: &'a mut [u32],
     pub width: usize,
@@ -34,10 +35,192 @@ pub struct Paint<'a> {
     #[cfg(target_os = "macos")]
     pub access: Option<&'a mut crate::accessibility::Tree>,
 }
-pub const FACE: u32 = 0xd4d0c8;
-pub const INK: u32 = 0x111111;
-pub const WHITE: u32 = 0xffffff;
-pub const BLUE: u32 = 0x0a246a;
+#[derive(Clone, Copy)]
+pub struct Palette {
+    pub bg: u32,
+    pub ink: u32,
+    pub accent: u32,
+    pub selected: u32,
+    pub selected_text: u32,
+    pub face: u32,
+    pub label: u32,
+    pub selected_ink: u32,
+    button_ink: u32,
+    pub button: u32,
+    pub edge: u32,
+    pub highlight: u32,
+    pub display: (u32, u32),
+    pub trace: [u32; 19],
+}
+
+fn luminance(c: u32) -> f32 {
+    let linear = |shift: u32| {
+        let v = ((c >> shift) & 255) as f32 / 255.;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0)
+}
+
+fn contrast(a: u32, b: u32) -> f32 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+fn readable(text: u32, bg: u32) -> u32 {
+    if contrast(text, bg) >= 4.5 {
+        text
+    } else if contrast(0, bg) >= 4.5 {
+        0
+    } else {
+        0xffffff
+    }
+}
+
+fn mix(a: u32, b: u32, percent: u32) -> u32 {
+    let channel = |shift: u32| {
+        (((a >> shift & 255) * (100 - percent) + (b >> shift & 255) * percent) / 100) << shift
+    };
+    channel(16) | channel(8) | channel(0)
+}
+
+impl Palette {
+    pub fn new(skin: &yarixamp_core::skin::Skin) -> Self {
+        let color = |key, fallback| skin.colors.get(key).copied().unwrap_or(fallback);
+        let bg = color("NORMALBG", 0);
+        let ink = readable(color("NORMAL", 0x00ff00), bg);
+        let accent = readable(color("CURRENT", 0xffffff), bg);
+        let mut selected = color("SELECTEDBG", 0xc6);
+        if contrast(selected, bg) < 1.4 {
+            selected = mix(bg, accent, 50);
+        }
+        // PLEDIT describes the list, not the surrounding case and transport buttons.
+        let sample = |sheet: &str, x: u32, y: u32| {
+            let img = skin.images.get(sheet)?;
+            let [r, g, b, a] = img.get_pixel_checked(x * skin.scale, y * skin.scale)?.0;
+            (a != 0).then_some(u32::from_be_bytes([0, r, g, b]))
+        };
+        let afterglow = bg == 0x070c1d && accent == 0x4cfff2;
+        let (face, button, edge, highlight, label) = if afterglow {
+            (0x191e39, 0x343b5b, 0x777fa9, 0xff538e, ink)
+        } else {
+            let case = sample("MAIN", 106, 40).unwrap_or(bg);
+            let mut face = mix(bg, case, 85);
+            if contrast(face, bg) < 1.12 {
+                face = mix(bg, accent, 9);
+            }
+            if contrast(face, accent) < 4.5 {
+                face = bg;
+            }
+            let button = sample("CBUTTONS", 27, 4).unwrap_or(face);
+            let button = if contrast(button, face) < 1.4 {
+                mix(face, accent, 24)
+            } else {
+                button
+            };
+            let stripe = sample("TITLEBAR", 72, 5).unwrap_or(face);
+            let highlight = if contrast(stripe, face) >= 4.5 {
+                stripe
+            } else {
+                accent
+            };
+            let label = if contrast(button, face) >= 4.5 {
+                button
+            } else {
+                readable(ink, face)
+            };
+            (face, button, mix(face, accent, 52), highlight, label)
+        };
+        // Match extended glyphs and system fonts to the bitmap A and space.
+        let paper = sample("TEXT", 150, 0).unwrap_or(bg);
+        let glyph = (0..30)
+            .filter_map(|i| sample("TEXT", i % 5, i / 5))
+            .max_by(|a, b| contrast(*a, paper).total_cmp(&contrast(*b, paper)))
+            .unwrap_or(ink);
+        let display = (readable(glyph, paper), paper);
+        let trace = std::array::from_fn(|i| {
+            if afterglow {
+                return accent;
+            }
+            let row = i as u32;
+            let base = sample("EQMAIN", 56, 294 + row)
+                .or_else(|| sample("EQMAIN", 142, 17 + row))
+                .unwrap_or(bg);
+            let line = sample("EQMAIN", 115, 294 + row).unwrap_or(display.0);
+            if contrast(line, base) >= 3. {
+                line
+            } else {
+                readable(accent, base)
+            }
+        });
+        Self {
+            display,
+            trace,
+            bg,
+            ink,
+            accent,
+            selected,
+            selected_text: readable(accent, selected),
+            selected_ink: readable(ink, selected),
+            button_ink: readable(if afterglow { ink } else { face }, button),
+            face,
+            button,
+            edge,
+            highlight,
+            label,
+        }
+    }
+    #[cfg(test)]
+    pub fn check_contrast(self) {
+        for (text, background) in [
+            (self.ink, self.bg),
+            (self.label, self.face),
+            (self.accent, self.face),
+            (self.accent, self.bg),
+            (self.selected_text, self.selected),
+            (self.selected_ink, self.selected),
+            (self.button_ink, self.button),
+            self.display,
+        ] {
+            assert!(
+                contrast(text, background) >= 4.5,
+                "{text:06x} on {background:06x}"
+            );
+        }
+    }
+    #[cfg(target_os = "macos")]
+    pub fn apply_native(self) {
+        unsafe extern "C" {
+            fn desktop_theme(
+                face: u32,
+                bg: u32,
+                ink: u32,
+                accent: u32,
+                button: u32,
+                button_ink: u32,
+                dark: bool,
+            );
+        }
+        unsafe {
+            desktop_theme(
+                self.face,
+                self.bg,
+                self.ink,
+                self.accent,
+                self.button,
+                self.button_ink,
+                luminance(self.face) < 0.18,
+            )
+        }
+    }
+    pub fn button_text(self, primary: bool) -> u32 {
+        if primary { self.bg } else { self.button_ink }
+    }
+}
+
 impl Paint<'_> {
     pub fn px(&self, v: usize) -> usize {
         (v as f32 * self.dpi).round() as usize
@@ -97,14 +280,36 @@ impl Paint<'_> {
             }
         }
     }
+    pub fn section(&mut self, y: usize, name: &str) {
+        self.rect(9, y, 488, 22, self.theme.bg);
+        self.rect(9, y, 3, 22, self.theme.highlight);
+        self.label(18, y, 468, name, self.theme.accent);
+    }
     pub fn button(&mut self, x: usize, y: usize, w: usize, label: &str) {
+        self.action(x, y, w, label, false);
+    }
+    pub fn action(&mut self, x: usize, y: usize, w: usize, label: &str, primary: bool) {
         #[cfg(target_os = "macos")]
         if let Some(tree) = self.access.as_deref_mut() {
             tree.click(label, [x, y, w, 24]);
         }
-        self.rect(x, y, w, 24, 0x494949);
-        self.rect(x, y, w - 1, 23, WHITE);
-        self.rect(x + 1, y + 1, w - 2, 22, FACE);
-        self.label(x + 7, y + 1, w - 10, label, INK);
+        let t = self.theme;
+        self.rect(x, y, w, 24, t.bg);
+        self.rect(x + 1, y + 1, w - 2, 21, t.edge);
+        self.rect(
+            x + 2,
+            y + 2,
+            w - 3,
+            20,
+            if primary { t.accent } else { t.button },
+        );
+        let font = self.font.as_scaled(14. * self.dpi);
+        let width = label
+            .chars()
+            .map(|c| font.h_advance(font.glyph_id(c)))
+            .sum::<f32>()
+            / self.dpi;
+        let pad = (w.saturating_sub(width.round() as usize) / 2).max(4);
+        self.label(x + pad, y + 1, w - pad - 3, label, t.button_text(primary));
     }
 }

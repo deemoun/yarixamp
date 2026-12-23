@@ -86,6 +86,9 @@ and missing third-party notices before public distribution.
 ### Native desktop
 
 Keep the app, CLI, core, tests and packaging independent of Swift.
+Use `crates/desktop/src/support.rs` for the skinned About and support windows.
+Preserve the profile's `support-prompt-answered` marker across upgrades and
+open external pages only on explicit user action.
 Use resources/ for skins, AVS presets and document icons, assets/macos/
 for the app icon and vendor/ for native engine sources. Preserve licenses.
 Use the [contribution guide](CONTRIBUTING.md) for the public workflow.
@@ -148,8 +151,10 @@ sample continuity and fade envelopes. Phase 5 needs native device tests.
 ### Native windows and skins
 
 Keep Afterglow as the only bundled skin and default (`None`). Accept the
-legacy `builtin:Afterglow` setting. Only the explicit Get Classic action may
-contact the Museum. Keep restoration, hotkeys and tests offline. Regenerate
+legacy `builtin:Afterglow` setting. Keep Museum access opt-in in museum.rs and museum/.
+Open Installed locally. Only explicit online searches, pagination, installation
+and Get Classic may contact the Museum. Build URLs from fixed hosts and validated
+IDs. Keep restoration, hotkeys and automated tests offline. Regenerate
 `resources/Afterglow.wsz` with `cargo run --locked -p yarixamp-core --example afterglow`.
 Append `-- --icons` on macOS to regenerate the app, menu and Finder artwork.
 Refresh the preview with `YARIXAMP_SNAPSHOT_DIR="$PWD/guide/images" cargo test --locked -p yarixamp-desktop afterglow`.
@@ -182,7 +187,8 @@ while the corresponding cursor is active. Test partial skins, failed
 replacement, shade, mixed DPI, monitor removal and edge docking.
 Set `YARIXAMP_SKIN_TEST_DIR` to a local folder of WSZ and MSZ fixtures to run
 `cargo test --locked -p yarixamp-desktop cursor::skin_archives -- --nocapture`.
-Use a separate output directory for `YARIXAMP_SNAPSHOT_DIR`. Keep third-party
+Use a separate output directory for `YARIXAMP_SNAPSHOT_DIR`. Use `YARIXAMP_PREVIEW_SKIN` with `YARIXAMP_SNAPSHOT_DIR` to render the player, menus,
+Settings, Media Library and support dialogs with one local archive. Keep third-party
 archives and rendered images under ignored build paths.
 ### Playlist editor
 
@@ -489,6 +495,8 @@ on revocation. Keep `PluginHost/main.c` for both signed helper roles.
 ### macOS integration and accessibility
 
 Keep logical focus rectangles and actions in crates/desktop/src/accessibility.rs.
+Share the active skin palette in controls.rs across player menus, Settings, Media Library, About and support.
+Use desktop_modal and desktop_panel in theme.h for app-owned Mac dialogs and panels.
 Record settings and library controls while drawing. Convert frames to screen
 points in accessibility.m. Route actions back through the event loop.
 Preserve the identity of unchanged controls on repaint.

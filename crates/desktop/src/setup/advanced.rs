@@ -41,7 +41,7 @@ impl App {
                 2 => l.single_from_playlist ^= true,
                 3 => l.remember ^= true,
                 4 => l.rescan ^= true,
-                5 => l.bolt_about ^= true,
+                5 => l.bolt_library ^= true,
                 6 => {
                     l.compact ^= true;
                     self.library.compact = l.compact;

@@ -1,4 +1,4 @@
-#import <AppKit/AppKit.h>
+#import "theme.h"
 
 void desktop_tip(void *ptr, const char *text) {
     NSView *view = (__bridge NSView *)ptr;
@@ -22,7 +22,7 @@ static char *prompt(const char *initial, NSString *title, NSString *hint) {
     dialog.window.initialFirstResponder = field;
     [dialog addButtonWithTitle:@"Save"];
     [dialog addButtonWithTitle:@"Cancel"];
-    return [dialog runModal] == NSAlertFirstButtonReturn ? response(field.stringValue) : NULL;
+    return desktop_modal(dialog) == NSAlertFirstButtonReturn ? response(field.stringValue) : NULL;
 }
 
 char *desktop_languages(const char *initial) {
@@ -87,7 +87,7 @@ char *desktop_marks(const char *input) {
     dialog.accessoryView = scroll;
     dialog.window.initialFirstResponder = table;
     [table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
-    NSInteger action = [dialog runModal] - NSAlertFirstButtonReturn;
+    NSInteger action = desktop_modal(dialog) - NSAlertFirstButtonReturn;
     if (action < 0 || action > 3 || !table.numberOfSelectedRows) return NULL;
     NSMutableArray *indices = [NSMutableArray array];
     [table.selectedRowIndexes enumerateIndexesUsingBlock:^(NSUInteger index, BOOL *__unused stop) {
@@ -116,7 +116,7 @@ char *desktop_marks(const char *input) {
         edit.window.initialFirstResponder = values[0];
         [edit addButtonWithTitle:@"Save"];
         [edit addButtonWithTitle:@"Cancel"];
-        if ([edit runModal] != NSAlertFirstButtonReturn) return NULL;
+        if (desktop_modal(edit) != NSAlertFirstButtonReturn) return NULL;
         result[@"title"] = values[0].stringValue;
         result[@"url"] = values[1].stringValue;
     }
@@ -135,7 +135,7 @@ int desktop_login(bool toggle) {
             NSError *error = nil;
             BOOL remove = service.status == SMAppServiceStatusEnabled || service.status == SMAppServiceStatusRequiresApproval;
             if (!(remove ? [service unregisterAndReturnError:&error] : [service registerAndReturnError:&error])) {
-                [[NSAlert alertWithError:error] runModal];
+                desktop_modal([NSAlert alertWithError:error]);
             }
         }
         return (int)service.status;
@@ -169,7 +169,7 @@ char *desktop_view(const char *input) {
     alert.window.initialFirstResponder=fields.firstObject;
     [alert addButtonWithTitle:@"Save"];
     [alert addButtonWithTitle:@"Cancel"];
-    return [alert runModal]==NSAlertFirstButtonReturn ? response(@[fields[0].stringValue,fields[1].stringValue,[NSNumber numberWithBool:browser.state==NSControlStateValueOn]]) : NULL;
+    return desktop_modal(alert)==NSAlertFirstButtonReturn ? response(@[fields[0].stringValue,fields[1].stringValue,[NSNumber numberWithBool:browser.state==NSControlStateValueOn]]) : NULL;
 }
 
 @interface AlbumChoices : NSObject
@@ -219,5 +219,5 @@ char *desktop_browse(const char *input) {
     alert.accessoryView=body;
     [alert addButtonWithTitle:@"Apply"];
     [alert addButtonWithTitle:@"Cancel"];
-    return [alert runModal]==NSAlertFirstButtonReturn ? response(@[artists.selectedItem.representedObject ?: NSNull.null,choices.albums.selectedItem.representedObject ?: NSNull.null]) : NULL;
+    return desktop_modal(alert)==NSAlertFirstButtonReturn ? response(@[artists.selectedItem.representedObject ?: NSNull.null,choices.albums.selectedItem.representedObject ?: NSNull.null]) : NULL;
 }

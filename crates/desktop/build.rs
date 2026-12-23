@@ -4,6 +4,7 @@ fn main() {
         println!("cargo:rerun-if-changed=src/studio.m");
         println!("cargo:rerun-if-changed=src/plugins/panel.m");
         println!("cargo:rerun-if-changed=src/macos.m");
+        println!("cargo:rerun-if-changed=src/theme.h");
         println!("cargo:rerun-if-changed=src/file_info.m");
         println!("cargo:rerun-if-changed=src/video.m");
         println!("cargo:rerun-if-changed=src/movie_view.m");

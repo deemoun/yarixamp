@@ -1,5 +1,5 @@
 // SDK entry points only. Rust receives commands on the winit event loop.
-#import <AppKit/AppKit.h>
+#import "theme.h"
 #import <Carbon/Carbon.h>
 #import <MediaPlayer/MediaPlayer.h>
 #import <CoreAudio/CoreAudio.h>
@@ -7,6 +7,132 @@
 
 extern void desktop_action(const char *name, double value);
 extern void desktop_file(const char *url, int mode);
+
+static NSColor *faceColor, *fieldColor, *inkColor, *accentColor, *buttonColor, *buttonInk;
+static NSAppearance *panelAppearance;
+static NSHashTable<NSWindow *> *panels;
+
+static NSColor *rgbColor(uint32_t rgb) {
+    return [NSColor colorWithSRGBRed:(rgb >> 16) / 255.0
+        green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1];
+}
+
+@implementation YarixButton
+- (void)drawRect:(NSRect)dirty {
+    BOOL primary = self.window.defaultButtonCell == self.cell || self.highlighted;
+    NSColor *fill = primary ? accentColor : buttonColor;
+    NSColor *ink = primary ? fieldColor : buttonInk;
+    NSRect frame = NSInsetRect(self.bounds, 2, 3);
+    [fieldColor setFill];
+    NSRectFill(frame);
+    [[fill blendedColorWithFraction:0.35 ofColor:ink] setFill];
+    NSRectFill(NSInsetRect(frame,1,1));
+    [fill setFill];
+    NSRectFill(NSOffsetRect(NSInsetRect(frame,1.5,1.5),0.5,0.5));
+    if (!self.enabled) ink = [ink blendedColorWithFraction:0.5 ofColor:fill];
+    NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
+    style.alignment = NSTextAlignmentCenter;
+    style.lineBreakMode = NSLineBreakByTruncatingTail;
+    NSDictionary *attributes = @{NSFontAttributeName:self.font, NSForegroundColorAttributeName:ink,
+                                 NSParagraphStyleAttributeName:style};
+    CGFloat height = [self.title sizeWithAttributes:attributes].height;
+    [self.title drawInRect:NSMakeRect(3,round((self.bounds.size.height-height)/2),self.bounds.size.width-6,height)
+            withAttributes:attributes];
+}
+@end
+
+static void styleWindow(NSWindow *window) {
+    window.appearance = panelAppearance;
+    window.titlebarAppearsTransparent = YES;
+    window.backgroundColor = faceColor;
+}
+
+void desktop_titlebar(void *view) {
+    styleWindow(((__bridge NSView *)view).window);
+}
+
+// Only descend through app-owned containers. AppKit owns control internals.
+static void styleControls(NSView *view) {
+    if ([view isKindOfClass:YarixButton.class]) {
+        view.needsDisplay = YES;
+    } else if ([view isKindOfClass:NSTextField.class]) {
+        NSTextField *field = (NSTextField *)view;
+        if (field.editable || field.isBezeled || field.isBordered) {
+            if (![field isKindOfClass:NSSearchField.class]) {
+                field.bezeled = NO;
+                field.bordered = NO;
+                field.wantsLayer = YES;
+                field.layer.borderWidth = 1;
+                field.layer.borderColor = buttonColor.CGColor;
+            }
+            field.drawsBackground = YES;
+            field.backgroundColor = fieldColor;
+            field.textColor = inkColor;
+        } else {
+            field.textColor = accentColor;
+        }
+    } else if ([view isKindOfClass:NSButton.class]) {
+        NSButton *button = (NSButton *)view;
+        if (button.isBordered) button.bezelColor = button.window.defaultButtonCell == button.cell ? accentColor : buttonColor;
+        else button.contentTintColor = inkColor;
+    } else if ([view isKindOfClass:NSScrollView.class]) {
+        NSScrollView *scroll = (NSScrollView *)view;
+        scroll.backgroundColor = fieldColor;
+        styleControls(scroll.documentView);
+    } else if ([view isKindOfClass:NSTableView.class]) {
+        NSTableView *table = (NSTableView *)view;
+        table.usesAlternatingRowBackgroundColors = NO;
+        table.backgroundColor = fieldColor;
+        for (NSTableColumn *column in table.tableColumns) {
+            if ([column.dataCell isKindOfClass:NSTextFieldCell.class])
+                [(NSTextFieldCell *)column.dataCell setTextColor:inkColor];
+        }
+    } else if ([view isKindOfClass:NSTextView.class]) {
+        NSTextView *text = (NSTextView *)view;
+        text.backgroundColor = fieldColor;
+        text.textColor = inkColor;
+        text.insertionPointColor = accentColor;
+    } else if (![view isKindOfClass:NSControl.class]) {
+        for (NSView *child in view.subviews) styleControls(child);
+    }
+}
+
+void desktop_panel(NSWindow *window) {
+    if (!panels) panels = [NSHashTable weakObjectsHashTable];
+    [panels addObject:window];
+    styleWindow(window);
+    if ([window isKindOfClass:NSPanel.class] && [window.contentView isMemberOfClass:NSView.class]) {
+        window.contentView.wantsLayer = YES;
+        window.contentView.layer.backgroundColor = faceColor.CGColor;
+    }
+    styleControls(window.contentView);
+}
+
+void desktop_theme(uint32_t face, uint32_t bg, uint32_t ink, uint32_t accent, uint32_t button, uint32_t buttonText, bool dark) {
+    faceColor = rgbColor(face);
+    fieldColor = rgbColor(bg);
+    inkColor = rgbColor(ink);
+    accentColor = rgbColor(accent);
+    buttonColor = rgbColor(button);
+    buttonInk = rgbColor(buttonText);
+    panelAppearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+    NSApp.appearance = panelAppearance;
+    for (NSWindow *window in panels.allObjects) desktop_panel(window);
+}
+
+NSModalResponse desktop_modal(NSAlert *alert) {
+    if (!panelAppearance) return [alert runModal];
+    styleWindow(alert.window);
+    NSView *body = alert.accessoryView;
+    if ([body isMemberOfClass:NSView.class]) {
+        body.wantsLayer = YES;
+        body.layer.backgroundColor = faceColor.CGColor;
+    }
+    styleControls(body);
+    for (NSButton *button in alert.buttons)
+        button.bezelColor = button == alert.buttons.firstObject ? accentColor : buttonColor;
+    return [alert runModal];
+}
 
 void desktop_stack_panel(void *activeView, void *panelView) {
     NSWindow *active = ((__bridge NSView *)activeView).window;
@@ -162,32 +288,6 @@ unsigned desktop_shortcuts(bool enabled) {
     return failed;
 }
 
-static NSAttributedString *aboutCredits(NSString *repository) {
-    NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
-    style.alignment = NSTextAlignmentCenter;
-    NSString *intro = @"YarixAmp by Dmitry Yarygin\nBased on MacAmp by AlexReL\n";
-    NSMutableAttributedString *credits = [[NSMutableAttributedString alloc]
-        initWithString:[intro stringByAppendingString:repository]
-        attributes:@{NSParagraphStyleAttributeName: style, NSForegroundColorAttributeName: NSColor.labelColor,
-                     NSFontAttributeName: [NSFont systemFontOfSize:12]}];
-    [credits addAttribute:NSFontAttributeName value:[NSFont boldSystemFontOfSize:13]
-                    range:[intro rangeOfString:@"YarixAmp by Dmitry Yarygin"]];
-    [credits addAttributes:@{NSLinkAttributeName: [NSURL URLWithString:repository],
-                             NSForegroundColorAttributeName: NSColor.linkColor}
-                     range:NSMakeRange(intro.length, repository.length)];
-    return credits;
-}
-
-void desktop_about(const char *repository) {
-    [NSApp orderFrontStandardAboutPanelWithOptions:@{
-        NSAboutPanelOptionApplicationName: @"YarixAmp",
-        NSAboutPanelOptionApplicationVersion: [NSBundle.mainBundle objectForInfoDictionaryKey:@"YarixAmpVersion"]
-            ?: [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"",
-        NSAboutPanelOptionCredits: aboutCredits(@(repository)),
-        NSAboutPanelOptionVersion: @""
-    }];
-}
-
 void desktop_menu(bool smoke) {
     if (actions) return;
     // Reload the bundled artwork even when the Dock has cached an older build.
@@ -200,6 +300,7 @@ void desktop_menu(bool smoke) {
     NSMenu *app = menu(bar, @"YarixAmp");
     item(app, @"About YarixAmp", @"", @"about");
     item(app, @"Check for Updates…", @"", @"updates");
+    item(app, @"Support YarixAmp", @"", @"support");
     item(app, @"Settings…", @",", @"settings");
     item(app, @"Library Settings…", @"", @"library-settings");
     item(app, @"Plug-ins…", @"", @"plugins");
@@ -225,6 +326,7 @@ void desktop_menu(bool smoke) {
     item(file, @"Radio Directory…", @"", @"directory");
     item(file, @"Open Folder…", @"O", @"folder");
     NSMenu *skins = menu(file, @"Skins");
+    item(skins, @"Skin Museum…", @"", @"skin-museum");
     item(skins, @"Afterglow", @"", @"skin-afterglow");
     item(skins, @"Get Classic from Skin Museum", @"", @"skin-classic");
     [skins addItem:NSMenuItem.separatorItem];
@@ -371,7 +473,7 @@ int desktop_radio(const char *initial, char *out, size_t capacity, bool director
     [alert addButtonWithTitle:directory ? @"Download Once" : @"Connect Once"];
     [alert addButtonWithTitle:@"Cancel"];
     alert.window.initialFirstResponder = field;
-    if (alert.runModal != NSAlertFirstButtonReturn) return 0;
+    if (desktop_modal(alert) != NSAlertFirstButtonReturn) return 0;
     return [field.stringValue getCString:out maxLength:capacity encoding:NSUTF8StringEncoding] ? 1 : -1;
 }
 
@@ -467,7 +569,7 @@ bool desktop_export_options(size_t count, size_t selected, size_t *scope, size_t
     }
     [alert addButtonWithTitle:@"Continue…"];
     [alert addButtonWithTitle:@"Cancel"];
-    if ([alert runModal]!=NSAlertFirstButtonReturn) return false;
+    if (desktop_modal(alert)!=NSAlertFirstButtonReturn) return false;
     if (rip) {
         extern void desktop_cd_result(const char *, void *);
         NSMutableDictionary *fields = [@{@"pattern":pattern.stringValue, @"playlist":playlist.stringValue} mutableCopy];
@@ -493,9 +595,10 @@ void desktop_export_status(const char *text) {
         writerLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
         writerLabel.frame = NSMakeRect(18,58,394,23);
         [writerPanel.contentView addSubview:writerLabel];
-        NSButton *cancel = [NSButton buttonWithTitle:@"Cancel" target:writerButtons action:@selector(cancel:)];
+        NSButton *cancel = [YarixButton buttonWithTitle:@"Cancel" target:writerButtons action:@selector(cancel:)];
         cancel.frame = NSMakeRect(312,12,102,32);
         [writerPanel.contentView addSubview:cancel];
+        desktop_panel(writerPanel);
     }
     writerLabel.stringValue = [NSString stringWithUTF8String:text];
     if (!writerPanel.visible) [writerPanel orderFront:nil];

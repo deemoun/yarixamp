@@ -168,8 +168,8 @@ impl Setup {
         }
     }
     pub(super) fn render(&self, p: &mut Paint, state: &State, view: &View, scale: usize) {
-        p.pixels.fill(FACE);
-        p.rect(7, 7, SIDE - 10, HEIGHT - 14, WHITE);
+        p.pixels.fill(p.theme.face);
+        p.rect(7, 7, SIDE - 10, HEIGHT - 14, p.theme.bg);
         for (i, &(name, _)) in PAGES.iter().enumerate() {
             let y = 9 + i * 32;
             #[cfg(target_os = "macos")]
@@ -180,14 +180,19 @@ impl Setup {
                 }
             }
             if i == self.page {
-                p.rect(9, y, SIDE - 14, 30, BLUE);
+                p.rect(9, y, SIDE - 14, 30, p.theme.selected);
+                p.rect(9, y, 3, 30, p.theme.accent);
             }
             p.label(
                 15,
                 y + 4,
                 SIDE - 24,
                 name,
-                if i == self.page { WHITE } else { INK },
+                if i == self.page {
+                    p.theme.selected_text
+                } else {
+                    p.theme.ink
+                },
             );
         }
         p.label(
@@ -199,17 +204,17 @@ impl Setup {
             } else {
                 "Local profile"
             },
-            INK,
+            p.theme.ink,
         );
         p.label(
             15,
             372,
             SIDE - 26,
             &format!("Page {} of {}", self.page + 1, PAGES.len()),
-            INK,
+            p.theme.ink,
         );
-        p.label(15, 400, SIDE - 26, "Ctrl+Tab to cycle", INK);
-        p.label(15, 420, SIDE - 26, "Esc to close", INK);
+        p.label(15, 400, SIDE - 26, "Ctrl+Tab to cycle", p.theme.ink);
+        p.label(15, 420, SIDE - 26, "Esc to close", p.theme.ink);
         let offset = (SIDE as f32 * p.dpi).round() as usize;
         let Some(pixels) = p.pixels.get_mut(offset..) else {
             return;
@@ -219,6 +224,7 @@ impl Setup {
             tree.offset = SIDE;
         }
         let p = &mut Paint {
+            theme: p.theme,
             #[cfg(target_os = "macos")]
             access: p.access.as_deref_mut(),
             font: p.font,
@@ -229,8 +235,7 @@ impl Setup {
         if self.page == 1 {
             return self.audio(p, state);
         }
-        p.rect(9, 7, 488, 22, BLUE);
-        p.label(16, 7, 468, PAGES[self.page].0, WHITE);
+        p.section(7, PAGES[self.page].0);
         p.button(418, 440, 78, "Close");
         #[cfg(target_os = "macos")]
         if self.page == 2 {
@@ -252,14 +257,14 @@ impl Setup {
                 3 => "Use the Video menu for size, audio tracks and subtitles.",
                 _ => "Changes apply immediately and are saved on quit.",
             },
-            INK,
+            p.theme.label,
         );
         for (i, name) in self.options().iter().enumerate() {
             let y = 70 + i * STEP;
             if self.focus == i {
-                p.rect(10, y, 3, 24, BLUE);
+                p.rect(10, y, 3, 24, p.theme.accent);
             }
-            p.label(20, y, 310, name, INK);
+            p.label(20, y, 310, name, p.theme.label);
             #[cfg(target_os = "macos")]
             if self.page >= 6 {
                 let l = &self.library;
@@ -279,7 +284,7 @@ impl Setup {
                         3 => flag(l.remember),
                         4 => flag(l.rescan),
                         5 => {
-                            if l.bolt_about {
+                            if !l.bolt_library {
                                 "About"
                             } else {
                                 "Library"
@@ -328,7 +333,7 @@ impl Setup {
                         _ => flag(!l.disabled_sources[i - 2]).into(),
                     },
                 };
-                p.button(340, y, 150, &value);
+                p.action(340, y, 150, &value, value == "On");
                 #[cfg(target_os = "macos")]
                 if let Some(tree) = p.access.as_deref_mut() {
                     tree.describe_last(format!("{name}, {value}"));
@@ -388,7 +393,7 @@ impl Setup {
                         .into(),
                 }
             };
-            p.button(340, y, 150, &status);
+            p.action(340, y, 150, &status, status == "On");
             #[cfg(target_os = "macos")]
             if let Some(tree) = p.access.as_deref_mut() {
                 tree.describe_last(format!("{name}, {status}"));
@@ -399,7 +404,7 @@ impl Setup {
             441,
             396,
             "Tab or Shift+Tab to select, Enter to change.",
-            INK,
+            p.theme.label,
         );
     }
 }

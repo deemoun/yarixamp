@@ -1,5 +1,5 @@
 #define GL_SILENCE_DEPRECATION
-#import <AppKit/AppKit.h>
+#import "theme.h"
 #import <OpenGL/gl3.h>
 #import <QuartzCore/QuartzCore.h>
 
@@ -79,6 +79,7 @@ bool studio_open(bool gpu) {
         studio.contentView = [[NSView alloc] initWithFrame:studio.contentView.bounds];
         studio.contentView.wantsLayer = YES;
     }
+    desktop_panel(studio);
     [studio makeKeyAndOrderFront:nil];
     [context makeCurrentContext];
     [context update];

@@ -32,6 +32,7 @@ mod setup;
 mod shape;
 #[cfg(target_os = "macos")]
 mod studio;
+mod support;
 mod updates;
 #[cfg(target_os = "macos")]
 mod video;
@@ -141,7 +142,8 @@ fn drag_samples_only_the_latest_target_after_acknowledgement() {
 
 enum Message {
     Release(Result<semver::Version, String>),
-    Classic(Result<PathBuf, String>),
+    SkinDownload(Result<PathBuf, String>),
+    Museum(museum::Update),
     #[cfg(target_os = "macos")]
     ServerAction(remote::Action),
     #[cfg(target_os = "macos")]
@@ -210,9 +212,12 @@ struct App {
     displays: [Option<Display>; 3],
     cursors: cursor::Cursors,
     canvas: Canvas,
-    // While downloading, a newer skin choice cancels application but keeps the cache.
+    dialog: Option<support::Dialog>,
+    support_pending: bool,
     checking_release: bool,
-    apply_classic: Option<bool>,
+    // While downloading, a newer skin choice cancels application but keeps the cache.
+    apply_download: Option<bool>,
+    museum: Option<museum::Browser>,
     view: View,
     state: State,
     tx: Sender<Command>,
@@ -256,7 +261,7 @@ impl App {
     }
     fn change_skin(&mut self, path: Option<&std::path::Path>) {
         if self.canvas.select(path) {
-            if let Some(apply) = &mut self.apply_classic {
+            if let Some(apply) = &mut self.apply_download {
                 *apply = false;
             }
             #[cfg(target_os = "macos")]
@@ -273,10 +278,22 @@ impl App {
                 .set_description("Invalid skin. Choose a WSZ or MSZ with a complete main bitmap.")
                 .show();
         }
-        self.library.redraw();
         self.reset_cursors();
     }
     fn reset_cursors(&mut self) {
+        self.refresh_museum();
+        #[cfg(target_os = "macos")]
+        self.canvas.theme.apply_native();
+        for d in [&mut self.library.display, &mut self.setup.display]
+            .into_iter()
+            .flatten()
+        {
+            d.painted = false;
+            d.window.request_redraw();
+        }
+        if let Some(d) = &self.dialog {
+            d.display.window.request_redraw();
+        }
         self.cursors = Default::default();
         for d in self.displays.iter_mut().flatten() {
             d.window.set_cursor(winit::window::CursorIcon::Default);
@@ -425,10 +442,9 @@ impl App {
         } else {
             match p {
                 Panel::Main => match (x, y) {
-                    #[cfg(target_os = "macos")]
                     (253..=265, 91..=105) => {
-                        if self.setup.library.bolt_about {
-                            macos::about()
+                        if !self.setup.library.bolt_library {
+                            self.show_dialog(el, support::Kind::About)
                         } else {
                             self.open_library(el)
                         }
@@ -618,6 +634,7 @@ impl ApplicationHandler<Message> for App {
         self.sync_windows(el);
         #[cfg(target_os = "macos")]
         {
+            self.canvas.theme.apply_native();
             self.mac_menu();
             self.plugin_colors(true);
             self.extension_menus();
@@ -625,6 +642,9 @@ impl ApplicationHandler<Message> for App {
         if self.smoke {
             self.open_library(el);
             self.open_setup(el);
+            if std::env::var_os("YARIXAMP_TEST_UPGRADE").is_some() {
+                self.open_museum(el);
+            }
         }
     }
     fn user_event(&mut self, _el: &ActiveEventLoop, message: Message) {
@@ -633,12 +653,10 @@ impl ApplicationHandler<Message> for App {
                 self.checking_release = false;
                 return updates::show(result);
             }
-            Message::Classic(result) => {
-                if self.apply_classic.take() == Some(true) {
-                    match result {
-                        Ok(path) => self.change_skin(Some(&path)),
-                        Err(error) => profile::warn(format!("Could not install Classic.\n{error}")),
-                    }
+            Message::SkinDownload(result) => return self.finish_skin_download(result),
+            Message::Museum(update) => {
+                if let Some(browser) = &mut self.museum {
+                    browser.update(update);
                 }
                 return;
             }
@@ -841,7 +859,6 @@ impl ApplicationHandler<Message> for App {
                 if self.canvas.select(Some(&path)) {
                     self.canvas.movie_skin();
                     self.reset_cursors();
-                    self.library.redraw();
                 }
             }
         }
@@ -870,6 +887,17 @@ impl ApplicationHandler<Message> for App {
         if std::mem::take(&mut self.check_monitors) {
             self.sync_monitors(el);
         }
+        if self.support_pending && self.displays[0].as_ref().is_some_and(|d| d.painted) {
+            self.support_pending = false;
+            if self.dialog.is_none()
+                && self
+                    .profile
+                    .as_ref()
+                    .is_some_and(|p| support::first_offer(&p.dir))
+            {
+                self.show_dialog(el, support::Kind::Invite);
+            }
+        }
         self.animate_cursor(el);
         #[cfg(target_os = "macos")]
         self.refresh_paused_frame(el);
@@ -877,6 +905,7 @@ impl ApplicationHandler<Message> for App {
         self.plugin_selection();
         self.scan_dropped_folders();
         if self.smoke
+            && self.museum.as_ref().is_none_or(museum::Browser::ready)
             && self.library.ready()
             && self.setup.ready()
             && self.files.is_empty()
@@ -924,6 +953,15 @@ impl ApplicationHandler<Message> for App {
                     println!("Video frame ready at {:.3} s", self.state.position);
                 }
                 self.verify_window_moves();
+                if std::env::var_os("YARIXAMP_TEST_UPGRADE").is_some() {
+                    let browser = self.museum.as_ref().expect("Offline Skin Museum");
+                    browser.display.verify_access();
+                    self.museum_click(100, 150);
+                    self.museum_event(WindowEvent::RedrawRequested);
+                    self.museum.as_ref().unwrap().display.verify_access();
+                    self.museum_event(WindowEvent::CloseRequested);
+                    self.verify_dialogs(el);
+                }
                 if std::env::var_os("YARIXAMP_TEST_STUDIO").is_some() {
                     self.verify_studio();
                 }
@@ -977,6 +1015,20 @@ impl ApplicationHandler<Message> for App {
         }
     }
     fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if self
+            .museum
+            .as_ref()
+            .is_some_and(|b| b.display.window.id() == id)
+        {
+            return self.museum_event(event);
+        }
+        if self
+            .dialog
+            .as_ref()
+            .is_some_and(|d| d.display.window.id() == id)
+        {
+            return self.dialog_event(event);
+        }
         if self.setup.owns(id) {
             self.setup_event(event);
             return;
@@ -1227,27 +1279,6 @@ impl ApplicationHandler<Message> for App {
     }
 }
 
-#[cfg(target_os = "macos")]
-use macos::about;
-
-#[cfg(not(target_os = "macos"))]
-fn about() {
-    use rfd::{MessageButtons, MessageDialog, MessageDialogResult};
-    let url = env!("CARGO_PKG_REPOSITORY");
-    let answer = MessageDialog::new()
-        .set_title("About YarixAmp")
-        .set_description(format!(
-            "YarixAmp {}\n© 2026 {}\nBased on MacAmp by AlexReL\n\nOpen the project on GitHub?\n{url}",
-            env!("CARGO_PKG_VERSION"), env!("CARGO_PKG_AUTHORS")
-        ))
-        .set_buttons(MessageButtons::YesNo)
-        .show();
-    if answer != MessageDialogResult::Yes {
-        return;
-    }
-    open_browser(url);
-}
-
 fn open_browser(url: &'static str) {
     #[cfg(target_os = "macos")]
     if !std::process::Command::new("/usr/bin/open")
@@ -1340,8 +1371,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         displays: [None, None, None],
         cursors: Default::default(),
         canvas: Canvas::new(skin),
+        dialog: None,
+        support_pending: !smoke && !cfg!(feature = "benchmark"),
         checking_release: false,
-        apply_classic: None,
+        apply_download: None,
+        museum: None,
         view: View {
             visible: [true, smoke, smoke],
             restore_session: true,

@@ -1,5 +1,5 @@
 // AppKit presents labels and sends indices. URLs, credentials and playback stay in Rust.
-#import <AppKit/AppKit.h>
+#import "theme.h"
 
 extern void desktop_servers(const char *json);
 
@@ -24,7 +24,7 @@ static ServerBrowser *browser;
     return field;
 }
 - (void)button:(NSString *)name x:(int)x y:(int)y width:(int)width {
-    NSButton *button = [NSButton buttonWithTitle:name target:self action:@selector(send:)];
+    NSButton *button = [YarixButton buttonWithTitle:name target:self action:@selector(send:)];
     button.frame = NSMakeRect(x,y,width,30);
     buttons[name] = button;
     [panel.contentView addSubview:button];
@@ -87,6 +87,7 @@ static ServerBrowser *browser;
     [self button:@"Open" x:406 y:12 width:90];
     [self button:@"Play" x:497 y:12 width:90];
     [self button:@"Enqueue" x:588 y:12 width:128];
+    desktop_panel(panel);
     [self update:@{@"rows":@[], @"status":@"Offline"}];
     return self;
 }

@@ -63,14 +63,14 @@ impl Directory {
             35,
             470,
             "Offline by default. Search only uses saved stations.",
-            INK,
+            p.theme.label,
         );
         p.button(14, 65, 28, "<");
         if let Some(tree) = p.access.as_deref_mut() {
             tree.describe_last(format!("Previous source, {}", SOURCES[self.provider].1));
         }
-        p.rect(45, 65, 204, 24, WHITE);
-        p.label(50, 65, 195, SOURCES[self.provider].1, INK);
+        p.rect(45, 65, 204, 24, p.theme.bg);
+        p.label(50, 65, 195, SOURCES[self.provider].1, p.theme.ink);
         p.button(252, 65, 28, ">");
         if let Some(tree) = p.access.as_deref_mut() {
             tree.describe_last(format!("Next source, {}", SOURCES[self.provider].1));
@@ -85,8 +85,8 @@ impl Directory {
                 "Download list..."
             },
         );
-        p.label(15, 99, 63, "Search", INK);
-        p.rect(75, 99, 350, 24, WHITE);
+        p.label(15, 99, 63, "Search", p.theme.label);
+        p.rect(75, 99, 350, 24, p.theme.bg);
         if let Some(tree) = p.access.as_deref_mut() {
             tree.add(
                 &format!("Search stations, {}", self.query),
@@ -103,10 +103,10 @@ impl Directory {
             } else {
                 &self.query
             },
-            if self.query.is_empty() { 0x666666 } else { INK },
+            p.theme.ink,
         );
         p.button(430, 99, 62, "Clear");
-        p.rect(14, 132, 478, ROWS * 23, WHITE);
+        p.rect(14, 132, 478, ROWS * 23, p.theme.bg);
         for (i, &idx) in self.matches.iter().enumerate().skip(self.top()).take(ROWS) {
             let s = &self.rows[idx];
             let y = 132 + (i - self.top()) * 23;
@@ -123,10 +123,10 @@ impl Directory {
                 );
             }
             let color = if i == self.selected {
-                p.rect(14, y, 478, 23, BLUE);
-                WHITE
+                p.rect(14, y, 478, 23, p.theme.selected);
+                p.theme.selected_text
             } else {
-                INK
+                p.theme.ink
             };
             p.label(20, y, 340, &s.name, color);
             p.label(
@@ -147,11 +147,11 @@ impl Directory {
                 } else {
                     "No matching stations."
                 },
-                INK,
+                p.theme.label,
             );
         }
         if let Some(e) = &self.error {
-            p.label(15, 397, 470, e, 0x900000);
+            p.label(15, 397, 470, e, p.theme.highlight);
         } else {
             p.label(
                 15,
@@ -161,7 +161,7 @@ impl Directory {
                     "{} stations   •   Left / Right: source   •   Up / Down: station",
                     self.matches.len()
                 ),
-                INK,
+                p.theme.label,
             );
         }
         p.button(14, 440, 40, "<");

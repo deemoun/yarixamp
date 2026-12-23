@@ -1,5 +1,5 @@
 // Native controls only. Rust resolves every selection against the live AVS tree.
-#import <AppKit/AppKit.h>
+#import "../theme.h"
 extern void desktop_action(const char *, double);
 
 static id decode(const char *data) {
@@ -28,7 +28,7 @@ bool studio_editor_key(void) { return editor.keyWindow; }
     return p;
 }
 - (NSButton *)button:(NSString *)title action:(NSString *)key x:(int)x y:(int)y width:(int)width {
-    NSButton *b=[NSButton buttonWithTitle:title target:self action:@selector(sendEdit:)];
+    NSButton *b=[YarixButton buttonWithTitle:title target:self action:@selector(sendEdit:)];
     b.frame=NSMakeRect(x,y,width,28);
     b.identifier=key;
     [self.contentView addSubview:b];
@@ -131,6 +131,7 @@ void studio_editor(const char *data) {
     for (NSDictionary *p in editor.params) [editor.fields.menu addItemWithTitle:p[@"name"] action:nil keyEquivalent:@""];
     if (field>=0 && field<editor.fields.numberOfItems) [editor.fields selectItemAtIndex:field];
     [editor fieldChanged:nil];
+    desktop_panel(editor);
     [editor makeKeyAndOrderFront:nil];
 }
 
@@ -164,7 +165,7 @@ char *studio_preferences(const char *data) {
     }
     a.accessoryView=v;
     [a addButtonWithTitle:@"Apply"]; [a addButtonWithTitle:@"Cancel"];
-    if ([a runModal]!=NSAlertFirstButtonReturn) return NULL;
+    if (desktop_modal(a)!=NSAlertFirstButtonReturn) return NULL;
     for (NSControl *c in v.subviews) {
         if (!c.identifier || !labels[c.identifier]) continue;
         if ([c isKindOfClass:NSButton.class]) m[c.identifier]=@((BOOL)[(NSButton *)c state]);
@@ -185,7 +186,7 @@ NSInteger studio_pick(const char *data) {
     a.accessoryView=box;
     a.window.initialFirstResponder=box;
     [a addButtonWithTitle:@"Load"]; [a addButtonWithTitle:@"Cancel"];
-    if ([a runModal]!=NSAlertFirstButtonReturn) return -1;
+    if (desktop_modal(a)!=NSAlertFirstButtonReturn) return -1;
     if (box.indexOfSelectedItem>=0) return box.indexOfSelectedItem;
     for (NSUInteger i=0;i<names.count;i++) if ([names[i] localizedCaseInsensitiveContainsString:box.stringValue]) return i;
     return -2;

@@ -6,13 +6,15 @@ A Winamp-style music player written in Rust. Drop in your music, build a playlis
 
 **macOS** · 1.0.0 release candidate &nbsp; **Linux and Windows** · desktop previews
 
-[Get started](#get-started) · [Manual](MANUAL.md) · [Plug-ins](guide/README.md) · [What's new](CHANGELOG.md)
+[Get started](#get-started) · [Manual](MANUAL.md) · [Plug-ins](guide/README.md) · [What's new](CHANGELOG.md) · [♥ Support YarixAmp](https://yarygintech.com/support-work/)
 
 <p align="center">
   <img src="guide/images/afterglow.png" width="412" alt="Afterglow player, equalizer and playlist with cyan meters and pink accents">
 </p>
 
 **Afterglow is the default.** It works offline and comes with every build. [Get the standalone skin](resources/Afterglow.wsz)
+
+Explore more skins from **Skins → Skin Museum**. It opens offline. Choose **Search online** to browse, click a preview to enlarge it, then choose **Install & apply**. Find saved skins under **Installed**.
 
 Prefer Classic? Right-click the player and choose **Skins → Get Classic (Museum)**. YarixAmp downloads [Classic 2.91](https://skins.webamp.org/skin/2f245e741b6bd4e1a122a28489f0c7b7) once, verifies it and applies it. After that, press **0** for Classic or **9** for Afterglow, even offline. Press **K** to open your own WSZ or MSZ.
 
