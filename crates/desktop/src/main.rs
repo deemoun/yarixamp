@@ -27,6 +27,7 @@ mod presets;
 mod profile;
 #[cfg(target_os = "macos")]
 mod remote;
+mod scroll;
 mod setup;
 mod shape;
 #[cfg(target_os = "macos")]
@@ -54,13 +55,90 @@ use yarixamp_core::{player::Status, skin};
 enum Drag {
     Volume,
     Balance,
-    Seek(f64),
+    Seek(SeekDrag),
     Gain(usize),
     Scroll,
     Resize,
     Rows(usize, i32),
     Move(layout::Frames, PhysicalPosition<f64>),
 }
+#[derive(Clone, Copy)]
+struct SeekDrag {
+    grab: f64,
+    last: Option<f64>,
+    pending: bool,
+    next: std::time::Instant,
+}
+
+impl SeekDrag {
+    fn new(grab: f64) -> Self {
+        Self {
+            grab,
+            last: None,
+            pending: false,
+            next: std::time::Instant::now(),
+        }
+    }
+
+    // Sample the latest pointer position on playback ticks, with one seek in flight.
+    fn sample(
+        &mut self,
+        state: &State,
+        target: f64,
+        ack: Option<f64>,
+        now: std::time::Instant,
+    ) -> bool {
+        if ack == self.last {
+            self.pending = false;
+        }
+        // Avoid advancing the queue before the user releases the thumb.
+        let ahead = target * state.duration + 0.15;
+        if self.pending
+            || now < self.next
+            || state.status != Status::Playing
+            || self.last == Some(target)
+            || ahead >= state.duration
+            || (!state.manual
+                && yarixamp_core::audio::mixer::crossfade_due(
+                    state.duration,
+                    ahead,
+                    state.sound.crossfade,
+                ))
+        {
+            return false;
+        }
+        self.last = Some(target);
+        self.pending = true;
+        self.next = now + std::time::Duration::from_millis(65);
+        true
+    }
+}
+
+#[test]
+fn drag_samples_only_the_latest_target_after_acknowledgement() {
+    use std::time::Duration;
+    let mut seek = SeekDrag::new(14.);
+    let mut state = State {
+        duration: 180.,
+        status: Status::Playing,
+        ..Default::default()
+    };
+    let start = seek.next;
+    let later = start + Duration::from_millis(100);
+    assert!(seek.sample(&state, 0.1, None, start));
+    assert!(!seek.sample(&state, 0.2, None, later));
+    assert!(!seek.sample(&state, 0.3, Some(0.2), later));
+    assert!(seek.sample(&state, 0.4, Some(0.1), later));
+    assert!(!seek.sample(&state, 0.5, Some(0.4), later + Duration::from_millis(10)));
+    let end = later + Duration::from_millis(100);
+    assert!(!seek.sample(&state, 0.4, None, end));
+    assert!(!seek.sample(&state, 1., None, end));
+    state.status = Status::Paused;
+    assert!(!seek.sample(&state, 0.6, None, end));
+    state.status = Status::Playing;
+    assert!(seek.sample(&state, 0.7, None, end));
+}
+
 enum Message {
     Release(Result<semver::Version, String>),
     Classic(Result<PathBuf, String>),
@@ -227,11 +305,13 @@ impl App {
         d.cursor.x * view::WIDTH as f64 / d.window.inner_size().width.max(1) as f64
     }
     fn slide(&mut self, p: Panel, release: bool) {
-        if let Some(Drag::Seek(grab)) = self.drag {
-            let fraction = self.view.preview_seek(self.seek_x(), grab);
+        if let Some(Drag::Seek(seek)) = self.drag {
+            let fraction = self.view.preview_seek(self.seek_x(), seek.grab);
             if release {
                 self.drag = None;
-                self.send(Command::Scrub(self.state.current, fraction));
+                if !seek.pending || seek.last != Some(fraction) {
+                    self.send(Command::Scrub(self.state.current, fraction));
+                }
             }
             return self.win(p).request_redraw();
         }
@@ -260,8 +340,10 @@ impl App {
                     .len()
                     .saturating_sub(self.view.rows());
                 let track = self.view.size(p).1 - 76;
-                self.view.scroll = (y - 29).clamp(0, track as i32) as usize * max / track;
-                self.redraw();
+                self.view
+                    .scroll
+                    .set((y - 29).clamp(0, track as i32) as usize * max / track);
+                self.win(p).request_redraw();
             }
             Some(Drag::Volume) => self.send(Command::Volume(if shade {
                 (x - 62) as f32 / 94.
@@ -360,7 +442,7 @@ impl App {
                         self.drag = self
                             .view
                             .seek_grab(&self.state, self.seek_x())
-                            .map(Drag::Seek);
+                            .map(|grab| Drag::Seek(SeekDrag::new(grab)));
                     }
                     (219..=241, 58..=69) => self.toggle(Panel::Eq),
                     (242..=264, 58..=69) => self.toggle(Panel::Playlist),
@@ -399,15 +481,9 @@ impl App {
         self.redraw();
     }
     fn scroll(&mut self, delta: isize) {
-        self.view.scroll = self.view.scroll.saturating_add_signed(delta).min(
-            self.view
-                .editor
-                .list
-                .rows
-                .len()
-                .saturating_sub(self.view.rows()),
-        );
-        self.redraw();
+        let row = self.view.scroll.row().saturating_add_signed(delta);
+        self.view.scroll.set(row.min(self.view.max_scroll()));
+        self.win(Panel::Playlist).request_redraw();
     }
     fn close(&mut self, p: Panel, el: &ActiveEventLoop) {
         if p == Panel::Main {
@@ -653,10 +729,13 @@ impl ApplicationHandler<Message> for App {
                         self.drag = None;
                     }
                     self.view.seek_preview = None;
-                } else if !matches!(self.drag, Some(Drag::Seek(_)))
-                    && scrubbed.is_some()
-                    && self.view.seek_preview == scrubbed
-                {
+                } else if let Some(Drag::Seek(seek)) = &mut self.drag {
+                    if let Some(target) = self.view.seek_preview
+                        && seek.sample(&s, target, scrubbed, std::time::Instant::now())
+                    {
+                        self.send(Command::Scrub(s.current, target));
+                    }
+                } else if scrubbed.is_some() && self.view.seek_preview == scrubbed {
                     self.view.seek_preview = None;
                 }
                 *s
@@ -685,13 +764,9 @@ impl ApplicationHandler<Message> for App {
                 .iter()
                 .position(|r| r.id == state.current)
         {
-            self.view.scroll = i.saturating_sub(self.view.rows() / 2).min(
-                self.view
-                    .editor
-                    .list
-                    .rows
-                    .len()
-                    .saturating_sub(self.view.rows()),
+            self.view.scroll.set(
+                i.saturating_sub(self.view.rows() / 2)
+                    .min(self.view.max_scroll()),
             );
         }
         let old = &self.state;
@@ -1069,17 +1144,23 @@ impl ApplicationHandler<Message> for App {
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
-                let dy = match delta {
-                    MouseScrollDelta::LineDelta(_, v) => v,
-                    MouseScrollDelta::PixelDelta(p) => p.y as f32 / 10.,
-                };
                 if p == Panel::Playlist {
-                    self.scroll(if self.view.display.reverse_scroll {
-                        dy.signum() as isize
+                    let scale =
+                        self.win(p).inner_size().height.max(1) as f64 / self.view.size(p).1 as f64;
+                    let lines = if self.view.display.reverse_scroll {
+                        -1
                     } else {
-                        -dy.signum() as isize
-                    });
+                        1
+                    };
+                    let max = self.view.max_scroll();
+                    if self.view.scroll.wheel(delta, scale, 11, lines, max) {
+                        self.win(p).request_redraw();
+                    }
                 } else {
+                    let dy = match delta {
+                        MouseScrollDelta::LineDelta(_, v) => v,
+                        MouseScrollDelta::PixelDelta(p) => p.y as f32 / 10.,
+                    };
                     let dy = if self.view.display.reverse_volume {
                         -dy
                     } else {

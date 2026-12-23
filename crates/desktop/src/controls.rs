@@ -54,6 +54,17 @@ impl Paint<'_> {
         self.sized_label(14., x, y, w, s, color)
     }
     pub fn sized_label(&mut self, size: f32, x: usize, y: usize, w: usize, s: &str, color: u32) {
+        self.clipped_label(size, [x, y, w], s, color, 0..self.pixels.len() / self.width);
+    }
+    pub fn clipped_label(
+        &mut self,
+        size: f32,
+        [x, y, w]: [usize; 3],
+        s: &str,
+        color: u32,
+        clip: std::ops::Range<usize>,
+    ) {
+        let clip = self.px(clip.start)..self.px(clip.end).min(self.pixels.len() / self.width);
         let font = self.font.as_scaled(size * self.dpi);
         let mut pos = point(self.px(x) as f32, self.px(y + 4) as f32 + font.ascent());
         let right = self.px(x + w) as f32;
@@ -71,7 +82,7 @@ impl Paint<'_> {
                         (min.x as i32 + dx as i32) as usize,
                         (min.y as i32 + dy as i32) as usize,
                     );
-                    if x >= self.width || y >= self.pixels.len() / self.width {
+                    if x >= self.width || !clip.contains(&y) {
                         return;
                     }
                     let p = &mut self.pixels[y * self.width + x];

@@ -43,8 +43,12 @@ Drop local files onto the window
 or press **O** to replace the queue. **Space** toggles playback, **Z/B** skip
 tracks, the arrow keys seek and adjust volume, **S/R** toggle shuffle and
 repeat, **E/P** show the equalizer or playlist, and **D** cycles through 1x to 4x.
-Drag the seek bar to preview a time and release to jump there.
+Drag the seek bar to hear the music as you move. Release to land on the
+selected time. Dragging while paused keeps playback paused.
 Click the clock to show remaining time. **Q** quits.
+
+On macOS, swipe vertically on the trackpad to scroll the playlist, library
+or library sidebar. The lists follow the gesture and its momentum.
 
 On macOS, click any player panel to bring the group to the front.
 Drag the player's title bar to move the player, equalizer and playlist
@@ -56,8 +60,8 @@ window, **A** to toggle always on top and **1–4** to select a scale.
 Press **K** to choose a local WSZ or MSZ skin, drop one on any window or
 pass it alongside audio files, e.g. `./run.sh --gui my-skin.msz song.flac`.
 The Mac player reads shaped
-window regions and static or animated skin cursors. Windows retain their
-logical size when the display scale changes. If a monitor disappears,
+window regions and static or animated skin cursors. Afterglow keeps the
+system arrow. Windows retain their logical size when the display scale changes. If a monitor disappears,
 the player tries to bring unreachable title bars back onto a visible screen.
 
 On macOS `./run.sh` and `make run` start the Rust player. `--gui` remains an alias.

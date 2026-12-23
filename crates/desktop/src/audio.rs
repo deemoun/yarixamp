@@ -1090,8 +1090,14 @@ fn resume_on_device() {
                 let id = a.ui.current;
                 a.handle(Command::Scrub(id.wrapping_add(1), 0.)).unwrap();
                 assert!(a.session.position() > 42.);
-                a.handle(Command::Scrub(id, 0.25)).unwrap();
-                assert!((a.session.position() - a.ui.duration * 0.25).abs() < 0.5);
+                for fraction in [0.25, 0.7, 0.32, 0.1, 0.8] {
+                    a.handle(Command::Scrub(id, fraction)).unwrap();
+                    a.tick().unwrap();
+                    let start = a.session.position();
+                    assert!((start - a.ui.duration * fraction).abs() < 0.5);
+                    std::thread::sleep(Duration::from_millis(70));
+                    assert!(a.session.position() > start);
+                }
                 a.handle(Command::Toggle).unwrap();
                 assert_eq!(a.session.player().status(), Status::Paused);
             }

@@ -138,8 +138,10 @@ impl Browser {
         p.button(w - 128, 8, 56, "Clear");
         p.button(w - 68, 8, 61, "Save…");
         p.rect(7, 42, SIDE - 13, h - 42 - FOOT, WHITE);
-        for (r, i) in (self.sidebar..self.side_len()).take(rows + 1).enumerate() {
-            let y = 42 + r * row_height;
+        for (i, y, clip) in self
+            .sidebar
+            .visible(42..h - FOOT, row_height, self.side_len())
+        {
             let n = self.data.folders.len();
             let first = self.side_len() - self.plugin_sources.len();
             let (label, chosen, group) = match i {
@@ -186,21 +188,20 @@ impl Browser {
             if group || chosen {
                 p.rect(
                     7,
-                    y,
+                    clip.start,
                     SIDE - 13,
-                    row_height,
+                    clip.len(),
                     if group { 0xe8e8e8 } else { BLUE },
                 );
             }
             #[cfg(target_os = "macos")]
             if !group && let Some(tree) = p.access.as_deref_mut() {
-                tree.click(label, [7, y, SIDE - 13, row_height]);
+                tree.click(label, [7, clip.start, SIDE - 13, clip.len()]);
             }
             let x = if group || i == 0 { 13 } else { 23 };
-            p.label(
-                x,
-                y,
-                SIDE - x - 9,
+            p.clipped_label(
+                14.,
+                [x, y, SIDE - x - 9],
                 label,
                 if chosen {
                     WHITE
@@ -209,6 +210,7 @@ impl Browser {
                 } else {
                     INK
                 },
+                clip,
             );
         }
         let cols = self.columns(w);
@@ -232,12 +234,14 @@ impl Browser {
             };
             p.label(SIDE + 12, TOP + 11, w - SIDE - 26, hint, fg);
         }
-        for (r, &idx) in self.hits.iter().skip(self.scroll).take(rows).enumerate() {
-            let y = TOP + r * row_height;
-            let i = &self.data.items[idx];
-            let chosen = self.selected.contains(&(self.scroll + r));
+        for (r, y, clip) in self
+            .scroll
+            .visible(TOP..h - FOOT, row_height, self.hits.len())
+        {
+            let i = &self.data.items[self.hits[r]];
+            let chosen = self.selected.contains(&r);
             if chosen {
-                p.rect(SIDE, y, w - SIDE - 12, row_height, sel);
+                p.rect(SIDE, clip.start, w - SIDE - 12, clip.len(), sel);
             }
             let s = i.length as u64;
             #[cfg(target_os = "macos")]
@@ -250,7 +254,7 @@ impl Browser {
                         i.album,
                         if chosen { ", selected" } else { "" }
                     ),
-                    [SIDE, y, w - SIDE - 12, row_height],
+                    [SIDE, clip.start, w - SIDE - 12, clip.len()],
                 );
             }
             let duration = format!("{}:{:02}", s / 60, s % 60);
@@ -258,13 +262,12 @@ impl Browser {
                 .into_iter()
                 .enumerate()
             {
-                p.sized_label(
+                p.clipped_label(
                     if self.compact { 11. } else { 14. },
-                    cols[j] + 6,
-                    y,
-                    cols[j + 1] - cols[j] - 9,
+                    [cols[j] + 6, y, cols[j + 1] - cols[j] - 9],
                     text,
                     if chosen { active } else { fg },
+                    clip.clone(),
                 );
             }
         }
@@ -273,8 +276,7 @@ impl Browser {
             let thumb = (rows * len / self.hits.len()).max(12);
             p.rect(
                 w - 11,
-                TOP + (len - thumb) * self.scroll.min(self.hits.len() - rows)
-                    / (self.hits.len() - rows),
+                TOP + self.scroll.thumb(len - thumb, self.hits.len() - rows),
                 8,
                 thumb,
                 0x656565,
@@ -376,28 +378,55 @@ fn render_catalog() {
             modified: None,
         });
     }
-    let b = Browser {
+    let mut b = Browser {
         hits: (0..data.items.len()).collect(),
         selected: [1].into(),
         data: Arc::new(data),
         ..Default::default()
     };
     for (w, h, dpi) in [(920, 510, 1), (740, 340, 2)] {
-        let mut pixels = vec![0; w * h * dpi * dpi];
-        b.render(
-            &mut Paint {
-                #[cfg(target_os = "macos")]
-                access: None,
-                font: &font,
-                pixels: &mut pixels,
-                width: w * dpi,
-                dpi: dpi as f32,
-            },
-            w,
-            h,
-            &canvas,
-        );
+        let render = |b: &Browser| {
+            let mut pixels = vec![0; w * h * dpi * dpi];
+            b.render(
+                &mut Paint {
+                    #[cfg(target_os = "macos")]
+                    access: None,
+                    font: &font,
+                    pixels: &mut pixels,
+                    width: w * dpi,
+                    dpi: dpi as f32,
+                },
+                w,
+                h,
+                &canvas,
+            );
+            pixels
+        };
+        b.scroll.set(0);
+        b.sidebar.set(0);
+        let pixels = render(&b);
         assert!(pixels.contains(&BLUE));
+        let delta = MouseScrollDelta::PixelDelta(PhysicalPosition::new(0., -5. * dpi as f64));
+        b.scroll.wheel(delta, dpi as f64, ROW, 3, 2);
+        b.sidebar.wheel(delta, dpi as f64, ROW, 3, 2);
+        let shifted = render(&b);
+        let stride = w * dpi;
+        for (x, width, top) in [(7, SIDE - 13, 42), (SIDE, w - SIDE - 12, TOP)] {
+            for y in 0..h * dpi {
+                let start = y * stride + x * dpi;
+                let old = if (top * dpi..(h - FOOT - 5) * dpi).contains(&y) {
+                    start + 5 * dpi * stride
+                } else if ((h - FOOT - 5) * dpi..(h - FOOT) * dpi).contains(&y) {
+                    continue;
+                } else {
+                    start
+                };
+                assert!(
+                    shifted[start..start + width * dpi] == pixels[old..old + width * dpi],
+                    "y={y}, dpi={dpi}"
+                );
+            }
+        }
         if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
             image::RgbImage::from_fn((w * dpi) as u32, (h * dpi) as u32, |x, y| {
                 let [_, r, g, b] = pixels[y as usize * w * dpi + x as usize].to_be_bytes();

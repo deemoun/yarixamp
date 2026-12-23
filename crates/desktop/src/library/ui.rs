@@ -10,7 +10,7 @@ impl Browser {
             + self.data.playlists.len()
             + usize::from(!self.data.playlists.is_empty())
     }
-    fn select(&mut self, n: usize, toggle: bool, extend: bool, rows: usize) {
+    fn select(&mut self, n: usize, toggle: bool, extend: bool, rows: Option<usize>) {
         if n >= self.hits.len() {
             return;
         }
@@ -30,7 +30,9 @@ impl Browser {
                 self.selected.remove(&n);
             }
         }
-        self.scroll = self.scroll.min(n).max((n + 1).saturating_sub(rows));
+        if let Some(rows) = rows {
+            self.scroll.reveal(n, rows);
+        }
         self.select_text = false;
     }
     fn edit(&mut self, text: &str) {
@@ -237,7 +239,7 @@ impl App {
                 self.library_play(i.is_multiple_of(2), i >= 2);
             }
         } else if (42..h - FOOT).contains(&y) && x < SIDE {
-            let i = b.sidebar + (y - 42) / b.row_height();
+            let i = b.sidebar.at(y - 42, b.row_height());
             let first = b.side_len() - b.plugin_sources.len();
             if i >= first {
                 #[cfg(target_os = "macos")]
@@ -294,11 +296,12 @@ impl App {
         } else if (TOP..h - FOOT).contains(&y) && x >= SIDE {
             if x >= w - 12 {
                 b.drag_scroll = true;
-                b.scroll = (y - TOP) * b.hits.len().saturating_sub(rows) / (h - FOOT - TOP - 1);
+                b.scroll
+                    .set((y - TOP) * b.hits.len().saturating_sub(rows) / (h - FOOT - TOP - 1));
                 return;
             }
-            let n = b.scroll + (y - TOP) / b.row_height();
-            if n >= b.hits.len() || n >= b.scroll + rows {
+            let n = b.scroll.at(y - TOP, b.row_height());
+            if n >= b.hits.len() {
                 return;
             }
             let double = b
@@ -308,7 +311,7 @@ impl App {
                 n,
                 b.mods.control_key() || b.mods.super_key(),
                 b.mods.shift_key(),
-                rows,
+                None,
             );
             b.last = Some((n, std::time::Instant::now()));
             if double {
@@ -337,8 +340,9 @@ impl App {
                 return;
             }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-                b.scroll = b.scroll.min(b.hits.len().saturating_sub(rows));
-                b.sidebar = b.sidebar.min(b.side_len().saturating_sub(rows + 1));
+                b.scroll.limit(b.hits.len().saturating_sub(rows));
+                b.sidebar
+                    .limit(b.side_len().saturating_sub((h - 42 - FOOT) / row_height));
             }
             WindowEvent::CloseRequested => {
                 b.display = None;
@@ -372,27 +376,19 @@ impl App {
                 }
                 let offset = (position.to_logical::<f64>(dpi).y as usize).saturating_sub(TOP);
                 let range = h - FOOT - TOP - 1;
-                b.scroll = offset.min(range) * b.hits.len().saturating_sub(rows) / range;
+                b.scroll
+                    .set(offset.min(range) * b.hits.len().saturating_sub(rows) / range);
             }
             WindowEvent::MouseWheel { delta, .. } => {
-                let dy = match delta {
-                    MouseScrollDelta::LineDelta(_, y) => y,
-                    MouseScrollDelta::PixelDelta(p) => p.y as f32,
-                };
-                if dy == 0. {
-                    return;
-                }
-                let step = if dy < 0. { 3 } else { -3 };
-                if x < SIDE {
-                    b.sidebar = b
-                        .sidebar
-                        .saturating_add_signed(step)
-                        .min(b.side_len().saturating_sub(rows + 1))
+                let moved = if x < SIDE {
+                    let max = b.side_len().saturating_sub((h - 42 - FOOT) / row_height);
+                    b.sidebar.wheel(delta, dpi, row_height, 3, max)
                 } else {
-                    b.scroll = b
-                        .scroll
-                        .saturating_add_signed(step)
-                        .min(b.hits.len().saturating_sub(rows))
+                    b.scroll
+                        .wheel(delta, dpi, row_height, 3, b.hits.len().saturating_sub(rows))
+                };
+                if !moved {
+                    return;
                 }
             }
             WindowEvent::MouseInput {
@@ -442,7 +438,7 @@ impl App {
                             Home => 0,
                             _ => last,
                         };
-                        b.select(n.min(last), false, b.mods.shift_key(), rows);
+                        b.select(n.min(last), false, b.mods.shift_key(), Some(rows));
                     }
                     Key::Character("a" | "A") if ctrl => {
                         b.selected.extend(0..b.hits.len());
@@ -474,11 +470,11 @@ fn selection_keyboard_and_search_replacement() {
         hits: (0..20).collect(),
         ..Default::default()
     };
-    browser.select(2, false, false, 5);
-    browser.select(8, false, true, 5);
-    browser.select(4, true, false, 5);
+    browser.select(2, false, false, Some(5));
+    browser.select(8, false, true, Some(5));
+    browser.select(4, true, false, Some(5));
     assert_eq!(browser.selected, BTreeSet::from([2, 3, 5, 6, 7, 8]));
-    assert_eq!(browser.scroll, 4);
+    assert_eq!(browser.scroll.row(), 4);
     browser.edit("first");
     browser.select_text = true;
     browser.edit("Новый запрос");

@@ -12,6 +12,62 @@ impl Canvas {
         );
         let foot = h - 38;
         self.rect(0, 20, w, foot - 20, bg);
+        let ed = &v.editor;
+        let list = &ed.list;
+        let first = v.scroll.row();
+        let shift = v.scroll.offset(11);
+        let area = v.playlist_area();
+        for (row, top, _) in v.scroll.visible(area.clone(), 11, list.rows.len()) {
+            let y = top + 2;
+            let item = &list.rows[row];
+            let selected_row = list.selected[row] != 0;
+            let paper = if selected_row { selected } else { bg };
+            let ink = if s.station.is_none() && item.id == s.current {
+                current
+            } else {
+                normal
+            };
+            let duration = item.duration as usize;
+            let time = if duration > 0 {
+                format!("{:>3}:{:02}", duration / 60, duration % 60)
+            } else {
+                "  --:--".to_owned()
+            };
+            self.rect(13, y - 2, w - 34, 10, paper);
+            let mut label = item.label();
+            if v.display.underscores {
+                label = label.replace('_', " ");
+            }
+            if v.display.spaces {
+                label = label.replace("%20", " ");
+            }
+            if v.display.extensions
+                && let Some(ext) = item.track.path.extension().and_then(|e| e.to_str())
+                && !label
+                    .to_lowercase()
+                    .ends_with(&format!(".{}", ext.to_lowercase()))
+            {
+                label.push_str(&format!(" [{ext}]"));
+            }
+            if v.display.numbers {
+                label = format!("{}. {label}", row + 1);
+            }
+            self.label(&label, 16, y, (w - 74) / 5, (paper, ink));
+            self.label(&time, w - 54, y, 6, (paper, ink));
+            if row == list.focus {
+                self.rect(13, y - 1, 2, 8, ink);
+            }
+        }
+        if let Some(mark) = ed.marker
+            && (first..=first + v.rows()).contains(&mark)
+        {
+            self.rect(13, 21 + (mark - first) * 11 - shift, w - 34, 1, current);
+        }
+        // Clip the partially visible rows before painting the skin frame.
+        if shift > 0 {
+            self.rect(13, area.start - 11, w - 34, 11, bg);
+            self.rect(13, area.end, w - 34, 11, bg);
+        }
         for x in (0..w).step_by(25) {
             self.sprite(
                 if v.display.dim && v.inactive[2] {
@@ -56,8 +112,9 @@ impl Canvas {
             self.sprite("PL_LEFT_TILE", 0, y);
             self.sprite("PL_RIGHT_TILE", w - 20, y);
         }
-        let max = v.editor.list.rows.len().saturating_sub(v.rows());
-        if let Some(offset) = ((foot - 38) * v.scroll.min(max)).checked_div(max) {
+        let max = v.max_scroll();
+        if max > 0 {
+            let offset = v.scroll.thumb(foot - 38, max);
             self.sprite("PL_SCROLL_THUMB", w - 15, 20 + offset);
         }
         self.sprite("PL_BOT_LEFT", 0, foot);
@@ -65,8 +122,6 @@ impl Canvas {
             self.sprite("PL_BOT_TILE", x, foot);
         }
         self.sprite("PL_BOT_RIGHT", w - 150, foot);
-        let ed = &v.editor;
-        let list = &ed.list;
         let count = if ed.busy {
             "LOADING...".to_owned()
         } else {
@@ -80,51 +135,6 @@ impl Canvas {
         self.text(clock, w - 83, foot + 24, 5, 0);
         if v.editor.list.rows.is_empty() {
             self.label("DROP MEDIA FILES HERE", 18, 25, 45, (bg, normal));
-        }
-        for (row, item) in list.rows.iter().enumerate().skip(v.scroll).take(v.rows()) {
-            let y = 24 + (row - v.scroll) * 11;
-            let selected_row = list.selected[row] != 0;
-            let paper = if selected_row { selected } else { bg };
-            let ink = if s.station.is_none() && item.id == s.current {
-                current
-            } else {
-                normal
-            };
-            let duration = item.duration as usize;
-            let time = if duration > 0 {
-                format!("{:>3}:{:02}", duration / 60, duration % 60)
-            } else {
-                "  --:--".to_owned()
-            };
-            self.rect(13, y - 2, w - 34, 10, paper);
-            let mut label = item.label();
-            if v.display.underscores {
-                label = label.replace('_', " ");
-            }
-            if v.display.spaces {
-                label = label.replace("%20", " ");
-            }
-            if v.display.extensions
-                && let Some(ext) = item.track.path.extension().and_then(|e| e.to_str())
-                && !label
-                    .to_lowercase()
-                    .ends_with(&format!(".{}", ext.to_lowercase()))
-            {
-                label.push_str(&format!(" [{ext}]"));
-            }
-            if v.display.numbers {
-                label = format!("{}. {label}", row + 1);
-            }
-            self.label(&label, 16, y, (w - 74) / 5, (paper, ink));
-            self.label(&time, w - 54, y, 6, (paper, ink));
-            if row == list.focus {
-                self.rect(13, y - 1, 2, 8, ink);
-            }
-        }
-        if let Some(mark) = ed.marker
-            && (v.scroll..=v.scroll + v.rows()).contains(&mark)
-        {
-            self.rect(13, 21 + (mark - v.scroll) * 11, w - 34, 1, current);
         }
         if let Some(dialog) = &ed.dialog {
             let text = |s: &str| {

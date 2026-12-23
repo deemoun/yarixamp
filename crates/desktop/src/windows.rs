@@ -313,14 +313,7 @@ impl App {
             }
         }
         self.place(layout::recover(layout::reflow(old, new), &self.monitors));
-        self.view.scroll = self.view.scroll.min(
-            self.view
-                .editor
-                .list
-                .rows
-                .len()
-                .saturating_sub(self.view.rows()),
-        );
+        self.view.scroll.limit(self.view.max_scroll());
         self.redraw();
     }
     pub fn toggle(&mut self, p: Panel) {

@@ -50,7 +50,7 @@ pub struct View {
     pub visible: [bool; 3],
     pub shade: [bool; 3],
     pub extra: (usize, usize),
-    pub scroll: usize,
+    pub scroll: crate::scroll::Scroll,
     pub seek_preview: Option<f64>,
     pub pressed: Option<usize>,
     pub remaining: bool,
@@ -107,6 +107,14 @@ impl View {
             },
         )
     }
+    pub fn playlist_area(&self) -> std::ops::Range<usize> {
+        22..(22 + self.rows() * 11).min(HEIGHT + self.extra.1 - 38)
+    }
+
+    pub fn max_scroll(&self) -> usize {
+        self.editor.list.rows.len().saturating_sub(self.rows())
+    }
+
     pub fn rows(&self) -> usize {
         (58 + self.extra.1) / 11
     }

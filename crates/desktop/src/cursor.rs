@@ -173,7 +173,7 @@ pub struct Cursors {
 }
 impl App {
     pub fn update_cursor(&mut self, el: &ActiveEventLoop, p: Panel) {
-        if !self.view.display.cursors {
+        if !self.view.display.cursors || self.canvas.skin().cursors.is_empty() {
             return;
         }
         let pt = self.point(p);
@@ -256,6 +256,10 @@ fn skin_archives() {
     let root =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/Afterglow.wsz");
     let mut canvas = Canvas::new(yarixamp_core::skin::load(&root).unwrap());
+    assert!(
+        canvas.skin().cursors.is_empty(),
+        "Afterglow uses the system arrow"
+    );
     let mut files = vec![root];
     let output = std::env::var_os("YARIXAMP_SNAPSHOT_DIR").map(std::path::PathBuf::from);
     let dir = std::env::var_os("YARIXAMP_SKIN_TEST_DIR").map(std::path::PathBuf::from);

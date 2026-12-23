@@ -209,7 +209,13 @@ impl Tree {
         }
         if p == Panel::Playlist && !short {
             let list = &v.editor.list;
-            for (n, row) in list.rows.iter().enumerate().skip(v.scroll).take(v.rows()) {
+            for (n, y, clip) in v.scroll.visible(v.playlist_area(), 11, list.rows.len()) {
+                let row = &list.rows[n];
+                let top = clip.start;
+                let bottom = (y + 10).min(clip.end);
+                if top >= bottom {
+                    continue;
+                }
                 t.add(
                     &format!(
                         "{}. {}{}",
@@ -222,7 +228,7 @@ impl Tree {
                         }
                     ),
                     &format!("ax-row-{}", row.id),
-                    [13, 22 + (n - v.scroll) * 11, w - 34, 10],
+                    [13, top, w - 34, bottom - top],
                 );
             }
             t.add("Add files", "ax-add", [12, h - 31, 26, 18]);

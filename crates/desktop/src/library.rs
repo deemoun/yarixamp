@@ -418,8 +418,8 @@ pub struct Browser {
     selected: BTreeSet<usize>,
     focus: usize,
     anchor: usize,
-    scroll: usize,
-    sidebar: usize,
+    scroll: scroll::Scroll,
+    sidebar: scroll::Scroll,
     pub plugin_sources: Vec<(uuid::Uuid, String)>,
     mods: winit::keyboard::ModifiersState,
     last: Option<(usize, std::time::Instant)>,
@@ -540,7 +540,7 @@ impl App {
         b.hits.clear();
         b.selected.clear();
         b.focus = 0;
-        b.scroll = 0;
+        b.scroll.set(0);
         b.anchor = 0;
         b.last = None;
         b.redraw();
@@ -592,7 +592,7 @@ impl App {
                         {
                             b.filter.playlist = None;
                         }
-                        b.sidebar = b.sidebar.min(b.side_len().saturating_sub(1));
+                        b.sidebar.limit(b.side_len().saturating_sub(1));
                         b.status = status;
                         if b.filter
                             .folder

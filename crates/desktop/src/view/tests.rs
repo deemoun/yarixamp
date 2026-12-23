@@ -341,3 +341,41 @@ fn seek_preview_follows_pointer_and_ignores_playback_ticks() {
     state.station = Some(("radio".into(), String::new()));
     assert!(view.seek_grab(&state, 100.).is_none());
 }
+
+#[test]
+fn playlist_scroll_moves_content_without_moving_the_frame() {
+    let skin = yarixamp_core::skin::load_wsz(include_bytes!("../../../../resources/Afterglow.wsz"))
+        .unwrap();
+    let mut canvas = Canvas::new(skin);
+    let mut v = View::default();
+    let rows =
+        crate::list::load((0..80).map(|i| format!("Track {i}.flac").into()).collect()).unwrap();
+    v.editor.list.insert(rows, true);
+    let state = State::default();
+    for height in [0, 29, 58, 580] {
+        v.extra.1 = height;
+        v.scroll.set(0);
+        let old = canvas.draw(&state, &v, Panel::Playlist).to_vec();
+        let area = v.playlist_area();
+        for step in 1..=11 {
+            let delta = winit::event::MouseScrollDelta::PixelDelta(
+                winit::dpi::PhysicalPosition::new(0., -4.),
+            );
+            assert!(v.scroll.wheel(delta, 4., 11, 1, v.max_scroll()));
+            let new = canvas.draw(&state, &v, Panel::Playlist);
+            for y in 0..area.start {
+                let row = y * WIDTH..(y + 1) * WIDTH - if y >= 20 { 20 } else { 0 };
+                assert!(old[row.clone()] == new[row], "header {y}, step {step}");
+            }
+            assert!(old[area.end * WIDTH..] == new[area.end * WIDTH..]);
+            for y in area.start..area.end - step {
+                let from = (y + step) * WIDTH + 13;
+                let to = y * WIDTH + 13;
+                assert!(
+                    old[from..from + WIDTH - 34] == new[to..to + WIDTH - 34],
+                    "row {y}, step {step}"
+                );
+            }
+        }
+    }
+}

@@ -176,12 +176,8 @@ impl App {
     pub fn reveal_focus(&mut self) {
         let rows = self.view.rows();
         let list = &self.view.editor.list;
-        self.view.scroll = self
-            .view
-            .scroll
-            .min(list.focus)
-            .max((list.focus + 1).saturating_sub(rows))
-            .min(list.rows.len().saturating_sub(rows));
+        self.view.scroll.reveal(list.focus, rows);
+        self.view.scroll.limit(self.view.max_scroll());
         self.redraw();
     }
     pub fn action(&mut self, a: Action) {
@@ -491,11 +487,11 @@ impl App {
         let (w, h) = self.view.size(Panel::Playlist);
         if h == 14
             || !(12..w as i32 - 19).contains(&x)
-            || !(22..22 + self.view.rows() as i32 * 11).contains(&y)
+            || !self.view.playlist_area().contains(&(y as usize))
         {
             return false;
         }
-        let i = self.view.scroll + (y as usize - 22) / 11;
+        let i = self.view.scroll.at(y as usize - 22, 11);
         let ed = &mut self.view.editor;
         if i >= ed.list.rows.len() {
             return false;
@@ -511,6 +507,7 @@ impl App {
         true
     }
     pub fn playlist_click(&mut self, x: i32, y: i32) -> bool {
+        let area = self.view.playlist_area();
         let (w, h) = self.view.size(Panel::Playlist);
         let ed = &mut self.view.editor;
         if let Some(dialog) = &mut ed.dialog {
@@ -578,8 +575,8 @@ impl App {
                 return true;
             }
         }
-        if (12..w as i32 - 19).contains(&x) && (22..22 + ((h as i32 - 58) / 11) * 11).contains(&y) {
-            let i = self.view.scroll + (y as usize - 22) / 11;
+        if (12..w as i32 - 19).contains(&x) && area.contains(&(y as usize)) {
+            let i = self.view.scroll.at(y as usize - 22, 11);
             let Some(row) = ed.list.rows.get(i) else {
                 return true;
             };
@@ -631,8 +628,12 @@ impl App {
         let ed = &mut self.view.editor;
         if (start - y).abs() >= 4 || ed.marker.is_some() {
             ed.last = None;
-            ed.marker =
-                Some((self.view.scroll + ((y - 16).max(0) as usize / 11)).min(ed.list.rows.len()));
+            ed.marker = Some(
+                self.view
+                    .scroll
+                    .at((y - 16).max(0) as usize, 11)
+                    .min(ed.list.rows.len()),
+            );
         }
         if release {
             if let Some(dest) = ed.marker.take() {
