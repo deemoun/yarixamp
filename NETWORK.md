@@ -9,7 +9,10 @@ local metadata, skins, playlists and cached radio listings work offline.
 
 The Rust desktop starts offline on every launch. On macOS, **Connect Once**
 allows one HTTP(S) stream, including linked M3U/PLS and HLS playlists,
-live playlist reloads and audio segments. These may use other hosts.
+live playlist reloads, initialization maps, audio segments, byte ranges
+and AES-128 key requests. These may use other hosts. The Rust player keeps
+the current 16-byte identity key in memory only. Playlist, initialization
+and segment bodies are limited to 1, 2 and 16 MiB respectively.
 Each request allows up to four redirects. Each hop
 rejects embedded credentials and HTTPS downgrades. The station receives
 the URL request and `Icy-MetaData: 1`. Prefer HTTPS. ICY station, genre,
@@ -81,8 +84,8 @@ only considers adjacent regular files with the movie's name. No online
 subtitle search, artwork requests or codec downloads are added.
 
 The standalone CLI does not read Mac preferences. Only `--stream URL`
-(including `--check --stream URL`) opens a stream. It requests a direct HTTP(S)
-audio resource, follows up to four redirects and requires HTTPS for redirects
+(including `--check --stream URL`) opens a stream. It requests HTTP(S) audio or a playlist,
+including the HLS resources described above. It follows up to four redirects and requires HTTPS for redirects
 from HTTPS. It requests no ICY metadata and skips any interleaved records.
 URLs with embedded credentials are rejected. Avoid secret query strings
 because command arguments may appear in process listings or shell history.
@@ -208,6 +211,80 @@ Each verifies its App Sandbox and network entitlements and the requested role
 before replacing itself with the tool via execv. The inherited pipes carry
 the existing plug-in protocol. A failed launch has no unsandboxed fallback.
 The app itself stays outside App Sandbox.
+
+The Rust desktop starts enabled general tools offline on each launch.
+Only an enabled tool declaring `MacAmpPluginNetwork` can request a role
+change through **Allow Network Once…**. User confirmation restarts it
+with both client and server access. Revoking restarts it offline. A crash,
+disable, replacement or quit ends the grant. No network grant is saved.
+Radio and media server connections do not change these permissions.
+The desktop sends playback details, opaque track IDs and the tool's own
+settings. A tool declaring playlist access receives a bounded snapshot.
+Lyrics and tools requiring `track.file` get the local path of the current
+track. Gain tools receive the requested local path and can receive local
+paths in playlist snapshots. Remote media URLs and credentials stay out of
+these fields. A permitted tool can share the data it receives.
+
+Only tools declaring `playlist.selection` or `menu.items` receive selected
+local paths via selection events or user-triggered menu actions respectively.
+Library tools receive folder IDs, search text and offsets. The desktop asks
+the current tool for the audio URL only with an active network grant. It
+accepts HTTP(S) without embedded user credentials or fragments and uses
+the server reader with redirects disabled. Query tokens remain in memory.
+Revoking the grant disconnects the catalog and drops its queued tracks.
+A requested cache is temporary and inside the shared plug-in cache area.
+
+Secret settings default to session memory. **Remember in macOS Keychain**
+stores an individual password under `com.deemoun.YarixAmp.desktop.plugins`,
+scoped to the profile path, installation UUID, plug-in ID and setting key.
+The registry stores only the remembered field names. The enabled tool
+receives its own passwords in settings, including when offline. Only trust
+tools that may have those credentials. Replacing or removing the managed
+copy deletes its saved passwords. Moving a portable profile changes its
+Keychain identity. Clear saved passwords before moving it.
+
+Lyrics reads embedded text and LRC locally. Only after an explicit grant,
+a miss can send artist, title and duration to `https://lrclib.net/api/get`
+and a search query to `https://lrclib.net/api/search`. Responses are limited
+to 2 MiB with a 15-second timeout and redirects disabled. The tool skips
+streams. Notifications, ReplayGain, Enhancer and decoder packages need no
+network. Notification Center may display the track title and artist.
+Remote codes and links are session-only in the desktop. Remote binds its
+HTTP listener only after **Allow Network Once…**. Revocation stops the tool.
+LAN traffic uses HTTP, including the access code and session cookie. Use
+only a trusted network. The optional 100.64.0.0/10 range is shared with
+carrier NAT and does not establish a device identity. Keep codes enabled.
+The browser receives the complete paged playlist without file paths or
+resolved URLs. The host gives paths to tools requiring `tags.reread` and
+limits rereads to local entries already in the playlist.
+When requested, the server reader fetches artwork from resolved or
+track-info HTTP(S) addresses with the same connection lifetime and an
+8 MiB response limit. These addresses are never added to the playlist.
+
+A DSP tool can access the playing audio through a temporary file under
+`Library/Caches/YarixAmp/Plugins`. The player exchanges PCM on a worker,
+checks frame counters and uses original samples if processing is late.
+The shared cache remains readable to other sandboxed tools. Renderer input
+copies and temporary WAV or FLAC outputs use the Converted cache.
+Renderer metadata probes and numbered songs use the same offline helper.
+Opening a library selection can run these probes. Scanning only indexes files.
+The desktop permits file enqueue only for paths already in the local
+playlist. Web and owned plug-in entries require the current process's
+network grant. They use the same temporary connection as library tracks.
+Enqueue alone makes no HTTP request and cannot replace a different server.
+
+The desktop uses a local socket pair for stdin and stdout. It bounds
+incoming commands at 1 MiB, processes up to 20 per second and replies
+with up to ten errors per second. More than 64 lines in one second or
+an oversized input terminates the tool. Outgoing pages stay below 64 KiB.
+A partial line or blocked write
+times out after two seconds of inactivity. Silence alone is valid for API 1.
+It terminates the process group on shutdown, retries offline tools once
+and disables a second failure or an online failure. The signed probe in
+`scripts/fixtures/plugin_probe.c` checks both roles against a loopback
+listener. This does not establish isolation from every local service.
+
+The Swift client follows these rules.
 
 - PluginHost runs converters, renderers and all plug-ins without an effective
   grant. It has no network client or server entitlement.

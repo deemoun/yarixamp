@@ -3,19 +3,15 @@
 set -euo pipefail
 
 VERSION="1.1"
-MIN_MACOS="14.0"
 TOOL="dsp_enhancer"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$DIR/../.." && pwd)"
 PLUGIN_CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-dsp-enhancer.XXXXXX")"
 PLUGIN="$ROOT/build/plugins/YarixAmp Enhancer.macampplugin"
-SDK="$(xcrun --show-sdk-path)"
 trap 'rm -rf "$WORK"' EXIT
 
-xcrun swiftc -O -target "arm64-apple-macos$MIN_MACOS" -sdk "$SDK" "$DIR/$TOOL.swift" -o "$WORK/$TOOL-arm64"
-xcrun swiftc -O -target "x86_64-apple-macos$MIN_MACOS" -sdk "$SDK" "$DIR/$TOOL.swift" -o "$WORK/$TOOL-x86_64"
-lipo -create "$WORK/$TOOL-arm64" "$WORK/$TOOL-x86_64" -output "$WORK/$TOOL"
+"$DIR/../tools/build-rust" "$TOOL" "$WORK/$TOOL"
 "$WORK/$TOOL" --selftest # a ring as YarixAmp makes it, one pass
 
 rm -rf "$PLUGIN"

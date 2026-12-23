@@ -22,3 +22,11 @@ MacAmp changes (marked `MacAmp:` in the code):
 - list children cached per parameter, not per name hash (every "Colors" list shared Color Map's children)
 - 2.81d's old APE names (`Winamp Mosaic v1` ...) map to the built-in effects again (`effect_library.cpp`)
 - not built: Convolution (no licence text) and Texer II (x86 inline asm); Render / Text is not in libavs yet
+
+## YarixAmp FyrewurX compatibility
+
+`e_fyrewurx.cpp` is an independent implementation for the legacy APE ID
+`FunkyFX FyrewurX v1`. Two bundled presets contain five instances with
+an eight-byte configuration (enabled and color, little-endian). The
+renderer approximates the fireworks using bounded particles. It does
+not load an external APE or DLL.

@@ -12,7 +12,15 @@ unsafe extern "C" {
     fn desktop_cd_auto(enabled: bool);
     fn desktop_menu(smoke: bool);
     fn desktop_shortcuts(enabled: bool) -> u32;
-    fn desktop_playing(title: *const c_char, duration: f64, position: f64, rate: f64);
+    fn desktop_playing(
+        title: *const c_char,
+        artist: *const c_char,
+        duration: f64,
+        position: f64,
+        rate: f64,
+        live: bool,
+    );
+    fn desktop_outputs(json: *const c_char, selected: *const c_char);
 }
 
 pub(crate) fn dispatch(message: Message) {
@@ -61,31 +69,65 @@ unsafe extern "C" fn desktop_file(url: *const c_char, mode: i32) {
     }
 }
 
+fn public_label(text: &str) -> &str {
+    if text.contains("://") {
+        "YarixAmp"
+    } else if text.starts_with('/') {
+        text.rsplit('/').next().unwrap_or_default()
+    } else {
+        text
+    }
+}
+
+fn playing_labels(state: &State) -> (&str, &str) {
+    if state.station.is_some() {
+        return (public_label(&state.title), "");
+    }
+    if let Some((_, row)) = &state.playing_row
+        && row.id == state.current
+        && !row.track.title.is_empty()
+    {
+        return (
+            public_label(&row.track.title),
+            public_label(&row.track.artist),
+        );
+    }
+    let label = state
+        .title
+        .split_once(". ")
+        .filter(|(n, _)| n.parse::<usize>().is_ok())
+        .map_or(state.title.as_str(), |(_, title)| title);
+    (public_label(label), "")
+}
+
+pub fn output_menu(devices: &[(String, String)], selected: Option<&str>) {
+    let json = CString::new(serde_json::to_vec(devices).unwrap()).unwrap();
+    let id = selected.and_then(|s| CString::new(s).ok());
+    unsafe {
+        desktop_outputs(
+            json.as_ptr(),
+            id.as_ref().map_or(std::ptr::null(), |id| id.as_ptr()),
+        )
+    }
+}
+
 pub fn now_playing(old: &State, new: &State) {
     if old.status == new.status
         && (new.status == Status::Stopped
             || (old.current == new.current
                 && old.title == new.title
+                && old.duration == new.duration
+                && old.station.is_some() == new.station.is_some()
+                && playing_labels(old) == playing_labels(new)
                 && old.sound.speed_percent == new.sound.speed_percent
                 && (new.position - old.position).abs() < 0.25))
     {
         return;
     }
-    let title = (new.status != Status::Stopped).then(|| {
-        let label = if new.station.is_some() {
-            &new.title
-        } else {
-            new.title
-                .split_once(". ")
-                .map_or(new.title.as_str(), |(_, t)| t)
-        };
-        let label = if label.starts_with('/') {
-            label.rsplit('/').next().unwrap_or_default()
-        } else {
-            label
-        };
-        CString::new(label.replace('\0', "")).unwrap()
-    });
+    let (name, artist) = playing_labels(new);
+    let title =
+        (new.status != Status::Stopped).then(|| CString::new(name.replace('\0', "")).unwrap());
+    let artist = CString::new(artist.replace('\0', "")).unwrap();
     let rate = if new.status == Status::Playing {
         new.sound.speed_percent as f64 / 100.
     } else {
@@ -94,9 +136,11 @@ pub fn now_playing(old: &State, new: &State) {
     unsafe {
         desktop_playing(
             title.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
+            artist.as_ptr(),
             new.duration,
             new.position,
             rate,
+            new.station.is_some(),
         )
     };
 }
@@ -164,15 +208,18 @@ impl App {
         Some(key)
     }
 
-    pub fn mac_menu(&self) {
+    pub fn mac_menu(&mut self) {
         unsafe { desktop_menu(self.smoke) };
         unsafe { desktop_cd_auto(self.writer.autoplay && !self.smoke) };
         self.register_shortcuts();
         self.shell_visibility();
+        if !self.smoke {
+            self.refresh_outputs();
+        }
     }
 
     pub fn register_shortcuts(&self) {
-        let failed = unsafe { desktop_shortcuts(self.view.global_shortcuts) };
+        let failed = unsafe { desktop_shortcuts(!self.smoke && self.view.global_shortcuts) };
         if failed > 0 {
             profile::warn(format!(
                 "{failed} global shortcuts are unavailable. Other shortcuts remain active."
@@ -187,8 +234,14 @@ impl App {
                 .is_some_and(|d| d.window.has_focus())
         });
         match name {
-            "avs" | "milk" | "goom" | "studio-next" | "studio-prev" | "studio-auto"
-            | "studio-closed" => self.studio_action(name),
+            key if key.starts_with("ax-") && value.is_finite() => {
+                self.access_action(key, value, el)
+            }
+            key if key == "plugins" || key.starts_with("plugins-") => {
+                self.plugin_action(key, value as usize)
+            }
+            "avs" | "milk" | "goom" => self.studio_action(name),
+            key if key.starts_with("studio-") => self.studio_action(name),
             "close" if self.studio_key() => self.studio_action(name),
             "video-close" if el.exiting() => {}
             key if key.starts_with("video-") => self.video_action(key),
@@ -211,6 +264,24 @@ impl App {
                     .is_some_and(|d| d.window.has_focus())
                 {
                     self.setup_event(WindowEvent::CloseRequested);
+                }
+            }
+            "outputs" => {
+                self.send(Command::Route(value as u8));
+                self.refresh_outputs();
+                if value == 2. {
+                    self.check_monitors = true;
+                }
+            }
+            "active" => self.refresh_login(),
+            "screens" => {
+                self.check_monitors = true;
+                self.redraw();
+            }
+            key if key.starts_with("output:") => {
+                let id = &key[7..];
+                if id.is_empty() || self.setup.devices.iter().any(|(uid, _)| uid == id) {
+                    self.send(Command::Output((!id.is_empty()).then(|| id.to_owned())));
                 }
             }
             "types" => self.file_types(),
@@ -471,4 +542,26 @@ impl App {
             }
         }
     }
+}
+
+#[test]
+fn media_center_labels() {
+    let row = crate::list::Row::new(yarixamp_core::playback::Track {
+        path: "/private/song.mp3".into(),
+        title: "A/B".into(),
+        artist: "AC/DC".into(),
+        start: 0.,
+        end: None,
+    });
+    let mut s = State {
+        current: row.id,
+        playing_row: Some((0, std::sync::Arc::new(row))),
+        ..Default::default()
+    };
+    assert_eq!(playing_labels(&s), ("A/B", "AC/DC"));
+    s.playing_row = None;
+    s.title = "2. /private/music/Track.wav".into();
+    assert_eq!(playing_labels(&s), ("Track.wav", ""));
+    s.title = "https://example.invalid/secret?token=123".into();
+    assert_eq!(playing_labels(&s), ("YarixAmp", ""));
 }

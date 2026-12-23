@@ -101,7 +101,17 @@ impl Track {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .to_ascii_lowercase();
-            self.segment(formats::decode(file, &ext)?)
+            let decoded = formats::decode(file, &ext);
+            // Preserve AAC-LC timing unless the system decoder restores SBR or stereo.
+            if matches!(ext.as_str(), "aac" | "m4a" | "m4b")
+                && let Some(native) = crate::audio::native::Native::open(&self.path)
+                && !decoded.as_ref().is_ok_and(|s| {
+                    s.sample_rate() == native.sample_rate() && s.channels() == native.channels()
+                })
+            {
+                return self.segment(native);
+            }
+            self.segment(decoded?)
         }
         #[cfg(not(target_os = "macos"))]
         self.segment(crate::audio::decode(file)?)
@@ -195,7 +205,22 @@ fn resolve(base: &Path, entry: Entry, cue: bool) -> Result<Track> {
 }
 
 pub fn add(tracks: &mut Vec<Track>, name: String) -> Result<()> {
-    let path = local_path(&name)?;
+    visit(&name, |track, _| tracks.push(track))
+}
+
+pub fn song_number(name: &str) -> Result<Option<std::num::NonZeroU16>> {
+    // A literal # in a filesystem path is part of the filename.
+    if name.starts_with("file:")
+        && let Some((_, fragment)) = name.split_once('#')
+        && let Some(n) = fragment.strip_prefix("track=")
+    {
+        return Ok(Some(n.parse()?));
+    }
+    Ok(None)
+}
+
+pub fn visit(name: &str, mut push: impl FnMut(Track, Option<std::num::NonZeroU16>)) -> Result<()> {
+    let path = local_path(name)?;
     if let Some(format) = path
         .extension()
         .and_then(|e| e.to_str())
@@ -206,20 +231,27 @@ pub fn add(tracks: &mut Vec<Track>, name: String) -> Result<()> {
             return Err(format!("empty or invalid playlist {name}").into());
         }
         for entry in list.entries {
-            tracks.push(resolve(
-                path.parent().unwrap_or(Path::new("")),
-                entry,
-                format == Format::Cue,
-            )?);
+            let song = song_number(&entry.location)?;
+            push(
+                resolve(
+                    path.parent().unwrap_or(Path::new("")),
+                    entry,
+                    format == Format::Cue,
+                )?,
+                song,
+            );
         }
     } else {
-        tracks.push(Track {
-            path,
-            title: String::new(),
-            artist: String::new(),
-            start: 0.,
-            end: None,
-        })
+        push(
+            Track {
+                path,
+                title: String::new(),
+                artist: String::new(),
+                start: 0.,
+                end: None,
+            },
+            song_number(name)?,
+        )
     }
     Ok(())
 }
@@ -236,6 +268,8 @@ pub struct Effects {
     processor: Processor,
     controls: Arc<Controls>,
     offset: usize,
+    plugin_delay: usize,
+    draining: Option<usize>,
     frames: u64,
     clock: Arc<SourceClock>,
     left: f32,
@@ -248,6 +282,7 @@ pub struct Effects {
 struct SourceClock {
     position: AtomicU64,
     tail_frames: AtomicU64,
+    external: std::sync::OnceLock<Arc<external::External>>,
 }
 
 /// Frame counts keep both channels at identical gain, independent of UI ticks.
@@ -296,6 +331,8 @@ impl Effects {
             processor,
             controls,
             offset: 0,
+            plugin_delay: 0,
+            draining: None,
             frames: 0,
             clock: Default::default(),
             left: 0.,
@@ -317,7 +354,26 @@ impl Iterator for Effects {
         {
             return None;
         }
-        let mut value = self.source.next()?;
+        let sample = if self.draining.is_none() {
+            self.source.next()
+        } else {
+            None
+        };
+        let mut value = match sample {
+            Some(v) => v,
+            _ if self.plugin_delay > 0 => {
+                let ext = self.clock.external.get()?;
+                let left = self
+                    .draining
+                    .get_or_insert(ext.ring.get()?.latency * ext.channels);
+                if *left == 0 {
+                    return None;
+                }
+                *left -= 1;
+                0.
+            }
+            _ => return None,
+        };
         let channels = self.channels().get() as usize;
         if self.offset == 0 {
             self.processor.update(&self.controls);
@@ -342,6 +398,9 @@ impl Iterator for Effects {
                     Ordering::Relaxed,
                 );
             }
+        }
+        if let Some(ext) = self.clock.external.get() {
+            value = ext.process(value, self.offset % channels, &mut self.plugin_delay);
         }
         if let Some(scope) = &self.scope {
             if self.offset.is_multiple_of(channels) {
@@ -370,6 +429,9 @@ impl Source for Effects {
         self.source.total_duration()
     }
     fn try_seek(&mut self, pos: Duration) -> std::result::Result<(), rodio::source::SeekError> {
+        // Rodio preserves the channel on seek. Rewinding a partial frame can underflow at zero.
+        let channels = self.channels().get() as usize;
+        while !self.offset.is_multiple_of(channels) && self.next().is_some() {}
         self.source.try_seek(pos)?;
         let rate = self.sample_rate().get();
         self.frames = (pos.as_secs_f64() * f64::from(rate)).round() as u64;
@@ -377,6 +439,8 @@ impl Source for Effects {
             .position
             .store(pos.as_secs_f64().to_bits(), Ordering::Relaxed);
 
+        self.draining = None;
+        self.plugin_delay = 0;
         self.processor.reset();
         self.offset = 0;
         Ok(())
@@ -416,6 +480,8 @@ use crate::{
 #[derive(Default)]
 pub struct Session {
     player: Player,
+    prepare_gain: Option<external::Prepare>,
+    silence_db: Option<f64>,
     current: Option<Deck>,
     outgoing: Option<(Deck, f64)>,
     generation: usize,
@@ -439,14 +505,32 @@ struct QueuedTrack {
 
 #[cfg(target_os = "macos")]
 mod aiff;
+pub mod external;
 #[cfg(target_os = "macos")]
 mod formats;
 mod scope;
 pub use scope::Scope;
 
 impl Session {
+    /// Preserve the host callback when staging a new output sink.
+    pub fn replacement(&self) -> Self {
+        Self {
+            prepare_gain: self.prepare_gain,
+            ..Self::default()
+        }
+    }
+
     pub fn player(&self) -> &Player {
         &self.player
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn set_silence_cutoff(&mut self, db: Option<f64>) {
+        let db = db.filter(|v| (-48.0..=0.).contains(v));
+        if self.silence_db != db {
+            self.cancel_preload();
+            self.silence_db = db;
+        }
     }
 
     /// Fade-in is latched at load. End fades also respond to the next control tick.
@@ -469,6 +553,7 @@ impl Session {
             return Ok(());
         };
         if self.queued.is_some()
+            || self.silence_db.is_some()
             || self.outgoing.is_some()
             || self.fade_in > 0.
             || self.fade_out > 0.
@@ -488,6 +573,9 @@ impl Session {
             let cancelled = Arc::new(AtomicBool::new(false));
             source.cancelled = Some(cancelled.clone());
             let clock = source.clock.clone();
+            if let Some(prepare) = self.prepare_gain {
+                source.prepare_gain(&track.path, prepare, true);
+            }
             deck.append(source);
             self.queued = Some(QueuedTrack {
                 clock,
@@ -519,7 +607,17 @@ impl Session {
             self.queued = None;
             return Ok(());
         }
-        self.install(bus, track.decode()?, false, overlap, request)
+        let source = track.decode()?;
+        #[cfg(target_os = "macos")]
+        let source = if let Some(db) = self.silence_db
+            && track.start == 0.
+            && track.end.is_none()
+        {
+            formats::trim(track, source, db)?
+        } else {
+            source
+        };
+        self.install(bus, source, false, overlap, request, Some(&track.path))
     }
 
     pub fn load(
@@ -530,7 +628,7 @@ impl Session {
         overlap: f64,
     ) -> Result<()> {
         let request = self.player.begin_load();
-        self.install(bus, source, live, overlap, request)
+        self.install(bus, source, live, overlap, request, None)
     }
 
     fn install(
@@ -540,8 +638,12 @@ impl Session {
         live: bool,
         overlap: f64,
         request: usize,
+        local: Option<&Path>,
     ) -> Result<()> {
         let mut source = Effects::new(source, self.player.controls.clone())?;
+        if let (Some(path), Some(prepare)) = (local, self.prepare_gain) {
+            source.prepare_gain(path, prepare, false);
+        }
         let duration = source.total_duration().unwrap_or_default().as_secs_f64();
         if !self.player.commit_load(request, duration, live, false) {
             return Err("superseded or invalid track".into());

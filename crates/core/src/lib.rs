@@ -3,6 +3,7 @@
 pub mod playback;
 pub mod player;
 pub mod playlist;
+pub mod plugins;
 pub mod queue;
 pub mod tags;
 mod timeline;

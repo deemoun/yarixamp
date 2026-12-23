@@ -40,6 +40,8 @@ pub enum Menu {
 }
 #[derive(Default)]
 pub struct View {
+    #[cfg(target_os = "macos")]
+    pub access_focus: Option<(Panel, [usize; 4])>,
     pub display: crate::profile::DisplayOptions,
     pub video: crate::profile::VideoOptions,
     pub languages: crate::profile::Languages,
@@ -478,6 +480,19 @@ impl Canvas {
                 }
             }
         }
+        #[cfg(target_os = "macos")]
+        if let Some((panel, [x, y, width, height])) = v.access_focus
+            && panel == p
+            && v.menu.is_none()
+            && x + width <= w
+            && y + height <= h
+        {
+            let c = 0xffff00;
+            self.rect(x, y, width, 1, c);
+            self.rect(x, y + height - 1, width, 1, c);
+            self.rect(x, y, 1, height, c);
+            self.rect(x + width - 1, y, 1, height, c);
+        }
         &self.pixels
     }
     fn main_window(&mut self, s: &State, v: &View, seconds: usize, scroll: usize) {
@@ -563,6 +578,8 @@ impl Canvas {
         let title = s.error.as_ref().unwrap_or(&s.title);
         if let Some(font) = &self.title_font {
             let mut paint = crate::controls::Paint {
+                #[cfg(target_os = "macos")]
+                access: None,
                 font,
                 pixels: &mut self.pixels,
                 width: self.stride,

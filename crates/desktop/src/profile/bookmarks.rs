@@ -28,7 +28,9 @@ fn bookmark_row(b: &Bookmark) -> Result<Arc<Row>> {
     if !b.url.starts_with("file:///")
         || b.url.starts_with("file:////")
         || url.query().is_some()
-        || url.fragment().is_some_and(|f| !f.starts_with("t="))
+        || url
+            .fragment()
+            .is_some_and(|f| !f.starts_with("t=") && !f.starts_with("track="))
     {
         return Err("Expected a local track or CUE segment".into());
     }
@@ -41,7 +43,7 @@ fn bookmark_row(b: &Bookmark) -> Result<Arc<Row>> {
     if !path.is_absolute()
         || path.as_os_str().as_encoded_bytes().contains(&0)
         || !path.extension().is_some_and(|e| {
-            list::MEDIA_EXTENSIONS
+            list::extensions()
                 .iter()
                 .any(|ext| e.eq_ignore_ascii_case(ext))
         })
@@ -58,6 +60,7 @@ fn bookmark_row(b: &Bookmark) -> Result<Arc<Row>> {
     };
     let duration = end.map_or(0., |to| to - start);
     Ok(Arc::new(Row {
+        song: playback::song_number(&b.url)?,
         #[cfg(target_os = "macos")]
         remote: None,
         id: list::next_id(),
@@ -241,7 +244,8 @@ impl App {
         let list = &self.view.editor.list;
         if play
             && let Some(i) = list.rows.iter().position(|r| {
-                r.track.path == row.track.path
+                r.song == row.song
+                    && r.track.path == row.track.path
                     && r.track.start == row.track.start
                     && r.track.end == row.track.end
             })
@@ -274,6 +278,24 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn song_bookmark_round_trip() -> Result<()> {
+        let mut b = Bookmark {
+            id: Uuid::new_v4().to_string(),
+            url: "file:///Music/Name%23track=3.flac#track=2".into(),
+            title: "Second".into(),
+        };
+        let row = bookmark_row(&b)?;
+        assert_eq!(row.song.unwrap().get(), 2);
+        assert_eq!(row.track.path, Path::new("/Music/Name#track=3.flac"));
+        assert_eq!(candidate(&row, b.id.clone())?.bookmark.url, b.url);
+        for n in ["0", "-1", "65536", "1#t=3", "x"] {
+            b.url = format!("file:///Music/Demo.flac#track={n}");
+            assert!(bookmark_row(&b).is_err())
+        }
+        Ok(())
+    }
 
     #[test]
     fn local_queue_and_bookmarks_survive_relocation() -> Result<()> {

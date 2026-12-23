@@ -66,9 +66,15 @@ impl Directory {
             INK,
         );
         p.button(14, 65, 28, "<");
+        if let Some(tree) = p.access.as_deref_mut() {
+            tree.describe_last(format!("Previous source, {}", SOURCES[self.provider].1));
+        }
         p.rect(45, 65, 204, 24, WHITE);
         p.label(50, 65, 195, SOURCES[self.provider].1, INK);
         p.button(252, 65, 28, ">");
+        if let Some(tree) = p.access.as_deref_mut() {
+            tree.describe_last(format!("Next source, {}", SOURCES[self.provider].1));
+        }
         p.button(
             308,
             65,
@@ -81,6 +87,13 @@ impl Directory {
         );
         p.label(15, 99, 63, "Search", INK);
         p.rect(75, 99, 350, 24, WHITE);
+        if let Some(tree) = p.access.as_deref_mut() {
+            tree.add(
+                &format!("Search stations, {}", self.query),
+                "",
+                [tree.offset + 75, 99, 350, 24],
+            );
+        }
         p.label(
             81,
             99,
@@ -97,6 +110,18 @@ impl Directory {
         for (i, &idx) in self.matches.iter().enumerate().skip(self.top()).take(ROWS) {
             let s = &self.rows[idx];
             let y = 132 + (i - self.top()) * 23;
+            if let Some(tree) = p.access.as_deref_mut() {
+                tree.click(
+                    &format!(
+                        "{} {} {}{}",
+                        s.name,
+                        s.countrycode,
+                        s.codec,
+                        if i == self.selected { ", selected" } else { "" }
+                    ),
+                    [14, y, 478, 23],
+                );
+            }
             let color = if i == self.selected {
                 p.rect(14, y, 478, 23, BLUE);
                 WHITE
@@ -140,7 +165,13 @@ impl Directory {
             );
         }
         p.button(14, 440, 40, "<");
+        if let Some(tree) = p.access.as_deref_mut() {
+            tree.describe_last("Previous page".into());
+        }
         p.button(57, 440, 40, ">");
+        if let Some(tree) = p.access.as_deref_mut() {
+            tree.describe_last("Next page".into());
+        }
         p.button(105, 440, 144, "Connect...");
         p.button(257, 440, 140, "Open URL...");
     }

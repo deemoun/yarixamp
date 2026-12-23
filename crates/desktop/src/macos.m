@@ -2,6 +2,7 @@
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
 #import <MediaPlayer/MediaPlayer.h>
+#import <CoreAudio/CoreAudio.h>
 #import <objc/runtime.h>
 
 extern void desktop_action(const char *name, double value);
@@ -56,7 +57,25 @@ void desktop_cd_auto(bool enabled) {
     cdAuto.state = enabled;
     cd_watch(enabled);
 }
-static NSMenu *audioTracks, *subtitles, *videoMenu;
+static NSMenu *audioTracks, *subtitles, *videoMenu, *outputs;
+
+static void watchOutputs(void) {
+    for (NSNumber *selector in @[@(kAudioHardwarePropertyDevices), @(kAudioHardwarePropertyDefaultOutputDevice)]) {
+        AudioObjectPropertyAddress property = {selector.unsignedIntValue, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+        OSStatus status = AudioObjectAddPropertyListenerBlock(kAudioObjectSystemObject, &property, dispatch_get_main_queue(),
+            ^(UInt32 __unused count, const AudioObjectPropertyAddress *__unused changes) {
+                desktop_action("outputs", selector.unsignedIntValue == kAudioHardwarePropertyDefaultOutputDevice);
+            });
+        if (status) NSLog(@"Could not watch audio outputs (%d)", (int)status);
+    }
+    NSNotificationCenter *workspace = NSWorkspace.sharedWorkspace.notificationCenter;
+    [workspace addObserverForName:NSWorkspaceDidWakeNotification object:nil queue:NSOperationQueue.mainQueue
+        usingBlock:^(NSNotification *__unused note) { desktop_action("outputs", 2); }];
+    [workspace addObserverForName:NSWorkspaceScreensDidWakeNotification object:nil queue:NSOperationQueue.mainQueue
+        usingBlock:^(NSNotification *__unused note) { desktop_action("screens", 0); }];
+    [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidBecomeActiveNotification object:NSApp
+        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *__unused note) { desktop_action("active",0); }];
+}
 
 static NSMenu *menu(NSMenu *bar, NSString *title) {
     NSMenu *sub = [[NSMenu alloc] initWithTitle:title];
@@ -69,6 +88,21 @@ static NSMenuItem *item(NSMenu *menu, NSString *title, NSString *key, NSString *
     item.target = actions;
     item.representedObject = command;
     return item;
+}
+
+void desktop_outputs(const char *json, const char *selected) {
+    NSArray *devices = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:json length:strlen(json)] options:0 error:nil];
+    [outputs removeAllItems];
+    item(outputs, @"System Default", @"", @"output:").state = !selected;
+    BOOL found = !selected;
+    for (NSArray *device in devices) {
+        NSString *uid = device[0];
+        NSMenuItem *row = item(outputs, [device[1] length] ? device[1] : uid, @"", [@"output:" stringByAppendingString:uid]);
+        if (selected && [uid isEqualToString:@(selected)]) { row.state = NSControlStateValueOn; found = YES; }
+    }
+    if (!found) [outputs addItemWithTitle:@"Selected output unavailable" action:nil keyEquivalent:@""];
+    [outputs addItem:NSMenuItem.separatorItem];
+    item(outputs, @"Audio Settings…", @"", @"audio");
 }
 
 static void remote(MPRemoteCommand *command, const char *name) {
@@ -129,7 +163,10 @@ void desktop_menu(bool smoke) {
     [app addItemWithTitle:@"About YarixAmp" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
     item(app, @"Settings…", @",", @"settings");
     item(app, @"Library Settings…", @"", @"library-settings");
+    item(app, @"Plug-ins…", @"", @"plugins");
     item(app, @"File Types…", @"", @"types");
+    [app addItem:NSMenuItem.separatorItem];
+    NSApp.servicesMenu = menu(app, @"Services");
     [app addItem:NSMenuItem.separatorItem];
     [app addItemWithTitle:@"Hide YarixAmp" action:@selector(hide:) keyEquivalent:@"h"];
     [app addItemWithTitle:@"Hide Others" action:@selector(hideOtherApplications:) keyEquivalent:@"h"]
@@ -169,6 +206,8 @@ void desktop_menu(bool smoke) {
     item(play, @"Shuffle", @"", @"shuffle");
     item(play, @"Repeat", @"R", @"repeat");
     [play addItem:NSMenuItem.separatorItem];
+    outputs = menu(play, @"Audio Output");
+    if (!smoke) watchOutputs();
     globalItem = item(play, @"Global Shortcuts (⌃⌥)", @"", @"global");
 
     NSMenu *video = videoMenu = menu(bar, @"Video");
@@ -187,13 +226,24 @@ void desktop_menu(bool smoke) {
     item(marks, @"Show Bookmarks", @"n", @"bookmarks");
 
     NSMenu *studioMenu = menu(bar, @"Visualizers");
-    item(studioMenu, @"AVS", @"4", @"avs");
+    item(studioMenu, @"AVS", @"4", @"avs").keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagOption;
     item(studioMenu, @"MilkDrop", @"6", @"milk");
     item(studioMenu, @"GOOM", @"7", @"goom");
     [studioMenu addItem:NSMenuItem.separatorItem];
     item(studioMenu, @"Previous Preset", @"", @"studio-prev");
     item(studioMenu, @"Next Preset", @"", @"studio-next");
     item(studioMenu, @"Toggle Automatic Rotation", @"", @"studio-auto");
+    item(studioMenu, @"Select Preset…", @"", @"studio-pick");
+    item(studioMenu, @"Toggle Favorite", @"", @"studio-favorite");
+    item(studioMenu, @"Open Presets Folder", @"", @"studio-folder");
+    [studioMenu addItem:NSMenuItem.separatorItem];
+    item(studioMenu, @"AVS Editor…", @"", @"studio-editor");
+    item(studioMenu, @"Toggle GOOM Cube", @"", @"studio-cube");
+    for (int zoom=1;zoom<=4;zoom*=2)
+        item(studioMenu,[NSString stringWithFormat:@"GOOM Zoom %d×",zoom],@"",[NSString stringWithFormat:@"studio-zoom:%d",zoom]);
+    item(studioMenu, @"Dock / Undock Studio", @"", @"studio-dock");
+    item(studioMenu, @"Import Presets…", @"", @"studio-import");
+    item(studioMenu, @"Visualizer Settings…", @"", @"studio-settings");
     NSMenu *window = menu(bar, @"Window");
     item(window, @"Show Player", @"1", @"front");
     item(window, @"Toggle Equalizer", @"g", @"eq");
@@ -214,6 +264,7 @@ void desktop_menu(bool smoke) {
             timestamp:0 windowNumber:0 context:nil characters:@"R"
             charactersIgnoringModifiers:@"R" isARepeat:NO keyCode:kVK_ANSI_R];
         [bar performKeyEquivalent:key];
+        return;
     }
 
     MPRemoteCommandCenter *center = MPRemoteCommandCenter.sharedCommandCenter;
@@ -224,21 +275,28 @@ void desktop_menu(bool smoke) {
     remote(center.previousTrackCommand, "previous");
     remote(center.nextTrackCommand, "next");
     remote(center.changePlaybackPositionCommand, "seek");
+    center.changePlaybackPositionCommand.enabled = NO;
 }
 
-void desktop_playing(const char *title, double duration, double position, double rate) {
+void desktop_playing(const char *title, const char *artist, double duration, double position, double rate, bool live) {
+    MPRemoteCommandCenter.sharedCommandCenter.changePlaybackPositionCommand.enabled = title && !live && duration > 0;
     MPNowPlayingInfoCenter *center = MPNowPlayingInfoCenter.defaultCenter;
     if (!title) {
         center.playbackState = MPNowPlayingPlaybackStateStopped;
         center.nowPlayingInfo = nil;
         return;
     }
-    center.nowPlayingInfo = @{
-        MPMediaItemPropertyTitle: [NSString stringWithUTF8String:title],
-        MPMediaItemPropertyPlaybackDuration: @(duration),
-        MPNowPlayingInfoPropertyElapsedPlaybackTime: @(position),
+    NSMutableDictionary *info = [@{
+        MPMediaItemPropertyTitle: @(title),
+        MPNowPlayingInfoPropertyIsLiveStream: [NSNumber numberWithBool:live],
         MPNowPlayingInfoPropertyPlaybackRate: @(rate)
-    };
+    } mutableCopy];
+    if (artist && *artist) info[MPMediaItemPropertyArtist] = @(artist);
+    if (!live && duration > 0) {
+        info[MPMediaItemPropertyPlaybackDuration] = @(duration);
+        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = @(position);
+    }
+    center.nowPlayingInfo = info;
     center.playbackState = rate ? MPNowPlayingPlaybackStatePlaying : MPNowPlayingPlaybackStatePaused;
 }
 
@@ -419,4 +477,23 @@ void desktop_visibility(bool menuBar, bool hideDock) {
     }
     NSApplicationActivationPolicy policy = hideDock && status ? NSApplicationActivationPolicyAccessory : NSApplicationActivationPolicyRegular;
     if (NSApp.activationPolicy != policy) [NSApp setActivationPolicy:policy];
+}
+
+void desktop_extension_menu(const char *json,bool popup){
+    static NSString *last;
+    NSString *text=@(json);
+    if(!popup && [last isEqual:text])return;
+    NSMenu *bar=NSApp.mainMenu;
+    if(!bar)return;
+    NSMenu *sub;
+    if(popup)sub=[[NSMenu alloc] initWithTitle:@"Plug-in Actions"];
+    else{
+        last=text;
+        sub=[bar itemWithTitle:@"Plug-ins"].submenu ?: menu(bar,@"Plug-ins");
+        [sub removeAllItems];
+    }
+    NSArray *rows=[NSJSONSerialization JSONObjectWithData:[text dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+    for(NSArray *row in rows)item(sub,row[0],@"",row[1]);
+    if(!popup||!rows.count)item(sub,@"Manage Plug-ins…",@"",@"plugins");
+    if(popup)[sub popUpMenuPositioningItem:nil atLocation:NSEvent.mouseLocation inView:nil];
 }

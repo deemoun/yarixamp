@@ -819,8 +819,13 @@ func pluginTests() {
             return json["event"] as? String
         }
         assertEqual(Array(events.prefix(3)), ["hello", "track", "state"], "hello is followed by track and state")
-        assertTrue(lines.contains { $0.contains(#""event":"settings""#) && $0.contains(#""30 minutes""#) },
-                   "A saved setting is returned as a settings event")
+        // The child can still be draining its command burst when the host saves the setting.
+        assertTrue(spinRunLoop(until: {
+            let captured = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+            return captured.split(separator: "\n").contains {
+                $0.contains(#""event":"settings""#) && $0.contains(#""30 minutes""#)
+            }
+        }, timeout: 3), "A saved setting is returned as a settings event")
         let roundTrip = try JSONDecoder().decode(AppState.self, from: JSONEncoder().encode(PersistenceManager.shared.state))
         assertEqual(roundTrip.generalPluginSettings[plugin.id]?["timer"], .string("30 minutes"), "General settings survive state reload")
 
@@ -2274,22 +2279,22 @@ func pluginTests() {
                     source: repo.appendingPathComponent("plugins/template/my_plugin.swift"),
                     buildScript: repo.appendingPathComponent("plugins/template/build.sh"))
         ensureBuilt(bundle: libraryBundle,
-                    source: repo.appendingPathComponent("plugins/gen_library_example/gen_library_example.swift"),
+                    source: repo.appendingPathComponent("plugins/gen_library_example/main.rs"),
                     buildScript: repo.appendingPathComponent("plugins/gen_library_example/build.sh"))
         ensureBuilt(bundle: sleepBundle,
-                    source: repo.appendingPathComponent("plugins/gen_sleep/gen_sleep.swift"),
+                    source: repo.appendingPathComponent("plugins/gen_sleep/main.rs"),
                     buildScript: repo.appendingPathComponent("plugins/gen_sleep/build.sh"))
         ensureBuilt(bundle: lyricsBundle,
-                    source: repo.appendingPathComponent("plugins/gen_lyrics/gen_lyrics.swift"),
+                    source: repo.appendingPathComponent("plugins/gen_lyrics/main.rs"),
                     buildScript: repo.appendingPathComponent("plugins/gen_lyrics/build.sh"))
         ensureBuilt(bundle: notifyBundle,
-                    source: repo.appendingPathComponent("plugins/gen_notify/gen_notify.swift"),
+                    source: repo.appendingPathComponent("plugins/gen_notify/main.rs"),
                     buildScript: repo.appendingPathComponent("plugins/gen_notify/build.sh"))
         ensureBuilt(bundle: replayGainBundle,
-                    source: repo.appendingPathComponent("plugins/gen_replaygain/gen_replaygain.swift"),
+                    source: repo.appendingPathComponent("plugins/gen_replaygain/main.rs"),
                     buildScript: repo.appendingPathComponent("plugins/gen_replaygain/build.sh"))
         ensureBuilt(bundle: remoteBundle,
-                    source: repo.appendingPathComponent("plugins/gen_remote/gen_remote.swift"),
+                    source: repo.appendingPathComponent("plugins/gen_remote/main.rs"),
                     buildScript: repo.appendingPathComponent("plugins/gen_remote/build.sh"))
 
         // 1. Valid bundles (template + Sleep Timer + Lyrics + Notifications + ReplayGain) pass plugin-check in parallel

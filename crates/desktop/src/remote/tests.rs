@@ -262,3 +262,65 @@ pub(crate) fn playback_fixture() -> (impl Drop, Arc<list::Row>) {
     assert!(!row.local());
     (f, row)
 }
+
+#[test]
+fn plugin_art_is_session_only() {
+    let server = fixture();
+    let connection = Connection::new(None);
+    let url = format!(
+        "{}/rest/getCoverArt.view?token=temporary",
+        server.root.trim_end_matches('/')
+    );
+    let media = Media {
+        connection: connection.clone(),
+        resource: Resource::Plugin(uuid::Uuid::new_v4(), "plugin://test/1".into()),
+        album: String::new(),
+        artwork: Mutex::new(art_url(&json!({"art":url}))),
+    };
+    assert_eq!(media.cover().unwrap(), b"test cover");
+    connection.close();
+    assert!(media.cover().is_err());
+    for bad in [
+        "file:///tmp/test",
+        "https://user:secret@example.org/cover",
+        "http://localhost/cover#fragment",
+    ] {
+        assert!(art_url(&json!({"art":bad})).is_none())
+    }
+}
+
+#[test]
+fn plugin_enqueue_is_lazy_and_session_bound() {
+    let server = fixture();
+    let token = uuid::Uuid::new_v4();
+    let mut b = Browser::default();
+    let url = Url::parse(&format!("{}/song?token=private", server.root)).unwrap();
+    let row = b.plugin_row(token, url.clone(), &json!({})).unwrap();
+    assert!(
+        !serde_json::to_string(row.as_ref())
+            .unwrap()
+            .contains("private")
+    );
+    assert!(b.plugin_row(uuid::Uuid::new_v4(), url, &json!({})).is_err());
+    assert!(
+        b.plugin_row(
+            token,
+            Url::parse("http://user:pass@localhost/").unwrap(),
+            &json!({})
+        )
+        .is_err()
+    );
+    let item = "plugin://example/one";
+    let entry = b
+        .plugin_row(
+            token,
+            Url::parse(item).unwrap(),
+            &json!({"url":item,"duration":33}),
+        )
+        .unwrap();
+    assert_eq!(entry.duration, 33.);
+    assert_eq!(entry.track.title, "one");
+    assert_eq!(server.hits.load(Ordering::Relaxed), 0);
+    b.disconnect();
+    assert!(row.remote.as_ref().unwrap().audio().is_err());
+}

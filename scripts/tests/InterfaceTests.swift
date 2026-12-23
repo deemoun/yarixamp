@@ -125,6 +125,8 @@ func interfaceTests() {
         meta.id3v1.album = "?? ? ??????"
         meta.id3v1.artist = "Dolphin"
         meta.id3v1.year = "1997"
+        assertEqual(MediaLibrary.defaultViews.map(\.query), ["type = 0", "type = 1"], "Core supplies default smart views")
+        assertEqual(ID3Genre.name(for: 17), "Rock", "Shared ID3 genre index")
         meta.copyFromID3v1()
         assertEqual(meta.id3v2.title, "Дилер", "'?????' doesn't overwrite the real title")
         assertEqual(meta.id3v2.album, "Не в фокусе", "'?? ? ??????' doesn't overwrite the real album")

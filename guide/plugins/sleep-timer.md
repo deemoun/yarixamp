@@ -8,20 +8,18 @@ or pauses.
 
 ## Turning it on
 
-Install the plug-in and turn it on in **Preferences ▸ Plug-ins ▸ General Purpose ▸ Configure** (**Enable YarixAmp Sleep
-Timer**). The status line there shows what is set, for example `Sleep timer: 30 min`, and **Show Log** what the
-plug-in did.
+Use **YarixAmp → Plug-ins… → Install…** and enable Sleep Timer. Choose
+**Show** to open its custom window or select a setting and click **Configure…**.
 
 ## The window
 
-<img src="../images/sleep-timer-window.png" width="550" alt="Sleep Timer window: the minutes left, the timer keys and what happens at the end">
+<img src="../images/sleep-timer-window.png" width="550" alt="Sleep Timer countdown, timer keys and action buttons">
 
-A small window of its own (YarixAmp 0.16 and later) to keep next to the player, so setting the timer for the night is
-one click. Once the plug-in is on, open it from the main menu, with the other plug-in windows (like Lyrics): the display shows the minutes left (or END OF TRACK), the top keys set the time, the bottom ones what
-happens when it runs out. It sticks to the player's windows, follows Double Size, and opens again next time if you
-leave it open. Older YarixAmp versions show the same settings in the Configure dialog below. From YarixAmp 0.17 (plug-in 1.2) its title bar dims while another window is in front, as the player's do, and it stays sharp at Double Size.
+The display shows the minutes left or END OF TRACK. Use the upper keys to set
+the time and the lower keys to choose the action. The window follows player
+scale. Reopen it from **Plug-ins** after restarting the app.
 
-## Settings (YarixAmp 0.13–0.15)
+## Settings
 
 <img src="../images/sleep-timer-configure.png" width="400" alt="Sleep Timer Configure window: timer and action">
 

@@ -2,7 +2,6 @@
 use super::*;
 use std::{
     ffi::{CStr, CString, c_char, c_void},
-    fs::File,
     path::Path,
     sync::Arc,
 };
@@ -52,6 +51,7 @@ pub struct Dialog {
     path: PathBuf,
     id: Option<u64>,
     edit: Option<Edit>,
+    id3: Option<tag_edit::Id3Draft>,
     values: Fields,
     details: String,
     cover: Vec<u8>,
@@ -59,10 +59,7 @@ pub struct Dialog {
 }
 
 fn read(path: &Path) -> metadata::Metadata {
-    File::open(path)
-        .ok()
-        .and_then(|f| metadata::read_for_playback(f, true))
-        .unwrap_or_default()
+    metadata::read_local(path, true).unwrap_or_default()
 }
 
 fn cover(path: &Path, embedded: Vec<u8>) -> Vec<u8> {
@@ -84,12 +81,53 @@ impl Dialog {
             values[0] = row.track.title.clone();
             values[1] = row.track.artist.clone();
             values[2] = media.album.clone();
+            let mut details = vec!["Media server · read only".to_owned()];
+            if let Some(v) = media.plugin_info() {
+                for (i, key) in [
+                    (0, "title"),
+                    (1, "artist"),
+                    (2, "album"),
+                    (4, "year"),
+                    (5, "track"),
+                    (7, "disc"),
+                    (9, "genre"),
+                ] {
+                    if let Some(s) = v[key].as_str() {
+                        values[i] = s.chars().take(500).collect()
+                    } else if let Some(n) = v[key].as_u64() {
+                        values[i] = n.to_string()
+                    }
+                }
+                if let Some(format) = v["format"].as_str() {
+                    details.push(format.chars().take(64).collect())
+                }
+                for (key, unit) in [
+                    ("bitrate", "kbps"),
+                    ("sampleRate", "Hz"),
+                    ("channels", "channels"),
+                    ("size", "bytes"),
+                ] {
+                    if let Some(n) = v[key].as_u64() {
+                        details.push(format!("{n} {unit}"))
+                    }
+                }
+                if let Some(d) = v["duration"].as_f64() {
+                    details.push(format!("{d:.1} s"))
+                }
+                if let Some(path) = v["path"]
+                    .as_str()
+                    .filter(|s| !s.contains(['?', '#']) && !s.contains("://"))
+                {
+                    details.push(path.chars().take(500).collect())
+                }
+            }
             return Self {
                 path: "Media Server".into(),
                 id: Some(row.id),
                 edit: None,
+                id3: None,
                 values,
-                details: "Media server · read only".into(),
+                details: details.join(" · "),
                 cover: media.cover().unwrap_or_default(),
                 embedded: false,
             };
@@ -104,24 +142,9 @@ impl Dialog {
             );
         let edit = editable.then(|| Edit::open(&path).ok()).flatten();
         let mut values = edit.as_ref().map(|e| e.values.clone()).unwrap_or_default();
-        if let Some(old) = &m.legacy {
-            for (i, value) in [
-                (0, &old.title),
-                (1, &old.artist),
-                (2, &old.album),
-                (4, &old.year),
-                (11, &old.comment),
-            ] {
-                if values[i].is_empty() {
-                    values[i] = value.clone();
-                }
-            }
-            if values[5].is_empty() && old.track_number > 0 {
-                values[5] = old.track_number.to_string();
-            }
-            if values[9].is_empty() {
-                values[9] = m.genre().into();
-            }
+        let id3 = edit.as_ref().and_then(|e| e.id3.clone());
+        if let Some(draft) = &id3 {
+            values = draft.values.clone();
         }
         if edit.is_none() {
             for (i, key) in [
@@ -131,8 +154,17 @@ impl Dialog {
             .iter()
             .enumerate()
             {
-                if let Some((_, value)) = m.frames.iter().find(|(k, _)| k == key) {
-                    values[i] = value.clone();
+                if key.is_empty() {
+                    continue;
+                }
+                let value = m.text(key);
+                if matches!(i, 5 | 7)
+                    && let Some((n, total)) = value.split_once('/')
+                {
+                    values[i] = n.into();
+                    values[i + 1] = total.into();
+                } else {
+                    values[i] = value;
                 }
             }
             if let Some(r) = &row {
@@ -140,7 +172,7 @@ impl Dialog {
                 values[1] = r.track.artist.clone();
             }
         }
-        let details = format!(
+        let mut details = format!(
             "{}   •   {} Hz   •   {} ch   •   {} kbps\n{}:{:02}   •   {:.2} MB{}",
             m.format,
             m.sample_rate,
@@ -155,12 +187,24 @@ impl Dialog {
                 ""
             }
         );
+        if let Some(h) = &m.mpeg {
+            details.push_str(&format!(
+                "\n{} · {} samples/frame · offset {} · CRC {} · {} · {}",
+                h.mode,
+                h.samples,
+                h.offset,
+                if h.crc { "yes" } else { "no" },
+                if h.original { "original" } else { "copy" },
+                h.emphasis
+            ));
+        }
         let embedded = !m.cover.is_empty();
         let image = cover(&path, m.cover);
         Self {
             path,
             id: row.map(|r| r.id),
             edit,
+            id3,
             values,
             details,
             cover: image,
@@ -169,7 +213,7 @@ impl Dialog {
     }
 
     fn show(&mut self) -> Option<u8> {
-        type Reply = Option<(u8, Fields)>;
+        type Reply = Option<(u8, Fields, Option<tag_edit::Id3Draft>)>;
         extern "C" fn reply(context: *mut c_void, json: *const c_char) {
             // AppKit replies synchronously before the modal dialog returns.
             unsafe {
@@ -186,7 +230,7 @@ impl Dialog {
         };
         let input = serde_json::json!({"file":self.path.to_string_lossy(),"names":NAMES,"values":self.values,
             "details":format!("{}\n{source}",self.details),"embedded":self.embedded,
-            "write":self.edit.is_some(),"playlist":self.id.is_some()});
+            "write":self.edit.is_some(),"playlist":self.id.is_some(),"id3":self.id3,"genres":self.id3.as_ref().map(|_|&tag_edit::GENRES[..])});
         let json = CString::new(input.to_string()).ok()?;
         let mut result: Reply = None;
         unsafe {
@@ -198,7 +242,11 @@ impl Dialog {
                 reply,
             );
         }
-        let (code, fields) = result?;
+        let (code, fields, draft) = result?;
+        if self.id3.is_some() != draft.is_some() {
+            return None;
+        }
+        self.id3 = draft;
         self.values = fields;
         Some(code)
     }
@@ -397,9 +445,42 @@ impl App {
                             self.changed(false);
                             return;
                         }
+                        6 | 7 => {
+                            let Some(tag) = d.id3.as_mut() else { return };
+                            if code == 6 {
+                                tag.copy_to_v1()
+                            } else {
+                                tag.copy_to_v2()
+                            }
+                            d.values = tag.values.clone();
+                        }
+                        8 => {
+                            self.file_info(
+                                d.path.clone(),
+                                self.view
+                                    .editor
+                                    .list
+                                    .rows
+                                    .iter()
+                                    .find(|r| Some(r.id) == d.id)
+                                    .cloned(),
+                            );
+                            return;
+                        }
                         5 => {
+                            let mut removal = String::new();
+                            if let Some(tag) = &d.id3
+                                && let Some(old) = d.edit.as_ref().and_then(|e| e.id3.as_ref())
+                            {
+                                if old.v1 && !tag.v1 {
+                                    removal.push_str("Remove ID3v1. ");
+                                }
+                                if old.v2 && !tag.v2 {
+                                    removal.push_str("Remove ID3v2 including embedded artwork and all other frames. ");
+                                }
+                            }
                             if !profile::confirm(format!(
-                                "Write tags and artwork to {}? This updates every copy of the track in this playlist.",
+                                "{removal}Write tags and artwork to {}? This updates every copy of the track in this playlist.",
                                 d.path.display()
                             )) {
                                 continue;
@@ -407,7 +488,12 @@ impl App {
                             self.info_work(move || {
                                 let edit = d.edit.as_mut().unwrap();
                                 edit.values = d.values.clone();
-                                if let Err(e) = edit.save(|tmp| verify(&d.path, tmp)) {
+                                let check = |tmp: &Path| verify(&d.path, tmp);
+                                let saved = match &d.id3 {
+                                    Some(tag) => edit.save_id3(tag, check),
+                                    None => edit.save(check),
+                                };
+                                if let Err(e) = saved {
                                     d.details = e.to_string();
                                     return Update::Open(d);
                                 }
@@ -434,115 +520,4 @@ fn export(path: &Path, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::fs;
-    fn fixture(ext: &str) -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../scripts/fixtures/tone.{ext}"))
-    }
-    fn png() -> Vec<u8> {
-        let mut buf = std::io::Cursor::new(vec![]);
-        image::RgbaImage::new(4, 4)
-            .write_to(&mut buf, image::ImageFormat::Png)
-            .unwrap();
-        buf.into_inner()
-    }
-    #[test]
-    fn artwork_and_fields() -> Result<(), Box<dyn Error>> {
-        let dir = tempfile::tempdir()?;
-        let picture = png();
-        let folder = [picture.as_slice(), &[0]].concat();
-        fs::write(dir.path().join("Cover.PNG"), &folder)?;
-        for ext in ["mp3", "flac", "m4a", "ogg", "opus"] {
-            let path = dir.path().join(format!("song.{ext}"));
-            fs::copy(fixture(ext), &path)?;
-            let mut edit = Edit::open(&path)?;
-            for (index, text) in [
-                (0, "Весна"),
-                (1, "Artist"),
-                (2, "Album"),
-                (4, "2025"),
-                (5, "4"),
-                (6, "12"),
-                (9, "Rock"),
-                (11, "Comment"),
-            ] {
-                edit.values[index] = text.into();
-            }
-            edit.artwork = Some(picture.clone());
-            edit.save(|tmp| verify(&path, tmp))
-                .unwrap_or_else(|e| panic!("{ext}: {e}"));
-            let dialog = Dialog::open(path.clone(), None);
-            assert_eq!(dialog.values, edit.values, "{ext}");
-            assert_eq!(dialog.cover, picture, "{ext}");
-            assert!(dialog.embedded);
-            let mut next = dialog.edit.unwrap();
-            next.values[2] = "Second".into();
-            next.save(|tmp| verify(&path, tmp))?;
-            assert_eq!(read(&path).cover, picture);
-            let mut remove = Edit::open(&path)?;
-            remove.artwork = Some(vec![]);
-            remove.save(|tmp| verify(&path, tmp))?;
-            assert_eq!(Dialog::open(path, None).cover, folder);
-        }
-        Ok(())
-    }
-    #[test]
-    fn failed_verification_and_conflicts_keep_original() -> Result<(), Box<dyn Error>> {
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("song.flac");
-        fs::copy(fixture("flac"), &path)?;
-        let original = fs::read(&path)?;
-        let mut edit = Edit::open(&path)?;
-        edit.values[0] = "Edited".into();
-        assert!(edit.save(|_| Err("Rejected audio".into())).is_err());
-        assert_eq!(original, fs::read(&path)?);
-        edit.values[5] = "-1".into();
-        assert!(edit.save(|_| Ok(())).is_err());
-        assert_eq!(original, fs::read(&path)?);
-        edit.values[5] = "1".into();
-        fs::write(&path, b"changed elsewhere")?;
-        assert!(edit.save(|_| Ok(())).is_err());
-        assert_eq!(fs::read(&path)?, b"changed elsewhere");
-        Ok(())
-    }
-
-    #[test]
-    fn queue_edits_preserve_ids_and_cue_titles() -> Result<(), Box<dyn Error>> {
-        let path = fixture("flac");
-        let mut items = list::load(vec![path.clone(), path.clone(), path.clone()])?;
-        Arc::make_mut(&mut items[2]).track.start = 1.;
-        let mut rows: list::Rows = items.into();
-        let original = rows.clone();
-        labels(&mut rows, &path, Some(original[0].id), "Private", "One");
-        assert_ne!(rows[1].track.title, "Private");
-        labels(&mut rows, &path, None, "Shared", "Two");
-        assert_eq!(rows[0].label(), rows[1].label());
-        assert_eq!(rows[2].track.title, original[2].track.title);
-        assert!(rows.iter().zip(original.iter()).all(|(a, b)| a.id == b.id));
-        Ok(())
-    }
-    #[test]
-    fn preserve_unknown_id3_frame() -> Result<(), Box<dyn Error>> {
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("opaque.mp3");
-        let original = fs::read(fixture("mp3"))?;
-        let start = if original.starts_with(b"ID3") {
-            10 + original[6..10]
-                .iter()
-                .fold(0usize, |a, b| (a << 7) + *b as usize)
-        } else {
-            0
-        };
-        let marker = b"XABC\0\0\0\x06\0\0opaque";
-        let mut data = b"ID3\x03\0\0\0\0\0\x10".to_vec();
-        data.extend(marker);
-        data.extend(&original[start..]);
-        fs::write(&path, data)?;
-        let mut edit = Edit::open(&path)?;
-        edit.values[0] = "Test".into();
-        edit.save(|tmp| verify(&path, tmp))?;
-        assert!(fs::read(path)?.windows(marker.len()).any(|w| w == marker));
-        Ok(())
-    }
-}
+mod tests;

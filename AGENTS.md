@@ -371,7 +371,141 @@ rendering off the audio callback. Skip periodic draws when paused or occluded.
 Use a disposable profile for
 `YARIXAMP_TEST_STUDIO=1 YARIXAMP_TEST_RECOVERY=1 ./run.sh --smoke-test`.
 Preserve projectM and GOOM source archives, AVS notices and library signatures.
-Keep Swift adapters for the editor and other outstanding Studio controls.
+The Rust Studio submodules own AVS editing, GOOM geometry, options and
+verification. Use AppKit in `studio/panel.m` for controls. Keep editor handles
+scoped to their current libavs instance. Preserve APE IDs and eight-byte
+FyrewurX payloads. Only save to an explicit destination or an assigned slot.
+Store Studio choices in the locked desktop profile, separate from TOML
+exports. Set `YARIXAMP_TEST_MILK` to the extracted projectM presets/tests
+folder for extra shader fixtures. Never use a personal profile in a smoke test.
+
+### Phase 7.2 — macOS plug-ins
+
+Share manifest rules in `crates/core/src/plugins.rs` through
+`yarixamp_plugin_general`. Keep package copies, permissions, event routing
+and failure budgets in `crates/desktop/src/plugins.rs` and its submodules.
+Only execute through the signed helper for the selected role. Never persist
+network grants or secret fields. Never pass stream credentials to tools.
+Use UUIDs for managed directories and fresh tokens for each child process.
+Keep the Swift host for capabilities that the desktop cannot provide yet.
+
+Use a disposable profile and set `YARIXAMP_TEST_PLUGINS` to a Sleep Timer
+bundle for the GUI smoke test. For signed tests set `YARIXAMP_TEST_APP` to
+the app bundle, `YARIXAMP_TEST_SLEEP` to the local Sleep Timer bundle and
+`YARIXAMP_FFMPEG_PLUGIN` to the FFmpeg bundle. Use absolute paths and run
+`cargo test --locked -p yarixamp-desktop plugins:: -- --include-ignored --test-threads=1`.
+The network fixture only connects to loopback. Place the Modules, Lyrics,
+Notifications, ReplayGain and Enhancer bundles alongside the FFmpeg bundle
+for the signed decoder, track and DSP tests.
+
+### Phase 7.2.3 — External audio and plug-in tools
+
+Build the Rust examples with their existing `plugins/*/build.sh` scripts.
+Use `plugins/tools/build-rust` and the locked Cargo workspace. Test all
+seven Rust API 1 examples with `plugin-check` before shipping. Keep decoder
+discovery in `plugins/decoder.rs`, message validation in `plugins/protocol.rs`
+and per-deck gain requests in `plugins/gain.rs` under `crates/desktop/src`.
+Only send local paths to tools that need them. Check the process token,
+requested path and dB range. Allow 300 ms on the control thread and no wait
+on preload. The render thread only touches the in-memory ring in
+`crates/core/src/playback/external.rs`. Keep all shared file access in the
+desktop bridge worker and bypass missing or invalid output. Keep Remote
+access codes and QR links out of the profile.
+
+### Phase 7.2.4 — macOS plug-in extensions
+
+Validate controls, layout batches and sprite bounds in desktop `plugins/skin.rs`.
+Keep AppKit drawing and input in `plugins/panel.m` and `plugins/skin.inc`.
+Route library and menu requests by process UUID in `plugins/extensions.rs`.
+Use the existing server browser for paging, playback and disconnect. Require
+a current network grant before resolving audio. Never save resolved URLs.
+Keep Keychain opt-in per installation and field. No credentials in JSON,
+logs, cache, artwork or menus. Test with synthetic credentials only.
+Build Sleep Timer and Library Example before signed tests. The ignored
+`keychain_lifecycle` test creates and removes a random test password.
+Use `--skip keychain_lifecycle` on machines without a writable Keychain. Use the existing
+`plugin-check` scenarios. Load preset packs as data only. Never load package
+libraries or scripts into the player.
+
+### Phase 7.2.5 — Plug-in windows, paging and Remote
+
+Keep per-installation window state in the desktop registry. Use desktop
+points and `plugins/placement.rs` for panel anchors. Never forward positions
+to a tool. Keep playlist serialization in the host worker. Reset page
+assembly on offset zero and publish only after the final page. Validate
+network grants, process IDs and track ownership before resolving artwork
+or requesting details. Keep URLs with credentials out of saved rows.
+Rebuild Remote, ReplayGain and Library Example before signed tests.
+Run the Remote tests on loopback with a fresh code. Preserve the command
+allowlist, Host and Origin checks, private address filter and session lockout.
+Never forward local file paths or resolved server URLs to the browser.
+
+### Phase 7.3 — Plug-in compatibility
+
+Edit `plugins/contract.json` for API 1 capability ownership. The Rust core
+embeds the SDK and exports the table through `yarixamp_plugin_capabilities`.
+Keep it in the Xcode input list. Check both kinds, reserved commands, request
+IDs and recovery with the signed probe. Never use a plug-in file URL to
+open a new path. Bind network rows to the granting process and disconnect
+on revocation. Keep `PluginHost/main.c` for both signed helper roles.
+
+### Phase 7.7 — macOS integration and accessibility
+
+Keep logical focus rectangles and actions in crates/desktop/src/accessibility.rs.
+Record settings and library controls while drawing. Convert frames to screen
+points in accessibility.m. Route actions back through the event loop.
+Preserve the identity of unchanged controls on repaint.
+Keep Core Audio callbacks asynchronous. Only the worker may replace a sink.
+Never silently switch a pinned device to speakers or reconnect a stream.
+Keep smoke profiles out of Now Playing and global shortcut registration.
+
+Run scripts/check_macos_port.sh after a normal macOS build has cached
+Cargo dependencies and the projectM source archive. Use a logged-in Mac
+with a display. The script exercises AppKit actions with a private pasteboard
+and builds, signs, extracts and starts the app without Swift sources or an
+Xcode project. Keep the shared resources, vendor sources, PluginHost and
+core C interfaces still used by Rust when retiring the fallback.
+
+### Phase 7.6 — Smart views and metadata
+
+Keep default rules in library::View::defaults. Rust desktop expressions
+use a leading question mark. Preserve plain word searches and IDs from
+earlier profiles. Keep the saved rule distinct from the temporary search,
+artist and album filters. Resolve matches and album choices on workers.
+Check the generation before displaying results. Test with disposable SQLite
+databases and portable paths in crates/desktop/src/library/tests.rs.
+
+Keep ID3 draft reconciliation and byte limits in tag_edit::Id3Draft.
+Update the Swift adapter, C header and desktop_info JSON together. Use
+JSON booleans for native checkboxes. Never write when copying between
+drafts. Test changes with the desktop file_info tests on temporary copies
+and check the Swift suite after bridge changes.
+
+### Phase 7.5 — Local audio and HLS
+
+Keep the macOS file decoder and bounded silence scan in audio/native.rs.
+Use metadata::read_local for desktop files and the descriptor reader for
+the Swift bridge. Keep AAC-LC timing and Opus pre-roll intact. Only trim
+whole local tracks on load. Verify with mac_audio_formats and playback::formats.
+The HE-AAC fixtures use a synthetic high tone. The surround fixture sends
+a tone to the center channel only. pack.m4s contains three fragments of tone.aac.
+Keep HLS keys in memory, out of serialized playlists and logs. Exercise
+live::segments over loopback and keep all requests behind explicit playback.
+
+### Phase 7.4 — macOS parity
+
+Keep renderer staging, bounded --info reads and numbered rendering together
+in `plugins/decoder.rs` in the desktop crate. Store the one-based song on
+the playlist row. Never append a fragment to a filesystem path. Expand the
+library selection on a worker before mapping the requested start index.
+Initialize decoders before validating bookmarks. Run the signed multi_song
+test with the Chiptune bundle and the same local libgme fixtures as Swift.
+Run device_transitions with the signed Enhancer and a silent WAV.
+
+The manual macOS workflow builds the Rust desktop by default. Select
+`swift_fallback` for a comparison build. Keep the local fallback working.
+The Rust build still needs the assets and vendor sources in the client
+tree. Follow the removal checklist in ROADMAP.md before pruning those paths.
 
 Treat Ferramp as a compatibility reference. Keep DLL and Wine experiments
 out of the player process. Require isolated crash and network tests. Keep
@@ -434,8 +568,8 @@ away. Test changes with `cargo test --locked -p yarixamp-core --test skin`.
 Set `YARIXAMP_SNAPSHOT_DIR` for macOS window snapshots at 1x and 2x.
 
 ## Tech Stack
-- **Languages:** Swift (macOS), Rust (portable core in development)
-- **Framework:** SwiftUI & AppKit
+- **Languages:** Rust desktop and core, Objective-C and C adapters, Swift fallback
+- **Framework:** winit, softbuffer and AppKit, SwiftUI for the fallback
 - **Audio:** Rust PCM decoding and DSP, Rodio CLI output, Rust graph and HAL output with AVFoundation scheduling on Mac
 - **Scale:** 1x and 2x (ScaleFactor enum)
 
@@ -461,7 +595,7 @@ YarixAmp/
 │   ├── EqualizerWindow/   # EqualizerWindowView (10 band sliders + preamp + curve display + presets menu)
 │   ├── PlaylistWindow/    # PlaylistWindowView (+Drop/Menus/Drawing/Keyboard/Mouse), SkinnedPopupMenuView
 │   ├── PreferencesWindow/ # PreferencesView (+Setup/Options/Plugins/Skins), PreferencesViewModel, PreferencesWindow
-│   └── VisualizerStudio/  # RetroVisualizerView (+Input/Presets/AVS), MilkdropView, GoomView, AVSView, AVSEditor
+│   └── VisualizerStudio/  # RetroVisualizerView (+Input/Presets/AVS), MilkdropView, GoomView and AVSView fallback adapters
 ├── State/                 # AppState, PersistenceManager
 ├── Resources/             # Bundled base-2.91.wsz (canonical Winamp skin archive), DocumentIcons
 └── YarixAmpApp.swift        # App entry point (AppDelegate + PlayerCoordinator lifecycle)

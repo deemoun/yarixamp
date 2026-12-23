@@ -1,12 +1,10 @@
 import AppKit
 import CGoom
 import YarixAmpCore
-import SceneKit
 import os
 
 final class GoomView: NSView {
     private static let log = Logger(subsystem: "com.deemoun.YarixAmp", category: "GOOM")
-    static let cubeTextureSize = 256
     private static let colorSpace = CGColorSpaceCreateDeviceRGB()
 
     private let pcm = yarixamp_frame_new()!
@@ -17,14 +15,8 @@ final class GoomView: NSView {
     private(set) var fps: Float = 0
     private var measurementStart = CACurrentMediaTime()
 
-    private var sceneView: SCNView?
-    private let cube = SCNNode()
-    private let camera = SCNNode()
-    private let texture = SCNMaterial()
-    private var cameraDistance: CGFloat = 5
     private var displayActivity: NSObjectProtocol?
 
-    var isCube: Bool { sceneView != nil }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -62,44 +54,10 @@ final class GoomView: NSView {
         effect = Int32(number)
         lastForcedEffect = number
     }
-    func moveCamera(by step: CGFloat) {
-        cameraDistance = min(100, max(2, cameraDistance + step))
-    }
-
-    func toggleCube() {
-        if let sceneView {
-            sceneView.removeFromSuperview()
-            self.sceneView = nil
-            return
-        }
-        layer?.contents = nil
-        let scene = SCNScene()
-        scene.background.contents = NSColor.black
-        let geometry = SCNBox(width: 2, height: 2, length: 2, chamferRadius: 0)
-        texture.lightingModel = .constant
-        geometry.materials = [texture]
-        cube.geometry = geometry
-        cube.eulerAngles = SCNVector3Zero
-        camera.camera = SCNCamera()
-        camera.camera?.fieldOfView = 45
-        camera.position = SCNVector3(0, 0, cameraDistance)
-        scene.rootNode.addChildNode(camera)
-        scene.rootNode.addChildNode(cube)
-
-        let view = SCNView(frame: bounds)
-        view.autoresizingMask = [.width, .height]
-        view.scene = scene
-        view.pointOfView = camera
-        view.antialiasingMode = .none
-        addSubview(view)
-        sceneView = view
-    }
-
-    /// The title and the frame rate are the Studio's hints now, shown the same way over every visualizer
     func renderFrame(playing: Bool) {
         let options = PersistenceManager.shared.state.goomOptions
-        let width = isCube ? Self.cubeTextureSize : options.renderWidth
-        let height = isCube ? Self.cubeTextureSize : options.renderHeight
+        let width = options.renderWidth
+        let height = options.renderHeight
         if dimensions?.width != width || dimensions?.height != height || dimensions?.cinemascope != options.cinemascope {
             let configure = dimensions == nil ? macamp_goom_start : macamp_goom_resize
             guard configure(UInt32(width), UInt32(height), options.cinemascope) else {
@@ -123,13 +81,7 @@ final class GoomView: NSView {
                                    bytesPerRow: width * 4, space: Self.colorSpace,
                                    bitmapInfo: [.byteOrder32Little, CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue)],
                                    provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) {
-                if let sceneView {
-                    texture.diffuse.contents = image
-                    updateCube()
-                    sceneView.needsDisplay = true
-                } else {
-                    layer?.contents = image
-                }
+                layer?.contents = image
             }
         }
         frameCount += 1
@@ -141,11 +93,4 @@ final class GoomView: NSView {
         }
     }
 
-    private func updateCube() {
-        let radians = CGFloat.pi / 180
-        cube.eulerAngles.x += 0.3 * radians
-        cube.eulerAngles.y += 0.2 * radians
-        cube.eulerAngles.z += 0.4 * radians
-        camera.position.z = cameraDistance
-    }
 }

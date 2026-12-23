@@ -128,6 +128,12 @@ pub struct Context {
 }
 
 impl Context {
+    #[cfg(target_os = "macos")]
+    pub fn spoken(self, v: &View) -> String {
+        let entries = self.entries(v);
+        let choice = self.row.and_then(|i| entries.get(i)).map_or("", |e| e.0);
+        format!("{} menu {choice}", GROUPS[self.group].0)
+    }
     fn entries(self, v: &View) -> Vec<Entry<'_>> {
         if let Some(i) = self.mark {
             if !v.bookmarks[i].url.starts_with("file:") {

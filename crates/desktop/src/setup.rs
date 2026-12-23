@@ -19,7 +19,7 @@ const ROOMS: [&str; 7] = [
     "Plate reverb",
     "Cathedral",
 ];
-const NAMES: [&str; 9] = [
+const NAMES: [&str; 10] = [
     "Output",
     "Visualization",
     "Speed",
@@ -29,8 +29,21 @@ const NAMES: [&str; 9] = [
     "Fade in",
     "Fade out",
     "Crossfade",
+    "Trim silence",
 ];
-const Y: [usize; 9] = [38, 121, 156, 191, 226, 261, 326, 361, 396];
+const Y: &[usize] = &[
+    38,
+    121,
+    156,
+    191,
+    226,
+    261,
+    322,
+    349,
+    376,
+    #[cfg(target_os = "macos")]
+    403,
+];
 const LEFT: usize = 152;
 const RIGHT: usize = 372;
 
@@ -45,7 +58,8 @@ pub struct Setup {
     #[cfg(target_os = "macos")]
     pub radio: radio::Directory,
     font: Option<ab_glyph::FontVec>,
-    devices: Vec<(String, String)>,
+    pub(crate) devices: Vec<(String, String)>,
+    pub(crate) refresh_again: bool,
     selected: usize,
     loading: bool,
     error: Option<String>,
@@ -60,6 +74,7 @@ fn range(row: usize) -> (i32, i32) {
         3 => (-24, 24),
         4 => (0, 6),
         5 => (0, 100),
+        9 => (0, 97),
         _ => (0, 600),
     }
 }
@@ -72,6 +87,7 @@ fn value(s: Sound, row: usize) -> i32 {
         5 => s.reverb_percent as i32,
         6 => (s.fade_in * 10.).round() as i32,
         7 => (s.fade_out * 10.).round() as i32,
+        9 => s.silence_db.map_or(0, |db| 97 + (db * 2.).round() as i32),
         _ => (s.crossfade * 10.).round() as i32,
     }
 }
@@ -87,6 +103,7 @@ fn set(mut s: Sound, row: usize, n: i32) -> Sound {
         6 => s.fade_in = n as f64 / 10.,
         7 => s.fade_out = n as f64 / 10.,
         8 => s.crossfade = n as f64 / 10.,
+        9 => s.silence_db = (n > 0).then_some((n - 97) as f64 / 2.),
         _ => {}
     }
     s
@@ -98,6 +115,7 @@ fn formatted(row: usize, n: i32) -> String {
         3 => format!("{n:+} st"),
         4 => ROOMS[n as usize].into(),
         _ if n == 0 => "Off".into(),
+        9 => format!("{:.1} dB", (n - 97) as f64 / 2.),
         _ => format!("{:.1} s", n as f64 / 10.),
     }
 }
@@ -127,6 +145,9 @@ impl Setup {
             Ok(list) => self.devices = list,
             Err(e) => self.error = Some(e),
         }
+        self.active_output(state);
+    }
+    pub(crate) fn active_output(&mut self, state: &State) {
         self.selected = self
             .devices
             .iter()
@@ -154,8 +175,16 @@ impl Setup {
         d.surface
             .resize(size.width.try_into()?, size.height.try_into()?)?;
         let mut pixels = d.surface.buffer_mut()?;
+        #[cfg(target_os = "macos")]
+        let mut tree = crate::accessibility::Tree::new(WIDTH, HEIGHT);
+        #[cfg(target_os = "macos")]
+        {
+            tree.settings = true;
+        }
         self.render(
             &mut Paint {
+                #[cfg(target_os = "macos")]
+                access: Some(&mut tree),
                 font: self.font.as_ref().unwrap(),
                 pixels: &mut pixels,
                 width: size.width as usize,
@@ -166,6 +195,8 @@ impl Setup {
             scale,
         );
         pixels.present()?;
+        #[cfg(target_os = "macos")]
+        d.accessible(tree);
         d.painted = true;
         Ok(())
     }
@@ -178,7 +209,7 @@ impl Setup {
             p.rect(9, y, WIDTH - SIDE - 18, 22, BLUE);
             p.label(16, y, WIDTH - SIDE - 34, name, WHITE);
         }
-        for (i, y) in Y.into_iter().enumerate() {
+        for (i, y) in Y.iter().copied().enumerate() {
             if i == self.focus {
                 p.rect(10, y, 3, 23, BLUE);
             }
@@ -195,7 +226,15 @@ impl Setup {
                 p.rect(94, y, 214, 24, WHITE);
                 p.label(99, y, 204, label, INK);
                 p.button(311, y, 24, "<");
+                #[cfg(target_os = "macos")]
+                if let Some(tree) = p.access.as_deref_mut() {
+                    tree.describe_last(format!("Previous output, {label}"));
+                }
                 p.button(337, y, 24, ">");
+                #[cfg(target_os = "macos")]
+                if let Some(tree) = p.access.as_deref_mut() {
+                    tree.describe_last(format!("Next output, {label}"));
+                }
                 p.button(365, y, 55, "Apply");
                 p.button(424, y, 72, "Refresh");
                 continue;
@@ -203,7 +242,15 @@ impl Setup {
             let n = value(state.sound, i);
             let label = formatted(i, n);
             p.button(118, y, 25, "-");
+            #[cfg(target_os = "macos")]
+            if let Some(tree) = p.access.as_deref_mut() {
+                tree.describe_last(format!("Decrease {}, {label}", NAMES[i]));
+            }
             p.button(381, y, 25, "+");
+            #[cfg(target_os = "macos")]
+            if let Some(tree) = p.access.as_deref_mut() {
+                tree.describe_last(format!("Increase {}, {label}", NAMES[i]));
+            }
             if i == 1 || i == 4 {
                 p.rect(LEFT - 4, y, RIGHT - LEFT + 9, 24, WHITE);
                 p.label(LEFT + 6, y, RIGHT - LEFT - 8, &label, INK);
@@ -263,8 +310,9 @@ impl App {
         self.setup.display = Some(Display::new(el, attrs));
         self.refresh_outputs();
     }
-    fn refresh_outputs(&mut self) {
+    pub(crate) fn refresh_outputs(&mut self) {
         if self.setup.loading {
+            self.setup.refresh_again = true;
             return;
         }
         self.setup.loading = true;
@@ -482,6 +530,8 @@ fn controls_and_preview() {
         setup.page = page;
         setup.render(
             &mut Paint {
+                #[cfg(target_os = "macos")]
+                access: None,
                 font: &font,
                 pixels: &mut pixels,
                 width: WIDTH,

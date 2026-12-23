@@ -7,19 +7,12 @@ extension AudioMetadataService {
     func readID3v1(from url: URL, into tag: inout ID3v1Tag) {
         guard let file = try? FileHandle(forReadingFrom: url) else { return }
         defer { try? file.close() }
-        
-        let fileSize = (try? file.seekToEnd()) ?? 0
-        guard fileSize >= 128 else { return }
-        
-        try? file.seek(toOffset: fileSize - 128)
-        guard let data = try? file.read(upToCount: 128), data.count == 128 else { return }
-        
-        let result = data.withUnsafeBytes { yarixamp_id3v1($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+        let result = yarixamp_id3v1_file(file.fileDescriptor)
         guard let json = result.copiedData(), let fields = try? JSONDecoder().decode(LegacyFields.self, from: json) else { return }
         tag = fields.tag
     }
 
-    struct LegacyFields: Decodable {
+    struct LegacyFields: Codable {
         let title, artist, album, year, comment: String
         let trackNumber, genreIndex: UInt8
 

@@ -13,6 +13,10 @@ use tempfile::TempDir;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 pub(crate) fn helper() -> PathBuf {
+    #[cfg(test)]
+    if let Some(app) = env::var_os("YARIXAMP_TEST_APP") {
+        return PathBuf::from(app).join("Contents/Helpers/PluginHost");
+    }
     env::current_exe()
         .map(|p| p.with_file_name("../Helpers/PluginHost"))
         .unwrap_or_default()
@@ -31,7 +35,7 @@ pub(crate) fn run(
             if status.success() {
                 return Ok(true);
             }
-            return Err(format!("Offline FFmpeg helper failed ({status})").into());
+            return Err(format!("Offline plug-in helper failed ({status})").into());
         }
         if cancel.load(Ordering::Relaxed) {
             let _ = child.kill();
@@ -56,7 +60,18 @@ unsafe extern "C" {
     ) -> bool;
 }
 
+static MANAGED: std::sync::RwLock<Option<Option<PathBuf>>> = std::sync::RwLock::new(None);
+pub(crate) fn set_plugin(path: Option<PathBuf>) {
+    *MANAGED.write().unwrap() = Some(path);
+}
 pub(crate) fn plugin_path(helper: &Path) -> Option<PathBuf> {
+    MANAGED
+        .read()
+        .unwrap()
+        .clone()
+        .unwrap_or_else(|| default_plugin(helper))
+}
+pub(crate) fn default_plugin(helper: &Path) -> Option<PathBuf> {
     env::var_os("YARIXAMP_FFMPEG_PLUGIN")
         .map(PathBuf::from)
         .or_else(|| {
@@ -76,7 +91,7 @@ pub(crate) fn stage_tools(
     ext: &std::ffi::OsStr,
     audio: bool,
 ) -> Result<(TempDir, bool)> {
-    let plugin = plugin_path(helper).ok_or("No home directory")?;
+    let plugin = plugin_path(helper).ok_or("Enable FFmpeg in Plug-ins")?;
     let bundle = CString::new(plugin.as_os_str().as_encoded_bytes())?;
     let format = CString::new(ext.as_encoded_bytes())?;
     let mut descriptor = false;

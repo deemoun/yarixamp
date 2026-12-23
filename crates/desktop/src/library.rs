@@ -3,10 +3,11 @@ mod options;
 pub use options::Options;
 mod render;
 mod ui;
+#[cfg(target_os = "macos")]
+mod views;
 use super::*;
 use std::{
     collections::BTreeSet,
-    fs::File,
     path::Path,
     sync::{
         Arc,
@@ -29,11 +30,13 @@ enum Job {
     Ripped(Vec<PathBuf>, Option<String>),
     DeletePlaylist(String),
     Forget(String),
-    Save(String),
+    Save(SavedView),
     Delete(String),
 }
 pub enum Update {
     Progress(usize),
+    #[cfg(target_os = "macos")]
+    Browse(usize, std::result::Result<String, String>),
     Loaded(std::result::Result<(Arc<Snapshot>, String), String>),
     Matches(usize, std::result::Result<Vec<usize>, String>),
 }
@@ -43,30 +46,34 @@ fn text(path: &Path) -> Result<String> {
 }
 
 fn read_item(file: &scan::File) -> Option<Item> {
-    let m = metadata::read_for_playback(File::open(&file.path).ok()?, false)?;
+    let m = metadata::read_local(Path::new(&file.path), false).or_else(|| {
+        #[cfg(target_os = "macos")]
+        if list::movie(Path::new(&file.path))
+            || crate::plugins::decoder::lookup(Path::new(&file.path)).is_some()
+        {
+            return Some(Default::default());
+        }
+        None
+    })?;
     let (mut title, artist) = m.title_artist();
     if title.is_empty() {
         title = Path::new(&file.path).file_name()?.to_str()?.into();
     }
-    let tag = |key: &str| {
-        m.frames
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v.clone())
-    };
-    let old = m.legacy.unwrap_or_default();
     Some(Item {
         id: file.path.clone(),
         url: file.path.clone(),
         title,
         artist,
-        album: tag("TALB").unwrap_or(old.album),
-        track_number: tag("TRCK")
-            .and_then(|v| v.split('/').next()?.parse().ok())
-            .unwrap_or(old.track_number as i64),
-        year: tag("TYER").unwrap_or(old.year),
-        genre: tag("TCON").unwrap_or_default(),
-        comment: tag("COMM").unwrap_or(old.comment),
+        album: m.text("TALB"),
+        track_number: m
+            .text("TRCK")
+            .split('/')
+            .next()
+            .and_then(|n| n.trim().parse().ok())
+            .unwrap_or_else(|| m.legacy.as_ref().map_or(0, |v| v.track_number as i64)),
+        year: m.text("TYER").chars().take(4).collect(),
+        genre: m.genre().to_owned(),
+        comment: m.text("COMM"),
         length: m.duration,
         modified: file.modified,
         is_video: list::movie(Path::new(&file.path)),
@@ -98,6 +105,17 @@ fn update(
 ) -> Result<(Arc<Snapshot>, String)> {
     let mut db = Library::open(db_path)?;
     let mut data = db.load()?;
+    #[cfg(target_os = "macos")]
+    for mut view in SavedView::defaults().into_iter().rev() {
+        if !data
+            .views
+            .iter()
+            .any(|v| v.id == view.id || v.name.eq_ignore_ascii_case(&view.name))
+        {
+            view.query.insert(0, '?');
+            data.views.insert(0, view);
+        }
+    }
     let mut status = String::new();
     resolve_paths(&mut data, base)?;
     if !matches!(job, Job::Open) && db.read_only {
@@ -151,19 +169,25 @@ fn update(
                 return Ok((Arc::new(data), status));
             }
         }
-        Job::Save(q) => {
-            query(&q)?;
-            if !data.views.iter().any(|v| v.query == q) {
-                data.views.push(SavedView {
-                    id: q.clone(),
-                    name: q.clone(),
-                    query: q,
-                    artist_album_browser: false,
-                });
+        Job::Save(mut view) => {
+            view.name = view.name.trim().to_owned();
+            view.query = view.query.trim().to_owned();
+            validate_view(&view, &data)?;
+            if view.id.is_empty() {
+                view.id = uuid::Uuid::new_v4().to_string();
+                data.views.push(view);
+            } else {
+                let old = data
+                    .views
+                    .iter_mut()
+                    .find(|v| v.id == view.id)
+                    .ok_or("View no longer exists")?;
+                *old = view;
             }
+            status = "View saved".into();
         }
         Job::DeletePlaylist(id) => data.playlists.retain(|p| p.id != id),
-        Job::Delete(id) => data.views.retain(|v| v.id != id),
+        Job::Delete(id) => data.views.retain(|v| v.built_in() || v.id != id),
         Job::Forget(folder) => {
             data.folders.retain(|p| p != &folder);
             data.items.retain(|i| {
@@ -193,7 +217,7 @@ fn update(
             for (n, item) in data.items.iter().enumerate() {
                 index.upsert(&item.url, item.modified, n);
             }
-            let extensions = list::MEDIA_EXTENSIONS.map(String::from).into();
+            let extensions = list::extensions().into_iter().collect();
             let mut count = 0;
             let mut failed = 0;
             let mut unavailable = 0;
@@ -262,6 +286,30 @@ fn update(
     Ok((Arc::new(data), status))
 }
 
+fn validate_view(view: &SavedView, data: &Snapshot) -> Result<()> {
+    if view.built_in() {
+        return Err("Save a new view to customize this rule".into());
+    }
+    if data
+        .views
+        .iter()
+        .any(|v| v.id != view.id && v.name.to_lowercase() == view.name.trim().to_lowercase())
+    {
+        return Err("Choose a different view name".into());
+    }
+    if view.name.trim().is_empty()
+        || view.name.chars().count() > 512
+        || view.name.contains(char::is_control)
+        || view.query.chars().count() > 512
+        || view.query.contains(char::is_control)
+        || view.query.trim().trim_start_matches('?').trim().is_empty()
+    {
+        return Err("Enter a name and search of up to 512 characters each".into());
+    }
+    query(&view.query)?;
+    Ok(())
+}
+
 fn query(s: &str) -> std::result::Result<Query, String> {
     match s.trim().strip_prefix('?') {
         Some(expr) => Query::parse(expr),
@@ -271,6 +319,12 @@ fn query(s: &str) -> std::result::Result<Query, String> {
 
 #[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
 struct Filter {
+    #[serde(default)]
+    view: Option<String>,
+    #[serde(default)]
+    artist: Option<String>,
+    #[serde(default)]
+    album: Option<String>,
     search: String,
     folder: Option<String>,
     playlist: Option<String>,
@@ -278,8 +332,16 @@ struct Filter {
     reverse: bool,
 }
 impl Filter {
+    fn active<'a>(&self, data: &'a Snapshot) -> Option<&'a SavedView> {
+        self.view
+            .as_ref()
+            .and_then(|id| data.views.iter().find(|v| &v.id == id))
+    }
     fn results(&self, data: &Snapshot) -> std::result::Result<Vec<usize>, String> {
         let q = query(&self.search)?;
+        let view = self.active(data);
+        let saved = view.map(|v| query(&v.query)).transpose()?;
+        let browse = view.is_some_and(|v| v.artist_album_browser);
         let mut hits: Vec<_> = data
             .items
             .iter()
@@ -288,6 +350,10 @@ impl Filter {
                 self.folder
                     .as_ref()
                     .is_none_or(|f| Path::new(&i.url).starts_with(f))
+                    && saved.as_ref().is_none_or(|s| s.matches(i))
+                    && (!browse
+                        || (self.artist.as_ref().is_none_or(|a| *a == i.artist)
+                            && self.album.as_ref().is_none_or(|a| *a == i.album)))
                     && (self.search.is_empty() || q.matches(i))
             })
             .map(|(n, _)| n)
@@ -354,6 +420,7 @@ pub struct Browser {
     anchor: usize,
     scroll: usize,
     sidebar: usize,
+    pub plugin_sources: Vec<(uuid::Uuid, String)>,
     mods: winit::keyboard::ModifiersState,
     last: Option<(usize, std::time::Instant)>,
     select_text: bool,
@@ -388,6 +455,7 @@ impl Browser {
             .map(|(_, &n)| {
                 let i = &self.data.items[n];
                 Arc::new(list::Row {
+                    song: None,
                     #[cfg(target_os = "macos")]
                     remote: None,
                     id: list::next_id(),
@@ -493,12 +561,30 @@ impl App {
     pub fn library_update(&mut self, update: Update) {
         let b = &mut self.library;
         match update {
+            #[cfg(target_os = "macos")]
+            Update::Browse(g, result) => {
+                if b.generation == g && b.display.is_some() {
+                    self.choose_album(result);
+                }
+                return;
+            }
             Update::Progress(n) => b.status = format!("Scanning... {n} files"),
             Update::Loaded(result) => {
                 b.job = None;
                 match result {
                     Ok((data, status)) => {
                         b.data = data;
+                        if !b
+                            .filter
+                            .active(&b.data)
+                            .is_some_and(|v| v.artist_album_browser)
+                        {
+                            b.filter.artist = None;
+                            b.filter.album = None;
+                        }
+                        if b.filter.active(&b.data).is_none() {
+                            b.filter.view = None;
+                        }
                         if b.filter
                             .playlist
                             .as_ref()

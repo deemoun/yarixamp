@@ -31,6 +31,8 @@ pub struct Paint<'a> {
     pub pixels: &'a mut [u32],
     pub width: usize,
     pub dpi: f32,
+    #[cfg(target_os = "macos")]
+    pub access: Option<&'a mut crate::accessibility::Tree>,
 }
 pub const FACE: u32 = 0xd4d0c8;
 pub const INK: u32 = 0x111111;
@@ -85,6 +87,10 @@ impl Paint<'_> {
         }
     }
     pub fn button(&mut self, x: usize, y: usize, w: usize, label: &str) {
+        #[cfg(target_os = "macos")]
+        if let Some(tree) = self.access.as_deref_mut() {
+            tree.click(label, [x, y, w, 24]);
+        }
         self.rect(x, y, w, 24, 0x494949);
         self.rect(x, y, w - 1, 23, WHITE);
         self.rect(x + 1, y + 1, w - 2, 22, FACE);

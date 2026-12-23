@@ -107,7 +107,7 @@ fn legacy_text_and_icy() {
     assert_eq!(radio_text(b"Rock \x96 Pop"), "Rock – Pop");
 }
 
-#[derive(Debug, Default, Serialize, serde::Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Id3v1 {
     pub title: String,
@@ -117,6 +117,23 @@ pub struct Id3v1 {
     pub comment: String,
     pub track_number: u8,
     pub genre_index: u8,
+}
+
+pub fn placeholder(text: &str) -> bool {
+    text.contains('?')
+        && text
+            .chars()
+            .all(|c| c.is_whitespace() || c.is_ascii_punctuation() || "…—–«»".contains(c))
+}
+
+pub fn read_id3v1(mut file: impl std::io::Read + std::io::Seek) -> std::io::Result<Option<Id3v1>> {
+    if file.seek(std::io::SeekFrom::End(0))? < 128 {
+        return Ok(None);
+    }
+    file.seek(std::io::SeekFrom::End(-128))?;
+    let mut tail = [0; 128];
+    file.read_exact(&mut tail)?;
+    Ok(id3v1(&tail))
 }
 
 pub fn id3v1(tag: &[u8]) -> Option<Id3v1> {

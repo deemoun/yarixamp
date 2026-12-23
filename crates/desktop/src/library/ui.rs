@@ -3,7 +3,8 @@ use render::{FOOT, SIDE, TOP};
 use winit::event::Ime;
 impl Browser {
     pub fn side_len(&self) -> usize {
-        self.data.folders.len()
+        self.plugin_sources.len()
+            + self.data.folders.len()
             + self.data.views.len()
             + 3
             + self.data.playlists.len()
@@ -90,6 +91,24 @@ impl App {
             return;
         }
         let tracks = self.library.tracks(all);
+        #[cfg(target_os = "macos")]
+        if tracks.iter().any(|r| {
+            crate::plugins::decoder::lookup(&r.track.path).is_some_and(|d| d.tool.is_some())
+        }) {
+            self.view.editor.busy = true;
+            self.redraw();
+            let proxy = self.proxy.clone();
+            std::thread::spawn(move || {
+                let (rows, start) =
+                    match crate::plugins::decoder::expand(tracks, start, &crate::offline::helper())
+                    {
+                        Ok((rows, idx)) => (Ok(rows), idx),
+                        Err(e) => (Err(e.to_string()), None),
+                    };
+                let _ = proxy.send_event(Message::Loaded(rows, replace, start));
+            });
+            return;
+        }
         if !tracks.is_empty() {
             self.insert_tracks(tracks, replace, start);
         }
@@ -108,10 +127,13 @@ impl App {
                 Job::DeletePlaylist(id.clone()),
                 "Remove this library playlist? Audio files will stay unchanged.".into(),
             )
-        } else if let Some(v) = b.data.views.iter().find(|v| v.query == b.filter.search) {
+        } else if let Some(v) = b.filter.active(&b.data) {
             (
                 Job::Delete(v.id.clone()),
-                format!("Remove saved search {}?", v.name),
+                format!(
+                    "Delete the smart view “{}”? Media files will stay unchanged.",
+                    v.name
+                ),
             )
         } else {
             return;
@@ -127,6 +149,20 @@ impl App {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn access_library(&mut self, x: usize, y: usize) {
+        let Some(d) = &self.library.display else {
+            return;
+        };
+        let size = d
+            .window
+            .inner_size()
+            .to_logical::<u32>(d.window.scale_factor());
+        let (w, h) = (size.width.max(640) as usize, size.height.max(200) as usize);
+        self.library.last = None;
+        self.library_click(x, y, w, h, (h - TOP - FOOT) / self.library.row_height());
+        self.library.redraw();
+    }
     fn library_click(&mut self, x: usize, y: usize, w: usize, h: usize, rows: usize) {
         #[cfg(target_os = "macos")]
         if (8..32).contains(&y) && (w - 213..w - 133).contains(&x) {
@@ -146,11 +182,27 @@ impl App {
                 }
             } else if (w - 128..w - 72).contains(&x) {
                 b.filter.search.clear();
+                b.filter.artist = None;
+                b.filter.album = None;
                 b.edit("");
                 self.search();
-            } else if (w - 68..w - 7).contains(&x) && !b.filter.search.trim().is_empty() {
-                let q = b.filter.search.clone();
-                self.library_job(Job::Save(q))
+            } else if (w - 68..w - 7).contains(&x) && b.job.is_none() {
+                let mut q = b.filter.search.clone();
+                if q.is_empty()
+                    && let Some(view) = b.filter.active(&b.data)
+                {
+                    q = view.query.clone();
+                }
+                let view = SavedView {
+                    id: String::new(),
+                    name: q.clone(),
+                    query: q,
+                    artist_album_browser: false,
+                };
+                #[cfg(target_os = "macos")]
+                self.edit_view(view);
+                #[cfg(not(target_os = "macos"))]
+                self.library_job(Job::Save(view));
             } else if (SIDE + 58..w - 132).contains(&x) {
                 b.select_text = true
             }
@@ -160,6 +212,25 @@ impl App {
                 return macos::dispatch(Message::Mac("library-settings".into(), 0.));
             }
             if x < SIDE && b.job.is_none() {
+                #[cfg(target_os = "macos")]
+                if let Some(view) = b.filter.active(&b.data) {
+                    if view.built_in() {
+                        if view.artist_album_browser && (7..171).contains(&x) {
+                            return self.browse_view();
+                        }
+                        return;
+                    }
+                    if (7..53).contains(&x) {
+                        let view = view.clone();
+                        return self.edit_view(view);
+                    }
+                    if (55..120).contains(&x) && view.artist_album_browser {
+                        return self.browse_view();
+                    }
+                    if !(122..172).contains(&x) {
+                        return;
+                    }
+                }
                 self.forget()
             } else if (SIDE..SIDE + 408).contains(&x) {
                 let i = (x - SIDE) / 102;
@@ -167,8 +238,17 @@ impl App {
             }
         } else if (42..h - FOOT).contains(&y) && x < SIDE {
             let i = b.sidebar + (y - 42) / b.row_height();
+            let first = b.side_len() - b.plugin_sources.len();
+            if i >= first {
+                #[cfg(target_os = "macos")]
+                if let Some((token, title)) = b.plugin_sources.get(i - first).cloned() {
+                    self.plugin_source(token, title)
+                }
+                return;
+            }
             let n = b.data.folders.len();
             let end = n + 3 + b.data.views.len();
+            let mut view = None;
             let mut playlist = None;
             if i == 0 {
                 b.filter.folder = None;
@@ -177,7 +257,8 @@ impl App {
                 b.filter.folder = Some(b.data.folders[i - 2].clone());
                 b.filter.search.clear();
             } else if i >= n + 3 && i < end {
-                b.filter.search = b.data.views[i - n - 3].query.clone();
+                view = Some(b.data.views[i - n - 3].id.clone());
+                b.filter.search.clear();
                 b.filter.folder = None;
             } else if i > end && i < b.side_len() {
                 playlist = Some(b.data.playlists[i - end - 1].id.clone());
@@ -186,6 +267,9 @@ impl App {
             } else {
                 return;
             }
+            b.filter.view = view;
+            b.filter.artist = None;
+            b.filter.album = None;
             b.filter.playlist = playlist;
             if b.job.is_none() {
                 b.status = b.filter.folder.clone().unwrap_or_default();

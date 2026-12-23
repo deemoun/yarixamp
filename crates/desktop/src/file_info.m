@@ -58,8 +58,16 @@ void desktop_art(bool show, const void *bytes, size_t length) {
 
 @interface InfoAction : NSObject
 @property NSInteger code;
+@property NSArray<NSTextField *> *modern;
+@property NSArray<NSTextField *> *legacy;
+@property NSPopUpButton *genre;
 @end
 @implementation InfoAction
+- (void)toggle:(NSButton *)button {
+    BOOL enabled = button.state == NSControlStateValueOn;
+    for (NSTextField *field in (button.tag == 1 ? self.legacy : self.modern)) field.enabled = enabled;
+    if (button.tag == 1) self.genre.enabled = enabled;
+}
 - (void)choose:(NSButton *)button {
     self.code = button.tag;
     [NSApp stopModalWithCode:NSModalResponseOK];
@@ -78,7 +86,8 @@ void desktop_info(const char *json, const void *bytes, size_t length,
     [dialog addButtonWithTitle:writable ? @"Write Tags…" : @"Close"];
     if (writable || playlist) [dialog addButtonWithTitle:@"Cancel"];
     if (playlist) [dialog addButtonWithTitle:@"List Only"];
-    NSView *body = [[NSView alloc] initWithFrame:NSMakeRect(0,0,576,380)];
+    NSDictionary *draft = [input[@"id3"] isKindOfClass:NSDictionary.class] ? input[@"id3"] : nil;
+    NSView *body = [[NSView alloc] initWithFrame:NSMakeRect(0,0,576,draft ? 536 : 380)];
     dialog.accessoryView = body;
     NSImage *image = thumbnail(bytes,length);
     NSImageView *cover = [[NSImageView alloc] initWithFrame:NSMakeRect(0,244,132,132)];
@@ -117,13 +126,94 @@ void desktop_info(const char *json, const void *bytes, size_t length,
         [body addSubview:field];
         [fields addObject:field];
     }
-    dialog.window.initialFirstResponder = fields.firstObject;
+    NSButton *v1, *v2;
+    NSArray *keys = @[@"title",@"artist",@"album",@"year",@"comment",@"trackNumber"];
+    NSMutableArray<NSTextField *> *legacy = [NSMutableArray array];
+    NSPopUpButton *genre;
+    if (draft) {
+        for (NSView *view in body.subviews) view.frame = NSOffsetRect(view.frame,0,156);
+        NSDictionary *tag = draft[@"tag"];
+        NSArray *labels = @[@"Title",@"Artist",@"Album",@"Year",@"Comment",@"Track"];
+        for (NSInteger i=0; i<6; i++) {
+            CGFloat x=(i/3)*289, y=63-(i%3)*29;
+            NSTextField *label = [NSTextField labelWithString:labels[i]];
+            label.frame=NSMakeRect(x,y+3,92,20);
+            label.alignment=NSTextAlignmentRight;
+            [body addSubview:label];
+            NSTextField *field=[NSTextField textFieldWithString:[tag[keys[i]] description]];
+            field.frame=NSMakeRect(x+98,y,185,24);
+            field.accessibilityLabel=[@"ID3v1 " stringByAppendingString:labels[i]];
+            [legacy addObject:field];
+            [body addSubview:field];
+        }
+        genre=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(94,89,190,26) pullsDown:NO];
+        genre.accessibilityLabel=@"ID3v1 genre";
+        for (NSString *name in input[@"genres"]) {
+            [genre addItemWithTitle:[NSString stringWithFormat:@"%ld · %@",(long)genre.numberOfItems,name]];
+            genre.lastItem.tag=genre.numberOfItems-1;
+        }
+        NSInteger index=[tag[@"genreIndex"] integerValue];
+        if (index>=genre.numberOfItems && index!=255) {
+            [genre addItemWithTitle:[NSString stringWithFormat:@"Unknown (%ld)",(long)index]];
+            genre.lastItem.tag=index;
+        }
+        [genre addItemWithTitle:@"None"];
+        genre.lastItem.tag=255;
+        [genre selectItemWithTag:index];
+        [body addSubview:genre];
+        target.legacy=legacy;
+        target.modern=fields;
+        target.genre=genre;
+        v1=[NSButton checkboxWithTitle:@"ID3v1" target:target action:@selector(toggle:)];
+        v2=[NSButton checkboxWithTitle:@"ID3v2" target:target action:@selector(toggle:)];
+        v1.frame=NSMakeRect(12,91,80,22);
+        v2.frame=NSMakeRect(480,412,86,22);
+        v1.tag=1;
+        v1.state=[draft[@"v1"] boolValue];
+        v2.state=[draft[@"v2"] boolValue];
+        for (NSButton *button in @[v1,v2]) { [body addSubview:button]; [target toggle:button]; }
+        NSArray *titles=@[@"Copy to ID3v1",@"Copy to ID3v2",@"Undo Changes"];
+        for (NSInteger i=0;i<3;i++) {
+            NSButton *button=[NSButton buttonWithTitle:titles[i] target:target action:@selector(choose:)];
+            button.tag=6+i;
+            button.frame=NSMakeRect(100+i*158,119,154,32);
+            [body addSubview:button];
+        }
+        NSTextField *hint=[NSTextField labelWithString:@"ID3v1 limits · 30 bytes per field, 4 for year, 28 for comment with track"];
+        hint.frame=NSMakeRect(292,89,282,28);
+        hint.font=[NSFont systemFontOfSize:10];
+        hint.maximumNumberOfLines=2;
+        hint.lineBreakMode=NSLineBreakByWordWrapping;
+        [body addSubview:hint];
+    }
+    dialog.window.initialFirstResponder = fields.firstObject.enabled ? fields.firstObject : legacy.firstObject;
+retry:
+    target.code=0;
     NSModalResponse result = [dialog runModal];
     [dialog.window orderOut:nil];
     if (!target.code && (result==NSAlertSecondButtonReturn || (result==NSAlertFirstButtonReturn && !writable))) return;
     if (!target.code && result!=NSAlertFirstButtonReturn && result!=NSAlertThirdButtonReturn) return;
     NSInteger code = target.code ?: (result==NSAlertThirdButtonReturn ? 4 : 5);
-    NSArray *output = @[@(code),[fields valueForKey:@"stringValue"]];
+    NSArray *values=[fields valueForKey:@"stringValue"];
+    NSDictionary *updated=nil;
+    if (draft) {
+        NSMutableDictionary *tag=[NSMutableDictionary dictionary];
+        for (NSInteger i=0;i<5;i++) tag[keys[i]]=legacy[i].stringValue;
+        NSString *track=legacy.lastObject.stringValue;
+        if (track.integerValue<0 || track.integerValue>255 || [track rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location!=NSNotFound) {
+            if (code!=8) {
+                NSAlert *warning=[NSAlert new];
+                warning.messageText=@"Enter an ID3v1 track number from 0 to 255.";
+                [warning runModal];
+                [dialog.window makeFirstResponder:legacy.lastObject];
+                goto retry;
+            }
+        }
+        tag[@"trackNumber"]=@(legacy.lastObject.integerValue & 255);
+        tag[@"genreIndex"]=@(genre.selectedTag);
+        updated=@{@"v1":[NSNumber numberWithBool:v1.state==NSControlStateValueOn],@"v2":[NSNumber numberWithBool:v2.state==NSControlStateValueOn],@"tag":tag,@"values":values};
+    }
+    NSArray *output = @[@(code),values,updated ?: NSNull.null];
     NSData *data = [NSJSONSerialization dataWithJSONObject:output options:0 error:nil];
     if (data) reply(context,[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String);
 }

@@ -118,7 +118,6 @@
 		AA0D5C1E00000000000000C9 /* libavs.dylib in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = AA0D5C1E00000000000000C3 /* libavs.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		AA0D5C1E00000000000000CA /* AVS-LICENSES.txt in Resources */ = {isa = PBXBuildFile; fileRef = AA0D5C1E00000000000000C4 /* AVS-LICENSES.txt */; };
 		AA0D5C1E00000000000000CB /* AVS in Resources */ = {isa = PBXBuildFile; fileRef = AA0D5C1E00000000000000C5 /* AVS */; };
-		AA0D5C1E00000000000000CE /* AVSEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0D5C1E00000000000000CD /* AVSEditor.swift */; };
 		AA73EACC2BB954C5CAB4D7B9 /* TrackMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA6A965A40C806683E587A3D /* TrackMetadata.swift */; };
 		AAAA95776730F60F65B4C873 /* AudioEngine+Visualizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA8B5E78CF277801E816F50D /* AudioEngine+Visualizer.swift */; };
 		AAE8FCD312257E8E5AA16E41 /* AudioEngine+Streaming.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA595F7F173541779785BEAC /* AudioEngine+Streaming.swift */; };
@@ -284,7 +283,6 @@
 		AA0D5C1E00000000000000C3 /* libavs.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = "libavs.dylib"; path = "build/avs/libavs.dylib"; sourceTree = SOURCE_ROOT; };
 		AA0D5C1E00000000000000C4 /* AVS-LICENSES.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = "AVS-LICENSES.txt"; path = "build/avs/AVS-LICENSES.txt"; sourceTree = SOURCE_ROOT; };
 		AA0D5C1E00000000000000C5 /* AVS */ = {isa = PBXFileReference; lastKnownFileType = folder; name = AVS; path = Resources/AVS; sourceTree = "<group>"; };
-		AA0D5C1E00000000000000CD /* AVSEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AVSEditor.swift"; path = "AVSEditor.swift"; sourceTree = "<group>"; };
 		AA6A965A40C806683E587A3D /* TrackMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackMetadata.swift; sourceTree = "<group>"; };
 		AA8B5E78CF277801E816F50D /* AudioEngine+Visualizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AudioEngine+Visualizer.swift"; sourceTree = "<group>"; };
 		AA595F7F173541779785BEAC /* AudioEngine+Streaming.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AudioEngine+Streaming.swift"; sourceTree = "<group>"; };
@@ -700,7 +698,6 @@
 				AA0D5C1E00000000000000B3 /* libgoom.dylib */,
 				AA0D5C1E00000000000000C1 /* AVSView.swift */,
 				AA0D5C1E00000000000000C2 /* RetroVisualizerView+AVS.swift */,
-				AA0D5C1E00000000000000CD /* AVSEditor.swift */,
 				AA0D5C1E00000000000000C3 /* libavs.dylib */,
 				AA0D5C1E00000000000000A3 /* libprojectM-4.4.dylib */,
 							AACAD19246D064CDCA8102BF /* RetroVisualizerView+Input.swift */,
@@ -879,12 +876,15 @@
 				"$(SRCROOT)/crates/core/src/tag_edit.rs",
 				"$(SRCROOT)/crates/core/src/audio/mod.rs",
 				"$(SRCROOT)/crates/core/src/audio/analyzer.rs",
+				"$(SRCROOT)/crates/core/src/plugins.rs",
+				"$(SRCROOT)/plugins/contract.json",
 				"$(SRCROOT)/crates/core/src/studio.rs",
 				"$(SRCROOT)/crates/core/src/audio/device.rs",
 				"$(SRCROOT)/crates/core/src/audio/mixer.rs",
 				"$(SRCROOT)/crates/core/src/audio/graph.rs",
 				"$(SRCROOT)/crates/core/src/audio/resample.rs",
 				"$(SRCROOT)/crates/core/src/audio/stream.rs",
+				"$(SRCROOT)/crates/core/src/audio/native.rs",
 				"$(SRCROOT)/crates/core/src/audio/pitch.rs",
 				"$(SRCROOT)/crates/core/src/audio/dsp.rs",
 				"$(SRCROOT)/crates/core/src/audio/presets.rs",
@@ -907,6 +907,7 @@
 				"$(SRCROOT)/crates/core/src/queue.rs",
 				"$(SRCROOT)/crates/core/src/ffi.rs",
 				"$(SRCROOT)/crates/core/src/playback.rs",
+				"$(SRCROOT)/crates/core/src/playback/external.rs",
 				"$(SRCROOT)/crates/core/src/playback/scope.rs",
 				"$(SRCROOT)/crates/core/src/playback/aiff.rs",
 				"$(SRCROOT)/crates/core/src/playback/formats.rs",
@@ -960,7 +961,6 @@
 				AA0D5C1E0000000000000F56 /* Spectrogram.swift in Sources */,
 				AA0D5C1E00000000000000C6 /* AVSView.swift in Sources */,
 				AA0D5C1E00000000000000C7 /* RetroVisualizerView+AVS.swift in Sources */,
-				AA0D5C1E00000000000000CE /* AVSEditor.swift in Sources */,
 				AAF0E2D4D2A02A51FE841B73 /* CubicSpline.swift in Sources */,
 				AA9E25734126AF5A37B18D2E /* EqualizerWindowView.swift in Sources */,
 				AA49E4E81FD4135DED9F929D /* PlaylistWindowView.swift in Sources */,

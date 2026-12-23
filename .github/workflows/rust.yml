@@ -4,6 +4,10 @@ name: YarixAmp
   pull_request:
   workflow_dispatch:
     inputs:
+      swift_fallback:
+        description: Include the legacy macOS Swift app for comparison
+        type: boolean
+        default: false
       macos_intel:
         description: Also build separate macOS Intel (x86_64) archives
         type: boolean
@@ -72,13 +76,21 @@ jobs:
           export ARCHS=$(uname -m)
           if [[ "${{ matrix.intel }}" == true ]]; then ARCHS=x86_64; fi
           ./scripts/build_desktop.sh ${{ matrix.intel && '--intel' || '' }}
-          ./build.sh release
           desktop="build/YarixAmp Desktop.app"
-          swift=DerivedData/Build/Products/Release/YarixAmp.app
-          for bin in dist/yarixamp "$desktop"/Contents/{MacOS,Helpers,Frameworks}/* "$swift"/Contents/{MacOS,Helpers,Frameworks}/*; do
+          for bin in dist/yarixamp "$desktop"/Contents/{MacOS,Helpers,Frameworks}/*; do
             test "$(lipo -archs "$bin")" = "$ARCHS"
           done
           ditto -c -k --keepParent "$desktop" "build/YarixAmp-Desktop-macOS-$ARCHS.zip"
+      - name: Package optional macOS Swift fallback
+        if: github.event_name == 'workflow_dispatch' && runner.os == 'macOS' && inputs.swift_fallback
+        run: |
+          export ARCHS=$(uname -m)
+          if [[ "${{ matrix.intel }}" == true ]]; then ARCHS=x86_64; fi
+          ./build.sh release
+          swift=DerivedData/Build/Products/Release/YarixAmp.app
+          for bin in "$swift"/Contents/{MacOS,Helpers,Frameworks}/*; do
+            test "$(lipo -archs "$bin")" = "$ARCHS"
+          done
           ditto -c -k --keepParent "$swift" "build/YarixAmp-macOS-$ARCHS.zip"
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'

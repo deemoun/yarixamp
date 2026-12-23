@@ -95,6 +95,7 @@ bool make_effect_lib() {
     MAKE_EFFECT_LIB_ENTRY(DynamicDistanceModifier);
     MAKE_EFFECT_LIB_ENTRY(SuperScope);
     MAKE_EFFECT_LIB_ENTRY(Invert);
+    MAKE_EFFECT_LIB_ENTRY(FyrewurX);
     MAKE_EFFECT_LIB_ENTRY(UniqueTone);
     MAKE_EFFECT_LIB_ENTRY(Timescope);
     MAKE_EFFECT_LIB_ENTRY(SetRenderMode);

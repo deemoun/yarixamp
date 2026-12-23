@@ -40,8 +40,12 @@ impl Browser {
         d.surface
             .resize(size.width.try_into()?, size.height.try_into()?)?;
         let mut pixels = d.surface.buffer_mut()?;
+        #[cfg(target_os = "macos")]
+        let mut tree = crate::accessibility::Tree::new(w, h);
         self.render(
             &mut Paint {
+                #[cfg(target_os = "macos")]
+                access: Some(&mut tree),
                 font: self.font.as_ref().unwrap(),
                 pixels: &mut pixels,
                 width: size.width as usize,
@@ -52,6 +56,8 @@ impl Browser {
             canvas,
         );
         pixels.present()?;
+        #[cfg(target_os = "macos")]
+        d.accessible(tree);
         d.painted = true;
         Ok(())
     }
@@ -87,8 +93,20 @@ impl Browser {
             if self.select_text { BLUE } else { WHITE },
         );
         let q = &self.filter.search;
+        #[cfg(target_os = "macos")]
+        if let Some(tree) = p.access.as_deref_mut() {
+            tree.click(&format!("Search library, {q}"), [left, 8, width, 24]);
+        }
         let text = if q.is_empty() && !self.select_text {
-            "Type to search, or ? for a query".into()
+            if self.filter.artist.is_some() || self.filter.album.is_some() {
+                format!(
+                    "{} / {}",
+                    self.filter.artist.as_deref().unwrap_or("All artists"),
+                    self.filter.album.as_deref().unwrap_or("All albums")
+                )
+            } else {
+                "Type to search, or ? for a query".into()
+            }
         } else {
             let font = p.font.as_scaled(14. * p.dpi);
             let mut remaining = p.px(width - 18) as f32;
@@ -118,15 +136,20 @@ impl Browser {
         #[cfg(target_os = "macos")]
         p.button(w - 213, 8, 80, "Servers…");
         p.button(w - 128, 8, 56, "Clear");
-        p.button(w - 68, 8, 61, "Save");
+        p.button(w - 68, 8, 61, "Save…");
         p.rect(7, 42, SIDE - 13, h - 42 - FOOT, WHITE);
         for (r, i) in (self.sidebar..self.side_len()).take(rows + 1).enumerate() {
             let y = 42 + r * row_height;
             let n = self.data.folders.len();
+            let first = self.side_len() - self.plugin_sources.len();
             let (label, chosen, group) = match i {
+                i if i >= first => (self.plugin_sources[i - first].1.as_str(), false, false),
                 0 => (
                     "All music",
-                    self.filter.folder.is_none() && self.filter.playlist.is_none() && q.is_empty(),
+                    self.filter.folder.is_none()
+                        && self.filter.playlist.is_none()
+                        && self.filter.view.is_none()
+                        && q.is_empty(),
                     false,
                 ),
                 1 => ("Folders", false, true),
@@ -141,7 +164,7 @@ impl Browser {
                         false,
                     )
                 }
-                i if i == n + 2 => ("Saved searches", false, true),
+                i if i == n + 2 => ("Smart views", false, true),
                 i if i == n + 3 + self.data.views.len() => ("Playlists", false, true),
                 i if i > n + 3 + self.data.views.len() => {
                     let p = &self.data.playlists[i - n - 4 - self.data.views.len()];
@@ -155,9 +178,7 @@ impl Browser {
                     let v = &self.data.views[i - n - 3];
                     (
                         v.name.as_str(),
-                        q == &v.query
-                            && self.filter.folder.is_none()
-                            && self.filter.playlist.is_none(),
+                        self.filter.view.as_ref() == Some(&v.id),
                         false,
                     )
                 }
@@ -170,6 +191,10 @@ impl Browser {
                     row_height,
                     if group { 0xe8e8e8 } else { BLUE },
                 );
+            }
+            #[cfg(target_os = "macos")]
+            if !group && let Some(tree) = p.access.as_deref_mut() {
+                tree.click(label, [7, y, SIDE - 13, row_height]);
             }
             let x = if group || i == 0 { 13 } else { 23 };
             p.label(
@@ -215,6 +240,19 @@ impl Browser {
                 p.rect(SIDE, y, w - SIDE - 12, row_height, sel);
             }
             let s = i.length as u64;
+            #[cfg(target_os = "macos")]
+            if let Some(tree) = p.access.as_deref_mut() {
+                tree.click(
+                    &format!(
+                        "{} — {} · {}{}",
+                        i.artist,
+                        i.title,
+                        i.album,
+                        if chosen { ", selected" } else { "" }
+                    ),
+                    [SIDE, y, w - SIDE - 12, row_height],
+                );
+            }
             let duration = format!("{}:{:02}", s / 60, s % 60);
             for (j, text) in [&i.artist, &i.title, &i.album, &i.genre, &i.year, &duration]
                 .into_iter()
@@ -245,8 +283,22 @@ impl Browser {
         let y = h - FOOT + 6;
         if self.filter.folder.is_some() {
             p.button(7, y, 164, "Forget folder");
-        } else if self.data.views.iter().any(|v| v.query == *q) {
-            p.button(7, y, 164, "Remove saved search");
+        } else if self.filter.playlist.is_some() {
+            p.button(7, y, 164, "Remove playlist");
+        } else if let Some(view) = self.filter.active(&self.data) {
+            if view.built_in() {
+                if view.artist_album_browser {
+                    p.button(7, y, 164, "Artists and albums…");
+                }
+            } else if cfg!(target_os = "macos") {
+                p.button(7, y, 46, "Edit…");
+                if view.artist_album_browser {
+                    p.button(55, y, 65, "Browse…");
+                }
+                p.button(122, y, 50, "Delete");
+            } else {
+                p.button(7, y, 164, "Delete view");
+            }
         }
         #[cfg(target_os = "macos")]
         if w >= 700 {
@@ -336,6 +388,8 @@ fn render_catalog() {
         let mut pixels = vec![0; w * h * dpi * dpi];
         b.render(
             &mut Paint {
+                #[cfg(target_os = "macos")]
+                access: None,
                 font: &font,
                 pixels: &mut pixels,
                 width: w * dpi,

@@ -8,19 +8,20 @@ the volume. Your files are never changed.
 
 ## Turning it on
 
-Install the plug-in and turn it on in **Preferences ▸ Plug-ins ▸ General Purpose**. The level is set before a track
-starts, crossfades included. Turning the plug-in off brings every track back to its own level.
+Open **YarixAmp → Plug-ins…**, install ReplayGain and click **Enable**. The player waits up to 300 ms for gain at load. Preloaded tracks never wait. Turning the plug-in off brings every track back to its own level.
 
 ## Where the level comes from
 
 1. **ReplayGain tags** in the file (written by foobar2000, MusicBrainz Picard, `loudgain` and others).
 2. **A measurement** for a file without tags: loudness by EBU R128 / ITU-R BS.1770 against −18 LUFS, the ReplayGain
    2.0 reference. 5.1 files count the surround channels as the standard says.
-   - The first time, a quick estimate (about 0.1 s) starts the track; the full measurement (0.5–1 s) runs in the
-     background and is remembered, so next time the exact level is ready at once.
-   - While a track plays, the next ones in the playlist and the rest of its folder are measured ahead.
+   Playback starts at the recorded level while an untagged track is measured.
+   The result applies during playback and is cached in memory for this run.
+   Album mode groups files by folder and album title in the supplied playlist.
+   Files outside the helper's readable locations may play at their recorded level.
 
-A quiet track is raised, but never past its peak: no clipping. The quick estimate only ever lowers.
+Positive adjustments are capped at the measured peak or the matching peak
+tag. A tag without a peak never boosts the signal.
 
 ## Settings
 

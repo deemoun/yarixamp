@@ -8,6 +8,23 @@ For machine-readable definitions of every key, event, command, field, range, cap
 
 ---
 
+### Rust desktop compatibility on macOS
+
+Check `hello.supports` at runtime. The desktop opens up to eight API 1 line
+windows per tool and one custom sprite window. The native window frame and
+control bars use AppKit. Line views use the player palette. Reopen windows
+from **Plug-ins**. Layout updates are validated together. Windows remember
+their panel anchor, size, position and visibility per installation.
+Selection snapshots have a 60 KB budget. A partial selection has
+`truncated: true`.
+Library sources require both `library.source` and `track.resolve`. The server
+browser follows up to 128 pages and 10,000 rows. Requests time out after
+12 seconds, or two seconds for optional track info. Only an active grant
+permits playback resolution, track info and HTTP(S) artwork requests. Server
+rows last for the connection. Cache directories are temporary. Secret fields
+use optional Keychain storage. See [network rules](../NETWORK.md).
+Studio reads enabled AVS and MilkDrop packs in place on next open.
+
 ## 1. Package layout, signing, installation, and removal
 
 ```text
@@ -147,6 +164,8 @@ YarixAmp's plug-in contract follows six rules:
    dropped silently). Any command may include an optional `req` field (string up to **64 characters** or an integer),
    which YarixAmp echoes in `error`. An invalid `req` is ignored and omitted from `error` without rejecting an otherwise
    valid command.
+   On the Rust desktop more than 64 lines in one second or a line over 1 MiB
+   ends the process. Error replies are limited to ten per second.
 5. **Nothing from a plug-in can crash YarixAmp.** All input is strictly validated (strict booleans, exact integers,
    bounded line sizes and collections).
 6. **Zero idle CPU.** YarixAmp runs no polling timers; plug-ins must block on `readLine()` when idle and only schedule
@@ -354,8 +373,9 @@ You have `latency` frames of time: YarixAmp plays frame `n` once it has written 
 `processed` has passed it, else from `in`. If you fall more than a whole ring behind (the Mac slept), skip ahead.
 The ring's `out` half only ever holds what you wrote, so keep the order: samples first, `processed` after.
 
-The [Enhancer](dsp_enhancer/) example does all of this in Swift (`Ring`, `pass`) and checks itself on a ring it makes
-(`--selftest`).
+The [Rust Enhancer](dsp_enhancer/main.rs) uses positional file access to
+the same ring layout. Its build checks stereo width and bypass. The desktop
+signed test verifies the actual samples exchanged with the helper.
 
 ## 4b. A skinned window of its own (`window.skin`)
 
@@ -520,6 +540,17 @@ within a moment.
 
 ### `playlist`
 
+On the Rust desktop set the Boolean Info.plist key
+`MacAmpPluginPlaylistPages` and require `playlist.read` to receive all pages.
+Each line is at most 64 KiB. The zero-based `offset` starts at zero for
+each replacement. Append consecutive `tracks` until `more` is false.
+`total` counts all rows and `index` remains one-based across pages.
+Without the key the desktop sends the first page automatically. Request
+another page with `{"cmd":"get","offset":500}` using the actual number
+of tracks received. Older hosts send a single snapshot without offsets.
+The desktop uses opaque URLs and shares playlist file paths only with
+gain or tag reread tools.
+
 ```json
 {"event":"playlist","tracks":[{"url":"/Music/Album/01.flac","title":"Intro","artist":"Band","duration":61.5,"index":1,"stream":false,"file":"/Music/Album/01.flac"},
                               {"url":"http://radio.example/stream","title":"Radio","artist":"","duration":0,"index":2,"stream":true}]}
@@ -608,6 +639,10 @@ Every command may optionally include `"req"` (string ≤ 64 chars or integer) fo
   and an `eq` event comes back when something changed. An unknown preset name answers `not_found`.
 - `enqueue`: `url` string — only an existing, non-directory `file://` URL, an `http://` / `https://` URL, or the
   plug-in's own `plugin://` entry with optional `title`, `artist` and `duration` (capability `track.resolve`, below).
+  The Rust desktop accepts local file URLs only for existing playlist paths.
+  Web and plug-in URLs need a per-run network grant. They stay in memory and
+  cannot replace a different active source. Enqueue does not start playback.
+  A resolver can enqueue its own entries without declaring `library.source`.
 - `status`: non-empty string shown temporarily in the main window marquee (truncated to 200 characters).
 - `skin_text` (capability `window.skin`): `id` of a `text` control in the plug-in's `skin.json`, `text` string
   (truncated to 200 characters); `not_found` without such a control (section 4b).
@@ -996,6 +1031,9 @@ YarixAmp invokes the renderer in two modes (with `stdin` attached to `/dev/null`
    <tool> --info [--track N] <input>
    ```
    - `--track N` (1-based) is passed only for a song inside a `MacAmpPluginTrackExtensions` container (`file#track=N`).
+   - On the Rust desktop, declare each multi-song extension in both audio and
+     track extensions. Report 1 to 512 songs. Each response must fit in 64 KiB.
+     The desktop allows 60 seconds for metadata across one input file.
    - Print UTF-8 `key=value` lines to `stdout` and exit `0`:
      ```text
      duration=142.500

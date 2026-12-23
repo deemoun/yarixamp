@@ -131,6 +131,8 @@ mod device;
 pub mod dsp;
 pub mod graph;
 pub mod mixer;
+#[cfg(target_os = "macos")]
+pub(crate) mod native;
 mod pitch;
 pub mod presets;
 pub mod resample;

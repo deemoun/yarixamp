@@ -110,13 +110,30 @@ pub unsafe extern "C" fn yarixamp_icy_title(data: *const u8, len: usize) -> Buff
     }
 }
 
+#[cfg(target_os = "macos")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn yarixamp_id3v1(data: *const u8, len: usize) -> Buffer {
+pub unsafe extern "C" fn yarixamp_id3_draft(action: u8, data: *const u8, len: usize) -> Buffer {
     unsafe {
         transform(data, len, |bytes| {
-            serde_json::to_vec(&tags::id3v1(bytes)?).ok()
+            if action == 3 {
+                return serde_json::to_vec(&crate::tag_edit::GENRES[..]).ok();
+            }
+            let mut draft: crate::tag_edit::Id3Draft = serde_json::from_slice(bytes).ok()?;
+            match action {
+                0 => draft.reconcile(),
+                1 => draft.copy_to_v1(),
+                2 => draft.copy_to_v2(),
+                _ => return None,
+            }
+            serde_json::to_vec(&draft).ok()
         })
     }
+}
+
+#[cfg(unix)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn yarixamp_id3v1_file(fd: i32) -> Buffer {
+    unsafe { read_file(fd, |file| tags::read_id3v1(file).ok().flatten()) }
 }
 
 #[unsafe(no_mangle)]
@@ -375,6 +392,11 @@ struct Migration {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn yarixamp_library_views() -> Buffer {
+    json(crate::library::View::defaults())
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn yarixamp_library_migrations() -> Buffer {
     json(
         MIGRATIONS
@@ -595,6 +617,20 @@ pub extern "C" fn yarixamp_eq_builtins() -> Buffer {
     unsafe {
         transform(std::ptr::null(), 0, |_| {
             serde_json::to_vec(&BUILTINS.map(builtin)).ok()
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn yarixamp_plugin_capabilities() -> Buffer {
+    Buffer::from_bytes(serde_json::to_vec(&*crate::plugins::CAPABILITIES).unwrap())
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn yarixamp_plugin_general(data: *const u8, len: usize) -> Buffer {
+    unsafe {
+        transform(data, len, |bytes| {
+            serde_json::to_vec(&crate::plugins::parse(bytes)?).ok()
         })
     }
 }

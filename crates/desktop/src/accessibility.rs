@@ -1,0 +1,418 @@
+// One logical layout for keyboard navigation and AppKit accessibility.
+use super::*;
+use std::ffi::{CString, c_char, c_void};
+use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+#[derive(serde::Serialize, PartialEq, Default)]
+pub struct Tree {
+    width: usize,
+    height: usize,
+    controls: Vec<Control>,
+    #[serde(skip)]
+    pub offset: usize,
+    #[serde(skip)]
+    pub settings: bool,
+}
+#[derive(serde::Serialize, PartialEq)]
+struct Control {
+    label: String,
+    action: String,
+    rect: [usize; 4],
+    range: [f64; 4],
+    description: String,
+}
+impl Tree {
+    pub fn new(width: usize, height: usize) -> Self {
+        Self {
+            width,
+            height,
+            ..Default::default()
+        }
+    }
+    pub fn add(&mut self, label: &str, action: &str, rect: [usize; 4]) {
+        self.controls.push(Control {
+            label: label.into(),
+            action: action.into(),
+            rect,
+            range: [0.; 4],
+            description: String::new(),
+        });
+    }
+    pub fn describe_last(&mut self, label: String) {
+        if let Some(control) = self.controls.last_mut() {
+            control.label = label;
+        }
+    }
+    pub fn click(&mut self, label: &str, rect: [usize; 4]) {
+        let [x, y, w, h] = rect;
+        let x = x + self.offset;
+        let kind = if self.settings { "setup" } else { "library" };
+        self.add(
+            label,
+            &format!("ax-{kind}-{}-{}", x + w / 2, y + h / 2),
+            [x, y, w, h],
+        );
+    }
+    fn slider(&mut self, label: &str, action: &str, rect: [usize; 4], range: [f64; 4], unit: &str) {
+        self.controls.push(Control {
+            label: label.into(),
+            action: action.into(),
+            rect,
+            range,
+            description: format!("{:.0} {unit}", range[0]),
+        });
+    }
+    pub fn skin(p: Panel, s: &State, v: &View) -> Self {
+        let (w, h) = v.size(p);
+        let mut t = Self::new(w, h);
+        if v.menu == Some(p) {
+            let text = match v.menu_kind {
+                Menu::Main => v.context.spoken(v),
+                Menu::Presets(i) => format!("Preset {}. Use arrows and Return", i + 1),
+                _ => format!("Preset name {}", v.edit_name),
+            };
+            t.add(&text, "ax-dismiss", [0, 0, w, h]);
+            return t;
+        }
+        let short = h == 14;
+        if p == Panel::Main {
+            t.add(
+                &format!("{:?}, {}", s.status, s.title),
+                "",
+                [
+                    8,
+                    if short { 0 } else { 19 },
+                    if short { 120 } else { 251 },
+                    14,
+                ],
+            );
+            for (i, (_, x, y)) in BUTTONS.iter().copied().enumerate() {
+                let label = [
+                    "Previous",
+                    "Play",
+                    "Pause or resume",
+                    "Stop",
+                    "Next",
+                    "Open files",
+                ][i];
+                t.add(
+                    label,
+                    &format!("ax-transport-{i}"),
+                    if short {
+                        [167 + 9 * i, 1, 9, 12]
+                    } else {
+                        [x, y, 23, 18]
+                    },
+                );
+            }
+            if !short {
+                if s.station.is_none() && s.duration > 0. && s.status != Status::Stopped {
+                    t.slider(
+                        "Playback position",
+                        "seek",
+                        [16, 72, 248, 10],
+                        [s.position.floor(), 0., s.duration, 5.],
+                        "seconds",
+                    );
+                }
+                for (name, action, on, rect) in [
+                    ("Shuffle", "shuffle", s.shuffle, [164, 89, 46, 15]),
+                    ("Repeat", "repeat", s.repeat, [210, 89, 28, 15]),
+                    ("Equalizer", "eq", v.visible[1], [219, 58, 23, 12]),
+                    ("Playlist", "playlist", v.visible[2], [242, 58, 23, 12]),
+                ] {
+                    t.add(
+                        &format!("{name}, {}", if on { "on" } else { "off" }),
+                        action,
+                        rect,
+                    );
+                }
+            }
+        }
+        if (p == Panel::Main && !short) || (p == Panel::Eq && short) {
+            t.slider(
+                "Volume",
+                "ax-volume",
+                if short {
+                    [61, 1, 97, 12]
+                } else {
+                    [107, 57, 68, 13]
+                },
+                [(s.volume * 100.).round() as f64, 0., 100., 5.],
+                "percent",
+            );
+            t.slider(
+                "Balance",
+                "ax-balance",
+                if short {
+                    [164, 1, 42, 12]
+                } else {
+                    [177, 57, 38, 13]
+                },
+                [(s.balance * 100.).round() as f64, -100., 100., 5.],
+                "percent",
+            );
+        }
+        if p == Panel::Eq && !short {
+            t.add(
+                if s.eq {
+                    "Equalizer on"
+                } else {
+                    "Equalizer off"
+                },
+                "ax-eq",
+                [14, 18, 26, 13],
+            );
+            t.add(
+                if s.auto_eq {
+                    "Automatic presets on"
+                } else {
+                    "Automatic presets off"
+                },
+                "ax-auto",
+                [40, 18, 32, 12],
+            );
+            t.add("Presets", "ax-presets", [217, 18, 45, 13]);
+            for (i, x) in BANDS.iter().enumerate() {
+                let label = if i == 0 {
+                    "Preamp".into()
+                } else {
+                    format!("{} Hz", yarixamp_core::audio::dsp::BANDS[i - 1])
+                };
+                t.slider(
+                    &label,
+                    &format!("ax-gain-{i}"),
+                    [*x, 38, 14, 63],
+                    [s.gains[i] as f64, -12., 12., 1.],
+                    "dB",
+                );
+            }
+        }
+        if p == Panel::Playlist && !short {
+            let list = &v.editor.list;
+            for (n, row) in list.rows.iter().enumerate().skip(v.scroll).take(v.rows()) {
+                t.add(
+                    &format!(
+                        "{}. {}{}",
+                        n + 1,
+                        row.label(),
+                        if list.selected[n] != 0 {
+                            ", selected"
+                        } else {
+                            ""
+                        }
+                    ),
+                    &format!("ax-row-{}", row.id),
+                    [13, 22 + (n - v.scroll) * 11, w - 34, 10],
+                );
+            }
+            t.add("Add files", "ax-add", [12, h - 31, 26, 18]);
+        }
+        t.add(
+            if short {
+                "Expand window"
+            } else {
+                "Windowshade"
+            },
+            &format!("ax-shade-{}", p as usize),
+            [w - 21, 2, 10, 11],
+        );
+        t.add(
+            "Close window",
+            &format!("ax-close-{}", p as usize),
+            [w - 11, 2, 10, 11],
+        );
+        t
+    }
+}
+fn view(window: &Window) -> Option<*mut c_void> {
+    let RawWindowHandle::AppKit(handle) = window.window_handle().ok()?.as_raw() else {
+        return None;
+    };
+    Some(handle.ns_view.as_ptr())
+}
+unsafe extern "C" {
+    fn desktop_access(view: *mut c_void, json: *const c_char);
+    fn desktop_access_check(view: *mut c_void) -> bool;
+}
+impl Display {
+    pub fn accessible(&mut self, tree: Tree) {
+        if tree == self.access {
+            return;
+        }
+        if let Some(ptr) = view(&self.window) {
+            let json = CString::new(serde_json::to_vec(&tree).unwrap()).unwrap();
+            unsafe { desktop_access(ptr, json.as_ptr()) };
+            self.access = tree;
+        }
+    }
+    pub fn verify_access(&self) {
+        assert!(
+            view(&self.window).is_some_and(|ptr| unsafe { desktop_access_check(ptr) }),
+            "Missing accessibility elements"
+        );
+    }
+}
+
+impl App {
+    pub fn access_key(&mut self, p: Panel, key: &Key, el: &ActiveEventLoop) -> bool {
+        if p == Panel::Playlist || self.view.menu.is_some() {
+            return false;
+        }
+        let tree = &self.displays[p as usize].as_ref().unwrap().access;
+        let items: Vec<_> = tree
+            .controls
+            .iter()
+            .filter(|c| !c.action.is_empty())
+            .collect();
+        if items.is_empty() {
+            return false;
+        }
+        let focus = self
+            .view
+            .access_focus
+            .filter(|f| f.0 == p)
+            .and_then(|f| items.iter().position(|item| item.rect == f.1));
+        if *key == Key::Named(NamedKey::Tab) {
+            let n = items.len();
+            let i = if self.view.editor.mods.shift_key() {
+                (focus.unwrap_or(0) + n - 1) % n
+            } else {
+                focus.map_or(0, |i| (i + 1) % n)
+            };
+            self.view.access_focus = Some((p, items[i].rect));
+            self.win(p).request_redraw();
+            return true;
+        }
+        let Some(ctrl) = focus.and_then(|i| items.get(i)) else {
+            return false;
+        };
+        let [value, min, max, step] = ctrl.range;
+        let next = match key {
+            Key::Named(NamedKey::Escape) => {
+                self.view.access_focus = None;
+                self.redraw();
+                return true;
+            }
+            Key::Named(NamedKey::Space | NamedKey::Enter) if step == 0. => 0.,
+            Key::Named(NamedKey::ArrowUp | NamedKey::ArrowRight) if step > 0. => {
+                (value + step).min(max)
+            }
+            Key::Named(NamedKey::ArrowDown | NamedKey::ArrowLeft) if step > 0. => {
+                (value - step).max(min)
+            }
+            _ => return false,
+        };
+        let action = ctrl.action.clone();
+        self.mac_action(&action, next, el);
+        true
+    }
+    pub fn access_action(&mut self, key: &str, value: f64, el: &ActiveEventLoop) {
+        let index = key
+            .rsplit_once('-')
+            .and_then(|(_, v)| v.parse::<usize>().ok());
+        match key {
+            "ax-volume" => self.send(Command::Volume(value as f32 / 100.)),
+            "ax-balance" => self.send(Command::Balance(value as f32 / 100.)),
+            "ax-eq" => self.send(Command::Eq),
+            "ax-auto" => self.send(Command::AutoEq),
+            "ax-presets" => self.open_presets(),
+            "ax-add" => self.action(editor::Action::Add),
+            "ax-dismiss" => self.view.menu = None,
+            _ if key.starts_with("ax-gain-") => {
+                if let Some(i) = index {
+                    self.send(Command::Gain(i, value as f32))
+                }
+            }
+            _ if key.starts_with("ax-row-") => {
+                if let Some(i) = self
+                    .view
+                    .editor
+                    .list
+                    .rows
+                    .iter()
+                    .position(|r| Some(r.id as usize) == index)
+                {
+                    self.view.editor.list.select(i, false, false);
+                    self.send(Command::Select(i));
+                }
+            }
+            _ if key.starts_with("ax-transport-") => {
+                if let Some(i) = index {
+                    self.transport(i)
+                }
+            }
+            _ if key.starts_with("ax-shade-") || key.starts_with("ax-close-") => {
+                if let Some(&p) = index.and_then(|i| PANELS.get(i)) {
+                    if key.starts_with("ax-close-") {
+                        self.close(p, el)
+                    } else {
+                        self.shade(p)
+                    }
+                }
+            }
+            _ => {
+                if let Some(y) = index
+                    && let Some(x) = key.split('-').nth(2).and_then(|x| x.parse().ok())
+                {
+                    if key.starts_with("ax-setup-") && self.setup.display.is_some() {
+                        self.setup_click(x, y);
+                        self.setup.redraw();
+                    }
+                    if key.starts_with("ax-library-") {
+                        self.access_library(x, y);
+                    }
+                }
+            }
+        }
+        self.redraw();
+    }
+}
+
+#[test]
+fn skin_controls_follow_layout_and_transport() {
+    let mut v = View::default();
+    let mut s = State::default();
+    assert!(
+        !Tree::skin(Panel::Main, &s, &v)
+            .controls
+            .iter()
+            .any(|c| c.action == "seek")
+    );
+    s.duration = 45.;
+    s.status = Status::Playing;
+    assert!(
+        Tree::skin(Panel::Main, &s, &v)
+            .controls
+            .iter()
+            .any(|c| c.action == "seek")
+    );
+    assert_eq!(
+        Tree::skin(Panel::Eq, &s, &v)
+            .controls
+            .iter()
+            .filter(|c| c.range[3] > 0.)
+            .count(),
+        11
+    );
+    for shade in [false, true] {
+        v.shade = [shade; 3];
+        for panel in PANELS {
+            let tree = Tree::skin(panel, &s, &v);
+            assert!(!tree.controls.is_empty());
+            for c in tree.controls {
+                let [x, y, w, h] = c.rect;
+                assert!(
+                    !c.label.is_empty()
+                        && w > 0
+                        && h > 0
+                        && x + w <= tree.width
+                        && y + h <= tree.height,
+                    "{} {:?}",
+                    c.action,
+                    c.rect
+                );
+            }
+        }
+    }
+}

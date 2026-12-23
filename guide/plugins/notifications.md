@@ -10,7 +10,7 @@ the next song.
 
 ## Turning it on
 
-Install the plug-in and turn it on in **Preferences ▸ Plug-ins ▸ General Purpose**. The first notification makes
+Use **YarixAmp → Plug-ins… → Install…**, choose Notifications and click **Enable**. The first notification makes
 macOS ask whether YarixAmp may show notifications; allow it. Their style (banner, sound, Notification Centre) is set in
 **System Settings ▸ Notifications ▸ YarixAmp**.
 

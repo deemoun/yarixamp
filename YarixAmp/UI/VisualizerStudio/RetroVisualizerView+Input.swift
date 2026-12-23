@@ -100,13 +100,7 @@ extension RetroVisualizerView {
             goomView?.forceEffect(effect + 1)
             return true
         }
-        switch key {
-        case kVK_ANSI_M: goomView?.toggleCube()
-        case kVK_ANSI_KeypadPlus where goomView?.isCube == true: goomView?.moveCamera(by: -1)
-        case kVK_ANSI_KeypadMinus where goomView?.isCube == true: goomView?.moveCamera(by: 1)
-        default: return PlayerCoordinator.shared.handleKeyDown(event)
-        }
-        return true
+        return PlayerCoordinator.shared.handleKeyDown(event)
     }
 
     /// One layout for all four, AVS's: the window's commands, then the presets (MilkDrop's and AVS's folders),
@@ -222,8 +216,8 @@ extension RetroVisualizerView {
     @objc private func zoomGoom(_ item: NSMenuItem) {
         guard let window, !window.styleMask.contains(.fullScreen) else { return }
         let options = PersistenceManager.shared.state.goomOptions
-        let width = goomView?.isCube == true ? GoomView.cubeTextureSize : options.renderWidth
-        let height = goomView?.isCube == true ? GoomView.cubeTextureSize : options.renderHeight
+        let width = options.renderWidth
+        let height = options.renderHeight
         let insets = GenWindowFrameView.insets
         let scale = PersistenceManager.shared.state.interfaceScale.multiplier
         window.setContentSize(NSSize(width: (CGFloat(width * item.tag) + insets.left + insets.right) * scale,

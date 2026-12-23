@@ -1,6 +1,33 @@
 //! HLS radio playlist decisions and compressed audio extraction shared by both clients.
 use serde::Serialize;
+use std::{ops::Range, sync::Arc};
 use url::Url;
+
+pub struct Key {
+    pub url: Url,
+    pub iv: Option<[u8; 16]>,
+}
+pub struct Init {
+    pub url: Url,
+    pub range: Option<Range<u64>>,
+    pub key: Option<Arc<Key>>,
+}
+pub struct Part {
+    pub range: Option<Range<u64>>,
+    pub key: Option<Arc<Key>>,
+    pub init: Option<Arc<Init>>,
+}
+
+fn byte_range(value: &str, previous: Option<u64>) -> Option<Range<u64>> {
+    let (len, start) = match value.split_once('@') {
+        Some((len, offset)) => (len, offset.parse().ok()?),
+        None => (value, previous?),
+    };
+    let len: u64 = len.parse().ok()?;
+    (1..=16 << 20)
+        .contains(&len)
+        .then_some(start..start.checked_add(len)?)
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -8,6 +35,8 @@ pub struct Playlist {
     pub variants: Vec<Url>,
     pub audio_renditions: Vec<Url>,
     pub preferred_variant: Option<Url>,
+    #[serde(skip)]
+    pub parts: Vec<Part>,
     pub segments: Vec<Url>,
     pub media_sequence: usize,
     pub target_duration: f64,
@@ -39,6 +68,7 @@ pub fn parse(text: &str, base: &Url, next: Option<usize>) -> Option<Playlist> {
         audio_renditions: vec![],
         preferred_variant: None,
         segments: vec![],
+        parts: vec![],
         media_sequence: 0,
         target_duration: 6.,
         is_ended: false,
@@ -46,9 +76,15 @@ pub fn parse(text: &str, base: &Url, next: Option<usize>) -> Option<Playlist> {
         has_init_section: false,
         start_index: 0,
     };
+    let mut key: Option<Arc<Key>> = None;
+    let mut init = None;
+    let mut range = None;
     let mut pending = None;
     let mut best = None;
     let resolve = |s: &str| {
+        if s.trim().is_empty() {
+            return None;
+        }
         let url = base.join(s).ok()?;
         (crate::directory::web(&url) && !(base.scheme() == "https" && url.scheme() == "http"))
             .then_some(url)
@@ -94,11 +130,57 @@ pub fn parse(text: &str, base: &Url, next: Option<usize>) -> Option<Playlist> {
                 }
             }
             "#EXT-X-ENDLIST" => p.is_ended = true,
-            "#EXT-X-KEY" if attr(args, "METHOD") != Some("NONE") => p.is_encrypted = true,
-            "#EXT-X-MAP" | "#EXT-X-BYTERANGE" => p.has_init_section = true,
+            "#EXT-X-KEY" => match attr(args, "METHOD")? {
+                "NONE" => key = None,
+                "AES-128" if attr(args, "KEYFORMAT").unwrap_or("identity") == "identity" => {
+                    let iv = match attr(args, "IV") {
+                        Some(hex) => {
+                            let digits =
+                                hex.strip_prefix("0x").or_else(|| hex.strip_prefix("0X"))?;
+                            if digits.len() > 32 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+                                return None;
+                            }
+                            Some(u128::from_str_radix(digits, 16).ok()?.to_be_bytes())
+                        }
+                        None => None,
+                    };
+                    key = Some(Arc::new(Key {
+                        url: resolve(attr(args, "URI")?)?,
+                        iv,
+                    }));
+                    p.is_encrypted = true;
+                }
+                _ => return None,
+            },
+            "#EXT-X-MAP" => {
+                if key.as_ref().is_some_and(|k| k.iv.is_none()) {
+                    return None;
+                }
+                let range = match attr(args, "BYTERANGE") {
+                    Some(r) => Some(byte_range(r, None)?),
+                    None => None,
+                };
+                init = Some(Arc::new(Init {
+                    url: resolve(attr(args, "URI")?)?,
+                    range,
+                    key: key.clone(),
+                }));
+                p.has_init_section = true;
+            }
+            "#EXT-X-BYTERANGE" => {
+                if range.replace(args).is_some() {
+                    return None;
+                }
+                p.has_init_section = true;
+            }
             _ if !line.starts_with('#') => {
                 let variant = pending.take();
-                let Some(url) = resolve(line) else { continue };
+                let Some(url) = resolve(line) else {
+                    if key.is_some() || range.is_some() {
+                        return None;
+                    }
+                    continue;
+                };
                 if let Some(rank) = variant {
                     if best.is_none_or(|old| rank > old) {
                         best = Some(rank);
@@ -106,6 +188,23 @@ pub fn parse(text: &str, base: &Url, next: Option<usize>) -> Option<Playlist> {
                     }
                     p.variants.push(url);
                 } else {
+                    let range = match range.take() {
+                        Some(value) => {
+                            let previous = p
+                                .parts
+                                .last()
+                                .and_then(|part| part.range.as_ref())
+                                .filter(|_| p.segments.last() == Some(&url))
+                                .map(|r| r.end);
+                            Some(byte_range(value, previous)?)
+                        }
+                        None => None,
+                    };
+                    p.parts.push(Part {
+                        range,
+                        key: key.clone(),
+                        init: init.clone(),
+                    });
                     p.segments.push(url);
                 }
             }
@@ -210,10 +309,30 @@ fn variants_and_sliding_window() {
     assert_eq!(parse(media, &url, None).unwrap().start_index, 1);
     assert_eq!(parse(media, &url, Some(11)).unwrap().start_index, 3);
     assert!(
-        parse("#EXT-X-KEY:METHOD=AES-128", &url, None)
+        parse("#EXT-X-KEY:METHOD=AES-128,URI=k", &url, None)
             .unwrap()
             .is_encrypted
     );
     assert!(audio(&[0x47; 188]).is_none());
     assert!(audio(b"ID3\x04\0\0\0\0\0\0\xff\xf1\x00").unwrap().0);
+}
+
+#[test]
+fn reject_unsafe_segment_descriptors() {
+    let url = Url::parse("https://radio.example/list").unwrap();
+    for tag in [
+        "KEY:METHOD=SAMPLE-AES,URI=k",
+        "KEY:METHOD=AES-128,URI=http://radio.example/key",
+        "KEY:METHOD=AES-128,URI=k,IV=0xZZ",
+        "MAP:URI=file:///init",
+        "BYTERANGE:12",
+        "BYTERANGE:0@1",
+        "BYTERANGE:12@18446744073709551615",
+        "BYTERANGE:12@1\na\n#EXT-X-BYTERANGE:12",
+    ] {
+        assert!(
+            parse(&format!("#EXT-X-{tag}\nb"), &url, None).is_none(),
+            "{tag}"
+        );
+    }
 }

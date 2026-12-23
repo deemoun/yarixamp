@@ -15,6 +15,8 @@ YarixAmpBuffer yarixamp_eq_builtins(void);
 YarixAmpBuffer yarixamp_eq_users(const char *path, const uint8_t *data, size_t len);
 // Input is the saved preset list. NULL means no matching genre.
 YarixAmpBuffer yarixamp_eq_genre(const char *genre, const uint8_t *data, size_t len);
+YarixAmpBuffer yarixamp_plugin_capabilities(void);
+YarixAmpBuffer yarixamp_plugin_general(const uint8_t *data, size_t len);
 YarixAmpBuffer yarixamp_eq_load(const uint8_t *data, size_t len);
 YarixAmpBuffer yarixamp_eq_save(const uint8_t *data, size_t len);
 #define YARIXAMP_M3U 1U
@@ -26,7 +28,9 @@ YarixAmpBuffer yarixamp_export(const uint8_t *data, size_t len, uint32_t kind, b
 // Return UTF-8. Repair expects a UTF-8 string, otherwise decode raw bytes.
 YarixAmpBuffer yarixamp_text(const uint8_t *data, size_t len, bool repair);
 YarixAmpBuffer yarixamp_icy_title(const uint8_t *data, size_t len);
-YarixAmpBuffer yarixamp_id3v1(const uint8_t *data, size_t len);
+// 0 reconcile, 1 copy to v1, 2 copy to v2, 3 list genres.
+YarixAmpBuffer yarixamp_id3_draft(uint8_t action, const uint8_t *data, size_t len);
+YarixAmpBuffer yarixamp_id3v1_file(int fd);
 double yarixamp_cue_seconds(const uint8_t *data, size_t len);
 // -1 means no current track or no next track.
 // Shuffle the caller's writable array in place.
@@ -56,6 +60,7 @@ YarixAmpBuffer yarixamp_unique(const uint8_t *data, size_t len);
 YarixAmpBuffer yarixamp_metadata(int fd, YarixAmpBuffer *cover);
 YarixAmpBuffer yarixamp_folder_art(const char *path);
 YarixAmpBuffer yarixamp_save_mp3(const char *path, const uint8_t *json, size_t len, const uint8_t *art, size_t size);
+int64_t yarixamp_silent_edges(const char *path, double db, double seconds, int64_t *trail);
 bool yarixamp_render_midi(int input_fd, int output_fd);
 YarixAmpBuffer yarixamp_id3v2_file(int fd);
 #endif
@@ -73,6 +78,7 @@ bool yarixamp_font_profile(const uint8_t cells[360], uint32_t colors[6]);
 
 // SQLite handles serialize requests internally. Close once after the last call.
 typedef struct YarixAmpLibrary YarixAmpLibrary;
+YarixAmpBuffer yarixamp_library_views(void);
 YarixAmpBuffer yarixamp_library_migrations(void);
 YarixAmpLibrary *yarixamp_library_open(const char *path, const char *migrations, int32_t *version, bool *read_only);
 void yarixamp_library_close(YarixAmpLibrary *library);

@@ -42,12 +42,41 @@ fn scan_relocate_search_and_forget() -> Result<()> {
     assert_eq!(found.len(), 1);
     f.search = "?title HAS зима AND length < 10".into();
     assert_eq!(f.results(&data)?, found);
-    run(&base, Job::Save(f.search.clone()))?;
-    assert!(run(&base, Job::Save("?year >".into())).is_err());
+    let save = |q: String| {
+        Job::Save(SavedView {
+            id: String::new(),
+            name: "Winter".into(),
+            query: q,
+            artist_album_browser: true,
+        })
+    };
+    run(&base, save(f.search.clone()))?;
+    assert!(run(&base, save("?year >".into())).is_err());
     let moved = tmp.path().join("moved");
     fs::rename(&base, &moved)?;
     let data = run(&moved, Job::Open)?;
-    assert_eq!(data.views[0].query, f.search);
+    let mut view = data
+        .views
+        .iter()
+        .find(|v| v.name == "Winter")
+        .unwrap()
+        .clone();
+    assert_eq!(view.query, f.search);
+    f.view = Some(view.id.clone());
+    f.search.clear();
+    assert_eq!(f.results(&data)?, found);
+    f.search = "another".into();
+    assert!(f.results(&data)?.is_empty());
+    f.search.clear();
+    view.name = "Summer".into();
+    view.query = "another".into();
+    let changed = run(&moved, Job::Save(view.clone()))?;
+    assert_ne!(f.results(&changed)?, found);
+    assert_eq!(f.active(&changed).unwrap().name, "Summer");
+    assert!(
+        f.active(run(&moved, Job::Delete(view.id))?.as_ref())
+            .is_none()
+    );
     let b = Browser {
         hits: f.results(&data)?,
         data,
@@ -101,7 +130,7 @@ fn rescan_updates_tags_without_duplicate_rows() -> Result<()> {
     let path = root.path().join("first.wav");
     wave(&path)?;
     wave(&root.path().join("second.wav"))?;
-    File::options()
+    std::fs::File::options()
         .write(true)
         .open(&path)?
         .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000))?;
@@ -143,11 +172,30 @@ fn tag_refresh_updates_only_indexed_file_and_search() -> Result<()> {
     let run =
         |job| update(&db, Some(root.path()), job, &AtomicBool::new(false), |_| {}).map(|(s, _)| s);
     run(Job::Scan(vec![root.path().into()]))?;
+    let initial = run(Job::Save(SavedView {
+        id: String::new(),
+        name: "Live jazz".into(),
+        query: "?genre HAS jazz AND year = 1997".into(),
+        artist_album_browser: true,
+    }))?;
+    let mut smart = Filter {
+        view: Some(
+            initial
+                .views
+                .iter()
+                .find(|v| v.name == "Live jazz")
+                .unwrap()
+                .id
+                .clone(),
+        ),
+        ..Default::default()
+    };
+    assert!(smart.results(&initial)?.is_empty());
     let mut edit = yarixamp_core::tag_edit::Edit::open(&path)?;
     for (n, text) in [
         (0, "Changed"),
         (2, "Новый альбом"),
-        (4, "1997"),
+        (4, "1997-07-11"),
         (5, "8"),
         (9, "Jazz"),
         (11, "Live"),
@@ -160,6 +208,11 @@ fn tag_refresh_updates_only_indexed_file_and_search() -> Result<()> {
     run(Job::Refresh(vec![path, other]))?;
     let data = run(Job::Open)?;
     assert_eq!(data.items.len(), 1);
+    assert_eq!(smart.results(&data)?, [0]);
+    smart.album = Some("Новый альбом".into());
+    assert_eq!(smart.results(&data)?, [0]);
+    smart.artist = Some("Other".into());
+    assert!(smart.results(&data)?.is_empty());
     let item = &data.items[0];
     assert_eq!(
         (

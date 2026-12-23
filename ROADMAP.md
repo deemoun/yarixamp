@@ -5,7 +5,7 @@ Keep the classic skinned player fast, usable offline and free of telemetry.
 Rust is the default macOS launcher. Keep the Swift client as a fallback for
 features still being ported and remove duplicate code one feature at a time.
 
-**Current phase 7 — visualizers and plug-ins on macOS.** The first Rust Studio host runs AVS, MilkDrop and GOOM. Steps 6.1–6.7 are implemented. Physical CD drive, real server and live Finder validation are pending. Resume Linux and Windows hardware work later.
+**Current phase 7 — visualizers and plug-ins on macOS.** Step 7.7 covers system integration, accessibility and Swift removal checks. The Swift fallback remains available until the remaining Mac features are covered. Remaining API 1 compatibility checks are listed below. Studio hardware validation is still open. Steps 6.1–6.7 are implemented. Physical CD drive, real server and interactive system checks are pending. Resume Linux and Windows hardware work later.
 Phase 5.7 still needs measurements on a physical Intel Mac.
 Keep layout and input portable across macOS, Linux and Windows. Phase 4 still tracks Mac backend and hardware parity.
 
@@ -17,12 +17,12 @@ and never reads its profile. Keep platform migration out of the player UI.
 
 | Area | Rust desktop today | Remaining Mac work |
 | --- | --- | --- |
-| Playback | Player, queue, seeking, fades, gapless, output selection, EQ, DSP, Ogg Opus, AU, MIDI and ADTS AAC-LC | HE-AAC, multichannel Opus, remaining system decoders, silence removal and hardware checks |
-| Library | Local SQLite, scans, search, playlists, bookmarks, local album art, File Info, Subsonic, UPnP, library preferences and bookmark management | Separate ID3v1 controls and smart views |
-| Radio and video | ICY, station catalog, basic HLS, native video, offline FFmpeg | Encrypted HLS, fMP4, byte ranges, long playback and physical latency |
-| Mac integration | Menus, shortcuts, media keys, Finder services, default applications, document icons, menu bar and login settings | Live Finder and login item validation, accessibility and device changes |
+| Playback | Player, queue, seeking, fades, gapless, output selection, EQ, DSP, Opus stereo downmix, AU, MIDI, AAC-LC, local HE-AAC and optional silence trimming | Other system decoders, discrete surround and hardware checks |
+| Library | Local SQLite, scans, search, playlists, bookmarks, local album art, File Info, Subsonic, UPnP, library preferences, smart views, separate ID3v1 and ID3v2 controls and bookmark management | Verify unusual third-party tags and large real-world catalogs |
+| Radio and video | ICY, station catalog, HLS with AES-128, AAC fMP4 and byte ranges, native video, offline FFmpeg | Live HE-AAC, long playback and physical latency |
+| Mac integration | Menus, shortcuts, media keys, Finder services, default applications, document icons, menu bar, login settings, output changes and accessibility controls in five windows | VoiceOver, live Finder Services, login approval, sleep and device disconnection |
 | Disc and export | Playlist export, Disk Writer, Audio CD playback and ripping | Physical drive tests |
-| Visualization and extensions | Spectrum, waveform, AVS, MilkDrop, GOOM, offline movie converter | AVS editor, advanced Studio controls, external decoders, general and DSP plug-ins, installation and permissions |
+| Visualization and extensions | Spectrum, waveform, AVS editor, MilkDrop, GOOM Cube, Studio settings, FFmpeg, renderer and DSP plug-ins, ReplayGain, lyrics, notifications, multi-song renderers, remote commands, skinned windows, library and menu integration | Live third-party compatibility and audible DSP transition checks |
 
 Keep the Swift app in `YarixAmp/` until these paths have replacements.
 Phase 7 covers visualizers and plug-ins. Phase 8 separately tracks the
@@ -175,7 +175,7 @@ ships the required notices and calls the portable core on both Mac architectures
       the pre-master visualization queue and final gain. Test muted output.
 - [ ] Replace AVAudioEngine source scheduling, format adapters and varispeed
       on the primary path after checking timing and route changes.
-- [ ] Cover the remaining system codec and AVPlayer paths, including HE-AAC, encrypted HLS and fMP4. Retain native playback until verified.
+- [ ] Cover the remaining system codec and AVPlayer paths, including live HE-AAC and other fragmented audio codecs. Retain native playback until verified.
 - [ ] Compare decoding, seeking, gapless playback, crossfade, ReplayGain, EQ, DSP
       and FFT against AVFoundation. Keep the existing engine until parity is verified.
 - [ ] Test device changes, sample rates, latency and underruns on real hardware.
@@ -415,7 +415,7 @@ ships the required notices and calls the portable core on both Mac architectures
       Use read-only descriptor input with FFmpeg 1.3. Check forward, backward
       and paused seeks through the offline helper in a packaged app.
 - [ ] Complete preferences for advanced visualization, DSP and plug-ins as those features reach parity.
-- [ ] Cover encrypted HLS, fMP4 and byte ranges before retiring Swift AVPlayer transport.
+- [x] Verify AES-128 HLS, AAC fMP4 and byte ranges on loopback.
       Keep Swift transport, language detection and UI adapters for the fallback.
 
 - [ ] Compare playback, rendering, keyboard access and session recovery across
@@ -428,25 +428,140 @@ ships the required notices and calls the portable core on both Mac architectures
 - [x] Feed stereo PCM to the bundled AVS, projectM and GOOM engines. Render
       in a separate window with fullscreen, preset navigation and automatic
       rotation. Stop periodic rendering when paused, hidden or minimized.
-- [x] Verify 35 bundled AVS files, two synthetic MilkDrop presets and GOOM
-      output in a disposable profile. Test engine teardown and reopening.
-      libavs reports an unknown FunkyFX FyrewurX component in some presets.
-- [ ] Check third-party packs and textures, cross-dissolves, shuffle, favorites,
-      saved selections, per-engine options, Studio docking, the GOOM cube and
-      AVS editor. Keep the fallback UI for these until verified.
-- [ ] Compare GPU time, idle CPU, energy, latency and dropped frames across
-      Retina and external displays. Exercise long-running and malformed presets.
+- [x] Add AVS tree and parameter editing, hotkey slots, local preset import,
+      live two-second dissolves, favorites, shuffle, per-engine settings,
+      remembered selections, Studio docking, GOOM Cube and camera controls.
+      Remove the Swift editor, SceneKit cube and duplicate settings controls.
+- [x] Verify 62 editable effects, 35 bundled AVS presets and both synthetic
+      and projectM 4.1.8 test presets including texture shaders. Exercise
+      code editing, list and color changes, save/reload and engine teardown.
+- [x] Support the five FyrewurX v1 components in two bundled presets.
+      Preserve their flag and color. Particle motion is an approximation.
+- [ ] Finish hardware validation alongside phase 8. Compare GPU time,
+      idle CPU, energy, latency and dropped frames on Retina and external
+      displays. Exercise longer playback and additional third-party packs.
+      The smoke test reports wall time, not GPU or display latency.
 
 ### 7.2 — Plug-in compatibility and recovery
 
-- [ ] Port external decoder, DSP, general and visualization plug-in management.
-      Retain the existing plug-in format and permission checks.
-- [ ] Test helper crashes and hangs, bounded restart, disabling a failed
-      plug-in and actionable missing-dependency diagnostics. Verify network
-      denial separately from crash isolation before enabling external code.
+- [x] 7.2.1 — Manage local .macampplugin packages in the desktop profile.
+      Share general and DSP manifest validation with the Swift client through
+      Rust. Support install, replacement, removal, configuration, activation
+      and per-run network approval. Keep FFmpeg offline.
+- [x] 7.2.2 — Run basic API 1 tools through signed helpers. Test Sleep Timer,
+      a crash, a stalled partial command, stale messages, bounded restart,
+      persistent disablement, role mismatch and loopback network denial.
+      Reject missing executables and report unsupported capabilities.
+- [x] 7.2.3 — Run external module and chiptune renderers and FFmpeg audio
+      through the offline helper. Support the API 1 DSP ring, gain preparation,
+      lyrics lines, click-to-seek, notifications, QR display, playlist snapshots,
+      EQ, balance, options and skin colors. Replace the four Swift examples
+      Enhancer, ReplayGain, Lyrics and Notifications with Rust tools.
+- [x] 7.2.4 — Render plug-in sprite sheets, multiple line windows and controls.
+      Route menu commands and selection events, browse paged catalogs, search,
+      enqueue and resolve tracks using the shared server browser. Load enabled
+      AVS and MilkDrop preset packs in Studio. Offer opt-in macOS Keychain
+      storage. Replace the Swift Sleep Timer and Library Example with Rust.
+- [x] 7.2.5 — Dock plug-in windows to player panels and restore geometry and
+      visibility per installation. Stream paged playlist snapshots to Remote
+      and ReplayGain. Support track info, server artwork and local tag rereads.
+      Replace the Swift Remote example with the Rust HTTP and SSE server.
+      Test delivery and indexed playback commands with 10,000 rows.
+
+### 7.3 — API 1 compatibility and Swift host retirement
+
+- [x] Use the SDK contract for Rust package admission, hello and command
+      ownership. Remove the duplicate Swift capability table. Return bounded
+      errors with request IDs. Test recovery after malformed commands through
+      the signed helper.
+- [x] Enqueue existing local rows and session-only streams. Support
+      track.resolve without requiring a library browser. Reject other owners
+      and keep existing server sessions intact.
+- [ ] Verify Keychain prompts across app upgrades, window placement on two
+      displays, VoiceOver, LAN and Tailscale access, Plex and Jellyfin on
+      real servers. Keep the Swift fallback until parity tests pass.
+- [ ] Retire GeneralPluginHost and PluginWindows with their Swift client
+      callers. Keep the two C launchers used by the Rust desktop.
+- [ ] Check live Finder installation, live
+      LRCLIB opt-in, Notification Center and additional third-party packages.
+      Compare gapless and crossfade timing with external DSP on real devices.
 - [ ] Evaluate optional classic input, output, DSP, visualization and general
       DLL compatibility in an isolated helper. Wine on macOS is an experiment,
       never a requirement for normal playback. Defer other OS work.
+
+### 7.4 — macOS parity and removal readiness
+
+- [x] Expand numbered soundtrack entries on import and library playback.
+      Preserve song identity in M3U, PLS, bookmarks, portable sessions and
+      duplicate removal. Probe renderer metadata through the offline helper.
+- [x] Compare Swift and Rust on the same local three-song NSF, VGZ and
+      tracker module fixtures. Confirm that the Rust renderer produces
+      different PCM for two different songs in a synthetic NSF.
+- [x] Build and launch the arm64 desktop from a clean source copy without
+      Swift files or the Xcode project. Verify signatures after extraction.
+      Exercise installation and removal of 16 packages on disposable profiles.
+      Make Swift packaging optional in the manual workflow.
+- [x] Check device resume, output selection, EQ, local radio and server seeking.
+      Check external Enhancer frame processing before and after both preloaded
+      and overlapping transitions with a silent WAV. These checks do not
+      establish audible continuity, device latency or absence of dropouts.
+- [ ] Close the playback, library, HLS, hardware and integration gaps in the
+      inventory above. Retest on a real account and physical devices only
+      with consent. Compare performance again before retiring the fallback.
+- [ ] Move shared assets out of the client tree before deleting it. Preserve
+      `YarixAmp/Resources`, `YarixAmp/Assets.xcassets`, vendor AVS and GOOM,
+      the helper entitlements, public SDK, licenses and Rust parity fixtures.
+
+### 7.5 — Local audio and HLS
+
+- [x] Play and seek local HE-AAC in ADTS and M4A using macOS codecs from Rust.
+      Check playlist timing against decoded audio and preserve AAC-LC and ALAC.
+- [x] Decode standard Ogg Opus layouts through eight channels. Fold surround
+      into stereo and verify a center-only 5.1 fixture on both output channels.
+- [x] Share bounded silence detection through the C bridge. Remove the Swift
+      scanner. Keep trimming off by default and exclude streams and CUE ranges.
+- [x] Read HLS byte ranges, initialization maps, identity AES-128 segments
+      and AAC fragments on the Rust producer. Test transitions to clear
+      audio and reject invalid ranges, unsupported key formats and downgrades.
+- [ ] Compare live HE-AAC and sustained station playback before retiring
+      the Swift network and AVPlayer adapters. DRM is outside this implementation.
+
+### 7.6 — Smart views and metadata
+
+- [x] Give saved searches stable IDs and editable names, queries and browsing
+      modes. Preserve existing saved searches. Combine the active view with
+      artist, album and text filters without changing the playback queue.
+- [x] Share Audio and Video defaults with the fallback. Index local movies
+      by filename when container metadata is unavailable.
+- [x] Share ID3v1 tail reads, genre names, byte-limited copying and draft
+      reconciliation in Rust. Remove duplicate Swift logic. Keep native
+      access and the fallback form while the comparison client is supported.
+- [x] Confirm tag removal, validate both versions on staged MP3 copies,
+      compare decoded samples and refresh the local index after writes.
+      Exercise Unicode, placeholder text, cover retention, year filtering,
+      view edits, deletion and portable relocation.
+- [ ] Verify third-party encodings, accessibility and browsing performance
+      on large catalogs before retiring the macOS fallback.
+
+### 7.7 — macOS integration and accessibility
+
+- [x] Add a Playback output menu, device notifications, wake handling and
+      login item status refresh. Keep local position on loss of a pinned
+      device. Test the missing device path and wake with simulated events
+      on a real output using a silent WAV.
+- [x] Publish artist and title in Now Playing and disable live seeking.
+      Separate the AVS and video shortcuts. Exercise both Finder Services
+      with a private pasteboard and open two temporary tracks including a
+      Cyrillic filename through Launch Services.
+- [x] Expose player, EQ, visible playlist and library rows and settings to
+      AppKit accessibility. Check labels and frames in five windows, slider
+      actions and scaling. Add keyboard focus for the player and EQ.
+- [x] Rehearse a clean arm64 build without Swift or the Xcode project with
+      scripts/check_macos_port.sh. Verify extracted signatures, both
+      helper entitlements and disposable installs of 16 plug-in packages.
+- [ ] Validate VoiceOver navigation including custom menus and secondary
+      panels, physical media keys, sleep, unplugging an active device,
+      login approval and Finder Services from the Finder UI.
 
 ### Product ideas from [Ferramp](https://github.com/404-persona/ferramp)
 
@@ -459,6 +574,14 @@ ships the required notices and calls the portable core on both Mac architectures
 - [ ] Revisit Linux packages and checksummed release archives after Mac parity.
 
 ## Phase 8 — Retire the macOS fallback
+
+- [ ] Preserve YarixAmp/{Resources,Assets.xcassets,Vendor} and update build
+      and fixture paths before deleting the Swift source tree. Keep the
+      Objective-C SDK adapters and plug-in helpers. Audit each C entry
+      point for remaining Rust, native and test callers.
+- [ ] Replace remaining Swift-only test coverage and examples, then remove
+      the fallback launch option, Xcode project and Swift workflow steps
+      together. Repeat the clean build and test existing desktop profiles.
 
 - [ ] Compare Rust and Swift builds on the same Mac with the same tracks,
       skins and display settings. Measure startup, memory, CPU, GPU, energy,

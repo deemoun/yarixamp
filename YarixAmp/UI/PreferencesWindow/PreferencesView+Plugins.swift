@@ -90,7 +90,6 @@ extension PreferencesView {
             case .goom: goomSection
             case .avs:
                 avsSection
-                Win32Button("AVS Editor...", width: 100) { PlayerCoordinator.shared.handleConfigureVisPlugin() }
             case .dsp: dspSection
             case .hotkeys: hotkeysSection
             case .albumArt: albumArtSection
@@ -160,14 +159,7 @@ extension PreferencesView {
                     Win32Button("Get presets", width: 90) { NSWorkspace.shared.open(AppConstants.App.pluginsPage) }
                     Spacer()
                 }
-                Win32Checkbox("Random order", isOn: setting(\.milkdropShuffle))
-                Win32Checkbox("Sharp Retina rendering (slower; applies when Milkdrop is selected again)", isOn: setting(\.milkdropRetina))
-                HStack(spacing: 6) {
-                    Text("Next preset after:").font(.system(size: 11)).foregroundColor(Win32Colors.text)
-                    Win32ComboBox(selection: setting(\.milkdropSeconds),
-                                  options: [15, 30, 60, 120, 300].map { (value: $0, title: "\($0) seconds") }, width: 120)
-                    Spacer()
-                }
+
             }
         }
     }
@@ -176,12 +168,6 @@ extension PreferencesView {
     private var avsSection: some View {
         Win32GroupBox("Advanced Visualization Studio") {
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Win32Checkbox("Randomly switch presets every", isOn: setting(\.avsRandomSwitch))
-                    Win32NumberField(value: setting(\.avsRandomSeconds), range: AppState.avsRandomSecondsRange)
-                    Text("seconds").font(.system(size: 11)).foregroundColor(Win32Colors.text)
-                    Spacer()
-                }
                 HStack(spacing: 6) {
                     Win32Button("Presets folder", width: 100) {
                         AVSPresets.prepareFolder()
@@ -200,39 +186,18 @@ extension PreferencesView {
     private var goomSection: some View {
         Win32GroupBox("What A Goom!") {
             VStack(alignment: .leading, spacing: 4) {
-                goomResolution("Width", setting(\.goomOptions.width), range: GoomOptions.widths)
-                goomResolution("Height", setting(\.goomOptions.height), range: GoomOptions.heights)
-                Win32Checkbox("CinemaScope", isOn: setting(\.goomOptions.cinemascope))
                 HStack {
-                    Text("Frame rate limit").font(.system(size: 11)).foregroundColor(Win32Colors.text)
-                    Win32ComboBox(selection: setting(\.goomOptions.frameRate) { _ in
-                        PlayerCoordinator.shared.visualizerStudioWindow?.studioView.updateAnimation()
-                    }, options: GoomOptions.frameRates.map { (value: $0, title: $0 == 0 ? "None" : "\($0) FPS") }, width: 85)
-                    Spacer()
                     Win32Button("About", width: 70) {
                         if let credits = macamp_goom_credits() {
                             Win32Dialog.inform(title: "What A Goom!", message: String(cString: credits))
                         }
                     }
                 }
-                note("Right-click ▸ Presets or F1–F8 picks an effect. M toggles the cube, keypad + / − moves the camera.")
+                note("Right-click ▸ Presets or F1–F8 picks an effect.")
             }
         }
     }
 
-    private func goomResolution(_ title: String, _ value: Binding<Int>, range: ClosedRange<Int>) -> some View {
-        HStack {
-            Text(title).frame(width: 38, alignment: .leading)
-            Win32Slider(value: Binding(get: { Double(value.wrappedValue) }, set: { value.wrappedValue = Int($0) }),
-                        in: Double(range.lowerBound)...Double(range.upperBound), step: 1)
-                .accessibilityLabel(title)
-                .accessibilityValue("\(value.wrappedValue) pixels")
-            Text("\(value.wrappedValue) px").monospacedDigit().frame(width: 42, alignment: .trailing)
-        }
-        .font(.system(size: 11))
-        .foregroundColor(Win32Colors.text)
-    }
-    
     /// As in 2.95 one DSP/Effect plug-in is active: (none), the built-in effects or an installed `dsp` plug-in
     var dspPluginSection: some View {
         let host = PlayerCoordinator.shared.generalPlugins

@@ -54,9 +54,7 @@ extension RetroVisualizerView {
     /// "Randomly switch presets every N seconds", counted while the picture moves
     func switchAVSPresetIfDue() {
         let state = PersistenceManager.shared.state
-        // 2.6.1: not while the editor is open, unless full screen
-        let editing = AVSEditorWindowController.isOpen && window?.styleMask.contains(.fullScreen) != true
-        guard let avsView, state.avsRandomSwitch, !editing,
+        guard let avsView, state.avsRandomSwitch,
               CACurrentMediaTime() - avsView.loadedAt >= TimeInterval(max(1, state.avsRandomSeconds)) else { return }
         randomAVSPreset()
     }
@@ -99,16 +97,13 @@ extension RetroVisualizerView {
         }
     }
 
-    /// The AVS window's right-click menu (Screenshot_10): Fullscreen, AVS Editor, the preset folders and presets.
+    /// The AVS window's right-click menu (Screenshot_10): Fullscreen, the preset folders and presets.
     func avsMenu() -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
         let fullScreen = NSMenuItem(title: "Fullscreen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "")
         fullScreen.target = window
         menu.addItem(fullScreen)
-        let editor = NSMenuItem(title: "AVS Editor", action: #selector(PlayerCoordinator.handleConfigureVisPlugin), keyEquivalent: "")
-        editor.target = PlayerCoordinator.shared
-        menu.addItem(editor)
         menu.addItem(.separator())
         addAVSPresetItems(AVSPresets.scan(), to: menu)
         return menu

@@ -3,6 +3,7 @@ use super::*;
 #[cfg(target_os = "macos")]
 unsafe extern "C" {
     fn desktop_login(toggle: bool) -> i32;
+    fn desktop_login_settings();
     fn desktop_snap(input: *const std::ffi::c_char) -> *mut std::ffi::c_char;
     fn desktop_limit(input: *const std::ffi::c_char) -> *mut std::ffi::c_char;
 }
@@ -138,6 +139,10 @@ impl Setup {
         p.rect(7, 7, SIDE - 10, HEIGHT - 14, WHITE);
         for (i, name) in PAGES.iter().enumerate() {
             let y = 9 + i * 32;
+            #[cfg(target_os = "macos")]
+            if let Some(tree) = p.access.as_deref_mut() {
+                tree.click(name, [9, y, SIDE - 14, 30]);
+            }
             if i == self.page {
                 p.rect(9, y, SIDE - 14, 30, BLUE);
             }
@@ -164,7 +169,13 @@ impl Setup {
         let Some(pixels) = p.pixels.get_mut(offset..) else {
             return;
         };
+        #[cfg(target_os = "macos")]
+        if let Some(tree) = p.access.as_deref_mut() {
+            tree.offset = SIDE;
+        }
         let p = &mut Paint {
+            #[cfg(target_os = "macos")]
+            access: p.access.as_deref_mut(),
             font: p.font,
             dpi: p.dpi,
             width: p.width,
@@ -273,6 +284,10 @@ impl Setup {
                     },
                 };
                 p.button(340, y, 150, &value);
+                #[cfg(target_os = "macos")]
+                if let Some(tree) = p.access.as_deref_mut() {
+                    tree.describe_last(format!("{name}, {value}"));
+                }
                 continue;
             }
             let status = if self.page != 0 {
@@ -322,6 +337,10 @@ impl Setup {
                 }
             };
             p.button(340, y, 150, &status);
+            #[cfg(target_os = "macos")]
+            if let Some(tree) = p.access.as_deref_mut() {
+                tree.describe_last(format!("{name}, {status}"));
+            }
         }
         p.label(
             16,
@@ -338,6 +357,13 @@ impl Setup {
 }
 
 impl App {
+    #[cfg(target_os = "macos")]
+    pub fn refresh_login(&mut self) {
+        if !self.smoke && self.setup.page == 0 && self.setup.display.is_some() {
+            self.setup.login = unsafe { desktop_login(false) };
+            self.setup.redraw();
+        }
+    }
     pub(super) fn select_page(&mut self, page: usize) {
         #[cfg(target_os = "macos")]
         if page == 0 && !self.smoke {
@@ -352,7 +378,7 @@ impl App {
         }
         self.setup.redraw();
     }
-    pub(super) fn setup_click(&mut self, x: usize, y: usize) {
+    pub(crate) fn setup_click(&mut self, x: usize, y: usize) {
         if x < SIDE {
             if (9..9 + PAGES.len() * 32).contains(&y) {
                 self.select_page((y - 9) / 32);
@@ -457,10 +483,12 @@ impl App {
                             "Open YarixAmp automatically when you log in?"
                         }) {
                             self.setup.login = unsafe { desktop_login(true) };
-                            if self.setup.login == 2 {
-                                profile::warn(
-                                    "Approve YarixAmp in System Settings → General → Login Items.",
+                            if self.setup.login == 2
+                                && profile::confirm(
+                                    "Open System Settings to approve YarixAmp in Login Items?",
                                 )
+                            {
+                                unsafe { desktop_login_settings() }
                             }
                         }
                     }

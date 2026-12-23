@@ -1,7 +1,7 @@
 //! Local macOS sources. Keep decoding on the feed producer.
 use super::Result;
 use ausnd::{AuReader, Sample};
-use opus_pure::OpusDecoder;
+use opus_pure::OpusMSDecoder;
 use rodio::{ChannelCount, SampleRate, Source, source::SeekError};
 use std::{
     fs::File,
@@ -118,7 +118,7 @@ impl Source for Au {
 struct Opus {
     stream: Box<dyn FormatReader>,
     id: u32,
-    decoder: OpusDecoder,
+    decoder: OpusMSDecoder,
     channels: ChannelCount,
     gain: f32,
     start: u64,
@@ -141,14 +141,22 @@ impl Opus {
         let track = stream.default_track().ok_or("Missing Opus track")?;
         let params = &track.codec_params;
         let header = params.extra_data.as_deref().ok_or("Missing OpusHead")?;
-        if header.len() < 19
-            || !header.starts_with(b"OpusHead")
-            || header[18] != 0
-            || !(1..=2).contains(&header[9])
-        {
-            return Err("Expected mono or stereo Ogg Opus".into());
+        if header.len() < 19 || !header.starts_with(b"OpusHead") || !(1..=8).contains(&header[9]) {
+            return Err("Invalid Ogg Opus header".into());
         }
         let channels = header[9] as usize;
+        if header[18] > 1 || (header[18] == 0 && channels > 2) {
+            return Err("Unsupported Opus mapping family".into());
+        }
+        let decoder = OpusMSDecoder::new(48000, channels, header[18])?;
+        let layout = decoder.layout();
+        if header[18] == 1
+            && (header.get(19..21)
+                != Some(&[layout.nb_streams as u8, layout.nb_coupled_streams as u8][..])
+                || header.get(21..21 + channels) != Some(layout.mapping.as_slice()))
+        {
+            return Err("Unsupported Opus channel map".into());
+        }
         let start = params
             .start_ts
             .checked_add(u16::from_le_bytes(header[10..12].try_into()?) as u64)
@@ -163,8 +171,8 @@ impl Opus {
         let mut source = Self {
             stream,
             id,
-            decoder: OpusDecoder::new(48000, channels)?,
-            channels: ChannelCount::new(channels as u16).unwrap(),
+            decoder,
+            channels: ChannelCount::new(channels.min(2) as u16).unwrap(),
             gain,
             start,
             end,
@@ -182,6 +190,15 @@ impl Opus {
                 continue;
             }
             let n = self.decoder.decode(&packet.data, 5760, &mut self.pcm)? as u64;
+            let input = self.decoder.layout().nb_channels;
+            if input > 2 {
+                // Rodio drops excess channels. Fold Vorbis-order surround into the stereo bus.
+                for frame in 0..n as usize {
+                    let [l, r] = stereo(&self.pcm[frame * input..(frame + 1) * input]);
+                    self.pcm[2 * frame] = l;
+                    self.pcm[2 * frame + 1] = r;
+                }
+            }
             let channels = self.channels.get() as usize;
             let first = self.position.saturating_sub(packet.ts).min(n);
             let last = self.end.saturating_sub(packet.ts).min(n);
@@ -306,5 +323,137 @@ impl<S: Source> Source for Clip<S> {
             (frames * self.channels().get() as u128).min(self.samples as u128) as u64,
         );
         Ok(())
+    }
+}
+
+fn stereo(s: &[f32]) -> [f32; 2] {
+    let k = std::f32::consts::FRAC_1_SQRT_2;
+    let (l, r, both, n) = match *s {
+        [l, c, r] => (l, r, c * k, 1. + k),
+        [l, r, bl, br] => (l + k * bl, r + k * br, 0., 1. + k),
+        [l, c, r, bl, br] => (l + k * bl, r + k * br, c * k, 1. + 2. * k),
+        [l, c, r, bl, br, sub] => (l + k * bl, r + k * br, c * k + 0.5 * sub, 1.5 + 2. * k),
+        [l, c, r, sl, sr, b, sub] => (l + k * sl, r + k * sr, c * k + 0.5 * (b + sub), 2. + 2. * k),
+        [l, c, r, sl, sr, bl, br, sub] => (
+            l + 0.5 * (sl + bl),
+            r + 0.5 * (sr + br),
+            c * k + 0.5 * sub,
+            2.5 + k,
+        ),
+        _ => unreachable!(),
+    };
+    [(l + both) / n, (r + both) / n]
+}
+
+pub(super) fn trim(
+    track: &super::Track,
+    mut source: Box<dyn Source + Send>,
+    db: f64,
+) -> Result<Box<dyn Source + Send>> {
+    let rate = source.sample_rate().get() as f64;
+    let (head, tail) = crate::audio::native::edges(&mut source, db, 10.).unwrap_or_default();
+    if source.try_seek(Duration::ZERO).is_err() {
+        source = track.decode()?
+    }
+    if head + tail == 0 {
+        return Ok(source);
+    }
+    let mut range = track.clone();
+    range.start = head as f64 / rate;
+    range.end = source
+        .total_duration()
+        .map(|d| d.as_secs_f64() - tail as f64 / rate);
+    range.segment(source)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::playback::Track;
+    fn track(name: &str) -> Track {
+        Track {
+            path: std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../scripts/fixtures")
+                .join(name),
+            start: 0.,
+            end: None,
+            title: String::new(),
+            artist: String::new(),
+        }
+    }
+    #[test]
+    fn he_aac_and_opus() {
+        for (file, rate, seconds) in [
+            ("test-he.aac", 44100, 2.),
+            ("test-he.m4a", 44100, 2.),
+            ("surround.opus", 48000, 1.),
+        ] {
+            let t = track(file);
+            let mut s = t.decode().unwrap();
+            let samples = s.by_ref().collect::<Vec<_>>();
+            assert_eq!(s.sample_rate().get(), rate);
+            assert_eq!(s.channels().get(), 2);
+            assert!((samples.len() as f64 / (rate as f64 * 2.) - seconds).abs() < 0.2);
+            for ch in 0..2 {
+                assert!(
+                    samples.iter().skip(ch).step_by(2).any(|v| v.abs() > 0.001),
+                    "{file} channel {ch}"
+                );
+            }
+            s.try_seek(Duration::from_millis(500)).unwrap();
+            let rest = s.count();
+            assert!(
+                ((samples.len() as f64 - rest as f64) / rate as f64 - 1.).abs() < 0.16,
+                "{file}: {rest}"
+            );
+        }
+    }
+    #[test]
+    fn surround_channels_reach_the_stereo_bus() {
+        for channels in 3..=8 {
+            for i in 0..channels {
+                let mut frame = [0.; 8];
+                frame[i] = 1.;
+                let [l, r] = stereo(&frame[..channels]);
+                assert!(l + r > 0.);
+            }
+        }
+    }
+    #[test]
+    fn trim_edges_and_seek() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut t = track("test.wav");
+        t.path = dir.path().join("sample.wav");
+        let mut w = hound::WavWriter::create(
+            &t.path,
+            hound::WavSpec {
+                channels: 2,
+                sample_rate: 44100,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )
+        .unwrap();
+        for i in 0..154350 {
+            w.write_sample(0i16).unwrap();
+            w.write_sample(if (44100..132300).contains(&i) {
+                10000i16
+            } else {
+                0
+            })
+            .unwrap();
+        }
+        w.finalize().unwrap();
+        let mut native = crate::audio::native::Native::open(&t.path).unwrap();
+        assert_eq!(
+            crate::audio::native::edges(&mut native, -40., 10.),
+            Some((44100, 22050))
+        );
+        let mut s = trim(&t, t.decode().unwrap(), -40.).unwrap();
+        assert_eq!(s.total_duration(), Some(Duration::from_secs(2)));
+        assert_eq!(s.next(), Some(0.));
+        assert!(s.next().unwrap() > 0.2);
+        s.try_seek(Duration::from_millis(500)).unwrap();
+        assert_eq!(s.count(), 132300);
     }
 }

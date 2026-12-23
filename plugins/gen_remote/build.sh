@@ -3,21 +3,15 @@
 set -euo pipefail
 
 VERSION="1.2"
-MIN_MACOS="14.0"
 TOOL="gen_remote"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$DIR/../.." && pwd)"
 PLUGIN_CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-gen-remote.XXXXXX")"
 PLUGIN="$ROOT/build/plugins/YarixAmp Remote.macampplugin"
-SDK="$(xcrun --show-sdk-path)"
 trap 'rm -rf "$WORK"' EXIT
 
-xcrun swiftc -O -target "arm64-apple-macos$MIN_MACOS" -sdk "$SDK" "$DIR/gen_remote.swift" -o "$WORK/$TOOL-arm64"
-xcrun swiftc -O -target "x86_64-apple-macos$MIN_MACOS" -sdk "$SDK" "$DIR/gen_remote.swift" -o "$WORK/$TOOL-x86_64"
-lipo -create "$WORK/$TOOL-arm64" "$WORK/$TOOL-x86_64" -output "$WORK/$TOOL"
-"$WORK/$TOOL" --selftest # HTTP parsing, access code, local addresses, commands, QR read back
-
+"$DIR/../tools/build-rust" "$TOOL" "$WORK/$TOOL"
 rm -rf "$PLUGIN"
 mkdir -p "$PLUGIN/Contents/MacOS" "$PLUGIN/Contents/Resources"
 cp "$WORK/$TOOL" "$PLUGIN/Contents/MacOS/$TOOL"
@@ -36,6 +30,7 @@ cat > "$PLUGIN/Contents/Info.plist" <<PLIST
     <key>MacAmpPluginTitle</key><string>YarixAmp Remote $VERSION [gen_remote]</string>
     <key>MacAmpPluginAPI</key><integer>1</integer>
     <key>MacAmpPluginNetwork</key><true/>
+    <key>MacAmpPluginPlaylistPages</key><true/>
     <key>MacAmpPluginRequires</key>
     <array><string>player.options</string><string>player.eq</string><string>playlist.read</string><string>skin.colors</string><string>settings.number</string><string>settings.qr</string></array>
     <key>MacAmpPluginSettings</key>

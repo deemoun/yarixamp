@@ -133,6 +133,7 @@ static ServerBrowser *browser;
     buttons[@"Back"].enabled = ready && [data[@"back"] boolValue];
     search.enabled = ready && [data[@"account"] boolValue];
     for (NSString *key in @[@"Search",@"Playlists",@"Artists"]) buttons[key].enabled = search.enabled;
+    if ([data[@"plugin"] boolValue]) search.enabled=buttons[@"Search"].enabled=ready;
     for (NSString *key in @[@"Open",@"Play",@"Enqueue"]) buttons[key].enabled = ready && rows.count>0;
 }
 @end

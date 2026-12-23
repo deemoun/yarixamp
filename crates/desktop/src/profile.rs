@@ -316,7 +316,11 @@ impl Profile {
         }
         for row in &mut s.rows {
             let t = &mut row.track;
-            if row.duration < 0. || t.start < 0. || t.end.is_some_and(|end| end <= t.start) {
+            if (row.song.is_some() && (t.start != 0. || t.end.is_some()))
+                || row.duration < 0.
+                || t.start < 0.
+                || t.end.is_some_and(|end| end <= t.start)
+            {
                 return Err("Invalid track range".into());
             }
             t.path = resolve(&t.path, self.base())?;
@@ -526,6 +530,14 @@ impl App {
                 ));
             }
         }
+        // Bookmark validation needs the installed decoders' file extensions.
+        #[cfg(target_os = "macos")]
+        if !self.smoke {
+            match crate::plugins::Manager::open(&profile.dir, &self.state) {
+                Ok(m) => self.plugins = m,
+                Err(e) => warn(format!("Plug-ins unavailable. {e}")),
+            }
+        }
         match profile.bookmarks() {
             Ok(items) => self.view.bookmarks = items,
             Err(e) => warn(format!("Cannot read bookmarks: {e}")),
@@ -723,7 +735,19 @@ mod tests {
             shade: [false, false, true],
             origins: [Some((-500, 40)), None, None],
             extra: (25, 29),
-            rows: vec![row.clone(), row],
+            rows: vec![
+                Row {
+                    song: std::num::NonZeroU16::new(2),
+                    track: yarixamp_core::playback::Track {
+                        path: "Music/Demo.nsf".into(),
+                        start: 0.,
+                        end: None,
+                        ..row.track.clone()
+                    },
+                    ..row.clone()
+                },
+                row,
+            ],
             current: 1,
             position: 3.,
             order: vec![1, 0],
@@ -742,6 +766,12 @@ mod tests {
         assert_ne!(restored.rows[0].id, restored.rows[1].id);
         assert_eq!(restored.rows[1].track.path, moved.join("Music/Трек.flac"));
         assert_eq!(restored.rows[1].track.end, Some(12.));
+        assert_eq!(restored.rows[0].song.unwrap().get(), 2);
+        assert!(
+            restored.rows[0]
+                .location()?
+                .ends_with("/Music/Demo.nsf#track=2")
+        );
         session.extra.0 = usize::MAX;
         write(
             &profile.dir.join("session.json"),
@@ -816,6 +846,7 @@ mod tests {
         assert!(read().is_err());
         settings.languages.audio.clear();
         settings.sound.crossfade = 4.5;
+        settings.sound.silence_db = Some(-39.5);
         settings.output = Some("local-device".into());
         save(&settings)?;
         assert_eq!(read()?.sound, settings.sound);

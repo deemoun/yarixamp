@@ -2,6 +2,48 @@
 
 ## Unreleased
 
+- Add keyboard focus to the macOS player and equalizer and expose controls
+  in five windows to accessibility tools. Use Option-Command-4 for AVS.
+- Choose an audio output from Playback. Keep the local playback position
+  when a pinned output disappears. Update Now Playing and login item status.
+
+
+- Add named smart views with editable rules and artist and album browsing
+  to the macOS library. Refresh matches after tag changes.
+- Edit ID3v1 separately from ID3v2, copy fields in either direction and
+  inspect MPEG details. Verify legacy text and decoded audio before replacing
+  a file. Share genre names and tag handling with the fallback.
+
+- Play local HE-AAC and multichannel Opus on macOS. Add optional silence
+  trimming in Audio settings and share the scanner with the Swift fallback.
+- Support HLS byte ranges, AAC fragments and AES-128 segments in the Rust
+  desktop and CLI. Network playback still requires an explicit action.
+
+- List individual chiptune songs, read module metadata and restore numbered
+  songs from playlists, bookmarks and sessions. Make the Swift comparison
+  build optional in manual macOS packaging.
+
+- Share API 1 capability definitions across both macOS hosts. Return
+  request IDs on command errors and support permission-checked enqueue
+  from plug-ins, including standalone track resolvers.
+
+- Add plug-in window docking and restoration, track details, server covers
+  and large playlist pages. Port Remote to Rust with session-only access
+  and a browser command allowlist.
+
+- Run external renderers, FFmpeg audio decoders and API 1 DSP on macOS.
+  Port Enhancer, ReplayGain, Lyrics and Notifications to Rust. Add lyrics
+  windows, QR display and playlist, skin, playback and EQ events.
+
+- Add a macOS plug-in manager for the Rust desktop, basic API 1 tools,
+  offline FFmpeg selection, per-run network permission and crash recovery.
+  Share manifest validation with the Swift client.
+
+- Add the AVS editor, preset hotkeys, live dissolves, favorites, docking,
+  GOOM Cube and advanced visualizer controls to the Rust desktop. Replace
+  the duplicate Swift editor, cube and settings UI. Add a native FyrewurX
+  compatibility effect for two bundled AVS files.
+
 - Add a Rust Studio window on macOS for AVS, MilkDrop and GOOM, with
   stereo input and local presets. Share frame processing with the fallback.
 - Reuse the running app on plain macOS launches. Back up malformed settings

@@ -134,14 +134,7 @@ extension AudioMetadataService {
 
     func writeMP3Tags(_ metadata: AudioFileMetadata, to url: URL) throws {
         let tag = metadata.id3v2
-        func number(_ text: String) -> [String] {
-            let parts = text.components(separatedBy: "/")
-            return [parts[0], parts.count > 1 ? parts[1] : ""]
-        }
-        var fields = [tag.title, tag.artist, tag.album, "", tag.year]
-        fields += number(tag.trackNumber) + number(tag.discNumber)
-        fields += [tag.genre, tag.composer, tag.comment, tag.copyright, tag.encodedBy, tag.originalArtist, tag.url]
-        var request: [String: Any] = ["enabled": tag.hasTag, "values": fields]
+        var request: [String: Any] = ["enabled": tag.hasTag, "values": tag.fields]
         let old = metadata.id3v1
         if old.hasTag {
             request["legacy"] = ["title": old.title, "artist": old.artist, "album": old.album,
@@ -162,5 +155,18 @@ extension AudioMetadataService {
         guard message == "OK" else {
             throw NSError(domain: "YarixAmp.AudioMetadataService", code: 2, userInfo: [NSLocalizedDescriptionKey: message])
         }
+    }
+}
+
+extension ID3v2Tag {
+    var fields: [String] {
+        func number(_ text: String) -> [String] {
+            let parts = text.components(separatedBy: "/")
+            return [parts[0], parts.count > 1 ? parts[1] : ""]
+        }
+        var fields = [self.title, self.artist, self.album, "", self.year]
+        fields += number(self.trackNumber) + number(self.discNumber)
+        fields += [self.genre, self.composer, self.comment, self.copyright, self.encodedBy, self.originalArtist, self.url]
+        return fields
     }
 }

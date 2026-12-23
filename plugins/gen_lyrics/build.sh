@@ -3,7 +3,6 @@
 set -euo pipefail
 
 VERSION="1.1"
-MIN_MACOS="14.0"
 TOOL="gen_lyrics"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$DIR/../.." && pwd)"
@@ -12,12 +11,9 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-gen-lyrics.XXXXXX")"
 PLUGIN="$ROOT/build/plugins/YarixAmp Lyrics.macampplugin"
 ZIP="$ROOT/build/YarixAmp-Lyrics-$VERSION.zip"
 FIXTURES="$DIR/fixtures"
-SDK="$(xcrun --show-sdk-path)"
 trap 'rm -rf "$WORK"' EXIT
 
-xcrun swiftc -O -target "arm64-apple-macos$MIN_MACOS" -sdk "$SDK" "$DIR/gen_lyrics.swift" -o "$WORK/$TOOL-arm64"
-xcrun swiftc -O -target "x86_64-apple-macos$MIN_MACOS" -sdk "$SDK" "$DIR/gen_lyrics.swift" -o "$WORK/$TOOL-x86_64"
-lipo -create "$WORK/$TOOL-arm64" "$WORK/$TOOL-x86_64" -output "$WORK/$TOOL"
+"$DIR/../tools/build-rust" "$TOOL" "$WORK/$TOOL"
 
 rm -rf "$PLUGIN"
 mkdir -p "$PLUGIN/Contents/MacOS"

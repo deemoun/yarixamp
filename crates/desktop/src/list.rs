@@ -2,7 +2,6 @@
 #[cfg(any(test, not(target_os = "macos")))]
 use std::fs;
 use std::{
-    fs::File,
     io::Write,
     path::{Path, PathBuf},
     sync::{
@@ -28,6 +27,8 @@ pub fn next_id() -> u64 {
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Row {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub song: Option<std::num::NonZeroU16>,
     #[cfg(target_os = "macos")]
     #[serde(skip)]
     pub remote: Option<Arc<crate::remote::Media>>,
@@ -41,9 +42,8 @@ impl Row {
         let info = track
             .path
             .is_file()
-            .then(|| File::open(&track.path).ok())
+            .then(|| metadata::read_local(&track.path, false))
             .flatten()
-            .and_then(|f| metadata::read_for_playback(f, false))
             .unwrap_or_default();
         if track.title.is_empty() {
             (track.title, track.artist) = info.title_artist();
@@ -58,6 +58,7 @@ impl Row {
         }
         let duration = (track.end.unwrap_or(info.duration) - track.start).max(0.);
         Self {
+            song: None,
             #[cfg(target_os = "macos")]
             remote: None,
             id: next_id(),
@@ -76,7 +77,7 @@ impl Row {
         self.track.display_name()
     }
     pub fn segment(&self) -> bool {
-        self.track.start != 0. || self.track.end.is_some()
+        self.song.is_some() || self.track.start != 0. || self.track.end.is_some()
     }
     pub fn location(&self) -> Result<String> {
         if !self.local() {
@@ -84,7 +85,9 @@ impl Row {
         }
         let path = std::path::absolute(&self.track.path)?;
         let mut url = url::Url::from_file_path(path).map_err(|_| "Invalid file path")?;
-        if self.segment() {
+        if let Some(n) = self.song {
+            url.set_fragment(Some(&format!("track={n}")));
+        } else if self.segment() {
             let end = self.track.end.map(|n| n.to_string()).unwrap_or_default();
             url.set_fragment(Some(&format!("t={},{}", self.track.start, end)));
         }
@@ -98,6 +101,13 @@ pub fn needs_converter(path: &Path) -> bool {
             .iter()
             .any(|s| ext.eq_ignore_ascii_case(s))
     })
+}
+pub fn can_preload(path: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    if crate::plugins::decoder::lookup(path).is_some() {
+        return false;
+    }
+    !movie(path)
 }
 pub fn movie(path: &Path) -> bool {
     cfg!(target_os = "macos")
@@ -116,14 +126,28 @@ pub const MEDIA_EXTENSIONS: [&str; 34] = [
 ];
 #[cfg(not(target_os = "macos"))]
 pub const MEDIA_EXTENSIONS: [&str; 4] = ["wav", "mp3", "flac", "ogg"];
+pub fn extensions() -> Vec<String> {
+    let items = MEDIA_EXTENSIONS.map(String::from).to_vec();
+    #[cfg(target_os = "macos")]
+    let items = items
+        .into_iter()
+        .chain(crate::plugins::decoder::extensions())
+        .collect();
+    items
+}
 pub fn load(paths: Vec<PathBuf>) -> Result<Vec<Arc<Row>>> {
     let mut tracks = vec![];
+    let mut push = |t, song| {
+        let mut row = Row::new(t);
+        row.song = song;
+        tracks.push(Arc::new(row));
+    };
     for path in paths {
         let name = path.to_str().ok_or("Invalid path")?;
         let local = playback::local_path(name)?;
         if local.is_dir() {
             let mut files = vec![];
-            let extensions = MEDIA_EXTENSIONS.map(String::from).into();
+            let extensions = extensions().into_iter().collect();
             scan::scan(
                 &local,
                 &extensions,
@@ -136,16 +160,18 @@ pub fn load(paths: Vec<PathBuf>) -> Result<Vec<Arc<Row>>> {
             )?;
             files.sort();
             for file in files {
-                playback::add(&mut tracks, file)?;
+                playback::visit(&file, &mut push)?;
             }
         } else {
-            playback::add(&mut tracks, name.to_owned())?;
+            playback::visit(name, &mut push)?;
         }
     }
     if tracks.is_empty() {
         return Err("No local tracks found".into());
     }
-    Ok(tracks.into_iter().map(|t| Arc::new(Row::new(t))).collect())
+    #[cfg(target_os = "macos")]
+    let tracks = crate::plugins::decoder::expand(tracks, None, &crate::offline::helper())?.0;
+    Ok(tracks)
 }
 pub fn export(rows: &Rows, path: &Path, relative: bool) -> Result<()> {
     if rows.iter().any(|r| !r.local()) {
@@ -318,10 +344,11 @@ impl List {
             .iter()
             .map(|r| {
                 format!(
-                    "{}\0{}\0{:?}",
+                    "{}\0{}\0{:?}\0{:?}",
                     r.track.path.display(),
                     r.track.start,
-                    r.track.end
+                    r.track.end,
+                    r.song
                 )
             })
             .collect();
@@ -456,6 +483,9 @@ mod tests {
         for (name, target) in [
             ("tone.m4a", "Apple Lossless.M4A"),
             ("lyrics-m4a.m4a", "AAC.m4a"),
+            ("test-he.aac", "High.aac"),
+            ("test-he.m4a", "High.m4a"),
+            ("surround.opus", "Surround.opus"),
             ("tone.aiff", "Track.aif"),
             ("tone.mp2", "Track.mp2"),
             ("tone.opus", "Voice.OPUS"),
@@ -476,7 +506,7 @@ mod tests {
             .unwrap();
         }
         let rows = load(vec![dir.path().into()]).unwrap();
-        assert_eq!(rows.len(), 14);
+        assert_eq!(rows.len(), 17);
         let original = load(vec![fixture("flac")]).unwrap()[0]
             .track
             .decode()
@@ -502,9 +532,10 @@ mod tests {
             );
             assert!(
                 (pcm.len() as f64 / rate - row.duration).abs() < 0.1,
-                "{}: {} samples",
+                "{}: {} samples, expected {} s",
                 track.path.display(),
-                pcm.len()
+                pcm.len(),
+                row.duration
             );
             if track.path.file_stem().unwrap() == "Voice"
                 && track.path.extension().unwrap() != "aac"
@@ -538,7 +569,7 @@ mod tests {
             ("Song.rmi", 16),
         ] {
             let truncated = dir.path().join(name);
-            File::options()
+            std::fs::File::options()
                 .write(true)
                 .open(&truncated)
                 .unwrap()

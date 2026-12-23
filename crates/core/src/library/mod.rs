@@ -45,7 +45,7 @@ pub struct Item {
     pub modified: Option<f64>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct View {
     pub id: String,
@@ -53,6 +53,23 @@ pub struct View {
     pub query: String,
     pub artist_album_browser: bool,
 }
+impl View {
+    pub fn defaults() -> [Self; 2] {
+        ["Audio", "Video"].map(|name| {
+            let kind = u8::from(name == "Video");
+            Self {
+                id: format!("45207654-0400-4a43-b9c7-dd98e0c78b0{kind}"),
+                name: name.into(),
+                query: format!("type = {kind}"),
+                artist_album_browser: kind == 0,
+            }
+        })
+    }
+    pub fn built_in(&self) -> bool {
+        Self::defaults().iter().any(|v| v.id == self.id)
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct Playlist {
     pub id: String,

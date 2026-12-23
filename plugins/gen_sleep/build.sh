@@ -1,21 +1,17 @@
 #!/bin/bash
-# Builds the General Purpose Sleep Timer example: build/YarixAmp-Sleep-Timer-1.2.zip.
+# Builds the General Purpose Sleep Timer example: build/YarixAmp-Sleep-Timer-1.3.zip.
 set -euo pipefail
 
 VERSION="1.3"
-MIN_MACOS="14.0"
 TOOL="gen_sleep"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$DIR/../.." && pwd)"
 PLUGIN_CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-gen-sleep.XXXXXX")"
 PLUGIN="$ROOT/build/plugins/YarixAmp Sleep Timer.macampplugin"
-SDK="$(xcrun --show-sdk-path)"
 trap 'rm -rf "$WORK"' EXIT
 
-xcrun swiftc -O -target "arm64-apple-macos$MIN_MACOS" -sdk "$SDK" "$DIR/gen_sleep.swift" -o "$WORK/$TOOL-arm64"
-xcrun swiftc -O -target "x86_64-apple-macos$MIN_MACOS" -sdk "$SDK" "$DIR/gen_sleep.swift" -o "$WORK/$TOOL-x86_64"
-lipo -create "$WORK/$TOOL-arm64" "$WORK/$TOOL-x86_64" -output "$WORK/$TOOL"
+"$DIR/../tools/build-rust" "$TOOL" "$WORK/$TOOL"
 
 rm -rf "$PLUGIN"
 mkdir -p "$PLUGIN/Contents/MacOS"

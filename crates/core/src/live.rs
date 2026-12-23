@@ -72,7 +72,12 @@ pub fn address(address: &str) -> Result<Url, &'static str> {
 }
 
 type Response = ureq::http::Response<ureq::Body>;
-fn request(mut url: Url, updates: &Updates, icy: bool) -> Result<(Url, Response), &'static str> {
+fn request(
+    mut url: Url,
+    updates: &Updates,
+    icy: bool,
+    range: Option<&std::ops::Range<u64>>,
+) -> Result<(Url, Response), &'static str> {
     let timeout = Some(Duration::from_secs(12));
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .https_only(url.scheme() == "https")
@@ -86,15 +91,19 @@ fn request(mut url: Url, updates: &Updates, icy: bool) -> Result<(Url, Response)
     let mut redirects = 0;
     let response = loop {
         check(updates).map_err(|_| "stream canceled")?;
-        let response = agent
+        let mut req = agent
             .get(url.as_str())
             .header(
                 "User-Agent",
                 concat!("YarixAmp/", env!("CARGO_PKG_VERSION")),
             )
-            .header("Icy-MetaData", if icy { "1" } else { "0" })
-            .call()
-            .map_err(|_| "could not open HTTP audio stream")?;
+            .header("Icy-MetaData", if icy { "1" } else { "0" });
+        if let Some(r) = range {
+            req = req
+                .header("Range", format!("bytes={}-{}", r.start, r.end - 1))
+                .header("Accept-Encoding", "identity");
+        }
+        let response = req.call().map_err(|_| "could not open HTTP audio stream")?;
         if response.status().is_success() {
             break response;
         }
@@ -131,7 +140,7 @@ pub fn fetch_directory(
     limit: usize,
 ) -> Result<Vec<crate::library::Station>, &'static str> {
     for source in crate::directory::urls(provider, custom, limit) {
-        if let Ok((url, response)) = request(source, &None, false)
+        if let Ok((url, response)) = request(source, &None, false, None)
             && response.status() == 200
             && let Ok(data) = bounded(response, 32 << 20)
             && let Some(rows) = crate::directory::parse(provider, &url, &data, limit)
@@ -142,7 +151,9 @@ pub fn fetch_directory(
     Err("Could not load stations. Previous list kept.")
 }
 
+mod segments;
 struct Segments {
+    cache: segments::Cache,
     url: Url,
     list: crate::hls::Playlist,
     next: usize,
@@ -157,16 +168,17 @@ impl Read for Segments {
             if n != 0 || buf.is_empty() {
                 return Ok(n);
             }
-            if self.list.is_encrypted || self.list.has_init_section {
-                return Err(io::Error::other("unsupported HLS format"));
-            }
             let index = self.next.saturating_sub(self.list.media_sequence);
             if let Some(segment) = self.list.segments.get(index) {
-                let (_, response) =
-                    request(segment.clone(), &self.updates, false).map_err(io::Error::other)?;
-                let bytes = bounded(response, 16 << 20).map_err(io::Error::other)?;
-                let (_, audio) = crate::hls::audio(&bytes)
-                    .ok_or_else(|| io::Error::other("invalid HLS audio"))?;
+                let audio = self
+                    .cache
+                    .audio(
+                        segment,
+                        &self.list.parts[index],
+                        self.list.media_sequence + index,
+                        &self.updates,
+                    )
+                    .map_err(io::Error::other)?;
                 self.buffer = io::Cursor::new(audio);
                 self.next = self.list.media_sequence + index + 1;
             } else {
@@ -177,8 +189,8 @@ impl Read for Segments {
                     check(&self.updates)?;
                     thread::sleep(Duration::from_millis(100));
                 }
-                let (url, response) =
-                    request(self.url.clone(), &self.updates, false).map_err(io::Error::other)?;
+                let (url, response) = request(self.url.clone(), &self.updates, false, None)
+                    .map_err(io::Error::other)?;
                 let bytes = bounded(response, 1 << 20).map_err(io::Error::other)?;
                 self.list = std::str::from_utf8(&bytes)
                     .ok()
@@ -197,7 +209,7 @@ fn connect(raw: &str, updates: Updates) -> Result<impl Source + Send + 'static, 
         if depth > 4 {
             return Err("too many nested playlists");
         }
-        let (url, response) = request(target, &updates, updates.is_some())?;
+        let (url, response) = request(target, &updates, updates.is_some(), None)?;
         let mime = response
             .headers()
             .get("content-type")
@@ -205,20 +217,16 @@ fn connect(raw: &str, updates: Updates) -> Result<impl Source + Send + 'static, 
             .unwrap_or_default()
             .to_lowercase();
         let path = url.path().to_lowercase();
-        if updates.is_some()
-            && (mime.contains("mpegurl")
-                || mime.contains("scpls")
-                || [".m3u8", ".m3u", ".pls"]
-                    .iter()
-                    .any(|ext| path.ends_with(ext)))
+        if mime.contains("mpegurl")
+            || mime.contains("scpls")
+            || [".m3u8", ".m3u", ".pls"]
+                .iter()
+                .any(|ext| path.ends_with(ext))
         {
             let bytes = bounded(response, 1 << 20)?;
             let text = String::from_utf8_lossy(&bytes);
             if text.contains("#EXT-X-") {
                 let list = crate::hls::parse(&text, &url, None).ok_or("invalid HLS playlist")?;
-                if list.is_encrypted || list.has_init_section {
-                    return Err("Encrypted or fragmented HLS requires the Swift player");
-                }
                 if let Some(variant) = list.preferred_variant {
                     target = variant;
                 } else {
@@ -230,6 +238,7 @@ fn connect(raw: &str, updates: Updates) -> Result<impl Source + Send + 'static, 
                         url,
                         list,
                         next,
+                        cache: Default::default(),
                         buffer: io::Cursor::default(),
                         updates,
                     });
@@ -499,6 +508,7 @@ mod tests {
             url,
             list,
             next: 5,
+            cache: Default::default(),
             buffer: io::Cursor::default(),
             updates: Some(Arc::downgrade(&info)),
         };

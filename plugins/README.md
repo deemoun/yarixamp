@@ -4,8 +4,8 @@ YarixAmp plug-ins are standalone macOS `.macampplugin` bundles. YarixAmp never l
 executable plug-ins run as child processes and communicate over UTF-8 JSON Lines on stdin/stdout (or via CLI arguments
 for audio/video converters).
 
-Everything you need to design, build, test, and package a plug-in lives in this folder — you do not need YarixAmp's source
-code or a running YarixAmp instance to develop and verify a plug-in.
+Use the repository Cargo workspace to build the Rust examples. The standalone
+validator runs without the player.
 
 ## What plug-ins can do
 
@@ -29,22 +29,31 @@ code or a running YarixAmp instance to develop and verify a plug-in.
 - [gen_sleep/](gen_sleep/) — complete small example (Sleep Timer: settings, a minute-by-minute countdown, transport commands, a skinned window with `skin_text`)
 - [gen_jellyfin/](gen_jellyfin/) — Jellyfin music and playlists in the Library tree (`library.source`), selected song actions in the Playlist Editor (`menu.items`), playback through `track.resolve` and a playlist editor. See the [guide](../guide/plugins/jellyfin.md).
 - [gen_plex/](gen_plex/) — Plex music libraries, playlists and search in the Library tree (`library.source`), sign-in in the browser from a `button` setting, and playback through `track.resolve` with a small relay that keeps the token out of the stream address. See the [guide](../guide/plugins/plex.md).
-- [gen_library_example/](gen_library_example/) — a plug-in's own section in the Library (`library.source`): folders, paging and search over a fixed catalog, its tracks played through `track.resolve` with covers; start here for a music server (Plex, Jellyfin...)
+- [gen_library_example/](gen_library_example/) — Rust example of a plug-in section in the Library (`library.source`): folders, paging and search over a fixed catalog, its tracks played through `track.resolve` with covers; start here for a music server (Plex, Jellyfin...)
 - [gen_notify/](gen_notify/) — smallest complete example (Notifications: `notify` on track and radio song changes)
 - [gen_discord/](gen_discord/) — Discord Now Playing: the playing track as Discord Rich Presence over Discord's local socket (`track`, `state`, `seek`, `offline`, a self-test and a fake Discord in `build.sh`)
 - [gen_record/](gen_record/) — Radio Recorder: saves the playing radio stream to a file per song (own `URLSession` connection, splits on `track` title changes, `text` and `checkbox` settings, a skinned window with REC and a live `skin_text` display)
 - [gen_remote/](gen_remote/) — Remote: a web page on the local network to see and control YarixAmp from a phone (HTTP server, Server-Sent Events, access code, optional Tailscale access, `player.options`, `player.eq`, `playlist.read`, links and QR codes in Configure)
-- [gen_replaygain/](gen_replaygain/) — ReplayGain: answers `prepare` with each file's level from its tags or an EBU R128 measurement, album gain for untagged albums (`track.gain`, `playlist.read`, `hello.cache`, background work)
+- [gen_replaygain/](gen_replaygain/) — ReplayGain: answers `prepare` with each file's level from its tags or an EBU R128 measurement, album gain for untagged albums (`track.gain`, `playlist.read`, session cache, background work)
 - [dsp_enhancer/](dsp_enhancer/) — Enhancer: a DSP/Effect plug-in (`dsp`, `audio.process`) that changes the sound YarixAmp plays through a shared ring, with its own skinned window (`window.skin`, drawn in FigCraft)
 - [dsp_sc/](dsp_sc/) — SHOUTcast Source: reads the `audio.process` ring without changing the sound, encodes MP3 with LAME (static, LGPL) and streams to SHOUTcast 1 / Icecast 2 with titles (`settings.secret` password, `settings.qr` status, fake servers in `build.sh`)
 - [dsp_sps/](dsp_sps/) — Signal Processing Studio: a DSP/Effect plug-in that runs scripted presets (EEL2, linked in statically) over the `audio.process` ring, reads Winamp's `.sps` files, a skinned window whose labels come from the preset (`skin_text`), only the sliders a preset uses, centred, and its unused trigger keys turned off (`skin_set`), momentary keys (checkboxes the plug-in sets back) and a lines window listing the presets (`window.lines`, `window.controls`)
 - [gen_autotag/](gen_autotag/) — Auto-Tag: fixes the playlist files' tags from MusicBrainz after the user checks what was found (`playlist.read`, `window.controls`, `tags.reread`, writes ID3v2, FLAC and M4A tags, a self-test)
 - [gen_finder_tags/](gen_finder_tags/) — Finder Tags: an item in the playlist's right-click menu (`menu.items`) opens a lines window that follows the selection (`playlist.selection`) and watches the files (kqueue) of Finder's colour tags and the selected files' own (`window.controls`); a click puts a tag on every selected file or takes it off, written as Finder writes them; a self-test
 - [gen_stats/](gen_stats/) — Listening Stats: counts plays into SQLite (`track`, `state`, a monotonic clock), a skinned window with a chart (`bar` columns, a set per period), the Top 10 with covers (`image`, JPEG thumbnails in the database) and play keys (`button`, `skin_click`, `enqueue` then `play` by `playlist.read`), all in one `skin_set` line of changes; a self-test on a database in memory
-- [gen_lyrics/](gen_lyrics/) — complete example with a window (Lyrics: skinned window, style settings, `track.file`, network,
-  cache, click-to-seek)
+- [gen_lyrics/](gen_lyrics/) — complete example with a window (Lyrics: skinned window, style settings, `track.file`, optional LRCLIB lookup, click-to-seek)
+
+## Rust examples
+
+Enhancer, Lyrics, Notifications and ReplayGain use the Cargo workspace.
+Their build scripts run the existing JSONL contract tests and package the
+host architecture. Set `YARIXAMP_PLUGIN_UNIVERSAL=1` to include both Mac
+architectures. The desktop currently supports one native lines window per
+tool. Custom skinned controls still need the fallback client.
 
 ## Prerequisites
+
+- Stable Rust and Cargo for Rust tools
 
 - macOS 14+ with Xcode Command Line Tools (`xcode-select --install`): `swiftc`, `lipo`, `codesign`, `strip`, `ditto`
 - `python3` (for `tools/plugin-check`, uses only the standard library)

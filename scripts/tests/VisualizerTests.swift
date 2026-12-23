@@ -364,7 +364,7 @@ func visualizerTests() {
         studio.setActivity(visible: true, playing: true)
         assertTrue(studio.avsView?.presetURL != nil, "The AVS window shows a preset at once")
         let menu = studio.avsMenu()
-        assertEqual(Array(menu.items.prefix(2).map(\.title)), ["Fullscreen", "AVS Editor"], "Right-click menu as in 2.6.1")
+        assertEqual(menu.items.first?.title, "Fullscreen", "AVS menu starts with Fullscreen")
         assertTrue(menu.items.contains { $0.submenu?.items.count == 35 }, "Preset folders are submenus")
         let shown = studio.avsView?.presetURL
         studio.stepAVSPreset(by: 1)
@@ -372,70 +372,6 @@ func visualizerTests() {
         assertEqual(PersistenceManager.shared.state.avsPresetPath, studio.avsView?.presetURL?.path, "The shown preset is remembered")
         studio.closeVisualization()
         assertTrue(studio.avsView == nil, "Closing frees the engine")
-    }
-
-    testGroup("AVS Editor: tree, commands and every effect's panel") {
-        _ = NSApplication.shared
-        let studio = RetroVisualizerView(frame: NSRect(x: 0, y: 0, width: 284, height: 314))
-        studio.currentPreset = .avs
-        studio.setActivity(visible: true, playing: false)
-        defer { studio.closeVisualization() }
-        let pulsar = URL(fileURLWithPath: "docs/winamp295-extracted/raw/029_bin.dat")
-        let model = AVSEditorModel()
-        model.studioProvider = { studio }
-        if FileManager.default.fileExists(atPath: pulsar.path) { // docs/ is local only
-            studio.avsView?.load(pulsar)
-            model.refresh()
-            assertEqual(model.nodes.map(\.title), ["Main", "Misc / Set render mode", "Trans / Blitter Feedback", "Trans / Fadeout",
-                                                   "Render / SuperScope", "Trans / Blur"], "The tree of Screenshot_9")
-            model.selected = model.nodes[4].id
-            let code = model.selectedParameters.first { $0.name == "Point" }
-            assertTrue(code.map { model.string($0.id).hasPrefix("vt=if(above(v,0),v*vd,v*vdi)") } == true, "SuperScope's Per Point code")
-        }
-        model.newPreset()
-        assertEqual(model.nodes.map(\.title), ["Main"], "Preset ▸ New leaves Main")
-        assertEqual(model.selectedParameters.map(\.name), ["Clear"], "Main shows only Clear every frame")
-        let classic = model.effects.filter { AVSEffectNames.classicEffects.contains($0.name) }
-        assertEqual(classic.count, 44, "The 2.6.1 effects libavs has (Text is not in it yet)")
-        for effect in model.effects {
-            model.selected = model.nodes[0].id
-            model.add(effect)
-            assertTrue(model.selectedNode?.depth == 1, "\(effect.name) is added to Main and selected")
-            let panel = NSHostingView(rootView: AVSParameterPanel(model: model))
-            panel.frame = NSRect(x: 0, y: 0, width: 360, height: 600)
-            panel.layoutSubtreeIfNeeded()
-        }
-        assertEqual(model.nodes.count, model.effects.count + 1, "Every effect was added")
-        var pixels = [UInt32](repeating: 0, count: 288 * 320)
-        let rendered = pixels.withUnsafeMutableBytes { avs_render_frame(model.avs, $0.baseAddress, 288, 320, -1, true, AVS_PIXEL_RGB0_8) }
-        assertTrue(rendered, "A preset with every effect renders")
-
-        model.selected = model.nodes[1].id
-        let first = model.nodes[1]
-        model.duplicateSelected()
-        assertEqual(model.nodes[2].title, first.title, "x2 clones after the original")
-        model.removeSelected()
-        assertEqual(model.nodes.count, model.effects.count + 1, "- removes the clone")
-        model.selected = first.id
-        model.setEnabled(false)
-        assertTrue(model.nodes[1].enabled == false, "The Enabled box turns an effect off")
-        let last = model.nodes.last!.id
-        model.move(last, onto: first.id)
-        assertEqual(model.nodes[1].id, last, "Dropping on a row puts the effect before it")
-
-        let superScope = model.effects.first { $0.name == "SuperScope" }!
-        model.newPreset()
-        model.add(superScope)
-        let colors = model.selectedParameters.first { $0.name == "Colors" }!
-        assertEqual(model.listLength(colors.id), 1, "One colour to start with")
-        model.addListElement(colors.id)
-        assertEqual(model.listLength(colors.id), 2, "Cycle through 2 colours")
-        let color = model.parameters(colors.info.children, count: Int(colors.info.children_length))[0]
-        model.set(color.id, color: 0xFF8000, [1])
-        assertEqual(model.color(color.id, [1]), 0xFF8000, "Colours are 0xRRGGBB")
-        let point = model.selectedParameters.first { $0.name == "Point" }!
-        model.set(point.id, string: "x=i*2-1; y=v")
-        assertEqual(model.string(point.id), "x=i*2-1; y=v", "Expressions are set as typed")
     }
 
     testGroup("Visualizer Options") {

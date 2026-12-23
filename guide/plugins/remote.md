@@ -16,14 +16,11 @@ Nothing to install on the phone: open the link or scan the QR code.
 
 ## Turning it on
 
-Enable **Use the system Internet connection** in **Preferences ▸ Setup** first.
-Switching offline stops the listener and disconnects clients, including LAN clients.
-
-1. Install the plug-in and turn it on in **Preferences ▸ Plug-ins ▸ General Purpose**.
-2. Click **Configure** and select **Allow network when online for this session**.
-   Wait for the plug-in to restart. Scan the QR code with the phone's camera, or copy the
-   link into a browser on another computer.
-3. The first visit with the code in the link remembers the device, so later the plain address is enough.
+1. Open **YarixAmp → Plug-ins…**, install Remote and enable it.
+2. Select **Allow Network Once…** on a trusted network. Select the link
+   setting and click **Configure…** to scan the QR code or copy the link.
+3. Choose **Revoke Network** to disconnect all clients. Network access
+   and generated codes do not persist across app launches.
 
 ## The page
 
@@ -65,14 +62,14 @@ The page normally answers only on your home network. To use it on mobile data or
 3. Open that link on the phone while Tailscale is on there. It works at home and away; the first visit with the code
    remembers the phone, as on the home network.
 
-Only devices signed in to your Tailscale account can reach that address, and Tailscale encrypts the traffic between
-them, so nothing is opened to the internet. Turning **Allow Tailscale** off disconnects those devices at once.
+The address filter also admits carrier NAT addresses in the same range.
+Keep the access code enabled. Turning off **Allow Tailscale** restarts the listener.
 
 ## Safety
 
 - Only devices on the local network get an answer (private and link-local addresses), and with **Allow Tailscale** your
   devices on Tailscale; requests from the internet are refused.
-- Without the code a device sees nothing. The code travels in the link once, then lives in a cookie for a year.
+- Keep code protection on. The browser uses a session cookie. HTTP on a LAN sends both the initial code and the cookie in clear text.
 - The page opens only by an address or by a name your network gives the Mac (`.local`, `.ts.net`), so a website
   that points its own name at the Mac gets nothing, even with **No code**.
 - At most 8 connections at once, small requests only, and a limit on commands per second.

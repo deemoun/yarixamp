@@ -32,6 +32,8 @@ pub struct Editor {
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum Action {
+    #[cfg(target_os = "macos")]
+    PluginMenu,
     Bookmark,
     Add,
     Folder,
@@ -75,6 +77,8 @@ pub const MENUS: [&[(&str, Action)]; 5] = [
         ("MOVE DOWN", Action::Down),
         ("SORT BY TITLE", Action::Sort),
         ("REVERSE LIST", Action::Reverse),
+        #[cfg(target_os = "macos")]
+        ("PLUG-IN ACTIONS...", Action::PluginMenu),
     ],
     &[
         ("OPEN PLAYLIST", Action::Open),
@@ -102,11 +106,10 @@ impl App {
             .set_title("Open media or playlist")
             .add_filter(
                 "Media and playlists",
-                &[
-                    &crate::list::MEDIA_EXTENSIONS[..],
-                    &["m3u", "m3u8", "pls", "cue", "xspf"],
-                ]
-                .concat(),
+                &crate::list::extensions()
+                    .into_iter()
+                    .chain(["m3u", "m3u8", "pls", "cue", "xspf"].map(String::from))
+                    .collect::<Vec<_>>(),
             )
             .pick_files()
         {
@@ -127,7 +130,7 @@ impl App {
                 paths.sort_by_cached_key(|path| path.to_string_lossy().to_lowercase());
             }
             let rows = list::load(paths).map_err(|e| e.to_string());
-            let _ = proxy.send_event(Message::Loaded(rows, replace));
+            let _ = proxy.send_event(Message::Loaded(rows, replace, None));
         });
     }
     pub fn imported(&mut self, result: Result<Vec<Arc<list::Row>>, String>, replace: bool) {
@@ -206,6 +209,8 @@ impl App {
             Action::None => l.selected.fill(0),
             Action::Invert => l.selected.iter_mut().for_each(|s| *s ^= 1),
             Action::Jump => ed.dialog = Some(Dialog::Jump(String::new())),
+            #[cfg(target_os = "macos")]
+            Action::PluginMenu => self.plugin_popup(),
             Action::Tags => {
                 if let Some(row) = l.rows.get(l.focus) {
                     #[cfg(target_os = "macos")]

@@ -64,10 +64,10 @@ public final class MediaLibrary: ObservableObject {
     }
 
     /// Local Media ▸ Audio / Video, as Winamp ships them.
-    static let defaultViews = [
-        LibraryView(name: "Audio", query: "type = 0", artistAlbumBrowser: true),
-        LibraryView(name: "Video", query: "type = 1"),
-    ]
+    static let defaultViews: [LibraryView] = {
+        guard let data = yarixamp_library_views().copiedData() else { return [] }
+        return (try? JSONDecoder().decode([LibraryView].self, from: data)) ?? []
+    }()
 
     public func save() {
         database.saveLibrary(items: items, folders: folders, views: views, playlists: playlists)

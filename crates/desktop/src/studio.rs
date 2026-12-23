@@ -13,6 +13,11 @@ use yarixamp_core::studio::{
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 type Handle = *mut c_void;
+use std::sync::atomic::{AtomicBool, Ordering};
+type Failed = unsafe extern "C" fn(*const c_char, *const c_char, Handle);
+unsafe extern "C" fn milk_failed(_: *const c_char, _: *const c_char, context: Handle) {
+    unsafe { &*context.cast::<AtomicBool>() }.store(true, Ordering::Relaxed);
+}
 unsafe extern "C" {
     fn studio_open(gl: bool) -> bool;
     fn studio_current(w: &mut usize, h: &mut usize);
@@ -24,6 +29,8 @@ unsafe extern "C" {
     fn studio_end();
     fn studio_probe();
     fn studio_lit() -> bool;
+    fn studio_sync();
+    fn studio_zoom(w: usize, h: usize);
 }
 
 // Each symbol belongs to the bundled engine kept alive by Studio.
@@ -31,6 +38,24 @@ macro_rules! symbol {
     ($lib:expr,$name:ident,$ty:ty) => {
         *$lib.get::<$ty>(stringify!($name).as_bytes())?
     };
+}
+
+mod controller;
+mod cube;
+mod editor;
+mod options;
+mod verify;
+use options::Options;
+unsafe extern "C" {
+    fn studio_editor(data: *const c_char);
+    fn studio_preferences(data: *const c_char) -> *mut c_char;
+    fn studio_pick(data: *const c_char) -> isize;
+    fn studio_folder(data: *const c_char);
+    fn studio_retina(enabled: bool);
+    fn studio_dock(parent: Handle, dock: bool);
+    fn studio_mode(avs: bool);
+    fn studio_editor_key() -> bool;
+    fn desktop_types_free(data: *mut c_char);
 }
 
 enum Engine {
@@ -46,6 +71,7 @@ enum Engine {
     Milk {
         id: Handle,
         max: u32,
+        failed: Box<AtomicBool>,
         audio: MilkInput,
         dimensions: (usize, usize),
         size: unsafe extern "C" fn(Handle, usize, usize),
@@ -59,7 +85,26 @@ enum Engine {
         stop: unsafe extern "C" fn(),
     },
 }
+struct Outgoing {
+    id: u32,
+    pixels: Vec<u32>,
+    start: Instant,
+    free: unsafe extern "C" fn(u32),
+}
+impl Drop for Outgoing {
+    fn drop(&mut self) {
+        unsafe { (self.free)(self.id) }
+    }
+}
 pub struct Studio {
+    dir: PathBuf,
+    options: Options,
+    cube: cube::Cube,
+    editor: Option<u32>,
+    dirty: bool,
+    delta: f32,
+    transition: Option<Outgoing>,
+    blended: Vec<u32>,
     engine: Engine,
     _lib: Library,
     presets: Vec<PathBuf>,
@@ -70,7 +115,12 @@ pub struct Studio {
 }
 impl Drop for Studio {
     fn drop(&mut self) {
+        self.transition = None;
+        if let Err(e) = self.options.save(&self.dir) {
+            eprintln!("Cannot save Studio settings: {e}")
+        }
         unsafe {
+            studio_editor(std::ptr::null());
             match self.engine {
                 Engine::Avs { id, free, .. } => free(id),
                 Engine::Milk { id, free, .. } => {
@@ -84,7 +134,17 @@ impl Drop for Studio {
     }
 }
 
-fn catalog(root: &Path, ext: &str, depth: u8, out: &mut Vec<PathBuf>) -> Result<()> {
+pub(crate) fn validate_preset(ext: &str, data: &[u8]) -> std::result::Result<(), &'static str> {
+    if data.len() > 4194304
+        || data.is_empty()
+        || (ext == "avs" && !data.starts_with(b"Nullsoft AVS Preset 0."))
+        || (ext == "milk" && !data.windows(7).any(|s| s.eq_ignore_ascii_case(b"[preset")))
+    {
+        return Err("Invalid or oversized preset");
+    }
+    Ok(())
+}
+pub(crate) fn catalog(root: &Path, ext: &str, depth: u8, out: &mut Vec<PathBuf>) -> Result<()> {
     if depth == 0 {
         return Ok(());
     }
@@ -117,6 +177,7 @@ impl Studio {
             "goom" => ("libgoom.dylib", "", ""),
             _ => return Err("Unknown visualizer".into()),
         };
+        let options = Options::read(dir)?;
         let mut presets = vec![];
         let root = dir.join(folder);
         if mode == "avs" {
@@ -125,6 +186,7 @@ impl Studio {
         if !ext.is_empty() {
             fs::create_dir_all(&root)?;
             catalog(&root, ext, 8, &mut presets)?;
+            crate::plugins::presets(dir, ext, &mut presets)?;
             presets.sort();
         }
         let path = CString::new(root.as_os_str().as_encoded_bytes())?;
@@ -170,6 +232,7 @@ impl Studio {
                     }
                 }
                 "milk" => {
+                    studio_retina(options.retina);
                     let free = symbol!(lib, projectm_destroy, unsafe extern "C" fn(Handle));
                     let audio = symbol!(lib, projectm_pcm_add_float, MilkInput);
                     let frame = symbol!(
@@ -203,14 +266,26 @@ impl Studio {
                         projectm_set_texture_search_paths,
                         unsafe extern "C" fn(Handle, *const *const c_char, usize)
                     );
+                    let on_error = symbol!(
+                        lib,
+                        projectm_set_preset_switch_failed_event_callback,
+                        unsafe extern "C" fn(Handle, Failed, Handle)
+                    );
                     let id = symbol!(lib, projectm_create, unsafe extern "C" fn() -> Handle)();
                     if id.is_null() {
                         return Err("projectM initialization failed".into());
                     }
+                    let failed = Box::new(AtomicBool::new(false));
+                    on_error(
+                        id,
+                        milk_failed,
+                        std::ptr::from_ref(failed.as_ref()).cast_mut().cast(),
+                    );
                     lock(id, true);
                     fps(id, 30);
                     textures(id, &path.as_ptr(), 1);
                     Engine::Milk {
+                        failed,
                         id,
                         audio,
                         frame,
@@ -223,12 +298,13 @@ impl Studio {
                 }
                 _ => {
                     let frame = symbol!(lib, macamp_goom_render, GoomRender);
+                    let (w, h) = options.goom_size();
                     let stop = symbol!(lib, macamp_goom_stop, unsafe extern "C" fn());
                     if !symbol!(
                         lib,
                         macamp_goom_start,
                         unsafe extern "C" fn(u32, u32, bool) -> bool
-                    )(640, 480, false)
+                    )(w, h, options.cinema)
                     {
                         return Err("GOOM initialization failed".into());
                     }
@@ -241,6 +317,14 @@ impl Studio {
             }
         };
         let mut s = Self {
+            options,
+            dir: dir.into(),
+            cube: Default::default(),
+            editor: None,
+            dirty: false,
+            delta: 0.,
+            transition: None,
+            blended: vec![],
             engine,
             _lib: lib,
             presets,
@@ -249,42 +333,84 @@ impl Studio {
             elapsed: Duration::ZERO,
             last: None,
         };
-        s.select(0)?;
+        unsafe { studio_mode(mode == "avs") }
+        s.index = s.initial();
+        s.auto = s.rotation();
+        if let Err(e) = s.select(0) {
+            if s.index == 0 {
+                return Err(e);
+            }
+            eprintln!("Saved preset unavailable: {e}");
+            s.index = 0;
+            s.select(0)?;
+        }
         Ok(s)
     }
     fn select(&mut self, step: isize) -> Result<()> {
-        let n = if matches!(self.engine, Engine::Goom { .. }) {
-            8
-        } else {
-            self.presets.len().max(1)
-        };
+        let n = self.count();
         let i = (self.index as isize + step).rem_euclid(n as isize) as usize;
         let path = self.presets.get(i);
         let title = unsafe {
             match &mut self.engine {
-                Engine::Avs { id, preset, .. } => {
+                Engine::Avs {
+                    id,
+                    preset,
+                    pixels,
+                    free,
+                    ..
+                } => {
                     let p = path.ok_or("Missing AVS presets")?;
                     use std::io::Read;
                     let mut data = Vec::new();
                     fs::File::open(p)?
                         .take(4 * 1024 * 1024 + 1)
                         .read_to_end(&mut data)?;
-                    if data.len() > 4 * 1024 * 1024
-                        || !data.starts_with(b"Nullsoft AVS Preset 0.")
-                        || !preset(*id, data.as_ptr(), data.len())
+                    if data.len() > 4 * 1024 * 1024 || !data.starts_with(b"Nullsoft AVS Preset 0.")
                     {
+                        return Err("Invalid AVS preset".into());
+                    }
+                    let base = CString::new(self.dir.join("AVS").as_os_str().as_encoded_bytes())?;
+                    let next = symbol!(
+                        self._lib,
+                        avs_init,
+                        unsafe extern "C" fn(*const c_char, i32, i32) -> u32
+                    )(base.as_ptr(), 1, 1);
+                    if next == 0 {
+                        return Err("Cannot start AVS".into());
+                    }
+                    if !preset(next, data.as_ptr(), data.len()) {
+                        free(next);
                         return Err("Cannot load AVS preset".into());
+                    }
+                    let previous = std::mem::replace(id, next);
+                    if step != 0 && self.options.dissolve {
+                        self.transition = Some(Outgoing {
+                            id: previous,
+                            free: *free,
+                            start: Instant::now(),
+                            pixels: std::mem::replace(pixels, vec![0; 640 * 480]),
+                        });
+                    } else {
+                        self.transition = None;
+                        free(previous);
+                        pixels.fill(0);
                     }
                     "AVS".to_owned()
                 }
-                Engine::Milk { id, preset, .. } => {
+                Engine::Milk {
+                    id, preset, failed, ..
+                } => {
                     if let Some(p) = path {
                         studio_current(&mut 0, &mut 0);
+                        failed.store(false, Ordering::Relaxed);
                         preset(
                             *id,
                             CString::new(p.as_os_str().as_encoded_bytes())?.as_ptr(),
                             step != 0,
                         );
+                        if failed.load(Ordering::Relaxed) {
+                            return Err(format!("Cannot load {}", p.display()).into());
+                        }
                     }
                     "MilkDrop".to_owned()
                 }
@@ -295,8 +421,15 @@ impl Studio {
             }
         };
         self.index = i;
+        self.remember();
+        self.dirty = false;
+        if self.editor.is_some() {
+            self.edit("node", 0, "")?;
+        }
         self.elapsed = Duration::ZERO;
-        let label = path
+        let label = self
+            .presets
+            .get(i)
             .and_then(|p| p.file_stem())
             .map(|s| s.to_string_lossy())
             .unwrap_or_default();
@@ -323,7 +456,24 @@ impl Studio {
                     {
                         return Err("AVS render failed".into());
                     }
-                    studio_present(pixels.as_ptr(), 640, 480)
+                    if let Some(old) = &mut self.transition
+                        && old.start.elapsed().as_secs_f32() < 2.
+                        && audio(old.id, data.as_ptr())
+                        && frame(old.id, old.pixels.as_mut_ptr(), 640, 480, -1, beat, 0)
+                    {
+                        self.blended.resize(pixels.len(), 0);
+                        yarixamp_core::studio::yarixamp_vis_blend(
+                            old.pixels.as_ptr(),
+                            pixels.as_ptr(),
+                            self.blended.as_mut_ptr(),
+                            pixels.len(),
+                            (old.start.elapsed().as_secs_f32() * 128.) as u32,
+                        );
+                        studio_present(self.blended.as_ptr(), 640, 480);
+                    } else {
+                        self.transition = None;
+                        studio_present(pixels.as_ptr(), 640, 480)
+                    }
                 }
                 Engine::Milk {
                     id,
@@ -350,7 +500,19 @@ impl Studio {
                     if pixels.is_null() {
                         return Err("GOOM render failed".into());
                     }
-                    studio_present(pixels, 640, 480)
+                    if self.options.cube {
+                        let texture = std::slice::from_raw_parts(pixels, 256 * 256);
+                        let output =
+                            self.cube
+                                .render(texture, self.options.distance as f32, self.delta);
+                        studio_present(output.as_ptr(), 480, 480)
+                    } else {
+                        studio_present(
+                            pixels,
+                            self.options.width as usize,
+                            self.options.height as usize,
+                        )
+                    }
                 }
             }
         }
@@ -364,112 +526,47 @@ impl Studio {
         let now = Instant::now();
         if let Some(last) = self.last {
             let dt = now - last;
-            if dt < Duration::from_millis(30) {
+            let fps = if matches!(self.engine, Engine::Goom { .. }) {
+                self.options.fps
+            } else {
+                30
+            };
+            if fps != 0 && dt.as_secs_f32() + 0.002 < 1. / fps as f32 {
                 return Ok(());
             }
+            self.delta = dt.as_secs_f32().min(0.1);
             self.elapsed += dt.min(Duration::from_millis(100));
         }
         self.last = Some(now);
-        let period = if matches!(self.engine, Engine::Milk { .. }) {
-            30
-        } else {
-            10
-        };
+        let period = match self.engine {
+            Engine::Milk { .. } => self.options.milk_seconds,
+            Engine::Avs { .. } => self.options.avs_seconds,
+            Engine::Goom { .. } => 10,
+        } as u64;
         if self.auto
+            && !self.dirty
+            && self.editor.is_none()
             && self.elapsed.as_secs() >= period
             && (self.presets.len() > 1 || matches!(self.engine, Engine::Goom { .. }))
         {
-            self.select(1)?
+            let shuffle = match self.engine {
+                Engine::Avs { .. } => self.options.avs_shuffle,
+                Engine::Milk { .. } => self.options.milk_shuffle,
+                _ => false,
+            };
+            let step = if shuffle {
+                1 + uuid::Uuid::new_v4().as_u128() as usize % (self.count() - 1)
+            } else {
+                1
+            };
+            if let Err(e) = self.select(step as isize) {
+                self.auto = false;
+                unsafe { studio_auto(false) }
+                profile::warn(e);
+            }
         }
         if let Some(scope) = &state.scope {
             self.draw(&scope.stereo())?
-        }
-        Ok(())
-    }
-}
-impl App {
-    pub fn verify_studio(&mut self) {
-        let root = self.profile.as_ref().unwrap().dir.join("MilkDrop");
-        fs::create_dir_all(&root).unwrap();
-        for (index, red) in [0.4, 1.0].iter().enumerate() {
-            fs::write(root.join(format!("Test {index}.milk")),format!("[preset00]\nfDecay=0.98\nfWaveAlpha=1.0\nwave_r={red}\nwave_g=0.6\nwave_b=0.5\nob_size=0.15\nob_r={red}\nob_a=1.0\nper_pixel_1=zoom=1.02;\n")).unwrap();
-        }
-        let tone = std::array::from_fn(|i| (i as f32 * 0.03).sin());
-        for name in ["avs", "goom", "milk", "avs"] {
-            self.try_studio(name).unwrap();
-            let studio = self.studio.as_mut().unwrap();
-            unsafe { studio_probe() }
-            let now = Instant::now();
-            for i in 0..24 {
-                if i == 12 {
-                    studio.select(1).unwrap()
-                }
-                studio.draw(&tone).unwrap()
-            }
-            let elapsed = now.elapsed();
-            assert!(unsafe { studio_lit() }, "No colored pixels from {name}");
-            if name == "avs" {
-                assert_eq!(studio.presets.len(), 35);
-                for _ in 0..35 {
-                    studio.select(1).unwrap();
-                    studio.draw(&tone).unwrap();
-                }
-            }
-            let paused = State {
-                status: Status::Paused,
-                ..Default::default()
-            };
-            studio.tick(&paused).unwrap();
-            assert!(studio.last.is_none());
-            println!("{name}: 24 frames and preset advance in {:?}", elapsed);
-            self.try_studio("close").unwrap();
-        }
-    }
-    pub fn studio_key(&self) -> bool {
-        self.studio.is_some() && unsafe { studio_key() }
-    }
-    pub fn studio_action(&mut self, name: &str) {
-        if let Err(e) = self.try_studio(name) {
-            self.studio = None;
-            unsafe { studio_end() }
-            profile::warn(e)
-        }
-    }
-    fn try_studio(&mut self, name: &str) -> Result<()> {
-        match name {
-            "studio-closed" | "close" => {
-                self.studio = None;
-                return Ok(());
-            }
-            "avs" | "milk" | "goom" => {
-                self.studio = None;
-                let exe = std::env::current_exe()?;
-                let contents = exe.ancestors().nth(2).ok_or("Missing application bundle")?;
-                if !contents.ends_with("Contents") {
-                    return Err("Launch the macOS application bundle for visualizers".into());
-                }
-                let dir = &self.profile.as_ref().ok_or("Missing profile")?.dir;
-                self.studio = Some(Studio::open(name, contents, dir)?);
-            }
-            _ => {
-                if let Some(s) = &mut self.studio {
-                    let step = match name {
-                        "studio-next" => 1,
-                        "studio-prev" => -1,
-                        "studio-auto" => {
-                            s.auto = !s.auto;
-                            s.elapsed = Duration::ZERO;
-                            unsafe { studio_auto(s.auto) }
-                            return Ok(());
-                        }
-                        _ => return Ok(()),
-                    };
-                    s.select(step)?;
-                }
-            }
-        }
-        if let Some(s) = &mut self.studio {
-            s.draw(&self.state.scope.as_ref().map_or([0.; 2048], |x| x.stereo()))?
         }
         Ok(())
     }

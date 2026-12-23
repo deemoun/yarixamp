@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
+bin=$1
+out=$2
+if [[ "${YARIXAMP_PLUGIN_UNIVERSAL:-0}" == 1 ]]; then
+    for arch in aarch64 x86_64; do
+        cargo build --locked --release -p yarixamp-plugins --bin "$bin" --target "$arch-apple-darwin"
+    done
+    lipo -create "$CARGO_TARGET_DIR"/{aarch64,x86_64}-apple-darwin/release/"$bin" -output "$out"
+else
+    cargo build --locked --release -p yarixamp-plugins --bin "$bin"
+    cp "$CARGO_TARGET_DIR/release/$bin" "$out"
+fi

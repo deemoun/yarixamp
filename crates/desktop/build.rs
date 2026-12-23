@@ -1,6 +1,8 @@
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=src/studio/panel.m");
         println!("cargo:rerun-if-changed=src/studio.m");
+        println!("cargo:rerun-if-changed=src/plugins/panel.m");
         println!("cargo:rerun-if-changed=src/macos.m");
         println!("cargo:rerun-if-changed=src/file_info.m");
         println!("cargo:rerun-if-changed=src/video.m");
@@ -10,9 +12,14 @@ fn main() {
         println!("cargo:rerun-if-changed=src/servers.m");
         println!("cargo:rerun-if-changed=src/file_types.m");
         println!("cargo:rerun-if-changed=src/preferences.m");
+        println!("cargo:rerun-if-changed=src/plugins/skin.inc");
+        println!("cargo:rerun-if-changed=src/accessibility.m");
         cc::Build::new()
+            .file("src/accessibility.m")
+            .file("src/plugins/panel.m")
             .file("src/macos.m")
             .file("src/studio.m")
+            .file("src/studio/panel.m")
             .file("src/cd.m")
             .file("src/file_types.m")
             .file("src/preferences.m")
@@ -24,6 +31,9 @@ fn main() {
             .compile("desktop_mac");
         for framework in [
             "AppKit",
+            "Security",
+            "UserNotifications",
+            "CoreImage",
             "OpenGL",
             "ServiceManagement",
             "UniformTypeIdentifiers",
@@ -32,6 +42,7 @@ fn main() {
             "Carbon",
             "AVFoundation",
             "CoreMedia",
+            "CoreAudio",
             "QuartzCore",
         ] {
             println!("cargo:rustc-link-lib=framework={framework}");

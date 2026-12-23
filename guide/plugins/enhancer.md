@@ -3,16 +3,12 @@
 **Version 1.1** · DSP/Effect plug-in · needs YarixAmp 0.16 · no network ·
 [source](../../plugins/dsp_enhancer/)
 
-Makes the music fuller, in the spirit of the sound enhancers of Winamp's day: brighter highs, a touch of room, a
-wider stereo picture, more punch and deeper bass, with its own window you keep next to the player and turn while the
-music plays.
+Open **YarixAmp → Plug-ins…**, install Enhancer and click **Enable**.
+Select a control and choose **Configure…** while a song plays. Enabling
+a second DSP plug-in turns off the first. The effect uses about 100 ms of
+audio buffering. Late blocks use the original audio.
 
-## Turning it on
-
-Install the plug-in and pick **YarixAmp Enhancer** in **Preferences ▸ Plug-ins ▸ DSP/Effect**. As in Winamp, one
-DSP/Effect plug-in works at a time: picking Enhancer turns YarixAmp's own DSP Effects (pitch, tempo, reverb) off, and
-**(none)** turns both off. **Configure** opens Enhancer's window; it sticks to the player's windows like the
-equalizer, follows Double Size and opens again next time if you leave it open.
+The custom skinned controls pictured below are available in the fallback client.
 
 ## The window
 

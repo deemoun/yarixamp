@@ -9,6 +9,8 @@ publish = false
 crate-type = ["rlib", "staticlib"]
 
 [dependencies]
+aes = { version = "0.8", optional = true }
+cbc = { version = "0.1", optional = true }
 image = { version = "0.25", default-features = false, features = ["bmp", "png"] }
 zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 encoding_rs = "0.8"
@@ -32,7 +34,7 @@ midly = { version = "0.5.3", default-features = false, features = ["std"] }
 rustfft = "6.4.1"
 
 [features]
-playback = ["local-playback", "dep:ureq"]
+playback = ["local-playback", "symphonia/isomp4", "dep:ureq", "dep:aes", "dep:cbc"]
 local-playback = ["dep:percent-encoding", "rodio/playback"]
 
 [dev-dependencies]

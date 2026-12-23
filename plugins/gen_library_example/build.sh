@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds, signs, validates, and zips the Library Example plug-in (library.source + track.resolve).
-# Works inside plugins/gen_library_example/ or when copied outside the repository next to tools/ and contract.json.
+# Works inside plugins/gen_library_example/.
 set -euo pipefail
 
 # --- Plug-in configuration ---------------------------------------------------
@@ -9,10 +9,10 @@ BUNDLE_NAME="Library Example"
 ZIP_BASENAME="Library-Example"
 VERSION="1.0"
 TOOL="gen_library_example"
-SOURCE="gen_library_example.swift"
+
 TITLE="Library Example $VERSION [$TOOL]"
 NETWORK="true"
-MIN_MACOS="14.0"
+
 # -----------------------------------------------------------------------------
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -21,12 +21,10 @@ BUILD_DIR="$DIR/build"
 PLUGIN="$BUILD_DIR/$BUNDLE_NAME.macampplugin"
 ZIP="$BUILD_DIR/$ZIP_BASENAME-$VERSION.zip"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-plugin-build.XXXXXX")"
-SDK="$(xcrun --show-sdk-path)"
+
 trap 'rm -rf "$WORK"' EXIT
 
-xcrun swiftc -O -target "arm64-apple-macos$MIN_MACOS" -sdk "$SDK" "$DIR/$SOURCE" -o "$WORK/$TOOL-arm64"
-xcrun swiftc -O -target "x86_64-apple-macos$MIN_MACOS" -sdk "$SDK" "$DIR/$SOURCE" -o "$WORK/$TOOL-x86_64"
-lipo -create "$WORK/$TOOL-arm64" "$WORK/$TOOL-x86_64" -output "$WORK/$TOOL"
+"$DIR/../tools/build-rust" "$TOOL" "$WORK/$TOOL"
 
 rm -rf "$PLUGIN"
 mkdir -p "$PLUGIN/Contents/MacOS"

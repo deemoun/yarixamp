@@ -126,6 +126,10 @@ char *desktop_marks(const char *input) {
 }
 
 #import <ServiceManagement/ServiceManagement.h>
+void desktop_login_settings(void) {
+    if (@available(macOS 13, *)) [SMAppService openSystemSettingsLoginItems];
+}
+
 int desktop_login(bool toggle) {
     if (@available(macOS 13, *)) {
         SMAppService *service = SMAppService.mainAppService;
@@ -139,4 +143,83 @@ int desktop_login(bool toggle) {
         return (int)service.status;
     }
     return -1;
+}
+
+char *desktop_view(const char *input) {
+    NSDictionary *view=[NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:input length:strlen(input)] options:0 error:nil];
+    NSAlert *alert=[NSAlert new];
+    alert.messageText=[view[@"id"] length] ? @"Edit Smart View" : @"New Smart View";
+    alert.informativeText=@"Search the entire library with words or a rule such as ?year >= 1990 AND genre HAS rock. Results update when tracks change.";
+    NSView *body=[[NSView alloc] initWithFrame:NSMakeRect(0,0,425,100)];
+    NSMutableArray<NSTextField *> *fields=[NSMutableArray array];
+    for (NSInteger i=0;i<2;i++){
+        NSString *label=i ? @"Search" : @"Name";
+        NSTextField *caption=[NSTextField labelWithString:label];
+        caption.frame=NSMakeRect(0,73-i*33,55,20);
+        NSTextField *field=[NSTextField textFieldWithString:view[i ? @"query" : @"name"]];
+        field.frame=NSMakeRect(58,71-i*33,365,25);
+        field.accessibilityLabel=label;
+        [body addSubview:caption];
+        [body addSubview:field];
+        [fields addObject:field];
+    }
+    NSButton *browser=[NSButton checkboxWithTitle:@"Browse by artist and album" target:nil action:nil];
+    browser.frame=NSMakeRect(56,4,350,24);
+    browser.state=[view[@"artistAlbumBrowser"] boolValue];
+    [body addSubview:browser];
+    alert.accessoryView=body;
+    alert.window.initialFirstResponder=fields.firstObject;
+    [alert addButtonWithTitle:@"Save"];
+    [alert addButtonWithTitle:@"Cancel"];
+    return [alert runModal]==NSAlertFirstButtonReturn ? response(@[fields[0].stringValue,fields[1].stringValue,[NSNumber numberWithBool:browser.state==NSControlStateValueOn]]) : NULL;
+}
+
+@interface AlbumChoices : NSObject
+@property NSDictionary *pairs;
+@property NSPopUpButton *albums;
+@end
+@implementation AlbumChoices
+- (void)artistChanged:(NSPopUpButton *)artists {
+    NSString *artist=artists.selectedItem.representedObject;
+    NSArray *names=artist ? self.pairs[artist] : [self.pairs.allValues valueForKeyPath:@"@distinctUnionOfArrays.self"];
+    [self.albums removeAllItems];
+    [self.albums addItemWithTitle:@"All albums"];
+    for (NSString *name in [names sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)]) {
+        NSMenuItem *item=[[NSMenuItem alloc] initWithTitle:name.length ? name : @"(Unknown album)" action:nil keyEquivalent:@""];
+        item.representedObject=name;
+        [self.albums.menu addItem:item];
+    }
+}
+@end
+
+char *desktop_browse(const char *input) {
+    NSArray *data=[NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:input length:strlen(input)] options:0 error:nil];
+    NSAlert *alert=[NSAlert new];
+    alert.messageText=@"Browse Smart View";
+    AlbumChoices *choices=[AlbumChoices new];
+    choices.pairs=data[0];
+    NSView *body=[[NSView alloc] initWithFrame:NSMakeRect(0,0,405,70)];
+    NSPopUpButton *artists=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,38,405,28) pullsDown:NO];
+    artists.accessibilityLabel=@"Artist";
+    [artists addItemWithTitle:@"All artists"];
+    for (NSString *name in [choices.pairs.allKeys sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)]) {
+        NSMenuItem *item=[[NSMenuItem alloc] initWithTitle:name.length ? name : @"(Unknown artist)" action:nil keyEquivalent:@""];
+        item.representedObject=name;
+        [artists.menu addItem:item];
+    }
+    NSInteger artistIndex=[artists.menu indexOfItemWithRepresentedObject:data[1]];
+    if (artistIndex>=0) [artists selectItemAtIndex:artistIndex];
+    artists.target=choices;
+    artists.action=@selector(artistChanged:);
+    choices.albums=[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,4,405,28) pullsDown:NO];
+    choices.albums.accessibilityLabel=@"Album";
+    [choices artistChanged:artists];
+    NSInteger index=[choices.albums.menu indexOfItemWithRepresentedObject:data[2]];
+    if (index>=0) [choices.albums selectItemAtIndex:index];
+    [body addSubview:artists];
+    [body addSubview:choices.albums];
+    alert.accessoryView=body;
+    [alert addButtonWithTitle:@"Apply"];
+    [alert addButtonWithTitle:@"Cancel"];
+    return [alert runModal]==NSAlertFirstButtonReturn ? response(@[artists.selectedItem.representedObject ?: NSNull.null,choices.albums.selectedItem.representedObject ?: NSNull.null]) : NULL;
 }

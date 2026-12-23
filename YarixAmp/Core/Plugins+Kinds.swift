@@ -1,4 +1,5 @@
 import Foundation
+import YarixAmpCore
 
 public enum PluginSettingValue: Codable, Equatable, Sendable {
     case bool(Bool)
@@ -36,7 +37,7 @@ extension PluginManager {
         /// `qr` is read-only: the plug-in sets it (a link), Configure shows it as selectable text and a QR code.
         /// `secret` is a password: kept encrypted (LocalSecret), never in session.json, dots in Configure.
         /// `button` has no value: a push button in Configure (asking `confirm` first, if it has one) the plug-in hears as `button`
-        enum Kind: String, CaseIterable { case checkbox, text, choice, number, qr, secret, button }
+        enum Kind: String, CaseIterable, Decodable { case checkbox, text, choice, number, qr, secret, button }
 
         let key: String
         let title: String
@@ -147,27 +148,58 @@ extension PluginManager {
         return nil
     }
 
+    private struct Manifest: Decodable {
+        let tool: String
+        let api: Int
+        let network: Bool
+        let requires: [String]
+        let settings: [Row]
+
+        struct Row: Decodable {
+            let key, title: String
+            let type: GeneralSetting.Kind
+            let choices: [String]
+            let min, max: Int?
+            let confirm: String?
+            let `default`: Scalar
+
+            struct Scalar: Decodable {
+                let value: PluginSettingValue
+
+                init(from decoder: Decoder) throws {
+                    let c = try decoder.singleValueContainer()
+                    if let b = try? c.decode(Bool.self) { value = .bool(b) }
+                    else if let n = try? c.decode(Int.self) { value = .int(n) }
+                    else { value = .string(try c.decode(String.self)) }
+                }
+            }
+
+            var setting: GeneralSetting {
+                let range: ClosedRange<Int>?
+                if type == .number, let min, let max, min <= max { range = min...max }
+                else { range = nil }
+                return GeneralSetting(key: key, title: title, kind: type, defaultValue: `default`.value,
+                                      choices: choices, range: range, confirm: confirm)
+            }
+        }
+    }
+
     static func readGeneral(_ bundle: URL) -> General? {
         let dsp = info(bundle, kind: Constants.dspKind)
         guard let info = dsp ?? info(bundle, kind: Constants.generalKind),
-              let name = safeToolName(info[Constants.toolKey]),
-              let tool = executable(name, in: bundle),
-              let api = strictInt(info[Constants.apiKey]),
-              api >= Constants.supportedGeneralAPI.lowerBound,
-              info[Constants.networkKey] == nil || strictBool(info[Constants.networkKey]) != nil,
-              let requires = readRequires(info[Constants.requiresKey]),
-              let settings = readSettings(info[Constants.settingsKey]) else { return nil }
+              JSONSerialization.isValidJSONObject(info),
+              let bytes = try? JSONSerialization.data(withJSONObject: info) else { return nil }
+        let result = bytes.withUnsafeBytes {
+            yarixamp_plugin_general($0.bindMemory(to: UInt8.self).baseAddress, $0.count)
+        }
+        defer { yarixamp_free(result) }
+        guard let ptr = result.data,
+              let manifest = try? JSONDecoder().decode(Manifest.self, from: Data(bytes: ptr, count: result.len)),
+              let tool = executable(manifest.tool, in: bundle) else { return nil }
         return General(bundle: bundle, id: identifier(info, bundle), title: title(info, bundle),
-                       version: info[Constants.bundleVersionKey] as? String ?? "",
-                       tool: tool,
-                       api: api, usesNetwork: strictBool(info[Constants.networkKey]) ?? false,
-                       settings: settings, requires: requires, kind: dsp == nil ? .general : .dsp)
-    }
-
-    private static func readRequires(_ value: Any?) -> [String]? {
-        guard let value else { return [] }
-        guard let array = value as? [String], array.allSatisfy({ !$0.isEmpty }) else { return nil }
-        return array
+                       version: info[Constants.bundleVersionKey] as? String ?? "", tool: tool,
+                       api: manifest.api, usesNetwork: manifest.network, settings: manifest.settings.map(\.setting),
+                       requires: manifest.requires, kind: dsp == nil ? .general : .dsp)
     }
 
     static func strictBool(_ value: Any?) -> Bool? {
@@ -181,11 +213,6 @@ extension PluginManager {
         return Int(exactly: number.doubleValue)
     }
 
-    private static func safeToolName(_ value: Any?) -> String? {
-        guard let name = value as? String, !name.isEmpty, !name.contains("/") else { return nil }
-        return name
-    }
-
     private static func executable(_ name: String, in bundle: URL) -> URL? {
         let tool = bundle.appendingPathComponent("Contents/MacOS").appendingPathComponent(name)
         return FileManager.default.isExecutableFile(atPath: tool.path) ? tool : nil
@@ -193,49 +220,5 @@ extension PluginManager {
 
     private static func identifier(_ info: [String: Any], _ bundle: URL) -> String {
         info[Constants.bundleIdentifierKey] as? String ?? bundle.deletingPathExtension().lastPathComponent
-    }
-
-    private static func readSettings(_ value: Any?) -> [GeneralSetting]? {
-        guard let rows = value as? [[String: Any]] else { return value == nil ? [] : nil }
-        var keys = Set<String>()
-        var result: [GeneralSetting] = []
-        for row in rows {
-            guard let key = row["key"] as? String, !key.isEmpty, keys.insert(key).inserted,
-                  let title = row["title"] as? String, !title.isEmpty,
-                  let rawType = row["type"] as? String, let kind = GeneralSetting.Kind(rawValue: rawType) else { return nil }
-            let choices = row["choices"] as? [String] ?? []
-            var range: ClosedRange<Int>? = nil
-            var confirm: String? = nil
-            let defaultValue: PluginSettingValue
-            switch kind {
-            case .checkbox:
-                guard let value = strictBool(row["default"]) else { return nil }
-                defaultValue = .bool(value)
-            case .text, .qr:
-                guard let value = row["default"] as? String else { return nil }
-                defaultValue = .string(value)
-            case .secret:
-                // A default password would sit in the plug-in's Info.plist for anyone to read
-                guard row["default"] as? String == "" else { return nil }
-                defaultValue = .string("")
-            case .button:
-                if let value = row["confirm"] {
-                    guard let text = value as? String, !text.isEmpty else { return nil }
-                    confirm = text
-                }
-                defaultValue = .bool(false) // never sent nor saved: a button has no value
-            case .choice:
-                guard let value = row["default"] as? String, !choices.isEmpty, choices.contains(value) else { return nil }
-                defaultValue = .string(value)
-            case .number:
-                guard let min = strictInt(row["min"]), let max = strictInt(row["max"]), min <= max,
-                      let value = strictInt(row["default"]), (min...max).contains(value) else { return nil }
-                range = min...max
-                defaultValue = .int(value)
-            }
-            result.append(GeneralSetting(key: key, title: title, kind: kind, defaultValue: defaultValue, choices: choices, range: range,
-                                         confirm: confirm))
-        }
-        return result
     }
 }

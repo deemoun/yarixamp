@@ -10,14 +10,15 @@ const CHUNK: u64 = 512 * 1024;
 const FALLBACK: u64 = 512 * 1024 * 1024;
 struct Reader {
     media: Arc<Media>,
+    url: Url,
     stop: Arc<AtomicBool>,
     start: u64,
     pos: u64,
     len: u64,
     bytes: Vec<u8>,
 }
-fn request(media: &Media, start: u64) -> Result<Response> {
-    let url = media.audio()?;
+fn request(media: &Media, url: &Url, start: u64) -> Result<Response> {
+    media.connection.check()?;
     media
         .connection
         .agent
@@ -65,7 +66,7 @@ impl Read for Reader {
             return Ok(0);
         }
         if !(self.start..self.start + self.bytes.len() as u64).contains(&self.pos) {
-            let (data, len) = request(&self.media, self.pos)
+            let (data, len) = request(&self.media, &self.url, self.pos)
                 .and_then(|r| part(r, self.pos))
                 .map_err(io::Error::other)?;
             if len != self.len {
@@ -91,12 +92,14 @@ impl Seek for Reader {
     }
 }
 fn decode(media: Arc<Media>, stop: Arc<AtomicBool>) -> Result<Box<dyn Source + Send>> {
-    let mut response = request(&media, 0)?;
+    let url = media.audio()?;
+    let mut response = request(&media, &url, 0)?;
     let bad = "Unsupported or incomplete server audio";
     match response.status().as_u16() {
         206 => {
             let (bytes, len) = part(response, 0)?;
             let reader = Reader {
+                url,
                 media,
                 stop,
                 start: 0,

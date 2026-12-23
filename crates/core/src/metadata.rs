@@ -77,6 +77,7 @@ impl Metadata {
             (TrackTitle, "TIT2"),
             (TrackArtist, "TPE1"),
             (AlbumTitle, "TALB"),
+            (AlbumArtist, "TPE2"),
             (RecordingDate, "TYER"),
             (Year, "TYER"),
             (Genre, "TCON"),
@@ -158,21 +159,38 @@ impl Metadata {
         None
     }
 
-    pub fn title_artist(&self) -> (String, String) {
-        let value = |key: &str| {
-            self.frames
-                .iter()
-                .find(|(k, _)| k == key)
-                .map(|(_, v)| tags::repair(v).into_owned())
+    pub fn text(&self, key: &str) -> String {
+        if key == "TCON" {
+            return self.genre().into();
+        }
+        if let Some((_, v)) = self
+            .frames
+            .iter()
+            .find(|(k, v)| k == key && !v.trim().is_empty() && !tags::placeholder(v))
+        {
+            return tags::repair(v).into_owned();
+        }
+        let Some(t) = &self.legacy else {
+            return String::new();
         };
-        (
-            value("TIT2")
-                .or_else(|| self.legacy.as_ref().map(|v| v.title.clone()))
-                .unwrap_or_default(),
-            value("TPE1")
-                .or_else(|| self.legacy.as_ref().map(|v| v.artist.clone()))
-                .unwrap_or_default(),
-        )
+        let value = match key {
+            "TIT2" => &t.title,
+            "TPE1" => &t.artist,
+            "TALB" => &t.album,
+            "TYER" => &t.year,
+            "COMM" => &t.comment,
+            "TRCK" if t.track_number > 0 => return t.track_number.to_string(),
+            _ => return String::new(),
+        };
+        if tags::placeholder(value) {
+            String::new()
+        } else {
+            value.clone()
+        }
+    }
+
+    pub fn title_artist(&self) -> (String, String) {
+        (self.text("TIT2"), self.text("TPE1"))
     }
 }
 
@@ -187,6 +205,27 @@ pub fn read_for_playback(file: File, artwork: bool) -> Option<Metadata> {
             channels: 2,
             ..info
         });
+    }
+    Some(info)
+}
+
+pub fn read_local(path: &std::path::Path, artwork: bool) -> Option<Metadata> {
+    let info = read_for_playback(File::open(path).ok()?, artwork)?;
+    #[cfg(target_os = "macos")]
+    if matches!(info.format.as_str(), "AAC" | "MPEG-4 AAC")
+        && let Some(native) = crate::audio::native::Native::open(path)
+    {
+        use rodio::Source;
+        let rate = native.sample_rate().get();
+        let channels = native.channels().get() as u8;
+        if rate != info.sample_rate || channels != info.channels || info.format == "AAC" {
+            return Some(Metadata {
+                sample_rate: rate,
+                channels,
+                duration: native.total_duration()?.as_secs_f64(),
+                ..info
+            });
+        }
     }
     Some(info)
 }
@@ -268,10 +307,7 @@ pub fn read(file: File, artwork: bool) -> Option<Metadata> {
     }
     if kind == FileType::Mpeg {
         result.mpeg_header(&mut input);
-        let mut tail = [0; 128];
-        if input.seek(SeekFrom::End(-128)).is_ok() && input.read_exact(&mut tail).is_ok() {
-            result.legacy = tags::id3v1(&tail);
-        }
+        result.legacy = tags::read_id3v1(&mut input).ok().flatten();
     }
     for tag in tagged
         .primary_tag()

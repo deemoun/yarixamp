@@ -40,20 +40,73 @@ logical size when the display scale changes. If a monitor disappears,
 the player tries to bring unreachable title bars back onto a visible screen.
 
 On macOS `./run.sh` and `make run` start the Rust player. `--gui` remains an alias.
-Use `./run.sh --swift` for encrypted HLS, fragmented HLS, general and DSP plug-ins, the AVS editor and the GOOM cube. The two players use separate profiles. Switching launchers does
+Use `./run.sh --swift` for remaining legacy plug-in features. The two players use separate profiles. Switching launchers does
 not import or overwrite Swift settings, presets, sessions or library data.
 Both launchers build
 for the current Mac architecture. The Rust preview still supports an explicit
 `./scripts/build_desktop.sh --universal` with both Darwin Rust targets installed.
 See the [macOS performance comparison](PERFORMANCE.md) for measurements and reproduction steps.
 
+### Plug-ins on macOS
+
+Open **YarixAmp → Plug-ins…** and choose **Install…**, or drop a local
+`.macampplugin` onto the player. Review the package and select **Enable**.
+New and replacement copies start disabled. Replacement resets the package
+settings. Removal only deletes the managed copy and its settings.
+
+Try Sleep Timer by selecting **Timer → Configure…** after enabling it.
+The macOS desktop runs one external DSP effect at a time. Select a setting
+and click **Configure…**. Use **Show** to reopen the lyrics window.
+The **Plug-ins** menu lists windows and library sources. Drag a plug-in
+window near a player, playlist or equalizer edge and release to dock it.
+Drag it away to detach it. The desktop remembers placement and visibility. Right-click a
+playlist row and choose **Plug-in Actions…** to act on the selection.
+Enabled library sources also appear below local views in **Media Library**.
+Open a folder, search, select tracks and choose **Play** or **Enqueue**.
+Grant network access before queuing network audio. Changing that grant
+restarts the tool and disconnects its current library.
+Enable an AVS or MilkDrop pack and reopen Studio to refresh the preset list.
+
+Passwords stay in memory unless you select **Remember in macOS Keychain**.
+Clear a saved field and apply to forget it. Remote codes stay in memory. QR links also
+appear as selectable text. FFmpeg changes apply to new conversions.
+
+| Package | What to try |
+| --- | --- |
+| Modules and Chiptune | Open a module or soundtrack. Multi-song files expand into separate playlist entries. Rendering finishes before playback. |
+| FFmpeg | Play WMA and WavPack using a temporary FLAC. |
+| Enhancer | Change stereo width or bass while playing. Allow about 100 ms for processing. |
+| ReplayGain | Select Track or Album mode. Untagged audio can be measured in the background. |
+| Lyrics | Read embedded text or a matching local LRC. Click a timed line to seek. |
+| Notifications | Show title and artist after a second of uninterrupted playback. |
+| Remote | Allow network access once and use the QR link on a trusted network. |
+
+Build [Remote](guide/plugins/remote.md) with `plugins/gen_remote/build.sh`.
+Reinstall the latest Remote and ReplayGain packages to receive all pages of
+large playlists. Replacement resets the package settings.
+Build Sleep Timer with `plugins/gen_sleep/build.sh` and Library Example with
+`plugins/gen_library_example/build.sh` (output in `plugins/gen_library_example/build/`).
+Build the other Rust examples individually with `plugins/dsp_enhancer/build.sh`,
+`plugins/gen_replaygain/build.sh`, `plugins/gen_lyrics/build.sh` and
+`plugins/gen_notify/build.sh`. Packages appear in `build/plugins/`.
+Use `YARIXAMP_PLUGIN_UNIVERSAL=1` with both Mac Rust targets for a universal tool.
+Sandboxed tools can only read tracks and sidecars in permitted locations.
+Music is readable by default.
+
+Use **Allow Network Once…** only for trusted tools. This allows incoming
+and outgoing connections until revoked or the process ends. See the
+[network audit](NETWORK.md#app-sandbox-prototype) for the access limits.
+
 ### Visualizers on macOS
 
-Open **Visualizers → AVS** (⌘4), **MilkDrop** (⌘6) or **GOOM** (⌘7).
+Open **Visualizers → AVS** (⌥⌘4), **MilkDrop** (⌘6) or **GOOM** (⌘7).
 In the Studio window, use **1/2/3** to switch engines, **←/→** to change
 presets or effects, **Space** to toggle automatic rotation, **F** for
-fullscreen and **Esc** to close. Rotation uses playback time, 30 seconds
-for MilkDrop and 10 seconds for AVS and GOOM. Pause freezes the animation.
+fullscreen and **Esc** to close. **K** opens settings, **L** selects a
+preset and **E** opens the AVS editor. **M** toggles GOOM Cube and **+ / −**
+move its camera. Use **Visualizers → Dock / Undock Studio** to move the
+window with the player. Pause freezes the animation. See the
+[Studio guide](guide/visualizers.md) for editing and hotkeys.
 
 AVS ships with 35 presets. Put trusted local `.avs` and `.milk` files in
 the desktop profile's `AVS/` and `MilkDrop/` folders and reopen the engine
@@ -63,9 +116,15 @@ Playback and preset discovery do not need network access.
 
 ### Local audio on macOS
 
-Play MP3, MP2, WAV, FLAC, PCM AIFF, M4A (AAC-LC and Apple Lossless),
-standalone ADTS AAC-LC, Ogg Vorbis, mono or stereo Ogg Opus and Sun AU
-without a converter. MIDI and RIFF MIDI use the built-in General MIDI
+Play MP3, MP2, WAV, FLAC, PCM AIFF, M4A (AAC-LC, HE-AAC and Apple Lossless),
+ADTS AAC-LC and HE-AAC, Ogg Vorbis, Ogg Opus and Sun AU without a converter.
+Standard Opus layouts up to eight channels play through the stereo mixer.
+
+**Settings → Audio → Trim silence** defaults to Off. Try −40 dB to skip
+up to ten seconds at either end of the next local track. This disables gapless
+preloading and leaves CUE ranges, streams and original files untouched.
+
+MIDI and RIFF MIDI use the built-in General MIDI
 instruments. The player renders them to a temporary WAV before playback.
 Long sequences can take time to start. The file closes with the track.
 See the [Mac inventory](ROADMAP.md#macos-migration-inventory) for remaining work.
@@ -114,7 +173,21 @@ Closing the main player quits. Click the Dock icon to bring the player
 back. Classic letter shortcuts use their physical keys on Cyrillic layouts
 while text fields keep the active input language.
 
-macOS Now Playing receives the track label, duration, position and rate.
+Use **Tab** or **Shift-Tab** in the main player and equalizer to move the
+focus outline. Press **Space** or **Return** on buttons, use the arrow keys
+on sliders and press **Escape** to leave control navigation. The player,
+equalizer, playlist, library and settings expose named controls to macOS
+accessibility tools. Leave Global Shortcuts off if Control-Option is your
+VoiceOver modifier.
+
+Choose **Playback → Audio Output** to follow the system default or select a
+specific device. If that device disappears, playback stops and the player
+keeps the local position. Pick an available output and press Play. Stop
+radio, server streams and converted tracks before switching outputs.
+After a route change, reconnect streams manually.
+
+macOS Now Playing receives title, artist, position, duration and playback
+rate for tracks. Live radio does not advertise seeking.
 Media keys and headphones use the system's active media session.
 For background keyboard control, enable **Playback → Global Shortcuts**.
 Hold Control and Option with **Z/X/C/V/B** for previous, play, toggle,
@@ -186,9 +259,10 @@ Use the arrow keys to switch sources or select a station. Press **Enter**
 or **Connect…** to review the URL before connecting. The cache stores
 full station URLs locally. Use public lists without access tokens.
 
-HLS playback supports unencrypted MPEG-TS audio and packed AAC-LC or MP3.
-A master playlist can point to other hosts. Live playback starts near the
-live edge. Use the Swift fallback for encrypted or fragmented MP4 streams.
+HLS playback supports MPEG-TS audio, packed AAC-LC or MP3, fragmented
+MP4 with AAC-LC, byte ranges and whole-segment AES-128 with identity keys.
+SAMPLE-AES and DRM are unsupported. Playlists, segments and keys can use
+different hosts. Live playback starts near the live edge.
 
 The player displays the station and current song when the server sends ICY
 metadata. A supplied genre can trigger EQ AUTO. Use **⌘B** to bookmark a
@@ -342,9 +416,17 @@ Type in the library to filter by artist, title, album, genre or filename.
 All words must match. **Cmd/Ctrl+F** selects the search text for replacement.
 Prefix an expression with `?` to use the core query language, for example
 `?genre HAS rock AND year >= 1990` or `?artist = "Glass Harbour" OR length > 300`.
-Lengths are in seconds. **Save** stores the query for reuse across the whole
-library. Select it in the sidebar to run it again. **Esc** clears the text
-and closes the window when the search is empty.
+Lengths are in seconds. **Save…** stores the query for reuse across the whole
+library. On macOS, give the view a name and optionally enable artist and album
+browsing. Select a smart view in the sidebar to run it on the current catalog.
+Typing narrows those results. **Clear** resets the extra search and artist
+and album choices. Select **All music** to leave the view.
+
+**Audio** and **Video** are built in. Choose **Audio → Artists and albums…**
+to filter by either field. For a custom view use **Edit…** to change the name,
+rule or browsing mode, **Browse…** to pick an artist and album, and **Delete**
+to forget only the view. **Esc** clears the search text or closes the window
+when the search is empty.
 
 Click a column heading to sort or reverse the order. Use Shift for ranges,
 Cmd/Ctrl for separate rows and Cmd/Ctrl+A for all results. Double-click a
@@ -359,7 +441,7 @@ When resizing the window, Selected gives extra width to the sorted column.
 **Enqueue all** use every matching track in the displayed order.
 
 The desktop profile holds a separate `library.sqlite` with local paths,
-tags, folder roots and saved searches. It follows portable mode. Opening
+tags, folder roots and smart views. It follows portable mode. Opening
 the library reads its index. Startup scanning requires an explicit opt-in.
 Column widths live in `library-view.json`. Remember search and sort also
 saves the current filter, folder or playlist and sort order there. Turning
@@ -455,6 +537,15 @@ Available fields depend on the format. **Choose** accepts JPEG or PNG up to
 16 MiB. **Remove** clears the embedded picture. **Export** saves a copy under
 a new name. Editing text leaves nearby image files alone.
 
+For MPEG audio, the upper fields edit ID3v2 and the lower fields edit ID3v1.
+Check the versions you want to keep. Clearing ID3v2 also removes its artwork
+and extra frames when you confirm the write. **Copy to ID3v1** shortens
+text to fit whole characters in the available bytes. Titles, artists and
+albums allow 30 bytes each, years allow 4 and comments allow 30 without
+a track number or 28 with one. Track 0 means unset. **Copy to ID3v2**
+skips empty fields and question-mark placeholders. **Undo Changes** reloads
+the file. Nothing is written until you confirm **Write Tags**.
+
 **List Only** updates just the selected playlist label. Use this for CUE
 segments. **Write Tags** asks for confirmation, then checks the tags and
 compares decoded audio before replacing the original. Large files can take
@@ -470,10 +561,10 @@ pause or resume, `n` for next, `b` for previous, `s 30` to seek to 30 seconds
 and `q` to quit. Use `--check` to decode once without opening an audio device.
 
 For live radio, use `./run.sh --cli --stream "https://example.org/live.mp3"`
-or `run.bat --stream URL`. Replace the example with a direct HTTP(S) audio URL.
+or `run.bat --stream URL`. Use an HTTP(S) audio, M3U, PLS or HLS URL.
 Add `--check` to verify the initial decoded buffer without an output device.
 Live playback supports pause, resume, effects and quit. Seeking, crossfade,
-repeat, shuffle, playlist URLs and HLS are unavailable in this mode.
+repeat and shuffle are unavailable in this mode.
 
 During playback try `eq 5 -3` (bands 1–10, ±12 dB), `preamp -6` (±12 dB),
 `pitch 2` (±24 semitones), `rate 1.25` (0.5–2) or `reverb 20` (0–100%).
@@ -516,7 +607,7 @@ One Rust graph orders mixing, built-in effects, the optional plug-in callback,
 visualizer capture and master gain. The UI drains captured PCM while visible.
 Native output remains available if the HAL unit cannot be opened at startup.
 
-For internet radio the existing Mac network sessions handle ICY and HLS.
+In the Swift fallback, the existing Mac network sessions handle ICY and HLS.
 AudioFileStream splits packets. Rust decodes MP3, AAC-LC and Ogg Vorbis,
 buffers stereo audio and starts playback after 750 ms. Other profiles can
 use system codecs. Encrypted HLS and fMP4 can fall back to AVPlayer outside
@@ -533,10 +624,10 @@ edits and deduplication. The app keeps bookmarks in the existing session.json fi
 In GitHub Actions, select **YarixAmp → Run workflow** and choose a branch.
 Each successful platform job uploads a native CLI archive. Linux and Windows
 also upload the Rust desktop as a tar.gz and ZIP respectively. The macOS job
-uploads separate Swift and Rust ZIPs for the runner architecture. Check
-**Also build separate macOS Intel (x86_64) archives** to add a job that
-cross-compiles the CLI and both apps and uploads a separate Intel artifact.
-This option defaults to off. Pushes and pull requests test native builds
+uploads the Rust desktop ZIP for the runner architecture. Select
+**Include the legacy macOS Swift app for comparison** to package the fallback too.
+Select **Also build separate macOS Intel (x86_64) archives** for a separate
+Intel CLI and the selected apps. Both options default to off. Pushes and pull requests test native builds
 and decode fixtures on all three systems. The workflow does not publish releases.
 
 ## Build the Linux and Windows desktop
@@ -591,7 +682,7 @@ use streams. Press Refresh to load radio stations manually. See the
 [network audit](NETWORK.md) for destinations, plug-ins and stored URLs.
 
 Plug-ins run in an [App Sandbox prototype](NETWORK.md#app-sandbox-prototype).
-To grant network access, enable the plug-in and select **Allow network when online
+In the Swift client, enable the plug-in and select **Allow network when online
 for this session** in its configuration. The permission includes listening ports.
 Converters always run offline. Direct access to custom file locations may fail.
 
@@ -623,19 +714,10 @@ YarixAmp ships with GOOM and its effects, the projectM engine for MilkDrop, and 
 includes the libraries' licenses; GOOM and projectM also ship their matching source archives. Keys and settings of every
 visualizer: [guide/visualizers.md](guide/visualizers.md).
 
-Download MilkDrop presets separately. In **Preferences ▸ Plug-ins ▸ Visualization**, choose
-**Open presets folder** and extract the pack there. The folder is
-`~/Library/Application Support/YarixAmp/Milkdrop`. Use [Cream of the Crop](https://github.com/projectM-visualizer/presets-cream-of-the-crop)
-or the [original MilkDrop pack](https://github.com/projectM-visualizer/presets-milkdrop-original)
-with its [texture pack](https://github.com/projectM-visualizer/presets-milkdrop-texture-pack).
-
-Press **Tab** to switch Studio modes. In MilkDrop and GOOM, **L** opens the list, and the highlighted
-preset or effect applies immediately. Close the list with **L**, **Return** or **Esc**.
-
-AVS works as in Winamp 2.95: right-click its window for presets and the AVS Editor (also **Configure plug-in**,
-⌥K). **Space** picks a random preset, **U** / **Y** step through them, **R** toggles random switching, and
-F1–F12 or 0–9 load a hotkey preset (⌃ saves it). Its presets live in `~/Library/Application Support/YarixAmp/AVS`;
-**Import presets...** copies `.avs` files or a whole Winamp `Plugins\avs` folder there.
+For local MilkDrop presets use **Visualizers → Open Presets Folder**.
+Optional packs include [Cream of the Crop](https://github.com/projectM-visualizer/presets-cream-of-the-crop)
+and [original MilkDrop presets](https://github.com/projectM-visualizer/presets-milkdrop-original).
+Keep their textures alongside the presets in the desktop MilkDrop folder.
 
 ## Credits and license
 

@@ -30,6 +30,7 @@ pub struct Sound {
     pub fade_in: f64,
     pub fade_out: f64,
     pub crossfade: f64,
+    pub silence_db: Option<f64>,
 }
 impl Default for Sound {
     fn default() -> Self {
@@ -42,6 +43,7 @@ impl Default for Sound {
             fade_in: 0.,
             fade_out: 0.,
             crossfade: 0.,
+            silence_db: None,
         }
     }
 }
@@ -51,11 +53,14 @@ impl Sound {
             && (-24..=24).contains(&self.pitch_semitones)
             && self.reverb_percent <= 100
             && self.room <= 6
+            && self.silence_db.is_none_or(|db| (-48.0..=0.).contains(&db))
             && [self.fade_in, self.fade_out, self.crossfade]
                 .iter()
                 .all(|s| (0.0..=60.).contains(s))
     }
     fn apply(self, session: &mut Session) {
+        #[cfg(target_os = "macos")]
+        session.set_silence_cutoff(self.silence_db);
         session.set_fades(self.fade_in, self.fade_out);
         let p = session.player();
         p.set_speed(
@@ -81,23 +86,66 @@ impl Audio {
         self.ui.sound = sound;
     }
     pub(super) fn overlap(&self) -> f64 {
-        if !self.ui.manual && self.queue.has_next() {
+        if !self.stop_after && !self.ui.manual && self.queue.has_next() {
             self.ui.sound.crossfade
         } else {
             0.
         }
     }
+    #[cfg(target_os = "macos")]
+    pub(super) fn route_changed(&mut self, reason: u8) -> Result<()> {
+        if self.output.is_none() {
+            return Ok(());
+        }
+        if self.session.player().status() == Status::Stopped {
+            self.output = None;
+            return Ok(());
+        }
+        // Core Audio reports device list (0), default output (1) and wake (2).
+        let missing = if let Some(id) = &self.ui.output {
+            let present = playback::outputs()?.iter().any(|d| &d.0 == id);
+            if present && reason != 2 {
+                return Ok(());
+            }
+            !present
+        } else {
+            if reason == 0 {
+                return Ok(());
+            }
+            false
+        };
+        let local = self.ui.station.is_none()
+            && self.queue.current().is_some_and(|i| self.tracks[i].local());
+        if !missing && local && self.switch_output(self.ui.output.clone()).is_ok() {
+            return Ok(());
+        }
+        let position = self.session.position();
+        self.handle(Command::Stop)?;
+        self.session.tick(0.);
+        self.output = None;
+        if local {
+            self.resume = Some(position);
+        }
+        self.ui.error =
+            Some("Audio output changed. Select an available output and restart playback.".into());
+        Ok(())
+    }
+
     pub(super) fn switch_output(&mut self, id: Option<String>) -> Result<()> {
         if self.ui.station.is_some() {
             return Err("Stop the radio before switching devices".into());
         }
         let status = self.session.player().status();
         if status != Status::Stopped {
+            #[cfg(target_os = "macos")]
+            if self.buffering.is_some() || self.render.is_some() || self.conversion.is_some() {
+                return Err("Stop this stream or converted track before switching devices".into());
+            }
             let mut sink = playback::open_output(id.as_deref())?;
             sink.log_on_drop(false);
             let i = self.queue.current().ok_or("No active track")?;
             // Prepare a muted replacement before releasing the working device.
-            let mut session = Session::default();
+            let mut session = self.session.replacement();
             session.enable_scope();
             self.ui.sound.apply(&mut session);
             let p = session.player();
@@ -231,6 +279,16 @@ fn device_switch_and_crossfade() -> Result<()> {
     assert_eq!(a.ui.output, Some(id));
     assert_eq!(a.session.player().status(), Status::Paused);
     assert!((42.0..43.).contains(&a.session.position()));
+    #[cfg(target_os = "macos")]
+    {
+        a.handle(Command::Route(2))?;
+        assert_eq!(a.session.player().status(), Status::Paused);
+        a.ui.output = Some("missing".into());
+        a.handle(Command::Route(0))?;
+        assert!(a.output.is_none() && a.ui.error.is_some());
+        assert!((42.0..43.).contains(&a.resume.unwrap()));
+        assert_eq!(a.session.player().status(), Status::Stopped);
+    }
     a.switch_output(None)?;
     a.tick()?;
     a.handle(Command::Play)?;

@@ -38,6 +38,8 @@ pub struct Display {
     pub cursor: PhysicalPosition<f64>,
     pub hidden: bool,
     pub painted: bool,
+    #[cfg(target_os = "macos")]
+    pub access: accessibility::Tree,
     layer_scaling: bool,
 }
 
@@ -57,6 +59,8 @@ impl Display {
             cursor: PhysicalPosition::default(),
             hidden: false,
             painted: false,
+            #[cfg(target_os = "macos")]
+            access: Default::default(),
             layer_scaling: false,
         }
     }
@@ -220,6 +224,8 @@ impl App {
             d.mask = mask;
             d.mask_key = Some(key);
         }
+        #[cfg(target_os = "macos")]
+        d.accessible(accessibility::Tree::skin(p, &self.state, &self.view));
         let stride = self.view.size(p).0 * self.canvas.scale();
         let src = self.canvas.draw(&self.state, &self.view, p);
         let height = src.len() / stride;
@@ -260,6 +266,8 @@ impl App {
         })
     }
     pub fn place(&self, frames: Frames) {
+        #[cfg(target_os = "macos")]
+        self.plugins.follow(frames, self.view.pinned);
         for (i, frame) in frames.into_iter().enumerate() {
             if let Some(f) = frame {
                 let win = &self.displays[i].as_ref().unwrap().window;
@@ -313,6 +321,8 @@ impl App {
     }
     pub fn pin(&mut self) {
         self.view.pinned = !self.view.pinned;
+        #[cfg(target_os = "macos")]
+        self.plugins.follow(self.frames(), self.view.pinned);
         for d in self.displays.iter().flatten() {
             d.window.set_window_level(self.level());
         }

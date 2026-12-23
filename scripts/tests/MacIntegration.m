@@ -1,0 +1,60 @@
+// In-process checks need neither Accessibility permission nor the user's clipboard.
+#import "../../crates/desktop/src/accessibility.m"
+#import "../../crates/desktop/src/macos.m"
+#include <assert.h>
+
+static NSString *lastAction;
+static double lastValue;
+static int documents;
+void desktop_action(const char *key, double value) {
+    lastAction = @(key);
+    lastValue = value;
+}
+void desktop_file(const char *url, int mode) {
+    assert([@(url) isEqual:@"file:///tmp/Test%20Track.wav"]);
+    assert(mode == documents);
+    documents++;
+}
+void desktop_cd_result(const char *s, void *ctx) {}
+void cd_watch(bool enabled) {}
+
+int main(void) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        [NSApp finishLaunching];
+        desktop_menu(true);
+        assert([lastAction isEqual:@"repeat"]);
+        desktop_outputs("[[\"uid\",\"Headphones\"]]", "uid");
+        assert([outputs itemAtIndex:1].state == NSControlStateValueOn);
+        [outputs performActionForItemAtIndex:1];
+        assert([lastAction isEqual:@"output:uid"]);
+
+        NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+        [board writeObjects:@[[NSURL fileURLWithPath:@"/tmp/Test Track.wav"],
+                              [NSURL URLWithString:@"https://example.invalid/"]]];
+        [actions playFiles:board userData:nil error:NULL];
+        [actions enqueueFiles:board userData:nil error:NULL];
+        [board releaseGlobally];
+        assert(documents == 2);
+
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,200,100)
+            styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+        NSView *view = window.contentView;
+        void *ptr = (__bridge void *)view;
+        const char *tree = "{\"width\":100,\"height\":50,\"controls\":["
+            "{\"label\":\"Play\",\"action\":\"play\",\"rect\":[1,1,20,10],\"range\":[0,0,0,0]},"
+            "{\"label\":\"Volume\",\"action\":\"ax-volume\",\"rect\":[1,15,30,10],\"range\":[98,0,100,5]}]}";
+        desktop_access(ptr, tree);
+        assert(desktop_access_check(ptr));
+        YarixControl *button = view.accessibilityChildren[0];
+        YarixControl *slider = view.accessibilityChildren[1];
+        assert(NSWidth(button.accessibilityFrame) == 40);
+        assert([button accessibilityPerformPress] && [lastAction isEqual:@"play"]);
+        assert([slider accessibilityPerformIncrement] && lastValue == 100);
+        assert([slider accessibilityPerformDecrement] && lastValue == 93);
+        desktop_access(ptr, tree);
+        assert(view.accessibilityChildren[1] == slider);
+        desktop_access(ptr, "{\"controls\":[]}");
+        assert(![button accessibilityPerformPress]);
+    }
+}

@@ -1,49 +1,20 @@
+import YarixAmpCore
 import Foundation
 import AppKit
 
 // MARK: - Standard ID3 Genres
 public struct ID3Genre {
-    public static let allGenres: [String] = [
-        "Blues", "Classic Rock", "Country", "Dance", "Disco", "Funk", "Grunge", "Hip-Hop",
-        "Jazz", "Metal", "New Age", "Oldies", "Other", "Pop", "R&B", "Rap",
-        "Reggae", "Rock", "Techno", "Industrial", "Alternative", "Ska", "Death Metal", "Pranks",
-        "Soundtrack", "Euro-Techno", "Ambient", "Trip-Hop", "Vocal", "Jazz+Funk", "Fusion", "Trance",
-        "Classical", "Instrumental", "Acid", "House", "Game", "Sound Clip", "Gospel", "Noise",
-        "AlternRock", "Bass", "Soul", "Punk", "Space", "Meditative", "Instrumental Pop", "Instrumental Rock",
-        "Ethnic", "Gothic", "Darkwave", "Techno-Industrial", "Electronic", "Pop-Folk", "Eurodance", "Dream",
-        "Southern Rock", "Comedy", "Cult", "Gangsta", "Top 40", "Christian Rap", "Pop/Funk", "Jungle",
-        "Native American", "Cabaret", "New Wave", "Psychadelic", "Rave", "Showtunes", "Trailer", "Lo-Fi",
-        "Tribal", "Acid Punk", "Acid Jazz", "Polka", "Retro", "Musical", "Rock & Roll", "Hard Rock",
-        "Folk", "Folk-Rock", "National Folk", "Swing", "Fast Fusion", "Bebob", "Latin", "Revival",
-        "Celtic", "Bluegrass", "Avantgarde", "Gothic Rock", "Progressive Rock", "Psychedelic Rock", "Symphonic Rock", "Slow Rock",
-        "Big Band", "Chorus", "Easy Listening", "Acoustic", "Humour", "Speech", "Chanson", "Opera",
-        "Chamber Music", "Sonata", "Symphony", "Booty Bass", "Primus", "Porn Groove", "Satire", "Slow Jam",
-        "Club", "Tango", "Samba", "Folklore", "Ballad", "Power Ballad", "Rhythm Blues", "Soft Rock",
-        "Indie", "Club-House", "Hardcore", "Terror", "Indie Rock", "BritPop", "Afro-Punk", "Polsk Punk",
-        "Beat", "Christian Gangsta Rap", "Heavy Metal", "Black Metal", "Crossover", "Contemporary Christian", "Christian Rock", "Merengue",
-        "Salsa", "Thrash Metal", "Anime", "JPop", "Synthpop", "Abstract", "Art Rock", "Baroque",
-        "Bhangra", "Big Beat", "Breakbeat", "Chillout", "Downtempo", "Dub", "EBM", "Eclectic",
-        "Electro", "Electroclash", "Emo", "Experimental", "Garage", "Global", "IDM", "Illbient",
-        "Industro-Goth", "Jam Band", "Krautrock", "Leftfield", "Lounge", "Math Rock", "New Romantic", "Nu-Breakz",
-        "Post-Punk", "Post-Rock", "Psytrance", "Shoegaze", "Space Rock", "Trop Rock", "World Music", "Neoclassical"
-    ]
-    
+    public static let allGenres: [String] = {
+        guard let data = yarixamp_id3_draft(3, nil, 0).copiedData() else { return [] }
+        return (try? JSONDecoder().decode([String].self, from: data)) ?? []
+    }()
+
     public static func name(for index: UInt8) -> String {
         let idx = Int(index)
         if idx >= 0 && idx < allGenres.count {
             return allGenres[idx]
         }
         return "Unknown"
-    }
-    
-    public static func index(for name: String) -> UInt8 {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        for (i, genre) in allGenres.enumerated() {
-            if genre.lowercased() == trimmed {
-                return UInt8(i)
-            }
-        }
-        return 255 // 255 = None / Unknown in ID3v1
     }
 }
 
@@ -168,36 +139,32 @@ public struct AudioFileMetadata: Equatable {
         self.id3v2 = ID3v2Tag()
     }
     
-    /// Copies relevant fields from ID3v2 to ID3v1 (truncating to ID3v1 character limits)
-    public mutating func copyToID3v1() {
-        id3v1.hasTag = true
-        id3v1.title = String(id3v2.title.prefix(30))
-        id3v1.artist = String(id3v2.artist.prefix(30))
-        id3v1.album = String(id3v2.album.prefix(30))
-        id3v1.year = String(id3v2.year.prefix(4))
-        id3v1.comment = String(id3v2.comment.prefix(28))
-        
-        let trackStr = id3v2.trackNumber.components(separatedBy: "/").first ?? id3v2.trackNumber
-        if let t = UInt8(trackStr.trimmingCharacters(in: .whitespaces)) {
-            id3v1.trackNumber = t
+    public mutating func copyToID3v1() { updateDraft(1) }
+    public mutating func copyFromID3v1() { updateDraft(2) }
+
+    mutating func updateDraft(_ action: UInt8) {
+        struct Draft: Codable {
+            var v1, v2: Bool
+            var tag: AudioMetadataService.LegacyFields
+            var values: [String]
         }
-        
-        id3v1.genreIndex = ID3Genre.index(for: id3v2.genre)
-    }
-    
-    /// Copies fields from ID3v1 into ID3v2
-    public mutating func copyFromID3v1() {
-        id3v2.hasTag = true
-        // Never copy "?" placeholders (see ID3v1Tag.isPlaceholder) over real text
-        func usable(_ value: String) -> Bool { !value.isEmpty && !ID3v1Tag.isPlaceholder(value) }
-        if usable(id3v1.title) { id3v2.title = id3v1.title }
-        if usable(id3v1.artist) { id3v2.artist = id3v1.artist }
-        if usable(id3v1.album) { id3v2.album = id3v1.album }
-        if !id3v1.year.isEmpty { id3v2.year = id3v1.year }
-        if id3v1.trackNumber > 0 { id3v2.trackNumber = "\(id3v1.trackNumber)" }
-        if usable(id3v1.comment) { id3v2.comment = id3v1.comment }
-        if id3v1.genreIndex < ID3Genre.allGenres.count {
-            id3v2.genre = ID3Genre.name(for: id3v1.genreIndex)
-        }
+        let t = id3v1
+        let old = AudioMetadataService.LegacyFields(title: t.title, artist: t.artist, album: t.album,
+            year: t.year, comment: t.comment, trackNumber: t.trackNumber, genreIndex: t.genreIndex)
+        let draft = Draft(v1: t.hasTag, v2: id3v2.hasTag, tag: old, values: id3v2.fields)
+        guard let data = try? JSONEncoder().encode(draft),
+              let result = data.withUnsafeBytes({ yarixamp_id3_draft(action, $0.bindMemory(to: UInt8.self).baseAddress, $0.count).copiedData() }),
+              let output = try? JSONDecoder().decode(Draft.self, from: result), output.values.count == 16 else { return }
+        id3v1 = output.tag.tag
+        id3v1.hasTag = output.v1
+        id3v2.hasTag = output.v2
+        let f = output.values
+        id3v2.title = f[0]
+        id3v2.artist = f[1]
+        id3v2.album = f[2]
+        id3v2.year = f[4]
+        if f[5] != draft.values[5] { id3v2.trackNumber = f[5] }
+        id3v2.genre = f[9]
+        id3v2.comment = f[11]
     }
 }

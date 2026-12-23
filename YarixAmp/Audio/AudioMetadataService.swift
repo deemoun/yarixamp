@@ -125,44 +125,7 @@ public class AudioMetadataService {
     /// Fills each tag from the other where one is empty or only "?" placeholders, and the title from the file name
     private func reconcileTags(_ metadata: inout AudioFileMetadata) {
         let url = metadata.url
-        // 5. If ID3v1 is empty but ID3v2 exists, populate ID3v1 draft values so user can easily toggle on
-        if !metadata.id3v1.hasTag && metadata.id3v2.hasTag {
-            metadata.id3v1.title = String(metadata.id3v2.title.prefix(30))
-            metadata.id3v1.artist = String(metadata.id3v2.artist.prefix(30))
-            metadata.id3v1.album = String(metadata.id3v2.album.prefix(30))
-            metadata.id3v1.year = String(metadata.id3v2.year.prefix(4))
-            metadata.id3v1.comment = String(metadata.id3v2.comment.prefix(28))
-            let tStr = metadata.id3v2.trackNumber.components(separatedBy: "/").first ?? ""
-            if let t = UInt8(tStr) { metadata.id3v1.trackNumber = t }
-            metadata.id3v1.genreIndex = ID3Genre.index(for: metadata.id3v2.genre)
-        }
-        
-        // 5b. ID3v1 fields that are only "?" placeholders: offer the ID3v2 text, so Update writes it back in CP1251
-        if metadata.id3v1.hasTag && metadata.id3v2.hasTag {
-            func repaired(_ v1: String, _ v2: String) -> String {
-                ID3v1Tag.isPlaceholder(v1) && !v2.isEmpty ? String(v2.prefix(30)) : v1
-            }
-            metadata.id3v1.title = repaired(metadata.id3v1.title, metadata.id3v2.title)
-            metadata.id3v1.artist = repaired(metadata.id3v1.artist, metadata.id3v2.artist)
-            metadata.id3v1.album = repaired(metadata.id3v1.album, metadata.id3v2.album)
-            metadata.id3v1.comment = ID3v1Tag.isPlaceholder(metadata.id3v1.comment) && !metadata.id3v2.comment.isEmpty
-                ? String(metadata.id3v2.comment.prefix(28)) : metadata.id3v1.comment
-        }
-        
-        // 6. If ID3v2 is empty but ID3v1 exists, populate ID3v2
-        if !metadata.id3v2.hasTag && metadata.id3v1.hasTag {
-            metadata.id3v2.title = metadata.id3v1.title
-            metadata.id3v2.artist = metadata.id3v1.artist
-            metadata.id3v2.album = metadata.id3v1.album
-            metadata.id3v2.year = metadata.id3v1.year
-            metadata.id3v2.comment = metadata.id3v1.comment
-            if metadata.id3v1.trackNumber > 0 { metadata.id3v2.trackNumber = "\(metadata.id3v1.trackNumber)" }
-            if metadata.id3v1.genreIndex < ID3Genre.allGenres.count {
-                metadata.id3v2.genre = ID3Genre.name(for: metadata.id3v1.genreIndex)
-            }
-        }
-        
-        // 7. Fallback title if both tags are absent
+        metadata.updateDraft(0)
         if metadata.id3v2.title.isEmpty && metadata.id3v1.title.isEmpty {
             metadata.id3v2.title = url.deletingPathExtension().lastPathComponent
         }

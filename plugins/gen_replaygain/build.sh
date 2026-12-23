@@ -3,19 +3,15 @@
 set -euo pipefail
 
 VERSION="1.1"
-MIN_MACOS="14.0"
 TOOL="gen_replaygain"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$DIR/../.." && pwd)"
 PLUGIN_CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-gen-replaygain.XXXXXX")"
 PLUGIN="$ROOT/build/plugins/YarixAmp ReplayGain.macampplugin"
-SDK="$(xcrun --show-sdk-path)"
 trap 'rm -rf "$WORK"' EXIT
 
-xcrun swiftc -O -target "arm64-apple-macos$MIN_MACOS" -sdk "$SDK" "$DIR/gen_replaygain.swift" -o "$WORK/$TOOL-arm64"
-xcrun swiftc -O -target "x86_64-apple-macos$MIN_MACOS" -sdk "$SDK" "$DIR/gen_replaygain.swift" -o "$WORK/$TOOL-x86_64"
-lipo -create "$WORK/$TOOL-arm64" "$WORK/$TOOL-x86_64" -output "$WORK/$TOOL"
+"$DIR/../tools/build-rust" "$TOOL" "$WORK/$TOOL"
 "$WORK/$TOOL" --selftest # loudness meter against EBU Tech 3341
 
 rm -rf "$PLUGIN"
@@ -35,6 +31,7 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
     <key>MacAmpPluginTitle</key><string>YarixAmp ReplayGain $VERSION [gen_replaygain]</string>
     <key>MacAmpPluginAPI</key><integer>1</integer>
     <key>MacAmpPluginNetwork</key><false/>
+    <key>MacAmpPluginPlaylistPages</key><true/>
     <key>MacAmpPluginRequires</key>
     <array><string>track.gain</string><string>playlist.read</string></array>
     <key>MacAmpPluginSettings</key>

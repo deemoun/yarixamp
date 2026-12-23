@@ -72,22 +72,12 @@ extension AudioEngine {
     /// Silent frames (every channel at or under `cutoffDb`) at the start and at the end of a file, each side looked
     /// for within `maxSeconds`; (0, 0) when the file is silent all through or can't be read
     nonisolated static func silentEdges(of url: URL, cutoffDb: Double, maxSeconds: TimeInterval) -> (lead: AVAudioFramePosition, trail: AVAudioFramePosition) {
-        guard let file = try? AVAudioFile(forReading: url), file.length > 0 else { return (0, 0) }
-        let format = file.processingFormat
-        let window = min(file.length / 2, AVAudioFramePosition(maxSeconds * format.sampleRate))
-        let threshold = Float(pow(10, cutoffDb / 20))
-        /// Silent frames at the start of the window from `start`, or at its end
-        func silentFrames(from start: AVAudioFramePosition, atEnd: Bool) -> AVAudioFramePosition? {
-            file.framePosition = start
-            guard window > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(window)),
-                  (try? file.read(into: buffer, frameCount: AVAudioFrameCount(window))) != nil, let data = buffer.floatChannelData else { return nil }
-            let channels = Int(format.channelCount), frames = Int(buffer.frameLength)
-            var count = 0
-            while count < frames, !(0..<channels).contains(where: { abs(data[$0][atEnd ? frames - 1 - count : count]) > threshold }) { count += 1 }
-            return AVAudioFramePosition(count)
+        guard url.isFileURL else { return (0, 0) }
+        var trail: Int64 = 0
+        let lead = url.withUnsafeFileSystemRepresentation {
+            yarixamp_silent_edges($0, cutoffDb, maxSeconds, &trail)
         }
-        guard let lead = silentFrames(from: 0, atEnd: false), let trail = silentFrames(from: file.length - window, atEnd: true) else { return (0, 0) }
-        return lead + trail < file.length ? (lead, trail) : (0, 0)
+        return (lead, trail)
     }
 
     // MARK: - Crossfade

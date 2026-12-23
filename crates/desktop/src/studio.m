@@ -4,16 +4,41 @@
 #import <QuartzCore/QuartzCore.h>
 
 extern void desktop_action(const char *, double);
+static bool avsMode;
+void studio_mode(bool avs) { avsMode=avs; }
 @interface StudioWindow : NSWindow
 @end
 @implementation StudioWindow
+- (void)rightMouseDown:(NSEvent *)event {
+    NSMenu *menu=[NSApp.mainMenu itemWithTitle:@"Visualizers"].submenu;
+    if (menu) [NSMenu popUpContextMenu:menu withEvent:event forView:self.contentView];
+}
 - (void)keyDown:(NSEvent *)event {
+    unichar key=event.charactersIgnoringModifiers.length ? [event.charactersIgnoringModifiers characterAtIndex:0] : 0;
+    if (avsMode) {
+        int slot=-1;
+        if (key>=NSF1FunctionKey && key<=NSF12FunctionKey) slot=key-NSF1FunctionKey;
+        const unsigned short digits[]={29,18,19,20,21,23,22,26,28,25};
+        for (int n=0;n<10;n++) if (event.keyCode==digits[n] && (n==0 || n>3 || (event.modifierFlags & (NSEventModifierFlagOption|NSEventModifierFlagControl|NSEventModifierFlagShift)))) slot=(event.modifierFlags & NSEventModifierFlagShift ? 22 : 12)+n;
+        if (slot>=0) {
+            desktop_action([NSString stringWithFormat:@"studio-slot:%d",slot+(event.modifierFlags & NSEventModifierFlagControl ? 32:0)].UTF8String,0);
+            return;
+        }
+    }
+    if (key>=NSF1FunctionKey && key<=NSF8FunctionKey) { desktop_action([NSString stringWithFormat:@"studio-effect:%d",key-NSF1FunctionKey].UTF8String,0); return; }
     switch (event.keyCode) {
+        case 37: desktop_action("studio-pick",0); break;
+        case 40: desktop_action("studio-settings",0); break;
+        case 46: desktop_action("studio-cube",0); break;
+        case 69: case 24: desktop_action("studio-in",0); break;
+        case 78: case 27: desktop_action("studio-out",0); break;
+        case 14: desktop_action("studio-editor",0); break;
         case 18: desktop_action("avs",0); break;
         case 19: desktop_action("milk",0); break;
         case 20: desktop_action("goom",0); break;
-        case 123: desktop_action("studio-prev",0); break;
-        case 124: desktop_action("studio-next",0); break;
+        case 15: desktop_action("studio-auto",0); break;
+        case 16: case 43: case 123: desktop_action("studio-prev",0); break;
+        case 32: case 47: case 124: desktop_action("studio-next",0); break;
         case 49: desktop_action("studio-auto",0); break;
         case 3: [self toggleFullScreen:nil]; break;
         case 53: [self performClose:nil]; break;
@@ -21,7 +46,6 @@ extern void desktop_action(const char *, double);
     }
 }
 - (void)close {
-    [super close];
     desktop_action("studio-closed",0);
 }
 @end
@@ -39,7 +63,7 @@ bool studio_open(bool gpu) {
             backing:NSBackingStoreBuffered defer:NO];
         studio.releasedWhenClosed = NO;
         studio.backgroundColor = NSColor.blackColor;
-        studio.contentMinSize = NSMakeSize(300,200);
+        studio.contentMinSize = NSMakeSize(240,160);
         [studio center];
     }
     if (gpu) {
@@ -71,6 +95,7 @@ void studio_current(size_t *width, size_t *height) {
     [context makeCurrentContext];
     [context update];
     NSSize size = studio.contentView.bounds.size;
+    if (((NSOpenGLView *)studio.contentView).wantsBestResolutionOpenGLSurface) size=[studio.contentView convertSizeToBacking:size];
     *width = MAX(1,size.width);
     *height = MAX(1,size.height);
 }
@@ -103,10 +128,38 @@ void studio_present(const uint32_t *pixels, size_t width, size_t height) {
     CGColorSpaceRelease(space);
     CGDataProviderRelease(provider);
 }
+void studio_zoom(size_t width,size_t height) {
+    if (!(studio.styleMask & NSWindowStyleMaskFullScreen))
+        [studio setContentSize:NSMakeSize(width,height)];
+}
+void studio_dock(void *parent,bool dock) {
+    if (studio.styleMask & NSWindowStyleMaskFullScreen) return;
+    [studio.parentWindow removeChildWindow:studio];
+    if (!dock) return;
+    NSWindow *player=((__bridge NSView *)parent).window;
+    NSRect r=player.frame, visible=player.screen.visibleFrame;
+    CGFloat x=NSMaxX(r);
+    if (x+studio.frame.size.width>NSMaxX(visible)) x=NSMinX(r)-studio.frame.size.width;
+    [studio setFrameTopLeftPoint:NSMakePoint(MAX(x,NSMinX(visible)),NSMaxY(r))];
+    [player addChildWindow:studio ordered:NSWindowAbove];
+}
 void studio_end(void) {
     [NSOpenGLContext clearCurrentContext];
     [context clearDrawable];
     context = nil;
+    [studio.parentWindow removeChildWindow:studio];
     [studio orderOut:nil];
     studio = nil;
+}
+
+void studio_sync(void) {
+    if (!context) return;
+    [context makeCurrentContext];
+    glFinish();
+    [NSOpenGLContext clearCurrentContext];
+}
+
+void studio_retina(bool enabled) {
+    ((NSOpenGLView *)studio.contentView).wantsBestResolutionOpenGLSurface=enabled;
+    [context update];
 }
