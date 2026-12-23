@@ -4,10 +4,10 @@ import AppKit
 
 // MARK: - Preferences tree (Winamp 2.95: docs/UI-screens/pref-*.png)
 /// Every node is a page, top-level ones included (Setup, Options, Plug-ins, Skins, Bookmarks), as in 2.95.
-/// Video, Library and CD Ripping join Options when those features exist.
+/// Library and CD Ripping join Options when those features exist.
 public enum PrefTreeItem: String, CaseIterable, Identifiable {
     case setup, fileTypes, agent
-    case options, display, visualization, shuffle, video, library, cdRipping
+    case options, display, visualization, shuffle, library, cdRipping
     case plugins, input, output, visPlugin, dsp, general
     case skins, bookmarks
     
@@ -22,7 +22,6 @@ public enum PrefTreeItem: String, CaseIterable, Identifiable {
         case .display: return "Display"
         case .visualization, .visPlugin: return "Visualization"
         case .shuffle: return "Shuffle"
-        case .video: return "Video"
         case .library: return "Library"
         case .cdRipping: return "CD Ripping"
         case .plugins: return "Plug-ins"
@@ -39,7 +38,7 @@ public enum PrefTreeItem: String, CaseIterable, Identifiable {
     public var parent: PrefTreeItem? {
         switch self {
         case .fileTypes, .agent: return .setup
-        case .display, .visualization, .shuffle, .video, .library, .cdRipping: return .options
+        case .display, .visualization, .shuffle, .library, .cdRipping: return .options
         case .input, .output, .visPlugin, .dsp, .general: return .plugins
         default: return nil
         }
@@ -160,7 +159,6 @@ public struct PreferencesView: View {
                         case .display: displaySection
                         case .visualization: visualizationSection
                         case .shuffle: shuffleSection
-                        case .video: videoSection
                         case .library: librarySection
                         case .cdRipping: cdRippingSection
                         case .plugins: pluginsSection

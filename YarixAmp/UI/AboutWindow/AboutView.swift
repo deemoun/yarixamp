@@ -244,7 +244,7 @@ public enum AboutShortcuts {
             ("F1", "About Box"), ("⌃A", "Toggle Always-On-Top"), ("⌃W", "Toggle Windowshade mode"),
             ("⌃D", "Toggle Doublesize Mode"), ("⌃E", "Toggle Easymove"), ("⌃T", "Toggle Time Display Mode"),
             ("⌥W", "Toggle Main Window"), ("⌥E", "Toggle Playlist Editor"), ("⌥G", "Toggle Graphical Equalizer"),
-            ("⌥L", "Toggle Library"), ("⌥V", "Toggle Video Window"),
+            ("⌥L", "Toggle Library"), ("⌥V", "Open video in YarixAmp Desktop"),
             ("⌃Tab", "Cycle through different YarixAmp windows"),
             ("⌥S", "Go to Skin selection"), ("⌃P or ⌘,", "Go to Preferences"), ("⌥O", "Go to Built-in Visualization options"),
             ("⌥F", "Jump to Main Menu"), ("⌥K", "Configure current Visualization Plug-In"),
@@ -274,10 +274,6 @@ public enum AboutShortcuts {
         ])),
         Section(title: "Library Keyboard Shortcuts", rows: rows([
             ("↩ / ⇧↩", "Play / Enqueue selection"), ("⌫", "Remove from library"), ("⌘A", "Select all"),
-        ])),
-        Section(title: "Video Window Keyboard Shortcuts", rows: rows([
-            ("⌥↩", "Fullscreen"), ("Esc", "Leave fullscreen"), ("1", "Normal size"), ("`", "Half size"), ("2", "Double size"),
-            ("⌃F4", "Close (hide) Video Window"),
         ])),
     ]
 }

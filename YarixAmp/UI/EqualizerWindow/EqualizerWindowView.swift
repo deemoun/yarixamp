@@ -377,11 +377,12 @@ public class EqualizerWindowView: WinampControlView {
                                             message: "Enter a name for the new equalizer preset:",
                                             defaultValue: "Custom Preset",
                                             okTitle: "Save") {
-            let name = entered.trimmingCharacters(in: .whitespaces)
-            guard !name.isEmpty else { return }
-            let preset = currentEQPreset(named: name)
-            EqualizerPresetsManager.shared.saveUserPreset(preset)
-            onEqChanged?()
+            do {
+                try EqualizerPresetsManager.shared.saveUserPreset(currentEQPreset(named: entered))
+                onEqChanged?()
+            } catch {
+                NSAlert(error: error).runModal()
+            }
         }
     }
     

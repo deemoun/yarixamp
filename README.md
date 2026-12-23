@@ -1,6 +1,6 @@
 # YarixAmp 1.0.0
 
-YarixAmp is an independent fork of [MacAmp](https://github.com/alexrel/macamp) by AlexReL, used under the [MIT License](LICENSE). The [roadmap](ROADMAP.md) tracks the gradual move to a portable Rust core with a native Swift interface on macOS.
+YarixAmp is an independent fork of [MacAmp](https://github.com/alexrel/macamp) by AlexReL, used under the [MIT License](LICENSE). The [roadmap](ROADMAP.md) tracks the move to a native Rust desktop. The Swift client remains available on macOS for features still being ported.
 
 ## Build and run
 
@@ -9,21 +9,26 @@ release mode, including local edits. It never pulls changes from Git.
 
 | Platform | Command | Requirements |
 | --- | --- | --- |
-| macOS Rust desktop preview | `./run.sh --gui song.flac` | Apple command line developer tools |
-| macOS Swift desktop | `./run.sh` | See Build on macOS below |
+| macOS Rust desktop (default) | `./run.sh song.flac` | Apple command line developer tools |
+| macOS Swift fallback | `./run.sh --swift` | See Swift build below |
+| Linux Rust desktop preview | `./run.sh --gui song.flac` | Linux CLI dependencies, X11 or Wayland, libxkbcommon and DejaVu Sans |
+| Windows Rust desktop preview | `run.bat --gui "C:\Music\song.mp3"` | Same build tools as the Windows CLI |
 | Linux CLI | `./run.sh music.m3u` | ALSA development files and pkg-config (`sudo apt install libasound2-dev pkg-config` on Debian or Ubuntu) |
 | Windows CLI | `run.bat "C:\Music\song.mp3"` | MSVC Rust toolchain and Visual Studio C++ Build Tools |
 | macOS CLI | `./run.sh --cli song.flac` | Apple command line developer tools |
 
-For the Rust preview on macOS run `./run.sh --gui` or open
-`build/YarixAmp Desktop.app` after building. Drop local files onto the window
+To run a packaged build, extract the archive and open `YarixAmp/yarixamp-desktop`
+on Linux or `YarixAmp\yarixamp-desktop.exe` on Windows. Both executables
+include the classic skin. On macOS open `build/YarixAmp Desktop.app` after building.
+Drop local files onto the window
 or press **O** to replace the queue. **Space** toggles playback, **Z/B** skip
 tracks, the arrow keys seek and adjust volume, **S/R** toggle shuffle and
 repeat, **E/P** show the equalizer or playlist, and **D** cycles through 1x to 4x.
 Click the clock to show remaining time. **Q** quits.
 
-Drag a title bar to move a window. Drag the player to move attached windows
-together, or drag a secondary window to detach it. Resize the playlist from
+Drag the player's title bar to move the player, equalizer and playlist
+together, even with gaps between them. Drag the equalizer or playlist by
+its own title bar to move it independently. Resize the playlist from
 its lower-right corner. Right-click for the menu, **W** to fold the active
 window, **A** to toggle always on top and **1–4** to select a scale.
 
@@ -34,14 +39,187 @@ window regions and static or animated skin cursors. Windows retain their
 logical size when the display scale changes. If a monitor disappears,
 the player tries to bring unreachable title bars back onto a visible screen.
 
-The Swift app remains the default for radio and plug-ins. Both launchers build
+On macOS `./run.sh` and `make run` start the Rust player. `--gui` remains an alias.
+Use `./run.sh --swift` for encrypted HLS, fragmented HLS, general and DSP plug-ins and advanced
+visualizers. The two players use separate profiles. Switching launchers does
+not import or overwrite Swift settings, presets, sessions or library data.
+Both launchers build
 for the current Mac architecture. The Rust preview still supports an explicit
 `./scripts/build_desktop.sh --universal` with both Darwin Rust targets installed.
 See the [macOS performance comparison](PERFORMANCE.md) for measurements and reproduction steps.
 
+### macOS menus and shortcuts
+
+Use Finder's **Open With → YarixAmp Desktop** for MP3, WAV, FLAC, OGG, MP4, M4V, MOV, MKV, AVI,
+M3U, M3U8, PLS, XSPF, CUE, WSZ and MSZ files. Opening media or playlists
+replaces the queue and starts playback. Opening a skin keeps the queue.
+The app registers as an alternate viewer and leaves your defaults alone.
+
+| Shortcut | Action |
+| --- | --- |
+| ⌘O / ⇧⌘O / ⌘K | Open media or playlists / folder / skin |
+| ⌘4 | Show the current movie or open a file |
+| ⌘U | Open an HTTP(S) or HLS radio stream |
+| ⌘, / ⌘2 / ⌘3 | Settings / Media Library / Audio Setup |
+| ⌘G / ⌘E | Toggle equalizer / playlist |
+| ⌘M / ⌘1 | Minimize the player group / bring it back |
+| ⇧⌘W / ⇧⌘D / ⇧⌘T | Fold the active panel / cycle scale / pin panels |
+| ⇧⌘Space / ⌘. | Play or pause / stop |
+| ⌘[ / ⌘] / ⇧⌘R | Previous / next / toggle repeat |
+| ⌘− / ⌘= / ⇧⌘M | Volume down / up / mute or restore |
+| ⌘W / ⌘Q | Close the focused window / quit |
+
+Closing the main player quits. Click the Dock icon to bring the player
+back. Classic letter shortcuts use their physical keys on Cyrillic layouts
+while text fields keep the active input language.
+
+macOS Now Playing receives the track label, duration, position and rate.
+Media keys and headphones use the system's active media session.
+For background keyboard control, enable **Playback → Global Shortcuts**.
+Hold Control and Option with **Z/X/C/V/B** for previous, play, toggle,
+stop and next. Space toggles playback, left/right skip tracks, up/down
+change volume and **M** toggles mute. This local setting defaults to off.
+
+### Local video on macOS
+
+Open a local MP4, M4V or MOV file with **⌘O**, Finder or a drop on the
+player. Codec support depends on AVFoundation. The video window follows
+the Rust player. Its audio goes through the selected output, EQ and effects.
+Use **Space** to pause, the left and right arrows to seek five seconds,
+double-click for full screen and **Esc** to leave it. The **Video** menu
+offers half, actual and double size. Right-click the picture or use the arrow
+on the bottom bar to open the same menu. The window uses the current skin's
+`VIDEO.BMP`, then `MB.BMP`, then the classic frame.
+
+Select **Audio Track** or **Subtitles** by title and language. The desktop
+profile remembers the two languages independently. If a language is missing,
+the player uses the first audio track and leaves unmatched subtitles off.
+**Subtitles → Off** disables automatic subtitles. A track without a language
+tag can be chosen by name but cannot be matched by language on the next movie.
+
+For `Film.mp4`, put `Film.srt` or `Film.ru.srt` in the same readable folder.
+Access to a single movie through Finder may not grant access to its neighbors.
+The desktop reads up to 32 regular SRT files within an 8 MiB total budget.
+**Settings → Video** controls aspect ratio, automatic window behavior,
+sleep prevention, stopping on close and automatic subtitles. Movie tags
+are read-only.
+
+### MKV and AVI on macOS
+
+The Rust desktop runs the [FFmpeg converter](guide/plugins/ffmpeg.md) through
+the offline PluginHost. The standard build expects an installed plug-in.
+A build with the plug-in in Contents/Resources works directly. For a local
+checkout with the plug-in already built, run
+
+```sh
+YARIXAMP_FFMPEG_PLUGIN="$PWD/build/plugins/YarixAmp FFmpeg.macampplugin" ./run.sh /path/to/movie.mkv
+```
+
+Playback starts with the first four-second fragment. Seeking prioritizes
+the requested position, including while paused. The player prepares one
+fragment ahead and keeps the previous one for short backward seeks. Stop
+or select another row to cancel. FFmpeg plug-in 1.3 reads the open file
+directly. Older builds can require a full input copy on other volumes.
+Compatible video is copied. Other video uses H.264 via VideoToolbox.
+Audio tracks and supported text subtitles are retained. Image subtitles are skipped.
+Playlists, sidecar subtitles and saved sessions refer to the original file.
+
+The Swift fallback opens movies in YarixAmp Desktop. Install both apps side
+by side or use `./run.sh --swift` to build both locally.
+
+### Internet radio on macOS
+
+The Rust desktop starts offline. Choose **File → Open Radio Stream…**
+or **H → Play → Open radio stream…**. Paste an HTTP(S) audio, M3U, PLS or HLS URL
+and click **Connect Once**. Each station needs a new confirmation.
+**Stop** cancels the connection. Pause can continue buffering.
+The local queue stays available. Press Play after stopping to return to it.
+Stop radio before switching output devices.
+
+Choose **File → Radio Directory…** or **Settings → Radio directory**.
+Select Radio Browser, SomaFM, Icecast / Xiph or a custom M3U/PLS source.
+Confirm **Download list…** once to cache up to 5,000 stations per source.
+Type to search locally by station, genre, country, language or codec.
+Use the arrow keys to switch sources or select a station. Press **Enter**
+or **Connect…** to review the URL before connecting. The cache stores
+full station URLs locally. Use public lists without access tokens.
+
+HLS playback supports unencrypted MPEG-TS audio and packed AAC-LC or MP3.
+A master playlist can point to other hosts. Live playback starts near the
+live edge. Use the Swift fallback for encrypted or fragmented MP4 streams.
+
+The player displays the station and current song when the server sends ICY
+metadata. A supplied genre can trigger EQ AUTO. Use **⌘B** to bookmark a
+station and **⌘N** to open it again. Only save public addresses. The app
+rejects embedded credentials and excludes query strings and fragments
+from bookmark storage by refusing to save those addresses. Bookmarks,
+playlist imports and session restore never connect in the background.
+
+### Classic menu and bookmarks
+
+Right-click the player or press **H** to open the two-column skin menu.
+Hover over a category, then click an action. Use **Up/Down** to highlight
+a row, **Right** to enter a submenu, **Enter** to choose and **Left/Esc**
+to go back or close. A right-click on a playlist row opens its edit menu.
+
+Press **N** for Bookmarks. Add the current track or the playlist selection.
+On macOS use **⌘B**, **⇧⌘B** and **⌘N** for those two actions and the list.
+Select a bookmark to play, enqueue, rename or remove it. Play reuses a
+matching queue entry or appends one. Enqueue always appends. Removing a
+bookmark leaves the media file and playlist alone. Bookmarks are saved
+immediately in the desktop profile's `bookmarks.json`, independently of
+session restore. Files under the portable root move with the player.
+
+### Import from Swift
+
+Open **Settings → Import from Swift**. Choose a category, then select the corresponding
+file from `~/Library/Application Support/YarixAmp/` or a backup. The source
+files stay unchanged. Each import is independent.
+
+| Category | Swift file | Desktop behavior |
+| --- | --- | --- |
+| Bookmarks | `session.json` | Merge by local file URL and CUE range. Existing titles win. |
+| Radio bookmarks (macOS) | `session.json` | Merge public HTTP(S) addresses without contacting stations. |
+| Playlist | `playlist.json` | Append in order, keeping duplicates and CUE ranges. Playback stays unchanged. |
+| Settings | `session.json` | Confirm changes to volume, balance, EQ, shuffle, repeat, crossfade, visualization, speed, pitch, reverb mix, clock, scale, pinning, video and playlist display options. |
+| EQ presets | `eq_presets.json` | Merge named presets without replacing existing names. |
+
+Playlist import accepts local WAV, MP3, FLAC and OGG entries plus MP4, M4V and MOV on macOS. Unsupported
+entries and streams are skipped. Disconnected local files can remain in the list.
+Settings and the playlist save on clean exit. Enable **Restore Session**
+to keep the queue. Desktop audio routing, skin, global shortcuts and
+network preferences stay separate. Add music folders in the desktop
+library to build a fresh index. The Swift database stays in place.
+
+### Equalizer presets
+
+Press **E** and click **Presets** or press **F** in the equalizer. Choose
+**Flat** to reset the preamp and ten bands or select one of 17 built-in
+presets. Click the header or press **Left/Right** to change pages.
+**Up/Down** move the selection, **Enter** applies it and **Esc** cancels.
+The EQ on/off switch stays unchanged. Page two loads the first preset from
+a Winamp EQF library or saves the current gains as a single preset.
+
+In **Presets**, press **S**, type a name such as `Soft Rock` and press
+**Enter** to save the current gains. Press **U** to jump to the user page.
+Click a name to apply it or click its **X** to confirm deletion. You can
+also press **Delete** or **Backspace** on a selected user preset.
+
+Press **I** in **Presets** to import the Swift library from
+`~/Library/Application Support/YarixAmp/eq_presets.json`. Import keeps
+existing names with identical spelling and leaves the original file intact.
+The desktop stores `eq_presets.json` in its own profile, including in portable mode.
+
+Click **AUTO** or press **G** in the equalizer to match presets by genre.
+This setting starts off and persists independently of **ON**. The player
+checks the current track when you enable it and each new track at playback
+start. Exact matches ignore case and beat partial matches. For partial
+matches the longest matching text wins. User presets win ties with factory presets.
+If nothing matches, the gains stay unchanged.
+
 ### Rust audio setup
 
-Press **U** or choose **Audio Setup** from the player menu or Preferences.
+Press **U** or choose **Audio Setup** from the player menu or **Settings → Audio**.
 Use **Tab** or Up/Down to select a control and Left/Right to change it.
 Click or drag a slider for larger changes. **Esc** closes the window.
 
@@ -65,9 +243,18 @@ Click or drag a slider for larger changes. **Esc** closes the window.
 
 ### Rust desktop settings and sessions
 
-Press **comma** or choose **Preferences** from the right-click menu. In this
-menu **S** toggles session restore and **R** toggles position restore. Both
-start enabled. **I** imports settings and **E** exports a TOML file. Exports
+Press **comma** or **⌘,** on macOS to open Settings. The classic menu
+also offers **Options → Settings**. Use the sidebar or **F1–F3** for
+General, Audio and Import from Swift. On macOS **F4** opens Radio directory
+and **F6** opens Video. **F7** opens Display, including playlist numbering,
+cursor style, analyzer peaks, window snapping and playlist sorting on open.
+Relative playlist export uses paths inside the destination folder where possible.
+Segments and ambiguous paths retain their file URLs. **F8** opens Playback
+for shuffle, repeat, manual advance, EQ and genre presets. Manual advance
+stops at the end of the current item and disables automatic transitions.
+Use **Tab** to move between options and **Enter** to change a general setting.
+**General** includes session restore, resume on Play, clock mode, pinning,
+size, skins and TOML import and export. Exports
 include the absolute custom skin path, zoom, pinning, clock mode, audio
 controls and restore preferences. The output device ID stays in the local
 profile. Exports exclude it, the queue and the listening position.
@@ -85,7 +272,7 @@ saved session on clean exit. Edit settings while the player is closed.
 | Linux | `$XDG_CONFIG_HOME/yarixamp-desktop/` or `~/.config/yarixamp-desktop/` |
 | Windows | `%APPDATA%\YarixAmp Desktop\` |
 
-For portable use run `./run.sh --gui --portable` each time or place an empty
+For portable use run `./run.sh --gui --portable` or `run.bat --gui --portable` each time or place an empty
 `YarixAmp.portable` file beside the application. The profile lives in
 `YarixAmp Desktop Data/` beside the executable or outside the macOS
 `.app` bundle in its parent folder. Use a writable folder. Move the marker,
@@ -98,7 +285,7 @@ disables saving for that run.
 
 Press **M** in the player or choose **Media Library** from its menu.
 Use **Add folder** or drop local folders on the library window. Recursive
-scans index MP3, FLAC, Ogg and WAV files. Use **F5** or **Rescan** after
+scans index MP3, FLAC, Ogg and WAV files plus MP4, MOV and M4V on macOS. Use **F5** or **Rescan** after
 adding files or editing tags. Unchanged tracks reuse cached metadata.
 **Cancel** stops an unfinished scan before the database update. Unavailable
 folders keep their entries. **Forget folder** removes its catalog entries
@@ -128,7 +315,7 @@ out of settings exports and survives disabling session restore.
 
 Press **P** to open the playlist. Drop files or folders onto the playlist
 to append them. Dropping them onto the player replaces the list and starts
-playback. Folder imports include local MP3, FLAC, WAV and Ogg files recursively.
+playback. Folder imports recursively include supported local audio and movie files.
 The **ADD**, **REM**, **SEL**, **MISC** and **LIST OPTS** buttons open editing menus.
 
 | Action | Shortcut in the playlist |
@@ -191,7 +378,7 @@ and cached radio stations. It scans folders, indexes paths and modification
 times, and evaluates quick searches and saved views. The CLI does not open a library database.
 
 The shared Rust reader extracts local tags, audio properties, embedded covers
-and MIDI timing. Playlist and library scans skip cover data. The macOS app
+and MIDI timing. Playlist and library scans skip cover data. The Swift client
 uses Rust to decode supported local mono and stereo files into queued PCM
 buffers and to run fades, balance, the EQ, preamp, pitch shift and reverb.
 Rust routes the Mac output through CoreAudio and computes FFTs for the main
@@ -219,14 +406,27 @@ edits and deduplication. The app keeps bookmarks in the existing session.json fi
 ## Manual builds
 
 In GitHub Actions, select **YarixAmp → Run workflow** and choose a branch.
-Each successful platform job uploads a native CLI archive. The macOS job also
+Each successful platform job uploads a native CLI archive. Linux and Windows
+also upload the Rust desktop as a tar.gz and ZIP respectively. The macOS job
 uploads separate Swift and Rust ZIPs for the runner architecture. Check
 **Also build separate macOS Intel (x86_64) archives** to add a job that
 cross-compiles the CLI and both apps and uploads a separate Intel artifact.
 This option defaults to off. Pushes and pull requests test native builds
 and decode fixtures on all three systems. The workflow does not publish releases.
 
-## Build on macOS
+## Build the Linux and Windows desktop
+
+Run `cargo build --locked --release -p yarixamp-desktop` from the repository root.
+Then run `python3 scripts/package_desktop.py` (Windows: `python scripts/package_desktop.py`)
+to create an archive under `build/` and test the extracted player with a temporary
+profile. This opens five windows and does not require an audio device.
+
+On Debian and Ubuntu install `libasound2-dev pkg-config libxkbcommon-x11-0
+fonts-dejavu-core`. Use a desktop session with an XDG file chooser portal
+for file dialogs. For headless X11 tests install `xvfb xauth` and run
+`xvfb-run -a python3 scripts/package_desktop.py`.
+
+## Swift build on macOS
 
 Use full Xcode, CMake 3.21 or later and stable Rust with Cargo. The first
 build downloads locked Cargo dependencies and the pinned projectM source.
@@ -245,7 +445,7 @@ library into the player. The standalone Swift test runner requires Apple Silicon
 If Command Line Tools are selected, set
 `export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` in your shell.
 
-## Separate profiles
+## Swift profile and offline settings
 
 YarixAmp starts with a fresh profile. It does not migrate MacAmp settings, playlists,
 credentials, skins or installed plug-ins. The original files stay in place.
@@ -271,7 +471,7 @@ To grant network access, enable the plug-in and select **Allow network when onli
 for this session** in its configuration. The permission includes listening ports.
 Converters always run offline. Direct access to custom file locations may fail.
 
-## Features
+## Swift client features
 
 - **Main window, Equalizer and Playlist Editor** with magnetic docking, shade modes and Double Size (2x);
   interface scale of 100%, 150% or 200% for large and high-resolution displays.

@@ -21,7 +21,6 @@ visualizerTests()
 setupTests()
 interfaceTests()
 pluginTests()
-videoTests()
 libraryTests()
 snapshotTests()
 

@@ -1,3 +1,4 @@
+mod context;
 use crate::audio::State;
 use std::collections::HashMap;
 use yarixamp_core::{
@@ -29,8 +30,19 @@ pub enum Panel {
     Playlist,
 }
 pub const PANELS: [Panel; 3] = [Panel::Main, Panel::Eq, Panel::Playlist];
+#[derive(Default, Copy, Clone, PartialEq)]
+pub enum Menu {
+    #[default]
+    Main,
+    Presets(usize),
+    NamePreset,
+    Rename(usize),
+}
 #[derive(Default)]
 pub struct View {
+    pub display: crate::profile::DisplayOptions,
+    pub video: crate::profile::VideoOptions,
+    pub languages: crate::profile::Languages,
     pub editor: crate::editor::Editor,
     pub inactive: [bool; 3],
     pub visible: [bool; 3],
@@ -40,8 +52,13 @@ pub struct View {
     pub pressed: Option<usize>,
     pub remaining: bool,
     pub pinned: bool,
+    pub global_shortcuts: bool,
     pub menu: Option<Panel>,
-    pub preferences: bool,
+    pub menu_kind: Menu,
+    pub context: context::Context,
+    pub bookmarks: Vec<yarixamp_core::bookmarks::Bookmark>,
+    pub presets: std::sync::Arc<Vec<yarixamp_core::audio::presets::Preset>>,
+    pub edit_name: String,
     pub restore_session: bool,
     pub resume_position: bool,
     pub portable: bool,
@@ -93,6 +110,48 @@ impl Canvas {
     }
     pub fn skin(&self) -> &Skin {
         self.custom.as_ref().unwrap_or(&self.base)
+    }
+    #[cfg(target_os = "macos")]
+    pub fn movie_skin(&self) {
+        unsafe extern "C" {
+            fn movie_skin(bytes: *const u8, w: u32, h: u32, d: u32, fg: u32, bg: u32);
+        }
+        let colors = &self.skin().colors;
+        let color = |key: &str, fallback: &str, default: u32| {
+            colors
+                .get(key)
+                .or_else(|| colors.get(fallback))
+                .copied()
+                .unwrap_or(default)
+        };
+        if let Some((img, d)) = self.movie_sheet() {
+            unsafe {
+                movie_skin(
+                    img.as_ptr(),
+                    img.width(),
+                    img.height(),
+                    d,
+                    color("MBFG", "NORMAL", 0x00ff00),
+                    color("MBBG", "NORMALBG", 0),
+                );
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    fn movie_sheet(&self) -> Option<(&image::RgbaImage, u32)> {
+        for skin in self.custom.iter().chain([&self.base]) {
+            let d = skin.scale;
+            for name in ["VIDEO", "MB"] {
+                if let Some(img) = skin.images.get(name)
+                    && d > 0
+                    && img.width() >= 233 * d
+                    && img.height() >= 119 * d
+                {
+                    return Some((img, d));
+                }
+            }
+        }
+        None
     }
     pub fn select(&mut self, path: Option<&std::path::Path>) -> bool {
         let Some(path) = path else {
@@ -264,7 +323,7 @@ impl Canvas {
         self.stride = w * self.density;
         self.pixels.resize(self.stride * h * self.density, 0);
         self.pixels.fill(0);
-        let seconds = if v.remaining {
+        let seconds = if v.remaining && s.station.is_none() {
             (s.duration - s.position).max(0.)
         } else {
             s.position
@@ -275,7 +334,7 @@ impl Canvas {
             match p {
                 Panel::Main => {
                     self.sprite(
-                        if v.inactive[0] {
+                        if v.display.dim && v.inactive[0] {
                             "MAIN_SHADE_BG"
                         } else {
                             "MAIN_SHADE_BG_SEL"
@@ -289,7 +348,7 @@ impl Canvas {
                 }
                 Panel::Eq => {
                     self.sprite(
-                        if v.inactive[1] {
+                        if v.display.dim && v.inactive[1] {
                             "EQ_SHADE_BG"
                         } else {
                             "EQ_SHADE_BG_SEL"
@@ -312,7 +371,7 @@ impl Canvas {
                         self.sprite("PL_SHADE_MID", x, 0);
                     }
                     self.sprite(
-                        if v.inactive[2] {
+                        if v.display.dim && v.inactive[2] {
                             "PL_SHADE_RIGHT"
                         } else {
                             "PL_SHADE_RIGHT_S"
@@ -332,55 +391,68 @@ impl Canvas {
                 Panel::Playlist => self.playlist(s, v, w, h, &clock),
             }
             if v.menu == Some(p) {
+                if v.menu_kind == Menu::Main {
+                    self.context(v, s, p);
+                    return &self.pixels;
+                }
                 self.rect(62, 5, 151, 102, 0xbcbcbc);
                 self.rect(63, 6, 149, 100, 0);
-                let items = if v.preferences {
-                    [
-                        if v.portable {
-                            "PREFERENCES  PORTABLE"
+                if matches!(v.menu_kind, Menu::NamePreset | Menu::Rename(_)) {
+                    let rename = matches!(v.menu_kind, Menu::Rename(_));
+                    self.label(
+                        if rename {
+                            "RENAME BOOKMARK"
                         } else {
-                            "PREFERENCES  LOCAL"
+                            "SAVE EQ PRESET"
                         },
-                        if v.restore_session {
-                            "S  RESTORE SESSION  ON"
+                        68,
+                        8,
+                        27,
+                        (0, 0xffffff),
+                    );
+                    self.label(
+                        if rename { "TITLE" } else { "NAME OR GENRE" },
+                        68,
+                        26,
+                        27,
+                        (0, 0xff00),
+                    );
+                    let start = v.edit_name.chars().count().saturating_sub(25);
+                    let text = v.edit_name.chars().skip(start).collect::<String>() + "_";
+                    self.label(&text, 68, 35, 27, (0x0000ac, 0xffffff));
+                    self.label("ENTER  SAVE", 68, 62, 27, (0, 0xff00));
+                    self.label("ESC    CANCEL", 68, 80, 27, (0, 0xff00));
+                    return &self.pixels;
+                }
+                if let Menu::Presets(index) = v.menu_kind {
+                    use crate::presets::{PAGE, USERS, label};
+                    let first = index / PAGE * PAGE;
+                    let count = USERS + v.presets.len();
+                    let header = format!(
+                        "PREV    {}/{}    NEXT",
+                        first / PAGE + 1,
+                        count.div_ceil(PAGE)
+                    );
+                    self.label(&header, 68, 8, 27, (0, 0xffffff));
+                    for row in first..(first + PAGE).min(count) {
+                        let colors = if row == index {
+                            (0x0000ac, 0xffffff)
                         } else {
-                            "S  RESTORE SESSION  OFF"
-                        },
-                        if v.resume_position {
-                            "R  RESUME POSITION  ON"
-                        } else {
-                            "R  RESUME POSITION  OFF"
-                        },
-                        "I  IMPORT SETTINGS",
-                        "E  EXPORT SETTINGS",
-                        "U  AUDIO SETUP",
-                        "",
-                        "ESC  CLOSE",
-                        "",
-                        "",
-                        "",
-                    ]
-                } else {
-                    [
-                        "O  OPEN FILES",
-                        "K  LOAD SKIN",
-                        "0  CLASSIC SKIN",
-                        "E  EQUALIZER",
-                        "P  PLAYLIST",
-                        "D  SCALE 1-4",
-                        "W  WINDOWSHADE",
-                        if v.pinned {
-                            "A  UNPIN WINDOWS"
-                        } else {
-                            "A  ALWAYS ON TOP"
-                        },
-                        "M  MEDIA LIBRARY",
-                        "U  AUDIO SETUP",
-                        ",  PREFERENCES",
-                    ]
-                };
-                for (i, label) in items.iter().enumerate() {
-                    self.label(label, 68, 8 + i * 9, 24, (0, 0xff00));
+                            (0, 0xff00)
+                        };
+                        let y = 17 + (row - first) * 9;
+                        self.label(
+                            label(row, &v.presets),
+                            68,
+                            y,
+                            if row >= USERS { 25 } else { 27 },
+                            colors,
+                        );
+                        if row >= USERS {
+                            self.label("X", 198, y, 1, (0, 0xff8888));
+                        }
+                    }
+                    return &self.pixels;
                 }
             }
         }
@@ -389,7 +461,7 @@ impl Canvas {
     fn main_window(&mut self, s: &State, v: &View, seconds: usize, scroll: usize) {
         self.sprite("MAIN_BG", 0, 0);
         self.sprite(
-            if v.inactive[0] {
+            if v.display.dim && v.inactive[0] {
                 "TITLEBAR"
             } else {
                 "TITLEBAR_SEL"
@@ -451,7 +523,7 @@ impl Canvas {
             26,
             28,
         );
-        if v.remaining {
+        if v.remaining && s.station.is_none() {
             self.tile("NUMBERS", (20, 6), (5, 1), (40, 32));
         }
         for (x, n) in [
@@ -472,10 +544,10 @@ impl Canvas {
         self.toggle("MONO", s.channels == 1, 212, 41);
         self.toggle("STEREO", s.channels >= 2, 239, 41);
         if s.status != Status::Stopped {
-            self.visualizer(s);
+            self.visualizer(s, v.display.peaks);
         }
     }
-    fn visualizer(&mut self, s: &State) {
+    fn visualizer(&mut self, s: &State, peaks: bool) {
         use crate::audio::Visual;
         if s.sound.visual == Visual::Off {
             return;
@@ -504,7 +576,7 @@ impl Canvas {
                     self.rect(x, 58 - y, 3, 1, colors[17 - y]);
                 }
                 let peak = (s.peaks[i] * 16.).round() as usize;
-                if peak > 0 {
+                if peaks && peak > 0 {
                     self.rect(x, 59 - peak, 3, 1, colors[23]);
                 }
             }
@@ -513,7 +585,7 @@ impl Canvas {
     fn equalizer(&mut self, s: &State, v: &View) {
         self.sprite("EQ_BG", 0, 0);
         self.sprite(
-            if v.inactive[1] {
+            if v.display.dim && v.inactive[1] {
                 "EQ_TITLE"
             } else {
                 "EQ_TITLE_SEL"
@@ -523,10 +595,11 @@ impl Canvas {
         );
         self.caption("EQUALIZER", 0);
         self.toggle("EQ_ON", s.eq, 14, 18);
+        self.toggle("EQ_AUTO", s.auto_eq, 40, 18);
         self.sprite("EQ_CLOSE", 264, 3);
         self.sprite("SHADE", 254, 3);
         self.sprite("EQ_GRAPH_BG", 86, 17);
-        self.text("RESET", 220, 21, 5, 0);
+        self.sprite("EQ_PRESETS", 217, 18);
         for (i, x) in BANDS.iter().enumerate() {
             let t = (12. - s.gains[i]) / 24.;
             self.sprite(

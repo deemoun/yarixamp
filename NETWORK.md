@@ -2,21 +2,55 @@
 
 ## Default behavior
 
-A fresh YarixAmp profile starts offline. A session missing the connectivity setting
+The Swift client starts offline with a fresh profile. A session missing the connectivity setting
 also starts offline. The app preserves an explicit choice in an existing profile.
 Use **Preferences ▸ Setup ▸ Internet settings** to change it. Local playback,
 local metadata, skins, playlists and cached radio listings work offline.
 
-The standalone Rust desktop build (`cargo build -p yarixamp-desktop`) uses
-`local-playback` and excludes the CLI HTTP client. Skin changes read WSZ and
+The Rust desktop starts offline on every launch. On macOS, **Connect Once**
+allows one HTTP(S) stream, including linked M3U/PLS and HLS playlists,
+live playlist reloads and audio segments. These may use other hosts.
+Each request allows up to four redirects. Each hop
+rejects embedded credentials and HTTPS downgrades. The station receives
+the URL request and `Icy-MetaData: 1`. Prefer HTTPS. ICY station, genre,
+bitrate and song information come from the same response. There is no
+automatic directory refresh, artwork lookup, automatic reconnect or URL history.
+Pause can still fill the audio buffer. Stop drops the tuner and blocks
+further reads and redirects. An in-flight operation can finish or time out.
+
+Opening **Radio directory**, changing source and searching use only the
+desktop SQLite cache. **Download list** requires confirmation for one update
+from Radio Browser (all, de2 and fi1 mirrors under api.radio-browser.info),
+somafm.com, dir.xiph.org or a custom HTTP(S) URL. Retrieval may follow
+redirects. No search terms are sent. Up to 5,000 stations per provider,
+including full URLs, are saved in plaintext in the profile's library.sqlite.
+Use public lists only. A failed update keeps the previous list. Choosing a
+station still requires a separate connection confirmation.
+
+Explicit bookmark creation or import stores station URLs in plaintext
+in `bookmarks.json`. URLs containing queries or fragments cannot be saved.
+Avoid tokens in URL paths. Loading, importing or displaying radio bookmarks
+never requests their URLs. Opening one still requires **Connect Once**.
+The Linux and Windows desktop builds use `local-playback`. Skin changes read WSZ and
 MSZ assets directly through the core archive loader. There is no skin catalog
-request, automatic download or plug-in execution in the preview. Settings
+request or automatic download. Settings
 and sessions reject remote URLs and UNC paths. Startup reads the selected
 skin locally and restores queue metadata without opening audio files.
 The desktop library uses the profile's local SQLite database. Folder scans
 are user-initiated. Search runs against indexed metadata with no online
 lookups or cover downloads. Files on
 mounted network drives can still cause operating system network traffic.
+
+The Rust macOS desktop passes the playing track label, duration, elapsed
+time and playback rate to the system Now Playing service. macOS may show
+these on the lock screen or connected accessories. Stop clears the entry.
+Global shortcuts are opt-in and use Carbon to register specific combinations.
+Neither feature adds an application network endpoint or keyboard monitor.
+
+Local movies on the Rust desktop use file URLs and AVFoundation assets with
+external references forbidden for both audio and picture. SubRip discovery
+only considers adjacent regular files with the movie's name. No online
+subtitle search, artwork requests or codec downloads are added.
 
 The standalone CLI does not read Mac preferences. Only `--stream URL`
 (including `--check --stream URL`) opens a stream. It requests a direct HTTP(S)
@@ -112,9 +146,23 @@ The system requires administrator authorization for pktap. A future packet
 test should cover the player and each plug-in separately, include effective
 PIDs, loopback and physical interfaces, and verify a positive control.
 
+## Desktop video conversion
+
+On macOS only, playing a supported non-native movie invokes the installed or
+bundled FFmpeg converter. The desktop validates its converter manifest, stages
+the offline helper, tools and libraries in a temporary folder. With plug-in
+1.3 it passes a read-only local file on stdin and permits only the fd input
+protocol. Legacy builds receive a local clone or copy and only the file
+protocol. No local server is started. Both ffprobe and ffmpeg
+require PluginHost role 0 even during radio playback. There is no system
+FFmpeg fallback, automatic installation or download. The helper retains its
+existing Music and cache entitlements. A single probe precedes on-demand conversion to
+private four-second MP4 fragments under `~/Library/Caches/YarixAmp/Converted/`. Normal stop, cancellation,
+failure and exit release the temporary files. A crash can leave files behind.
+
 ## App Sandbox prototype
 
-Xcode builds two signed executables from [PluginHost/main.c](PluginHost/main.c).
+The Xcode and Rust desktop builds each produce two signed executables from [PluginHost/main.c](PluginHost/main.c).
 Each verifies its App Sandbox and network entitlements and the requested role
 before replacing itself with the tool via execv. The inherited pipes carry
 the existing plug-in protocol. A failed launch has no unsandboxed fallback.

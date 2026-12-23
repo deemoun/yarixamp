@@ -1,4 +1,5 @@
 //! Desktop profiles never share storage with the Swift client.
+mod swift;
 use crate::{App, Command, State, is_skin, list::Row};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -8,18 +9,125 @@ use std::{
     sync::{Arc, mpsc},
     time::Duration,
 };
+#[cfg(target_os = "macos")]
+pub(crate) use swift::confirm;
 use yarixamp_core::playback::local_path;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct VideoOptions {
+    pub aspect: bool,
+    pub open: bool,
+    pub resize: bool,
+    pub close: bool,
+    pub exit_full: bool,
+    pub awake: bool,
+    pub stop: bool,
+    pub captions: bool,
+}
+impl Default for VideoOptions {
+    fn default() -> Self {
+        Self {
+            aspect: true,
+            open: true,
+            resize: true,
+            close: true,
+            exit_full: false,
+            awake: true,
+            stop: true,
+            captions: false,
+        }
+    }
+}
+#[cfg(target_os = "macos")]
+impl VideoOptions {
+    pub fn flag(&mut self, i: usize) -> &mut bool {
+        match i {
+            0 => &mut self.aspect,
+            1 => &mut self.open,
+            2 => &mut self.resize,
+            3 => &mut self.close,
+            4 => &mut self.exit_full,
+            5 => &mut self.awake,
+            6 => &mut self.stop,
+            _ => &mut self.captions,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DisplayOptions {
+    pub sort: bool,
+    pub relative: bool,
+    pub numbers: bool,
+    pub peaks: bool,
+    pub dim: bool,
+    pub cursors: bool,
+    pub snap: bool,
+    pub reverse_scroll: bool,
+    pub underscores: bool,
+    pub spaces: bool,
+}
+impl Default for DisplayOptions {
+    fn default() -> Self {
+        Self {
+            sort: false,
+            relative: false,
+            numbers: true,
+            peaks: true,
+            dim: true,
+            cursors: true,
+            snap: true,
+            reverse_scroll: false,
+            underscores: false,
+            spaces: false,
+        }
+    }
+}
+impl DisplayOptions {
+    pub fn flag(&mut self, i: usize) -> &mut bool {
+        match i {
+            0 => &mut self.numbers,
+            1 => &mut self.peaks,
+            2 => &mut self.dim,
+            3 => &mut self.cursors,
+            4 => &mut self.snap,
+            5 => &mut self.reverse_scroll,
+            6 => &mut self.underscores,
+            7 => &mut self.spaces,
+            8 => &mut self.sort,
+            _ => &mut self.relative,
+        }
+    }
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Languages {
+    pub audio: String,
+    pub subtitles: String,
+}
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
+    #[serde(default)]
+    pub languages: Languages,
+    #[serde(default)]
+    video: VideoOptions,
+    #[serde(default)]
+    display: DisplayOptions,
+    #[serde(default)]
+    pub manual: bool,
     version: u32,
     restore_session: bool,
     resume_position: bool,
     scale: usize,
     pinned: bool,
+    #[serde(default)]
+    global_shortcuts: bool,
     remaining: bool,
     skin: Option<PathBuf>,
     pub volume: f32,
@@ -27,6 +135,8 @@ pub struct Settings {
     pub shuffle: bool,
     pub repeat: bool,
     pub eq: bool,
+    #[serde(default)]
+    pub auto_eq: bool,
     pub gains: [f32; 11],
     #[serde(default)]
     pub sound: crate::audio::Sound,
@@ -82,7 +192,7 @@ pub fn resolve(path: &Path, base: Option<&Path>) -> Result<PathBuf> {
     Ok(base.ok_or("Expected absolute path")?.join(local))
 }
 
-fn write(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or("Missing directory")?)?;
     tmp.write_all(bytes)?;
     tmp.as_file().sync_all()?;
@@ -168,7 +278,26 @@ pub fn stored(path: &Path, base: Option<&Path>) -> Result<PathBuf> {
 impl Settings {
     fn read(path: &Path, base: Option<&Path>) -> Result<Self> {
         let mut s: Self = toml::from_str(&fs::read_to_string(path)?)?;
+        s.validate()?;
+        if let Some(skin) = &mut s.skin {
+            *skin = resolve(skin, base)?;
+            if !is_skin(skin) {
+                return Err("Expected a WSZ or MSZ skin".into());
+            }
+        }
+        Ok(s)
+    }
+    fn validate(&self) -> Result<()> {
+        let s = self;
         if s.version != 1
+            || [&s.languages.audio, &s.languages.subtitles]
+                .iter()
+                .any(|tag| {
+                    tag.len() > 63
+                        || !tag
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                })
             || !(1..=4).contains(&s.scale)
             || !(0.0..=1.).contains(&s.volume)
             || !(-1.0..=1.).contains(&s.balance)
@@ -180,13 +309,7 @@ impl Settings {
         {
             return Err("Unsupported settings version or value".into());
         }
-        if let Some(skin) = &mut s.skin {
-            *skin = resolve(skin, base)?;
-            if !is_skin(skin) {
-                return Err("Expected a WSZ or MSZ skin".into());
-            }
-        }
-        Ok(s)
+        Ok(())
     }
 }
 
@@ -200,11 +323,16 @@ pub fn warn(error: impl std::fmt::Display) {
 impl App {
     fn settings(&self, state: &State, base: Option<&Path>) -> Result<Settings> {
         Ok(Settings {
+            video: self.view.video,
+            languages: self.view.languages.clone(),
+            display: self.view.display,
+            manual: state.manual,
             version: 1,
             restore_session: self.view.restore_session,
             resume_position: self.view.resume_position,
             scale: self.scale,
             pinned: self.view.pinned,
+            global_shortcuts: false,
             remaining: self.view.remaining,
             skin: self
                 .skin_path
@@ -216,6 +344,7 @@ impl App {
             shuffle: state.shuffle,
             repeat: state.repeat,
             eq: state.eq,
+            auto_eq: state.auto_eq,
             gains: state.gains,
             sound: state.sound,
             output: None,
@@ -224,17 +353,28 @@ impl App {
 
     fn apply_settings(&mut self, s: Settings, startup: bool) -> Result<()> {
         if startup {
+            self.view.global_shortcuts = s.global_shortcuts;
             if self.canvas.select(s.skin.as_deref()) {
                 self.skin_path = s.skin.clone();
             } else {
                 eprintln!("Saved skin unavailable, using classic skin");
             }
-        } else {
+        } else if self.skin_path != s.skin {
             self.change_skin(s.skin.as_deref());
             if self.skin_path != s.skin {
                 return Err("Settings import canceled".into());
             }
         }
+        self.view.languages = s.languages.clone();
+        self.view.video = s.video;
+        #[cfg(target_os = "macos")]
+        {
+            if !startup {
+                self.refresh_movie_options(7);
+            }
+        }
+        self.view.display = s.display;
+        self.reset_cursors();
         self.view.restore_session = s.restore_session;
         self.view.resume_position = s.resume_position;
         self.view.remaining = s.remaining;
@@ -255,6 +395,11 @@ impl App {
     pub fn restore(&mut self, exe: &Path, portable: bool) -> Result<()> {
         let profile = Profile::open(exe, portable)?;
         self.view.portable = profile.portable;
+        use yarixamp_core::audio::presets;
+        match presets::users(&profile.dir.join(presets::USER_FILE)) {
+            Ok(list) => self.set_presets(list),
+            Err(e) => warn(format!("Cannot load equalizer presets: {e}")),
+        }
         let path = profile.dir.join("settings.toml");
         if path.try_exists()? {
             self.apply_settings(Settings::read(&path, profile.base())?, true)?;
@@ -282,20 +427,32 @@ impl App {
                 ));
             }
         }
+        match profile.bookmarks() {
+            Ok(items) => self.view.bookmarks = items,
+            Err(e) => warn(format!("Cannot read bookmarks: {e}")),
+        }
         self.profile = Some(profile);
         Ok(())
     }
 
     pub fn save_profile(&self) -> Result<()> {
-        let Some(profile) = &self.profile else {
-            return Ok(());
-        };
+        // The audio worker also releases any movie conversion on shutdown.
         let (tx, rx) = mpsc::channel();
         self.send(Command::Snapshot(tx));
         let (state, order) = rx.recv_timeout(Duration::from_secs(2))?;
+        let Some(profile) = &self.profile else {
+            return Ok(());
+        };
+        if self.smoke {
+            println!(
+                "Snapshot {:?} at {:.3} s, error {:?}",
+                state.status, state.position, state.error
+            );
+        }
         let base = profile.base();
         let mut settings = self.settings(&state, base)?;
         settings.output = state.output.clone();
+        settings.global_shortcuts = self.view.global_shortcuts;
         let session = profile.dir.join("session.json");
         if settings.restore_session {
             let list = &self.view.editor.list;
@@ -334,11 +491,14 @@ impl App {
         let profile = Profile::open(exe, true)?;
         let settings = Settings::read(&profile.dir.join("settings.toml"), profile.base())?;
         let session = profile.load_session()?;
+        #[cfg(target_os = "macos")]
+        assert!(settings.repeat, "The Playback menu action was lost");
         assert_eq!(settings.scale, self.scale);
         assert_eq!(session.visible, self.view.visible);
         assert_eq!(session.rows.len(), self.view.editor.list.rows.len());
         if self.check_audio {
             assert!(session.position > 0.);
+            assert_eq!(profile.bookmarks()?, self.view.bookmarks);
         }
         Ok(())
     }
@@ -435,11 +595,16 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("settings.toml");
         let mut settings = Settings {
+            video: Default::default(),
+            languages: Default::default(),
+            display: Default::default(),
+            manual: false,
             version: 1,
             restore_session: true,
             resume_position: false,
             scale: 3,
             pinned: true,
+            global_shortcuts: false,
             remaining: true,
             skin: Some("custom.wsz".into()),
             volume: 0.5,
@@ -447,6 +612,7 @@ mod tests {
             shuffle: true,
             repeat: false,
             eq: true,
+            auto_eq: true,
             gains: [1.; 11],
             sound: Default::default(),
             output: None,
@@ -455,9 +621,20 @@ mod tests {
         save(&settings)?;
         let read = || Settings::read(&path, path.parent());
         assert_eq!(read()?.skin, Some(dir.path().join("custom.wsz")));
-        let legacy = fs::read_to_string(&path)?;
+        assert!(read()?.auto_eq);
+        let legacy = fs::read_to_string(&path)?.replace("auto_eq = true", "");
         fs::write(&path, legacy.split("[sound]").next().unwrap())?;
+        assert!(!read()?.auto_eq);
         assert_eq!(read()?.sound, crate::audio::Sound::default());
+        settings.languages.audio = "en-GB".into();
+        settings.languages.subtitles = "rus".into();
+        save(&settings)?;
+        assert_eq!(read()?.languages.audio, "en-GB");
+        assert_eq!(read()?.languages.subtitles, "rus");
+        settings.languages.audio = "invalid tag".into();
+        save(&settings)?;
+        assert!(read().is_err());
+        settings.languages.audio.clear();
         settings.sound.crossfade = 4.5;
         settings.output = Some("local-device".into());
         save(&settings)?;

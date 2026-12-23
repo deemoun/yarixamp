@@ -168,6 +168,11 @@ enum PluginManager {
     }
 
     static var extensions: Set<String> { converters.reduce(into: Set<String>()) { $0.formUnion($1.extensions) } }
+    static func isVideo(_ url: URL) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        return url.isFileURL && (["mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "asf", "flv", "mpg", "mpeg", "vob", "ts", "m2ts", "mts", "3gp", "ogv"].contains(ext) || videoExtensions.contains(ext))
+    }
+
     static var videoExtensions: Set<String> { converters.reduce(into: Set<String>()) { $0.formUnion($1.videoExtensions) } }
 
     /// Installed plug-ins that run their own ffmpeg (FFmpeg); Modules and Chiptune render with a tool of their own
@@ -331,15 +336,13 @@ enum CacheStore {
     }
 }
 
-/// Converting a file once with a converter plug-in (Caches/YarixAmp/Converted), then playing the result:
-/// audio → FLAC (lossless); video → MP4, its streams copied when macOS decodes them, else H.264 (the Mac's
-/// hardware encoder) / AAC; text subtitles → mov_text. All audio tracks and subtitles come along.
+/// Convert audio to FLAC or WAV for the legacy audio engine.
 enum PluginConversion {
     static var cacheFolder: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("YarixAmp/Converted", isDirectory: true)
     }
 
-    /// Progress (0...1) of a running conversion, for the marquee and the video window
+    /// Progress (0...1) of a running conversion, for the marquee
     @MainActor static var onProgress: ((URL, Double) -> Void)?
 
     static func needsConversion(_ url: URL) -> Bool { PluginManager.converter(for: url) != nil }
@@ -354,7 +357,7 @@ enum PluginConversion {
     /// The converted file if it's in the cache already
     static func cachedOutput(for url: URL) -> URL? {
         let key = cacheKey(url)
-        return ["mp4", "flac", "wav"].map { cacheFolder.appendingPathComponent("\(key).\($0)") }.first { FileManager.default.fileExists(atPath: $0.path) }
+        return ["flac", "wav"].map { cacheFolder.appendingPathComponent("\(key).\($0)") }.first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     private static let log = Logger(subsystem: "com.yarixamp", category: "PluginConversion")
@@ -367,8 +370,6 @@ enum PluginConversion {
         let codec_type: String?
         let codec_name: String?
         let sample_rate: String?
-        let height: Int?
-        let disposition: [String: Int]?
         var sampleRate: Int? { sample_rate.flatMap(Int.init) }
     }
     struct Probe: Decodable {
@@ -376,42 +377,13 @@ enum PluginConversion {
         let streams: [Stream]
         let format: Format?
         var duration: Double { Double(format?.duration ?? "") ?? 0 }
-        /// Real picture streams (not album art in an audio file)
-        var video: [Stream] { streams.filter { $0.codec_type == "video" && $0.disposition?["attached_pic"] != 1 } }
         var audio: [Stream] { streams.filter { $0.codec_type == "audio" } }
-        var textSubtitles: [Stream] { streams.filter { $0.codec_type == "subtitle" && PluginConversion.textSubtitles.contains($0.codec_name ?? "") } }
     }
 
-    /// Codecs an MP4 carries that macOS plays as they are
-    static let copyVideo: Set<String> = ["h264", "hevc", "vp9", "av1"]
-    static let copyAudio: Set<String> = ["aac", "mp3", "ac3", "eac3", "alac"]
-    static let textSubtitles: Set<String> = ["subrip", "srt", "ass", "ssa", "webvtt", "mov_text", "text"]
-
-    /// The ffmpeg arguments for one file (input, output and progress added by `convert`)
     static func arguments(for probe: Probe) -> (args: [String], ext: String) {
-        guard let video = probe.video.first else {
-            let audio = probe.audio.first
-            let rate = audio?.sampleRate
-            let resample = rate.map { $0 > maxAudioSampleRate } ?? false
-            log.debug("Audio conversion: codec=\(audio?.codec_name ?? "unknown", privacy: .public) sampleRate=\(rate ?? 0) resample=\(resample)")
-            let ar = resample ? ["-ar", "\(maxAudioSampleRate)"] : []
-            return (["-map", "0:a:0", "-vn", "-sn"] + ar + ["-c:a", "flac", "-map_metadata", "0"], "flac")
-        }
-        var args = ["-map", "0:\(video.index)"]
-        if copyVideo.contains(video.codec_name ?? "") {
-            args += ["-c:v", "copy"] + (video.codec_name == "hevc" ? ["-tag:v", "hvc1"] : [])
-        } else {
-            let height = video.height ?? 0
-            let rate = height >= 1000 ? "8M" : height >= 700 ? "5M" : "2500k"
-            args += ["-c:v", "h264_videotoolbox", "-b:v", rate, "-pix_fmt", "yuv420p"]
-        }
-        for (i, stream) in probe.audio.enumerated() {
-            args += ["-map", "0:\(stream.index)"]
-            args += copyAudio.contains(stream.codec_name ?? "") ? ["-c:a:\(i)", "copy"] : ["-c:a:\(i)", "aac", "-b:a:\(i)", "192k"]
-        }
-        for stream in probe.textSubtitles { args += ["-map", "0:\(stream.index)"] }
-        if !probe.textSubtitles.isEmpty { args += ["-c:s", "mov_text"] }
-        return (args + ["-map_metadata", "0"], "mp4")
+        let rate = probe.audio.first?.sampleRate
+        let ar = (rate ?? 0) > maxAudioSampleRate ? ["-ar", "\(maxAudioSampleRate)"] : []
+        return (["-map", "0:a:0", "-vn", "-sn"] + ar + ["-c:a", "flac", "-map_metadata", "0"], "flac")
     }
 
     static func probe(_ url: URL, with converter: PluginManager.Converter) async throws -> Probe {

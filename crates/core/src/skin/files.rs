@@ -1,7 +1,7 @@
 use std::{
     collections::BTreeMap,
     fs::{self, File},
-    io::{BufReader, Read},
+    io::{BufReader, Read, Seek},
     path::{Path, PathBuf},
 };
 use zip::ZipArchive;
@@ -41,21 +41,41 @@ pub fn readme(path: &Path) -> Option<Vec<u8>> {
 }
 
 pub(super) fn assets(path: &Path, description: bool) -> Option<BTreeMap<String, Vec<u8>>> {
+    if path.is_dir() {
+        return extract::<File>(Some(path), None, description);
+    }
+    let file = File::open(path).ok()?;
+    archive(
+        BufReader::new(&file),
+        file.metadata().ok()?.len(),
+        description,
+    )
+}
+
+pub(super) fn archive(
+    reader: impl Read + Seek,
+    size: u64,
+    description: bool,
+) -> Option<BTreeMap<String, Vec<u8>>> {
+    if size > MAX_ARCHIVE {
+        return None;
+    }
+    let zip = ZipArchive::new(reader).ok()?;
+    if zip.len() > MAX_ENTRIES {
+        return None;
+    }
+    extract(None, Some(zip), description)
+}
+
+fn extract<R: Read + Seek>(
+    directory: Option<&Path>,
+    mut archive: Option<ZipArchive<R>>,
+    description: bool,
+) -> Option<BTreeMap<String, Vec<u8>>> {
     let mut paths = Vec::new();
-    let mut archive = if path.is_dir() {
+    if let Some(path) = directory {
         walk(path, 0, &mut paths)?;
-        None
-    } else {
-        let file = File::open(path).ok()?;
-        if file.metadata().ok()?.len() > MAX_ARCHIVE {
-            return None;
-        }
-        let zip = ZipArchive::new(BufReader::new(file)).ok()?;
-        if zip.len() > MAX_ENTRIES {
-            return None;
-        }
-        Some(zip)
-    };
+    }
     let mut files = Vec::new();
     let mut declared = 0u64;
     for i in 0..archive.as_ref().map_or(paths.len(), ZipArchive::len) {
@@ -77,7 +97,7 @@ pub(super) fn assets(path: &Path, description: bool) -> Option<BTreeMap<String, 
             if !file.is_file() {
                 continue;
             }
-            file.strip_prefix(path)
+            file.strip_prefix(directory?)
                 .ok()?
                 .to_string_lossy()
                 .replace('\\', "/")

@@ -555,7 +555,7 @@ extension AudioEngine {
         guard let current = audioFile as? AVAudioFile else { return }
         guard let url = gaplessNextURL?(), url.isFileURL else { return }
         let localURL = url.withoutPlaybackRange
-        guard VideoTracks.audioOverride(for: localURL) == nil, !MIDIRenderer.isMIDI(localURL), !PluginConversion.needsConversion(localURL),
+        guard !MIDIRenderer.isMIDI(localURL), !PluginConversion.needsConversion(localURL),
               let file = try? AVAudioFile(forReading: localURL), file.processingFormat == current.processingFormat else { return }
         let (start, end) = Self.frames(of: url.playbackRange, total: file.length, rate: sampleRate)
         guard end > start else { return }

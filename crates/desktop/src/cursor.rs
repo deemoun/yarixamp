@@ -173,6 +173,9 @@ pub struct Cursors {
 }
 impl App {
     pub fn update_cursor(&mut self, el: &ActiveEventLoop, p: Panel) {
+        if !self.view.display.cursors {
+            return;
+        }
         let pt = self.point(p);
         let d = self.displays[p as usize].as_ref().unwrap();
         let (name, icon) = if self.view.menu == Some(p) || !d.mask.contains(pt) {

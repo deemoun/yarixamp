@@ -81,13 +81,16 @@ impl Audio {
         self.ui.sound = sound;
     }
     pub(super) fn overlap(&self) -> f64 {
-        if self.queue.has_next() {
+        if !self.ui.manual && self.queue.has_next() {
             self.ui.sound.crossfade
         } else {
             0.
         }
     }
     pub(super) fn switch_output(&mut self, id: Option<String>) -> Result<()> {
+        if self.ui.station.is_some() {
+            return Err("Stop the radio before switching devices".into());
+        }
         let status = self.session.player().status();
         if status != Status::Stopped {
             let mut sink = playback::open_output(id.as_deref())?;
@@ -105,6 +108,20 @@ impl Audio {
             for (band, gain) in self.ui.gains[1..].iter().enumerate() {
                 p.set_eq_band(band, *gain);
             }
+            #[cfg(target_os = "macos")]
+            if let Some(clip) = &self.ui.clip {
+                let source = crate::video::source::Movie::buffered(
+                    &self.tracks[i].track,
+                    Some(clip.index),
+                    "",
+                    clip.window.clone(),
+                    self.session.position(),
+                )?;
+                session.load(sink.mixer(), Box::new(source), false, 0.)?;
+            } else {
+                session.load_track(sink.mixer(), &self.tracks[i].track, 0.)?;
+            }
+            #[cfg(not(target_os = "macos"))]
             session.load_track(sink.mixer(), &self.tracks[i].track, 0.)?;
             let position = self.session.position();
             if position > 0. {
@@ -166,10 +183,28 @@ fn controls_stay_silent_until_play() {
 #[test]
 #[ignore = "Requires YARIXAMP_TEST_OUTPUT and a silent WAV longer than 45 seconds"]
 fn device_switch_and_crossfade() -> Result<()> {
+    use lofty::{
+        prelude::*,
+        tag::{Tag, TagType},
+    };
     let file = std::env::var_os("YARIXAMP_SILENT_AUDIO").unwrap();
-    let rows: Rows = crate::list::load(vec![file.clone().into(), file.into()])?.into();
+    let dir = tempfile::tempdir()?;
+    let second = dir.path().join("second.wav");
+    std::fs::copy(&file, &second)?;
+    let mut tag = Tag::new(TagType::RiffInfo);
+    tag.set_genre("Rock".into());
+    tag.save_to_path(&second, Default::default())?;
+    let rows: Rows = crate::list::load(vec![file.into(), second])?.into();
     let mut a = Audio::default();
     a.handle(Command::Volume(0.))?;
+    let custom = Preset {
+        name: "Rock".into(),
+        preamp_db: -3.,
+        bands_db: [2.; 10],
+    };
+    let gains = custom.gains();
+    a.handle(Command::Presets(vec![custom].into()))?;
+    a.handle(Command::AutoEq)?;
     a.handle(Command::Effects(Sound {
         speed_percent: 125,
         crossfade: 2.,
@@ -204,6 +239,8 @@ fn device_switch_and_crossfade() -> Result<()> {
     a.session.seek(duration - 1.5)?;
     a.tick()?;
     assert_eq!(a.ui.current, rows[1].id);
+    assert_eq!(a.genre, "Rock");
+    assert_eq!(a.ui.gains, gains);
     assert_eq!(a.session.player().status(), Status::Playing);
     Ok(())
 }

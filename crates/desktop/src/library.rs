@@ -62,7 +62,7 @@ fn read_item(file: &scan::File) -> Option<Item> {
         comment: tag("COMM").unwrap_or(old.comment),
         length: m.duration,
         modified: file.modified,
-        is_video: false,
+        is_video: list::movie(Path::new(&file.path)),
     })
 }
 
@@ -132,7 +132,7 @@ fn update(
             for (n, item) in data.items.iter().enumerate() {
                 index.upsert(&item.url, item.modified, n);
             }
-            let extensions = list::AUDIO_EXTENSIONS.map(String::from).into();
+            let extensions = list::MEDIA_EXTENSIONS.map(String::from).into();
             let mut count = 0;
             let mut failed = 0;
             let mut unavailable = 0;
@@ -259,7 +259,7 @@ impl Filter {
 
 #[derive(Default)]
 pub struct Browser {
-    display: Option<Display>,
+    pub(crate) display: Option<Display>,
     font: Option<ab_glyph::FontVec>,
     data: Arc<Snapshot>,
     job: Option<Arc<AtomicBool>>,

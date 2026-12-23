@@ -50,6 +50,7 @@ extension PlayerCoordinator {
     }
     
     public func loadAndPlay(track: TrackItem) {
+        if PluginManager.isVideo(track.url) { return openMovie(track.url.withoutPlaybackRange) }
         if AudioCD.isRipping(track.url) {
             mainView.marquee.showTemporaryMessage(AudioCD.busyMessage, duration: AppConstants.Marquee.noticeDuration)
             return
@@ -68,7 +69,6 @@ extension PlayerCoordinator {
             defer { self.audioEngine.endTrackTransition() }
             do {
                 let meta = try await audioEngine.load(url: track.url)
-                self.videoTrackLoaded(track.url)
                 if let idx = self.playlist.tracks.firstIndex(where: { $0.id == track.id }) {
                     self.playlist.currentIndex = idx
                     self.showCurrentTrackInPlaylist()
@@ -116,7 +116,7 @@ extension PlayerCoordinator {
     
     /// Primes audio engine and displays in paused state at a specific position without playing out loud.
     public func preparePausedPlayback(track: TrackItem, at savedTime: TimeInterval) {
-        if !track.url.isFileURL {
+        if !track.url.isFileURL || PluginManager.isVideo(track.url) {
             mainView.marquee.text = track.displayName
             mainView.marquee.resetScroll()
             mainView.timeDisplay.totalDuration = track.duration
@@ -135,7 +135,6 @@ extension PlayerCoordinator {
         Task {
             do {
                 let meta = try await audioEngine.load(url: track.url)
-                self.videoTrackLoaded(track.url)
                 await MainActor.run {
                     let (artist, title) = self.trackTags(meta, for: track)
                     self.playlist.updateTrack(id: track.id, duration: meta.duration, artist: artist, title: title)
@@ -189,14 +188,7 @@ extension PlayerCoordinator {
     }
     
     private func applyAutoEQ(genre rawGenre: String) {
-        let cleanedGenre = rawGenre.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !cleanedGenre.isEmpty else { return }
-        
-        let allPresets = EqualizerPresetsManager.shared.builtInPresets + EqualizerPresetsManager.shared.userPresets
-        if let match = allPresets.first(where: { preset in
-            let pName = preset.name.lowercased()
-            return cleanedGenre == pName || cleanedGenre.contains(pName) || pName.contains(cleanedGenre)
-        }) {
+        if persistence.state.isEqAuto, let match = EqualizerPresetsManager.shared.preset(forGenre: rawGenre) {
             eqView.applyPreset(match)
             mainView.marquee.showTemporaryMessage(AppConstants.Marquee.eqAutoMessage(match.name))
         }

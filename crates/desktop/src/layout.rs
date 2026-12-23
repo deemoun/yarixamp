@@ -28,7 +28,7 @@ impl Rect {
 
 pub type Frames = [Option<Rect>; 3];
 
-/// Keep the original drag group stable even when it passes another window.
+/// The player carries every visible skin panel, even across gaps.
 pub fn drag(
     start: Frames,
     index: usize,
@@ -36,22 +36,7 @@ pub fn drag(
     threshold: i32,
     screen: Option<Rect>,
 ) -> Frames {
-    let mut group = [false; 3];
-    group[index] = true;
-    if index == 0 {
-        for _ in 0..2 {
-            for (i, a) in start.iter().enumerate() {
-                if let Some(a) = a
-                    && start
-                        .iter()
-                        .enumerate()
-                        .any(|(j, b)| group[j] && b.is_some_and(|b| a.touches(b)))
-                {
-                    group[i] = true;
-                }
-            }
-        }
-    }
+    let moves = |i| index == 0 || i == index;
     let mut result = start;
     let mut snap = [None::<i32>; 2];
     let mut consider = |axis: usize, d: i32| {
@@ -61,7 +46,7 @@ pub fn drag(
     };
     for (i, a) in result.iter_mut().enumerate() {
         let Some(a) = a else { continue };
-        if !group[i] {
+        if !moves(i) {
             continue;
         }
         a.x += delta.0;
@@ -74,7 +59,7 @@ pub fn drag(
         }
         for (j, b) in start.iter().enumerate() {
             let Some(b) = b else { continue };
-            if group[j] {
+            if moves(j) {
                 continue;
             }
             let (gx, gy) = a.gaps(*b);
@@ -93,7 +78,7 @@ pub fn drag(
         }
     }
     for (i, a) in result.iter_mut().enumerate() {
-        if group[i]
+        if moves(i)
             && let Some(a) = a
         {
             a.x += snap[0].unwrap_or(0);
@@ -197,6 +182,14 @@ fn dock_detach_move_and_fold() {
     assert_eq!(moved, [r(-300, 16), r(-300, 132), r(-300, 248)]);
     let away = drag(start, 2, (40, 25), 10, None);
     assert_eq!(away, [r(0, 0), r(0, 116), r(40, 257)]);
+    assert_eq!(
+        drag(away, 0, (30, 20), 10, None),
+        [r(30, 20), r(30, 136), r(70, 277)]
+    );
+    assert_eq!(
+        drag([r(0, 0), None, r(0, 232)], 0, (30, 20), 10, None),
+        [r(30, 20), None, r(30, 252)]
+    );
     assert_eq!(drag(away, 2, (-37, -21), 10, None), start);
     let mut folded = start;
     folded[0].as_mut().unwrap().h = 14;
@@ -339,4 +332,45 @@ fn mixed_dpi_and_monitor_removal() {
     assert_ne!(recovered[1], recovered[2]);
     assert!(recovered.iter().flatten().all(|w| w.right() <= 0));
     assert_eq!(recover(start, &[]), start);
+}
+
+#[test]
+fn drag_across_gap_and_release_above_work_area() {
+    let screens = [
+        Rect {
+            x: -1600,
+            y: -200,
+            w: 1440,
+            h: 900,
+        },
+        Rect {
+            x: 0,
+            y: 30,
+            w: 1920,
+            h: 1000,
+        },
+    ];
+    let start = [
+        Some(Rect {
+            x: 100,
+            y: 100,
+            w: 550,
+            h: 232,
+        }),
+        Some(Rect {
+            x: 100,
+            y: 332,
+            w: 550,
+            h: 232,
+        }),
+        None,
+    ];
+    let moved = drag(start, 0, (-1100, -170), 20, Some(screens[0]));
+    assert_eq!(moved[0].unwrap().x, -1000);
+    assert_eq!(moved[1].unwrap().y, 162);
+    assert_eq!(recover(moved, &screens), moved);
+    let lost = drag(start, 0, (-170, -230), 20, None);
+    let saved = recover(lost, &screens);
+    assert_ne!(lost, saved);
+    assert_eq!(recover(saved, &screens), saved);
 }

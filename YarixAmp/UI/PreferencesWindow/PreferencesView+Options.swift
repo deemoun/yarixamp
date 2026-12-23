@@ -291,20 +291,4 @@ extension PreferencesView {
             }
         }
     }
-    
-    // MARK: - Video (docs/UI-screens/pref-options-video.png)
-    var videoSection: some View {
-        Win32GroupBox("Video options") {
-            VStack(alignment: .leading, spacing: 4) {
-                Win32Checkbox("Maintain video aspect ratio", isOn: setting(\.videoKeepAspect) { _ in PlayerCoordinator.shared.video?.applyOptions() })
-                Win32Checkbox("Auto open video window", isOn: setting(\.videoAutoOpen))
-                Win32Checkbox("Auto resize video window to video dimensions", isOn: setting(\.videoAutoResize))
-                Win32Checkbox("Auto close video window after playing", isOn: setting(\.videoAutoClose))
-                Win32Checkbox("Remove fullscreen on stop", isOn: setting(\.videoRemoveFullscreenOnStop))
-                Win32Checkbox("Disable screensaver when in fullscreen mode", isOn: setting(\.videoDisableScreensaver))
-                Win32Checkbox("Stop playback on video window close", isOn: setting(\.videoStopOnClose))
-                note("YarixAmp plays MP4, M4V and MOV with the decoders macOS has; the sound goes through the equalizer and visualization like any track.")
-            }
-        }
-    }
 }

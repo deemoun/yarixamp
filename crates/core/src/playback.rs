@@ -130,7 +130,7 @@ pub fn local_path(name: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn resolve(base: &Path, entry: Entry, cue: bool) -> Result<Track> {
+pub fn media_range(entry: &Entry) -> Result<(&str, f64, Option<f64>)> {
     let mut name = entry.location.as_str();
     let (mut start, mut end) = (entry.start.unwrap_or(0.), entry.end);
     if let Some((file, range)) = name.rsplit_once("#t=") {
@@ -148,6 +148,11 @@ fn resolve(base: &Path, entry: Entry, cue: bool) -> Result<Track> {
     {
         return Err("invalid time range".into());
     }
+    Ok((name, start, end))
+}
+
+fn resolve(base: &Path, entry: Entry, cue: bool) -> Result<Track> {
+    let (name, start, end) = media_range(&entry)?;
     let mut path = base.join(local_path(name)?);
     if !path.exists() && name.contains('%') {
         path = base.join(local_path(&percent_decode_str(name).decode_utf8()?)?);

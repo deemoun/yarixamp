@@ -25,9 +25,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install ALSA headers
+      - name: Install Linux audio and desktop dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev pkg-config libxkbcommon-x11-0 fonts-dejavu-core xvfb xauth
       - run: rustup update stable --no-self-update
       - run: rustup default stable
       - run: cargo test --locked --workspace
@@ -39,6 +41,17 @@ jobs:
         if: runner.os == 'Windows'
         shell: cmd
         run: call run.bat --check scripts/fixtures/tone.flac scripts/fixtures/tone.mp3 scripts/fixtures/tone.ogg
+      - name: Build and test Linux desktop under X11
+        if: runner.os == 'Linux'
+        run: |
+          ./run.sh --gui --version
+          xvfb-run -a python3 scripts/package_desktop.py
+      - name: Build and test Windows desktop
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call run.bat --gui --version || exit /b 1
+          python scripts/package_desktop.py
       - name: Cross-compile Intel CLI
         if: matrix.intel
         run: |
@@ -62,7 +75,7 @@ jobs:
           ./build.sh release
           desktop="build/YarixAmp Desktop.app"
           swift=DerivedData/Build/Products/Release/YarixAmp.app
-          for bin in dist/yarixamp "$desktop"/Contents/MacOS/* "$swift"/Contents/{MacOS,Helpers,Frameworks}/*; do
+          for bin in dist/yarixamp "$desktop"/Contents/{MacOS,Helpers}/* "$swift"/Contents/{MacOS,Helpers,Frameworks}/*; do
             test "$(lipo -archs "$bin")" = "$ARCHS"
           done
           ditto -c -k --keepParent "$desktop" "build/YarixAmp-Desktop-macOS-$ARCHS.zip"
@@ -74,4 +87,6 @@ jobs:
           path: |
             YarixAmp-CLI-*.tar.gz
             build/YarixAmp*-macOS-*.zip
+            build/YarixAmp-Desktop-Linux-*.tar.gz
+            build/YarixAmp-Desktop-Windows-*.zip
           if-no-files-found: error

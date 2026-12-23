@@ -1,4 +1,5 @@
 //! Native desktop preview. All input coordinates are logical skin pixels.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod audio;
 mod controls;
 mod cursor;
@@ -6,14 +7,19 @@ mod editor;
 mod layout;
 mod library;
 mod list;
+#[cfg(target_os = "macos")]
+mod macos;
+mod presets;
 mod profile;
 mod setup;
 mod shape;
+#[cfg(target_os = "macos")]
+mod video;
 mod view;
 mod windows;
 use audio::{Command, State};
 use std::{error::Error, path::PathBuf, rc::Rc, sync::mpsc::Sender};
-use view::{BANDS, BUTTONS, Canvas, PANELS, Panel, View};
+use view::{BANDS, BUTTONS, Canvas, Menu, PANELS, Panel, View};
 use windows::Display;
 use winit::{
     application::ApplicationHandler,
@@ -37,12 +43,22 @@ enum Drag {
     Move(layout::Frames, PhysicalPosition<f64>),
 }
 enum Message {
+    #[cfg(target_os = "macos")]
+    Mac(String, f64),
+    #[cfg(target_os = "macos")]
+    Finder(PathBuf),
+    #[cfg(target_os = "macos")]
+    Stations(Result<Vec<yarixamp_core::library::Station>, String>),
     Outputs(Result<Vec<(String, String)>, String>),
     Library(library::Update),
     Player(Box<State>),
     Loaded(Result<Vec<std::sync::Arc<list::Row>>, String>, bool),
 }
 struct App {
+    #[cfg(target_os = "macos")]
+    video: video::Screen,
+    #[cfg(target_os = "macos")]
+    probe: Option<video::probe::Probe>,
     setup: setup::Setup,
     library: library::Browser,
     profile: Option<profile::Profile>,
@@ -86,6 +102,8 @@ impl App {
     }
     fn change_skin(&mut self, path: Option<&std::path::Path>) {
         if self.canvas.select(path) {
+            #[cfg(target_os = "macos")]
+            self.canvas.movie_skin();
             self.skin_path = path.map(PathBuf::from);
         } else {
             assert!(!self.smoke, "Failed to load test skin");
@@ -95,6 +113,9 @@ impl App {
                 .show();
         }
         self.library.redraw();
+        self.reset_cursors();
+    }
+    fn reset_cursors(&mut self) {
         self.cursors = Default::default();
         for d in self.displays.iter_mut().flatten() {
             d.window.set_cursor(winit::window::CursorIcon::Default);
@@ -106,7 +127,9 @@ impl App {
     fn transport(&mut self, i: usize) {
         match i {
             0 => self.send(Command::Step(true)),
-            1 if self.view.editor.list.rows.is_empty() => self.open(),
+            1 if self.state.station.is_none() && self.view.editor.list.rows.is_empty() => {
+                self.open()
+            }
             1 => self.send(Command::Play),
             2 => self.send(Command::Pause),
             3 => self.send(Command::Stop),
@@ -168,20 +191,35 @@ impl App {
             return;
         }
         if let Some(menu) = self.view.menu {
+            if menu == p && self.view.menu_kind == Menu::Main {
+                return self.context_mouse(p, true, el);
+            }
             if menu == p && (62..213).contains(&x) && (6..105).contains(&y) {
                 let i = ((y - 6) / 9) as usize;
-                if self.view.preferences && i == 5 {
-                    self.view.menu = None;
-                    self.open_setup(el);
-                } else if self.view.preferences {
-                    if let Err(e) = self.preference(["", "s", "r", "i", "e"].get(i).unwrap_or(&""))
-                    {
-                        profile::warn(e);
+                if matches!(self.view.menu_kind, Menu::NamePreset | Menu::Rename(_)) {
+                    match i {
+                        6 => self.name_key(&Key::Named(NamedKey::Enter)),
+                        8 => self.view.menu = None,
+                        _ => {}
                     }
-                } else {
-                    self.view.menu = None;
-                    let key = ["o", "k", "0", "e", "p", "d", "w", "a", "m", "u", ","][i];
-                    self.key(p, Key::Character(key.into()), el);
+                } else if let Menu::Presets(index) = self.view.menu_kind {
+                    if i == 0 {
+                        self.preset_key(
+                            index,
+                            &Key::Named(if x < 111 {
+                                NamedKey::ArrowLeft
+                            } else {
+                                NamedKey::ArrowRight
+                            }),
+                        );
+                    } else {
+                        let row = index / presets::PAGE * presets::PAGE + i - 1;
+                        if row >= presets::USERS && x >= 193 {
+                            self.delete_preset(row);
+                        } else {
+                            self.select_preset(row);
+                        }
+                    }
                 }
             } else {
                 self.view.menu = None;
@@ -189,13 +227,13 @@ impl App {
             self.redraw();
             return;
         }
-        self.view.preferences = false;
+        self.view.menu_kind = Menu::Main;
         if y < 14 {
             match (p, right) {
                 (_, 1..=11) => self.close(p, el),
                 (_, 12..=21) => self.shade(p),
-                (Panel::Main, 22..=31) => self.win(p).set_minimized(true),
-                (Panel::Main, _) if (4..=15).contains(&x) && h != 14 => self.view.menu = Some(p),
+                (Panel::Main, 22..=31) => self.minimize(),
+                (Panel::Main, _) if (4..=15).contains(&x) && h != 14 => self.open_context(p, false),
                 (Panel::Main, _) if h == 14 && (167..=226).contains(&x) => {
                     self.transport(((x - 167) / 9).min(5) as usize)
                 }
@@ -225,11 +263,8 @@ impl App {
                 },
                 Panel::Eq => match (x, y) {
                     (14..=39, 18..=30) => self.send(Command::Eq),
-                    (217..=261, 18..=30) => {
-                        for i in 0..11 {
-                            self.send(Command::Gain(i, 0.));
-                        }
-                    }
+                    (40..=71, 18..=29) => self.send(Command::AutoEq),
+                    (217..=261, 18..=30) => self.open_presets(),
                     (_, 38..=100) => {
                         self.drag = BANDS
                             .iter()
@@ -273,25 +308,36 @@ impl App {
             self.toggle(p)
         }
     }
+    fn minimize(&self) {
+        #[cfg(target_os = "macos")]
+        for d in self.displays[1..].iter().flatten() {
+            d.window.set_visible(false);
+        }
+        self.win(Panel::Main).set_minimized(true);
+    }
+    fn pick_skin(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("Classic skins", &["wsz", "msz"])
+            .pick_file()
+        {
+            self.change_skin(Some(&path));
+        }
+    }
+
     fn key(&mut self, p: Panel, key: Key, el: &ActiveEventLoop) {
-        if self.view.preferences && self.view.menu == Some(p) {
-            match key.as_ref() {
-                Key::Character("u" | "U") => {
-                    self.view.menu = None;
-                    self.redraw();
-                    self.open_setup(el);
-                }
-                Key::Character(c) => {
-                    if let Err(e) = self.preference(&c.to_ascii_lowercase()) {
-                        profile::warn(e);
-                    }
-                }
-                Key::Named(NamedKey::Escape | NamedKey::Enter) => {
-                    self.view.menu = None;
-                    self.redraw();
-                }
-                _ => {}
-            }
+        if self.view.menu == Some(p) && self.view.menu_kind == Menu::Main {
+            return self.context_key(p, &key, el);
+        }
+        if self.view.menu == Some(p)
+            && matches!(self.view.menu_kind, Menu::NamePreset | Menu::Rename(_))
+        {
+            self.name_key(&key);
+            return;
+        }
+        if self.view.menu == Some(p)
+            && let Menu::Presets(index) = self.view.menu_kind
+        {
+            self.preset_key(index, &key);
             return;
         }
         if self.playlist_key(p, &key) {
@@ -322,30 +368,20 @@ impl App {
                 ));
             }
             Key::Character(c) => match c.to_ascii_lowercase().as_str() {
-                "," => {
-                    if self.view.shade[p as usize] {
-                        self.shade(p);
-                    }
-                    self.view.preferences = true;
-                    self.view.menu = Some(p);
-                    self.redraw();
-                }
+                "," => self.open_settings(el, 0),
+                "f" if p == Panel::Eq => self.open_presets(),
+                "g" if p == Panel::Eq => self.send(Command::AutoEq),
                 "u" => self.open_setup(el),
                 "m" => self.open_library(el),
+                "n" => self.open_context(p, true),
+                "h" => self.open_context(p, false),
                 "z" => self.transport(0),
                 "x" => self.transport(1),
                 "c" => self.transport(2),
                 "v" => self.transport(3),
                 "b" => self.transport(4),
                 "o" | "l" => self.open(),
-                "k" => {
-                    if let Some(path) = rfd::FileDialog::new()
-                        .add_filter("Classic skins", &["wsz", "msz"])
-                        .pick_file()
-                    {
-                        self.change_skin(Some(&path));
-                    }
-                }
+                "k" => self.pick_skin(),
                 "0" => self.change_skin(None),
                 "a" => self.pin(),
                 "w" => self.shade(p),
@@ -380,13 +416,31 @@ impl ApplicationHandler<Message> for App {
     }
     fn resumed(&mut self, el: &ActiveEventLoop) {
         self.sync_windows(el);
+        #[cfg(target_os = "macos")]
+        self.mac_menu();
         if self.smoke {
             self.open_library(el);
             self.open_setup(el);
         }
     }
-    fn user_event(&mut self, _: &ActiveEventLoop, message: Message) {
+    fn user_event(&mut self, _el: &ActiveEventLoop, message: Message) {
         let state = match message {
+            #[cfg(target_os = "macos")]
+            Message::Mac(name, value) => return self.mac_action(&name, value, _el),
+            #[cfg(target_os = "macos")]
+            Message::Finder(path) => {
+                self.check_audio |= self.smoke && !is_skin(&path);
+                self.mac_action("front", 0., _el);
+                self.files.push(path);
+                self.view.editor.append_drop = false;
+                return;
+            }
+            #[cfg(target_os = "macos")]
+            Message::Stations(rows) => {
+                self.setup.radio.loaded(rows);
+                self.setup.redraw();
+                return;
+            }
             Message::Outputs(outputs) => {
                 self.setup.outputs(outputs, &self.state);
                 return;
@@ -423,15 +477,24 @@ impl ApplicationHandler<Message> for App {
             );
         }
         let old = &self.state;
-        if old.sound != state.sound || old.output != state.output || old.error != state.error {
+        if old.sound != state.sound
+            || old.output != state.output
+            || old.error != state.error
+            || old.shuffle != state.shuffle
+            || old.repeat != state.repeat
+            || old.auto_eq != state.auto_eq
+            || old.eq != state.eq
+            || old.manual != state.manual
+        {
             self.setup.redraw();
         }
         let eq_changed = old.eq != state.eq
+            || old.auto_eq != state.auto_eq
             || old.gains != state.gains
             || old.volume != state.volume
             || old.balance != state.balance;
         let seconds = |s: &State| {
-            if self.view.remaining {
+            if self.view.remaining && s.station.is_none() {
                 (s.duration - s.position) as usize
             } else {
                 s.position as usize
@@ -450,14 +513,23 @@ impl ApplicationHandler<Message> for App {
                 d.window.request_redraw();
             }
         }
+        #[cfg(target_os = "macos")]
+        macos::now_playing(&self.state, &state);
         self.state = state;
+        #[cfg(target_os = "macos")]
+        self.update_video();
     }
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        if el.exiting() {
+            return;
+        }
         self.sync_windows(el);
         if std::mem::take(&mut self.check_monitors) {
             self.sync_monitors(el);
         }
         self.animate_cursor(el);
+        #[cfg(target_os = "macos")]
+        self.refresh_paused_frame(el);
         self.scan_dropped_folders();
         if self.smoke
             && self.library.ready()
@@ -469,10 +541,55 @@ impl ApplicationHandler<Message> for App {
                 .all(|d| d.as_ref().is_some_and(|d| d.painted))
             && (!self.check_audio || self.state.position > 0. || self.state.error.is_some())
         {
+            #[cfg(target_os = "macos")]
+            {
+                if self.probe.is_some() {
+                    assert!(
+                        self.state.clip.is_some() && self.state.status != Status::Stopped,
+                        "Expected video playback: {:?} {:?} {} {}",
+                        self.state.status,
+                        self.state.error,
+                        self.state.position,
+                        self.state.title
+                    );
+                    assert!(
+                        self.video.ready
+                            || self.state.position < 8.
+                            || self.probe.as_ref().unwrap().tested_tracks,
+                        "Video presentation failed"
+                    );
+                    if self.video.ready {
+                        self.probe_tracks();
+                    }
+                    return;
+                }
+                if self.state.clip.is_some() && !self.video.ready {
+                    assert!(
+                        self.state.status != Status::Stopped && self.state.position < 8.,
+                        "Movie never presented a frame"
+                    );
+                    return;
+                }
+                if self.video.ready {
+                    if self.state.status == Status::Playing {
+                        self.send(Command::RemotePause);
+                        return;
+                    }
+                    assert_eq!(self.state.status, Status::Paused);
+                    println!("Video frame ready at {:.3} s", self.state.position);
+                }
+                self.verify_window_moves();
+            }
+            if self.check_audio && self.state.position > 0. && self.view.bookmarks.is_empty() {
+                self.open_context(Panel::Main, true);
+                self.key(Panel::Main, Key::Named(NamedKey::ArrowRight), el);
+                self.key(Panel::Main, Key::Named(NamedKey::Enter), el);
+                assert_eq!(self.view.bookmarks.len(), 1);
+            }
             el.exit();
         }
 
-        if !self.files.is_empty() {
+        if !self.files.is_empty() && !self.view.editor.busy {
             let files = std::mem::take(&mut self.files);
             let (skins, audio): (Vec<_>, Vec<_>) =
                 files.into_iter().partition(|path| is_skin(path));
@@ -503,13 +620,17 @@ impl ApplicationHandler<Message> for App {
             return;
         };
         let p = PANELS[i];
-        if matches!(
-            event,
-            WindowEvent::Moved(_)
-                | WindowEvent::Resized(_)
-                | WindowEvent::ScaleFactorChanged { .. }
-                | WindowEvent::Focused(true)
-        ) {
+        if !(cfg!(target_os = "macos")
+            && matches!(self.drag, Some(Drag::Move(..)))
+            && matches!(event, WindowEvent::Moved(_)))
+            && matches!(
+                event,
+                WindowEvent::Moved(_)
+                    | WindowEvent::Resized(_)
+                    | WindowEvent::ScaleFactorChanged { .. }
+                    | WindowEvent::Focused(true)
+            )
+        {
             self.check_monitors = true;
         }
         if let WindowEvent::Focused(focus) = event {
@@ -551,22 +672,18 @@ impl ApplicationHandler<Message> for App {
                         return;
                     }
                 }
-                if self.view.shade[i] {
-                    self.shade(p);
-                }
-                self.view.preferences = false;
-                self.view.menu = if self.view.menu == Some(p) {
-                    None
+                if self.view.menu == Some(p) {
+                    self.view.menu = None;
                 } else {
-                    Some(p)
-                };
+                    self.open_context(p, false);
+                }
                 self.redraw();
             }
             WindowEvent::Focused(false) => {
+                self.view.editor.mods = Default::default();
                 if self.source == p {
-                    self.drag = None;
+                    self.finish_drag();
                     self.view.editor.marker = None;
-                    self.view.editor.mods = Default::default();
                     self.view.pressed = None;
                 }
                 if self.view.menu == Some(p) {
@@ -582,6 +699,15 @@ impl ApplicationHandler<Message> for App {
             WindowEvent::CursorLeft { .. } => self.cursors.leave(p),
             WindowEvent::CursorMoved { position, .. } => {
                 self.displays[i].as_mut().unwrap().cursor = position;
+                if self.view.menu == Some(p) && self.view.menu_kind == Menu::Main {
+                    return self.context_mouse(p, false, el);
+                }
+                if matches!(self.drag, Some(Drag::Move(..))) {
+                    if self.source == p {
+                        self.slide(p, false);
+                    }
+                    return;
+                }
                 self.update_cursor(el, p);
                 if self.source == p {
                     self.slide(p, false);
@@ -603,7 +729,7 @@ impl ApplicationHandler<Message> for App {
                 if self.drag.is_some() && self.source == p {
                     self.slide(p, true);
                 }
-                self.drag = None;
+                self.finish_drag();
                 if let Some(i) = self.view.pressed.take() {
                     let (x, y) = self.point(p);
                     if button(x, y) == Some(i) {
@@ -618,7 +744,11 @@ impl ApplicationHandler<Message> for App {
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / 10.,
                 };
                 if p == Panel::Playlist {
-                    self.scroll(-dy.signum() as isize);
+                    self.scroll(if self.view.display.reverse_scroll {
+                        dy.signum() as isize
+                    } else {
+                        -dy.signum() as isize
+                    });
                 } else {
                     self.send(Command::Volume(self.state.volume + dy * 0.04));
                 }
@@ -634,7 +764,25 @@ impl ApplicationHandler<Message> for App {
                                 )
                             ))) =>
             {
+                #[cfg(target_os = "macos")]
+                if let Some(key) = self.mac_key(p, event) {
+                    self.key(p, key, el);
+                }
+                #[cfg(not(target_os = "macos"))]
                 self.key(p, event.logical_key, el)
+            }
+            #[cfg(target_os = "macos")]
+            WindowEvent::Focused(true) if p == Panel::Main => {
+                if self.displays[1..]
+                    .iter()
+                    .flatten()
+                    .any(|d| d.window.is_visible() == Some(false))
+                {
+                    for d in self.displays[1..].iter().flatten() {
+                        d.window.set_visible(true);
+                    }
+                    self.win(Panel::Main).focus_window();
+                }
             }
             WindowEvent::Occluded(hidden) => {
                 self.displays[i].as_mut().unwrap().hidden = hidden;
@@ -655,34 +803,40 @@ impl ApplicationHandler<Message> for App {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    if std::env::args_os()
-        .nth(1)
-        .is_some_and(|arg| arg == "--version")
-    {
+    let mut args = std::env::args_os().skip(1).peekable();
+    // Windows batch files forward %* unchanged even after SHIFT.
+    args.next_if(|arg| arg == "--gui");
+    if args.next_if(|arg| arg == "--version").is_some() {
         println!("YarixAmp Desktop {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     let exe = std::env::current_exe()?;
-    let skin_path = if exe
+    #[cfg(target_os = "macos")]
+    let skin = if exe
         .parent()
         .is_some_and(|dir| dir.ends_with("Contents/MacOS"))
     {
-        exe.with_file_name("../Resources/base-2.91.wsz")
+        skin::load(&exe.with_file_name("../Resources/base-2.91.wsz"))
     } else {
-        PathBuf::from("YarixAmp/Resources/base-2.91.wsz")
+        skin::load(std::path::Path::new("YarixAmp/Resources/base-2.91.wsz"))
     };
-    let skin = skin::load(&skin_path).ok_or("Missing classic skin")?;
-    let mut files: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
-    let smoke = files.first().is_some_and(|p| p == "--smoke-test");
-    if smoke {
-        files.remove(0);
-    }
-    let portable = files.first().is_some_and(|p| p == "--portable");
-    if portable {
-        files.remove(0);
-    }
+    #[cfg(not(target_os = "macos"))]
+    let skin = skin::load_wsz(include_bytes!("../../../YarixAmp/Resources/base-2.91.wsz"));
+    let skin = skin.ok_or("Missing classic skin")?;
+    let smoke = args.next_if(|arg| arg == "--smoke-test").is_some();
+    #[cfg(target_os = "macos")]
+    let probe = (smoke && args.next_if(|arg| arg == "--video-sync").is_some())
+        .then(video::probe::Probe::default);
+    let portable = args.next_if(|arg| arg == "--portable").is_some();
+    let files: Vec<_> = args.map(PathBuf::from).collect();
     let el = EventLoop::<Message>::with_user_event().build()?;
+    #[cfg(target_os = "macos")]
+    macos::install(el.create_proxy());
     let mut app = App {
+        #[cfg(target_os = "macos")]
+        video: Default::default(),
+        #[cfg(target_os = "macos")]
+        probe,
         setup: Default::default(),
         library: Default::default(),
         profile: None,
@@ -727,6 +881,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     if let Some(dir) = scratch {
         app.profile = None;
         app.verify_saved(&dir.path().join("player"))?;
+        println!(
+            "Smoke test passed with {} tracks",
+            app.view.editor.list.rows.len()
+        );
     }
     if app.check_audio && app.state.position <= 0. {
         return Err(app

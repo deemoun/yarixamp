@@ -11,10 +11,7 @@
 		AA6CEB4C05DBFB5A7397E866 /* ObjCExceptionCatcher.m in Sources */ = {isa = PBXBuildFile; fileRef = AA6886CEEE22F05C6A87875A /* ObjCExceptionCatcher.m */; settings = {COMPILER_FLAGS = "-fobjc-arc-exceptions"; }; };
 		B5AB9B10CB55F59D4EF3548A /* Plugins.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD621A59E72B867B0B60EE3B /* Plugins.swift */; };
 		04D57F1A59D648DABA20C2A1 /* StagedFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCB95E420575482B8C525BE7 /* StagedFile.swift */; };
-		B2376188569563E98DD4553D /* VideoTracks.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF61533853BFB65F3F708AFB /* VideoTracks.swift */; };
 		5759A2D28D830FC80ADBC870 /* PlayerCoordinator+Media.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E4C8D11110792F911B5870 /* PlayerCoordinator+Media.swift */; };
-		0C9ECAF44F224F75D27880B8 /* VideoController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07741395AD3D93A925E71F7F /* VideoController.swift */; };
-		ECCC61C2CBD020CEDAC18357 /* MediaWindowFrameView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE3A8C1E2422C43A651653C5 /* MediaWindowFrameView.swift */; };
 		0A95E5E3343867DF03113F54 /* SkinnedListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FE4CCFB6D8A72B35AC6F0D6 /* SkinnedListView.swift */; };
 		93B151E549AB69036626DF44 /* AudioCD.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3E642F5EEE3E4B391510A2D /* AudioCD.swift */; };
 		37E6D26634B873276D07D113 /* PlayerCoordinator+Library.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8357566370DCD4D3E989A3F /* PlayerCoordinator+Library.swift */; };
@@ -188,10 +185,7 @@
 /* Begin PBXFileReference section */
 		AD621A59E72B867B0B60EE3B /* Plugins.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Plugins.swift; sourceTree = "<group>"; };
 		BCB95E420575482B8C525BE7 /* StagedFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StagedFile.swift; sourceTree = "<group>"; };
-		EF61533853BFB65F3F708AFB /* VideoTracks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoTracks.swift; sourceTree = "<group>"; };
 		D0E4C8D11110792F911B5870 /* PlayerCoordinator+Media.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlayerCoordinator+Media.swift"; sourceTree = "<group>"; };
-		07741395AD3D93A925E71F7F /* VideoController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoController.swift; sourceTree = "<group>"; };
-		DE3A8C1E2422C43A651653C5 /* MediaWindowFrameView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaWindowFrameView.swift; sourceTree = "<group>"; };
 		4FE4CCFB6D8A72B35AC6F0D6 /* SkinnedListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkinnedListView.swift; sourceTree = "<group>"; };
 		D3E642F5EEE3E4B391510A2D /* AudioCD.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioCD.swift; sourceTree = "<group>"; };
 		E8357566370DCD4D3E989A3F /* PlayerCoordinator+Library.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlayerCoordinator+Library.swift"; sourceTree = "<group>"; };
@@ -394,15 +388,6 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		FC5DEB36B5B7B367230A5573 /* VideoWindow */ = {
-			isa = PBXGroup;
-			children = (
-				EF61533853BFB65F3F708AFB /* VideoTracks.swift */,
-				07741395AD3D93A925E71F7F /* VideoController.swift */,
-			);
-			path = VideoWindow;
-			sourceTree = "<group>";
-		};
 		5A446FA1076A90C62C30D915 /* LibraryWindow */ = {
 			isa = PBXGroup;
 			children = (
@@ -613,7 +598,6 @@
 		AADF20D700163B5223836465 /* UI */ = {
 			isa = PBXGroup;
 			children = (
-				FC5DEB36B5B7B367230A5573 /* VideoWindow */,
 				5A446FA1076A90C62C30D915 /* LibraryWindow */,
 				AA18448C7C05015C87A89742 /* Components */,
 				AA9BA54E60F88152E4985DF3 /* MainWindow */,
@@ -632,7 +616,6 @@
 		AA18448C7C05015C87A89742 /* Components */ = {
 			isa = PBXGroup;
 			children = (
-				DE3A8C1E2422C43A651653C5 /* MediaWindowFrameView.swift */,
 				98FFA2CF3CC88421071BA174 /* GenexTheme.swift */,
 				AAEF4BFC172B765F4E890B62 /* BitmapFont.swift */,
 				AA27210BBEE3B85358BFFB1F /* MarqueeView.swift */,
@@ -918,6 +901,9 @@
 				"$(SRCROOT)/Cargo.lock",
 				"$(SRCROOT)/crates/core/Cargo.toml",
 				"$(SRCROOT)/crates/core/src/lib.rs",
+				"$(SRCROOT)/crates/core/src/video.rs",
+				"$(SRCROOT)/crates/core/src/hls.rs",
+				"$(SRCROOT)/crates/core/src/directory.rs",
 				"$(SRCROOT)/crates/cli/Cargo.toml",
 				"$(SRCROOT)/crates/core/src/playlist.rs",
 				"$(SRCROOT)/crates/core/src/tags.rs",
@@ -930,6 +916,7 @@
 				"$(SRCROOT)/crates/core/src/audio/stream.rs",
 				"$(SRCROOT)/crates/core/src/audio/pitch.rs",
 				"$(SRCROOT)/crates/core/src/audio/dsp.rs",
+				"$(SRCROOT)/crates/core/src/audio/presets.rs",
 				"$(SRCROOT)/crates/core/src/metadata.rs",
 				"$(SRCROOT)/crates/core/src/bookmarks.rs",
 				"$(SRCROOT)/crates/core/src/vorbis.rs",
@@ -980,10 +967,7 @@
 			files = (
 				B5AB9B10CB55F59D4EF3548A /* Plugins.swift in Sources */,
 				04D57F1A59D648DABA20C2A1 /* StagedFile.swift in Sources */,
-				B2376188569563E98DD4553D /* VideoTracks.swift in Sources */,
 				5759A2D28D830FC80ADBC870 /* PlayerCoordinator+Media.swift in Sources */,
-				0C9ECAF44F224F75D27880B8 /* VideoController.swift in Sources */,
-				ECCC61C2CBD020CEDAC18357 /* MediaWindowFrameView.swift in Sources */,
 				0A95E5E3343867DF03113F54 /* SkinnedListView.swift in Sources */,
 				93B151E549AB69036626DF44 /* AudioCD.swift in Sources */,
 				37E6D26634B873276D07D113 /* PlayerCoordinator+Library.swift in Sources */,

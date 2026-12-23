@@ -11,6 +11,25 @@ import YarixAmpCore
 @testable import YarixAmp
 
 func audioTests() {
+    testGroup("Shared Rust equalizer presets") {
+        let manager = EqualizerPresetsManager.shared
+        assertEqual(manager.builtInPresets.count, 17)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".eqf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let unicode = EQPreset(name: "Рок", preampDb: 12, bandsDb: Array(repeating: -12, count: 10))
+        let presets = manager.builtInPresets + [unicode]
+        try manager.saveEQF(presets: presets, to: url)
+        assertEqual(manager.loadEQF(from: url), presets)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = EqualizerPresetsManager(directory: folder)
+        try store.saveUserPreset(unicode)
+        let reopened = EqualizerPresetsManager(directory: folder)
+        assertEqual(reopened.preset(forGenre: " РОК "), unicode)
+        assertEqual(reopened.preset(forGenre: "Soft Rock")?.name, "Soft Rock")
+        assertTrue(reopened.preset(forGenre: "") == nil, "No preset for empty genre")
+    }
+
     testGroup("Rust mixer: three buses and post-tap master") {
         YarixAmpDSPUnit.register()
         let graph = AVAudioEngine()

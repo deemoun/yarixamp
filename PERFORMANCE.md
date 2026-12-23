@@ -107,3 +107,23 @@ as `build/perf/rust`, then include `baseline` in the player list.
 The runner reverses player order on alternating rounds. Use longer
 samples and more rounds for small differences. Never distribute benchmark
 binaries. Rebuild without the benchmark flags for normal use.
+
+## macOS movie clock check
+
+Two Apple Silicon Release runs used a local two-hour, 24 fps, 160 × 90 H.264
+MP4 with two silent AAC tracks and embedded captions. The second run also
+opened a neighboring Russian SRT. Both switched audio tracks before sampling.
+Use the video smoke procedure in AGENTS.md to repeat this check.
+
+| Start | Interval | Run 1 p95 / max (ms) | Run 2 p95 / max (ms) |
+| --- | ---: | ---: | ---: |
+| 0:00:00 | 120 s | 70.1 / 73.4 | 27.5 / 30.9 |
+| 1:00:00 | 10 s | 39.7 / 41.4 | 39.1 / 41.6 |
+| 1:59:30 | 10 s | 39.2 / 41.7 | 40.5 / 44.2 |
+| 0:01:00 | 10 s | 39.7 / 43.3 | 42.2 / 44.3 |
+
+Neither run required a corrective seek during the measured intervals.
+The absolute difference between AVPlayer time and the Rust source clock
+excludes the first 1.5 seconds of each interval. Display scanout, speaker
+latency, high-resolution decoding and uninterrupted two-hour playback
+remain unmeasured.

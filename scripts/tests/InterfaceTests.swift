@@ -339,7 +339,7 @@ func interfaceTests() {
     testGroup("Preferences Tree as in Winamp 2.95") {
         assertEqual(PrefTreeItem.topLevel.map(\.title), ["Setup", "Options", "Plug-ins", "Skins", "Bookmarks"], "Top-level nodes, each a page")
         assertEqual(PrefTreeItem.setup.children.map(\.title), ["File types", "Agent"], "Setup children")
-        assertEqual(PrefTreeItem.options.children.map(\.title), ["Display", "Visualization", "Shuffle", "Video", "Library", "CD Ripping"], "Options children, as in 2.95")
+        assertEqual(PrefTreeItem.options.children.map(\.title), ["Display", "Visualization", "Shuffle", "Library", "CD Ripping"], "Options children, as in 2.95")
         assertEqual(PrefTreeItem.plugins.children.map(\.title), ["Input", "Output", "Visualization", "DSP/Effect", "General Purpose"], "Plug-ins children")
         // Every page renders
         let vm = PreferencesViewModel()
@@ -758,7 +758,7 @@ func interfaceTests() {
 
     testGroup("About: Keyboard shortcuts tab") {
         let all = AboutShortcuts.sections.flatMap(\.rows)
-        assertEqual(AboutShortcuts.sections.count, 6, "2.95 sections plus Library and Video")
+        assertEqual(AboutShortcuts.sections.count, 5, "2.95 sections plus Library")
         for keys in ["⌥L", "⌥V", "⌃Tab", "F1", "⌥3"] { assertTrue(all.contains { $0.keys == keys || $0.keys.hasPrefix(keys + " ") }, "\(keys) listed") }
         assertTrue(!all.contains { $0.keys.contains("Ctrl") || $0.keys.contains("Alt+") }, "Mac notation only")
     }

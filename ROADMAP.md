@@ -2,10 +2,10 @@
 
 YarixAmp is an independent MIT-licensed fork of [MacAmp](https://github.com/alexrel/macamp).
 Keep the classic skinned player fast, usable offline and free of telemetry.
-SwiftUI and AppKit remain the working macOS reference while the Rust desktop
-client is developed. Decide on Mac migration after measuring parity in Phase 8.
+Rust is the default macOS launcher. Keep the Swift client as a fallback for
+features still being ported and remove duplicate code one feature at a time.
 
-**Next: Phase 5.8.** Package and test native Linux and Windows previews.
+**Current: Phase 6, macOS first.** Resume Linux and Windows hardware work later.
 Phase 5.7 still needs measurements on a physical Intel Mac.
 Keep layout and input portable across macOS, Linux and Windows. Phase 4 still tracks Mac backend and hardware parity.
 
@@ -189,7 +189,7 @@ ships the required notices and calls the portable core on both Mac architectures
 ### 5.1 — macOS preview
 
 - [x] Ship a local preview in `crates/desktop` using winit, softbuffer and the
-      shared skin renderer assets. Keep the Swift reference as the default.
+      shared skin renderer assets. Keep the Swift reference available.
 - [x] Connect local playback, file drops, multi-file selection, queue navigation,
       seek, volume, balance, repeat, shuffle and waveform display to the Rust session.
 - [x] Draw the 275×116 player at 1x and 2x with shade mode, shortcuts and
@@ -202,8 +202,9 @@ ships the required notices and calls the portable core on both Mac architectures
 - [x] Create independent player, EQ and playlist windows with one playback
       session. Support per-window shade mode, an in-window context menu,
       always-on-top requests and 1x through 4x scaling.
-- [x] Snap adjacent edges, drag the connected group by the player, detach
-      secondary windows and reflow on resize. Resize the playlist in skin tiles.
+- [x] Drag all visible skin panels by the player, even across gaps. Move the
+      EQ and playlist individually, snap edges and reflow docked panels on
+      resize. Resize the playlist in skin tiles.
 - [x] Switch local WSZ and 4x MSZ skins from a dialog, file drop or launch
       argument. Fall back per sprite and retain the current skin on load failure.
 - [x] Use compositor dragging where global positions are unavailable.
@@ -281,7 +282,9 @@ ships the required notices and calls the portable core on both Mac architectures
       region clipping on Windows and X11. Wayland needs an alpha-capable
       presentation path for shaped windows with the current softbuffer backend.
 
-- [ ] Package native Linux and Windows GUIs. Verify X11, Wayland and Windows
+- [x] Package the Linux and Windows Rust GUIs with the embedded classic skin
+      and license. Add native builds and extracted archive tests to CI.
+- [ ] Confirm the first native CI runs. Check X11, Wayland and Windows
       placement, DPI, file dialogs and output changes on hardware.
 - [x] Add a Rust CLI and cross-check it for Linux x86_64 and Windows MSVC x86_64.
 - [x] Play direct HTTP(S) streams with explicit CLI opt-in. Test ICY framing
@@ -294,6 +297,54 @@ ships the required notices and calls the portable core on both Mac architectures
 
 ## Phase 6 — Desktop parity
 
+- [x] Default macOS launch and Make build/run targets to Rust. Keep the Swift
+      client accessible through `./run.sh --swift` with its own profile.
+- [x] Move the 17 factory presets and EQF codec into Rust. Test Swift round
+      trips, remove the duplicate Swift implementation and wire Presets in the GUI.
+- [x] Share named EQ preset storage and genre matching through Rust. Support
+      explicit Swift JSON import and verify AUTO during crossfade on macOS.
+- [x] Offer explicit read-only import of Swift bookmarks, local playlist
+      entries and compatible settings. Preserve CUE ranges and bookmark IDs.
+- [x] Add a classic keyboard and mouse context menu, playlist selection
+      bookmarks and independent, portable bookmark storage.
+- [x] Connect macOS menus, window commands, Finder documents, optional
+      global shortcuts and MediaPlayer controls. Test multi-file launch,
+      menu key equivalents and idempotent play and pause on CoreAudio.
+- [ ] Verify VoiceOver, physical media keys, headphone routing, shortcut
+      conflicts and window recovery across Spaces on macOS.
+- [x] Support explicit direct HTTP(S) radio in the macOS Rust desktop with
+      ICY metadata, station bookmarks, Swift station import and offline startup.
+- [x] Track the global pointer in macOS points across display changes. Verify
+      window placement on two monitors and recover inaccessible title bars.
+- [ ] Check visual smoothness during live pointer drags across mixed-DPI displays.
+- [x] Share Rust HLS variant selection, live sequence tracking, MPEG-TS and packed
+      audio extraction with Swift. Test the Rust desktop producer on loopback.
+- [x] Share Rust Radio Browser, Icecast, SomaFM and custom list parsing. Add
+      confirmed manual downloads, SQLite caching and offline station search on macOS.
+- [x] Consolidate desktop General, Audio, Swift import and radio into Settings.
+- [ ] Check public providers and sustained HLS playback on macOS with explicit consent.
+- [x] Play local MP4, MOV and M4V on macOS. Route selected audio through the
+      Rust Session, sync a muted AVPlayerLayer and handle full screen and subtitles.
+      Share SRT discovery, parsing, drift thresholds and sizing with Swift.
+- [x] Add Video, Display and Playback preferences and explicit import of compatible
+      Swift settings. Preserve offline defaults, EQ and session behavior.
+- [x] List audio and subtitle tracks by name, remember languages separately and
+      support VIDEO.BMP / MB.BMP frames. Share the AppKit surface with Swift.
+- [x] Compare the Rust source clock and muted AVPlayer on a two-hour silent MP4
+      for two minutes continuously and after three seeks. See AGENTS.md.
+- [ ] Measure physical output latency and sustained full-length playback on hardware.
+- [x] Convert MKV and AVI through a signed offline FFmpeg helper from Rust.
+      Verify real fixtures, language and subtitle retention, cancellation and
+      rejection of the network helper. Remove the Swift player, track extraction,
+      video preferences and movie conversion. Forward legacy opens to Desktop.
+- [x] Start MKV and AVI from a bounded window of four-second MP4 fragments.
+      Use read-only descriptor input with FFmpeg 1.3. Check forward, backward
+      and paused seeks through the offline helper in a packaged app.
+- [ ] Complete preferences for library, file associations, bookmarks, advanced
+      visualization, DSP, plug-ins and CD ripping as those features reach parity.
+- [ ] Cover encrypted HLS, fMP4 and byte ranges before retiring Swift AVPlayer transport.
+      Keep Swift transport, language detection and UI adapters for the fallback.
+
 - [ ] Compare playback, rendering, keyboard access and session recovery across
       all three platforms. Review tray integration, menus, radio and plug-in management.
 
@@ -304,7 +355,7 @@ ships the required notices and calls the portable core on both Mac architectures
 - [ ] Verify plug-in compatibility, process isolation, permissions and offline
       behavior on each OS before enabling third-party execution.
 
-## Phase 8 — macOS interface decision
+## Phase 8 — Retire the macOS fallback
 
 - [ ] Compare Rust and Swift builds on the same Mac with the same tracks,
       skins and display settings. Measure startup, memory, CPU, GPU, energy,

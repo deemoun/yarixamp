@@ -47,7 +47,13 @@ the YarixAmp support and cache folders. Never import or modify MacAmp data impli
 Preserve the .macampplugin format, MacAmpPlugin* keys and shared document types. Never publish to upstream or
 reuse its update feed. Keep private material under `docs/` untracked.
 
-Keep SwiftUI and AppKit as the macOS reference through the Phase 8 comparison. Preserve classic skin compatibility, accessibility
+Default macOS launches to the Rust app (`./run.sh`, `make run`). Preserve
+`./run.sh --swift` as a working fallback for missing features. Delete each
+duplicate Swift implementation only after verifying its Rust replacement.
+Keep EQF conversion, factory presets, named preset storage and genre matching
+in `crates/core/src/audio/presets.rs`. Pass loaded presets to the audio worker.
+Keep file I/O out of the audio callback. Keep Swift and desktop profiles
+separate and import presets only on request. Preserve classic skin compatibility, accessibility
 and low idle CPU. Move portable behavior to Rust incrementally with shared fixtures
 and parity tests before deleting Swift implementations. Keep local playback offline
 and telemetry-free. Test network changes with loopback fixtures. Keep [NETWORK.md](NETWORK.md)
@@ -112,7 +118,7 @@ sample continuity and fade envelopes. Phase 5 needs native device tests.
 
 ### Phase 5.2 — Native windows and skins
 
-Keep `./run.sh --gui` opt-in on macOS. The preview in `crates/desktop` uses
+Keep `./run.sh --gui` as a macOS alias. The preview in `crates/desktop` uses
 winit for events, softbuffer for pixels and rfd for local file selection.
 Keep hit testing in skin coordinates. Send commands to the audio worker
 and reuse the shared Session, Queue and Player. Keep playback local and
@@ -131,7 +137,8 @@ Create secondary windows on demand and drop them on close. Wayland cannot
 reliably hide or position top-level windows. Use compositor dragging when
 global coordinates are unavailable. Keep docking and reflow in `layout.rs`
 in macOS desktop points or physical pixels on Windows and X11. Convert only
-at window boundaries. Use logical skin coordinates for input and
+at window boundaries. Drag all visible skin panels with the main title bar.
+Only require touching edges for docked reflow. Use logical skin coordinates for input and
 `view.rs` rendering. Keep MSZ source density independent of UI zoom and DPI.
 Use the bounded core skin loader and validate sprite bounds before sampling.
 Keep REGION.TXT clipping and hit testing together in `shape.rs`. Decode CUR
@@ -183,7 +190,7 @@ the catalog, query results and playback in a disposable profile.
 
 ### Phase 5.6 — Desktop audio setup
 
-Keep the native Audio Setup window in `setup.rs` and share DPI-aware drawing
+Keep the Settings window and Audio page in `setup.rs`, other pages in `setup/` and share DPI-aware drawing
 with the library via `controls.rs`. Validate sound preferences in
 `audio/sound.rs`. Keep device IDs local and open a stopped player's device
 only on Play. Prepare a muted replacement before dropping an active sink.
@@ -206,6 +213,67 @@ CPU at the observed draw rate. Swift only times the analyzer subview.
 Recheck the Core Animation layer layout after softbuffer upgrades and
 preserve nearest-neighbor CPU scaling for unsupported surfaces.
 
+### Phase 5.8 — Linux and Windows desktop
+
+Keep the CLI as the default on Linux and Windows. Use `./run.sh --gui` or
+`run.bat --gui` for the desktop. Embed the classic WSZ in both executables
+and share archive validation with the disk loader. After a native release
+build run `scripts/package_desktop.py` with Python 3 to verify the extracted
+app outside the checkout. Linux CI uses Xvfb. Test Wayland and physical
+audio outputs separately.
+
+### Phase 6 — macOS desktop
+
+Keep the classic skin menu, hit testing and navigation in
+`crates/desktop/src/view/context.rs`. Use core bookmark edits and media
+range validation in `crates/desktop/src/profile/swift.rs`. Keep bookmark
+writes atomic and independent of session restore. Only import explicitly
+chosen Swift JSON. Append playlist rows without starting playback and
+keep network settings, device IDs, plug-ins and global shortcuts private
+to each client. Test with disposable profiles and offline files.
+
+Keep AppKit, Carbon and MediaPlayer bindings in `crates/desktop/src/macos.m`
+and route callbacks through `macos.rs` and the winit proxy. Keep winit's
+delegate. Install Finder callbacks before the event loop starts and build
+the menu after launch. Match Info.plist document types to local loaders.
+Use the global AppKit pointer and visible work areas in macOS points
+throughout a drag. Preserve the initial frames across DPI changes.
+Recover unreachable title bars after release. Smoke tests move the skin
+group across attached displays and check positions.
+Keep global shortcuts opt-in and exclude the choice from imported settings.
+Smoke tests exercise the Repeat menu shortcut and verify the saved setting.
+Test Finder with two silent WAVs via `open -n -W -a "$PWD/build/YarixAmp Desktop.app" first.wav second.wav --args --smoke-test`.
+
+Keep movie transport in the Rust Session. The producer in `video/source.rs`
+reads AVFoundation PCM off the output thread. Keep the picture muted and
+follow source time in `video.rs`. Keep AppKit and AVFoundation calls in
+`video.m` and the desktop `movie_view.m` surface. Forbid external asset references.
+Share subtitle discovery, SubRip parsing, sync thresholds, sizing and frame
+tiles in `crates/core/src/video.rs`. Keep named choices in `video/tracks.rs`
+and bounded MP4 handler lookup in `video/names.rs`. Match audio and subtitle
+languages separately. Keep conversion in `video/convert.rs`. Always stage the signed offline
+PluginHost and require role 0 for both tools. Never fall back to a direct
+process or network host. Keep temporary MP4 paths out of the queue and profile.
+Use fd-only input with descriptor-capable converters. Keep the fragment
+window bounded and translate source time to local time only at the reader
+and picture boundaries. Recheck fast paused seeks and cross-fragment playback.
+The Swift fallback forwards movies to Desktop and retains audio converters.
+After building Desktop and the FFmpeg plug-in, run
+`YARIXAMP_FFMPEG_PLUGIN="$PWD/build/plugins/YarixAmp FFmpeg.macampplugin" cargo test --locked -p yarixamp-desktop sandboxed_movies -- --ignored` on macOS. Test both tracks in `scripts/fixtures/dual-audio.mp4` and use a silent MP4
+for GUI smoke tests. Require a displayed frame and a saved position.
+For clock checks use a silent local movie at least one hour long, ideally
+with two audio tracks, embedded captions and a neighboring language-tagged SRT.
+Run `open -n -W -a "$PWD/build/YarixAmp Desktop.app" /path/to/movie.mp4 --args --smoke-test --video-sync`
+with stdout and stderr captured. Allow 120 seconds at the start, then 10 seconds
+each at halfway, 30 seconds before the end and back at one minute. Skip the
+first 1.5 seconds of each interval for seek recovery. For MKV and AVI use
+at least 100 seconds of footage. The probe samples 14 seconds at the start
+and six seconds per jump, then checks three rapid seeks while paused. Require p95 below 150 ms
+and maximum below 400 ms. These are clock samples, not physical A/V latency.
+Keep new settings compatible with older profiles. Import only explicitly
+selected Swift preferences. Cover manual advance, relative playlist export
+and read-only movie tags with disposable fixtures.
+
 ### Audio backends
 
 Keep file I/O and decoding on the LocalFeed producer. The built-in audio unit
@@ -214,7 +282,13 @@ rendering and pass live settings through atomic controls.
 Rust audio/device.rs owns Mac HAL output creation, routing, start and stop.
 Keep the manual rendering block alive until HAL disposal. Use resample.rs on
 producer queues and stream.rs for packet decoding and bounded radio playback.
-Keep offline checks, ICY/HLS requests and metadata in the existing Mac sessions.
+Keep Swift offline checks, ICY/HLS requests, proxy support and AVPlayer fallback
+in the Mac sessions. Share HLS parsing and demux in `hls.rs` and provider URLs
+and station parsing in `directory.rs` through the C bridge. Keep the Rust desktop
+directory in `setup/radio.rs`. Only a confirmed download can update the cache.
+Never connect on startup, source selection, search or restore. Use loopback tests
+for master playlists, live reloads and cancellation. Set YARIXAMP_TEST_HLS_SEGMENT
+to a local non-silent AAC-LC MPEG-TS fixture for the directory_to_hls_audio test.
 Test with loopback stations and mute both the HAL unit and its render callback
 in the disposable profile. Swift owns listeners, device descriptions and
 AVAudioEngine source scheduling. Keep processing order in audio/graph.rs. Keep mixer.rs gain
@@ -222,8 +296,13 @@ curves in sync across both hosts. Keep all three single-source format adapters
 connected to the Rust sum unit, including idle radio. CoreAudio leaves the graph
 pending if a bus lacks a source. Keep the Rust master after the visualizer tap.
 Use one-shot host callbacks for cleanup only. Reuse analyzer.rs for display FFTs.
-The desktop uses `local-playback`. The CLI feature `playback` adds live.rs and HTTP support. Require explicit --stream for
-HTTP(S) and keep tests on loopback. Linux needs pkg-config and ALSA headers.
+The macOS desktop and CLI use `playback`. Other desktop targets use
+`local-playback`. Require explicit `--stream` in the CLI and **Connect Once**
+in the Mac GUI. Keep the tuner in `audio/radio.rs` and HTTP, decoder and
+ICY parsing in the core producer in `live.rs`. Keep station URLs out of
+sessions, local queues and Now Playing. Only save public station bookmarks
+on request. Test on loopback, including cancellation before redirects.
+Linux needs pkg-config and ALSA headers.
 Keep run.sh, run.bat and the manual GitHub Actions build in sync.
 
 ### Metadata, library and skins

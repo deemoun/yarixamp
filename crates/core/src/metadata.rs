@@ -43,6 +43,27 @@ pub struct Mpeg {
 }
 
 impl Metadata {
+    pub fn genre(&self) -> &str {
+        use lofty::id3::v1::GENRES;
+        if let Some((_, text)) = self
+            .frames
+            .iter()
+            .find(|(k, v)| k == "TCON" && !v.trim().is_empty())
+        {
+            let text = text.trim();
+            return text
+                .trim_matches(['(', ')'])
+                .parse::<usize>()
+                .ok()
+                .and_then(|index| GENRES.get(index).copied())
+                .unwrap_or(text);
+        }
+        self.legacy
+            .as_ref()
+            .and_then(|tag| GENRES.get(tag.genre_index as usize).copied())
+            .unwrap_or_default()
+    }
+
     fn add(&mut self, key: &str, text: &str) {
         let text = text.trim();
         if !text.is_empty() && !self.frames.iter().any(|(k, _)| k == key) {

@@ -30,10 +30,8 @@ public class PlayerCoordinator: NSObject, NSWindowDelegate {
     public var albumArtWindow: WinampWindow?
     lazy var generalPlugins = GeneralPluginHost(coordinator: self)
     var pluginWindows: PluginWindowManager { generalPlugins.windows }
-    /// Library, Album Art, Video, Studio and plug-in windows that went into the Dock with the player
+    /// Library, Album Art, Studio and plug-in windows that went into the Dock with the player
     var hiddenByMinimize: [NSWindow] = []
-    /// Video windows (PlayerCoordinator+Media), made on first use
-    var video: VideoController?
     
     var cancellables = Set<AnyCancellable>()
     public var isDeminiaturizing: Bool = false
@@ -81,10 +79,9 @@ public class PlayerCoordinator: NSObject, NSWindowDelegate {
         if persistence.state.isLibraryVisible { showLibraryWindow(); mainWindow.makeKeyAndOrderFront(nil) }
         if persistence.state.albumArtEnabled && persistence.state.isAlbumArtVisible { showAlbumArtWindow(); mainWindow.makeKeyAndOrderFront(nil) }
         watchForAudioCDs()
-        PluginConversion.onProgress = { [weak self] url, fraction in
+        PluginConversion.onProgress = { [weak self] _, fraction in
             let text = "Converting for playback: \(Int(fraction * 100))%"
             self?.mainView.marquee.showTemporaryMessage(text, duration: 1)
-            if let video = self?.video, VideoController.isVideo(url) { video.frameView.info = "\(url.lastPathComponent): \(text)" }
         }
         if persistence.state.isStudioVisible { startVisualizerStudio(); mainWindow.makeKeyAndOrderFront(nil) }
         if persistence.state.libraryRescanOnStart { Task { await MediaLibrary.shared.rescan() } }
@@ -210,7 +207,6 @@ public class PlayerCoordinator: NSObject, NSWindowDelegate {
         // 1. Audio Engine Callbacks
         audioEngine.onStatusUpdate = { [weak self] status in
             guard let self else { return }
-            if status == .stopped { self.video?.playbackStopped() }
             self.persistence.state.lastPlaybackState = status
             self.persistence.state.lastPlayedTrackTime = self.audioEngine.currentTime
             if let curIdx = self.playlist.currentIndex, curIdx < self.playlist.tracks.count {
@@ -554,7 +550,6 @@ public class PlayerCoordinator: NSObject, NSWindowDelegate {
         libraryWindow?.contentView?.needsDisplay = true
         albumArtWindow?.contentView?.needsDisplay = true
         for window in pluginWindows.allWindows { window.contentView?.needsDisplay = true }
-        video?.frameView.needsDisplay = true
         visualizerStudioWindow?.frameView.needsDisplay = true
     }
     
@@ -563,11 +558,10 @@ public class PlayerCoordinator: NSObject, NSWindowDelegate {
         eqView?.setNeedsDisplayRecursively()
         plView?.setNeedsDisplayRecursively()
         visualizerStudioWindow?.frameView.setNeedsDisplayRecursively()
-        // The Library, Video frames are skinned too: without this they kept the old skin until clicked
+        // The Library frame is skinned too: without this it kept the old skin until clicked
         libraryWindow?.contentView?.setNeedsDisplayRecursively()
         albumArtWindow?.contentView?.setNeedsDisplayRecursively()
         for window in pluginWindows.allWindows { window.contentView?.setNeedsDisplayRecursively() }
-        video?.frameView.setNeedsDisplayRecursively()
         updateWindowMasks()
     }
     

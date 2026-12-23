@@ -1,6 +1,6 @@
 # FFmpeg (in_ffmpeg)
 
-**Version 1.2** (FFmpeg 9.0.2 with LAME and libvorbis, LGPL) · input and converter plug-in · needs YarixAmp 0.12
+**Version 1.3** (FFmpeg 9.0.2 with LAME and libvorbis, LGPL) · input and converter plug-in · needs YarixAmp 0.12
 
 build: `scripts/build_ffmpeg_plugin.sh`
 
@@ -10,16 +10,48 @@ Formats macOS can't play by itself.
 - **Audio:** WMA, APE, WavPack, TTA, AC-3, DTS, MKA, AMR, DSF, DFF (DSD)
 - **CD Ripping and Disk Writer** gain Ogg Vorbis and MP3, tags included.
 
-## How it works
+## Rust desktop movies
 
-YarixAmp converts such a file once into MP4 or FLAC and then plays it like any other: equalizer, visualizer, seeking.
-The converted copy is kept in the cache (its size and **Clear cache** are in **Preferences ▸ Setup**), so the second
-play starts at once. The plug-in is a separate program, so a broken file can't take the player down.
+Open a local movie through Finder, the file picker or the playlist. The player
+prepares short MP4 fragments on demand. Seeking cancels obsolete work.
+Version 1.3 reads the original through a read-only file descriptor. Older
+versions clone or copy it first. Compatible tracks are copied. Other picture
+tracks use H.264 and other sound tracks use AAC. Select audio and text
+subtitles in the Video menu. External SRT files stay beside the original.
+The player keeps the current, previous and next fragments in its working
+window. Stop clears the temporary files. Slow encoding may cause buffering.
 
-## Install
+Both tools run under the offline App Sandbox helper. Only install a trusted
+plug-in. The desktop checks the explicit absolute `YARIXAMP_FFMPEG_PLUGIN`
+path first, then `Contents/Resources/YarixAmp FFmpeg.macampplugin` inside
+the desktop app, then the installed bundle at
+`~/Library/Application Support/YarixAmp/Plug-ins/YarixAmp FFmpeg.macampplugin`.
+An invalid explicit path fails closed. No converter is downloaded at runtime.
 
-Unzip and open `YarixAmp FFmpeg.macampplugin`. No switch: the formats work right away. Have 1.0 or 1.1? Install 1.2 over it
-for DSF/DFF (DSD), Ogg Vorbis and MP3.
+## Swift fallback
 
-To open them from Finder with a double-click, tick them in **Preferences ▸ Setup ▸ File types** (YarixAmp 0.16 and
-newer); they are listed there while the plug-in is installed and go back to their old app when it is removed.
+The Swift app forwards movies to YarixAmp Desktop. Its audio converter,
+CD ripper and Disk Writer still use the installed plug-in. Unzip and open
+`YarixAmp FFmpeg.macampplugin` in the Swift app to install it, or copy the
+bundle to the installed location above. Audio conversions use the Swift cache
+under **Preferences ▸ Setup**.
+
+## Local macOS build with the converter included
+
+Build the plug-in once with `scripts/build_ffmpeg_plugin.sh` if it is missing.
+From the repository root, create a separate local copy of the signed app.
+Keep the converter's libraries, source information and license notices together.
+
+```sh
+scripts/build_desktop.sh
+out="$(mktemp -d "$PWD/build/ff-package.XXXXXX")"
+app="$out/YarixAmp Desktop.app"
+ditto "build/YarixAmp Desktop.app" "$app"
+ditto "build/plugins/YarixAmp FFmpeg.macampplugin" "$app/Contents/Resources/YarixAmp FFmpeg.macampplugin"
+codesign --force --sign - "$app"
+codesign --verify --strict "$app"
+ditto -c -k --keepParent "$app" "build/YarixAmp-Desktop-FFmpeg-macOS-$(uname -m).zip"
+```
+
+This ad hoc signature is for local testing. Leave the helper signatures
+and sandbox entitlements intact.

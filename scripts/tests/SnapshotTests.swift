@@ -99,7 +99,6 @@ func snapshotTests() {
             (.display, "prefs-display"),
             (.visualization, "prefs-visualization"),
             (.shuffle, "prefs-shuffle"),
-            (.video, "prefs-video"),
             (.library, "prefs-library"),
             (.cdRipping, "prefs-cd-ripping"),
             (.plugins, "prefs-plugins"),

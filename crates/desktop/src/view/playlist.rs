@@ -14,7 +14,7 @@ impl Canvas {
         self.rect(0, 20, w, foot - 20, bg);
         for x in (0..w).step_by(25) {
             self.sprite(
-                if v.inactive[2] {
+                if v.display.dim && v.inactive[2] {
                     "PL_TOP_TILE"
                 } else {
                     "PL_TOP_TILE_S"
@@ -24,7 +24,7 @@ impl Canvas {
             );
         }
         self.sprite(
-            if v.inactive[2] {
+            if v.display.dim && v.inactive[2] {
                 "PL_TOP_LEFT"
             } else {
                 "PL_TOP_LEFT_S"
@@ -33,7 +33,7 @@ impl Canvas {
             0,
         );
         self.sprite(
-            if v.inactive[2] {
+            if v.display.dim && v.inactive[2] {
                 "PL_TOP_TITLE"
             } else {
                 "PL_TOP_TITLE_S"
@@ -42,7 +42,7 @@ impl Canvas {
             0,
         );
         self.sprite(
-            if v.inactive[2] {
+            if v.display.dim && v.inactive[2] {
                 "PL_TOP_RIGHT"
             } else {
                 "PL_TOP_RIGHT_S"
@@ -80,13 +80,13 @@ impl Canvas {
         self.text(&count, w - 143, foot + 10, 18, 0);
         self.text(clock, w - 83, foot + 24, 5, 0);
         if v.editor.list.rows.is_empty() {
-            self.label("DROP AUDIO FILES HERE", 18, 25, 45, (bg, normal));
+            self.label("DROP MEDIA FILES HERE", 18, 25, 45, (bg, normal));
         }
         for (row, item) in list.rows.iter().enumerate().skip(v.scroll).take(v.rows()) {
             let y = 24 + (row - v.scroll) * 11;
             let selected_row = list.selected[row] != 0;
             let paper = if selected_row { selected } else { bg };
-            let ink = if item.id == s.current {
+            let ink = if s.station.is_none() && item.id == s.current {
                 current
             } else {
                 normal
@@ -98,13 +98,17 @@ impl Canvas {
                 "  --:--".to_owned()
             };
             self.rect(13, y - 2, w - 34, 10, paper);
-            self.label(
-                &format!("{}. {}", row + 1, item.label()),
-                16,
-                y,
-                (w - 74) / 5,
-                (paper, ink),
-            );
+            let mut label = item.label();
+            if v.display.underscores {
+                label = label.replace('_', " ");
+            }
+            if v.display.spaces {
+                label = label.replace("%20", " ");
+            }
+            if v.display.numbers {
+                label = format!("{}. {label}", row + 1);
+            }
+            self.label(&label, 16, y, (w - 74) / 5, (paper, ink));
             self.label(&time, w - 54, y, 6, (paper, ink));
             if row == list.focus {
                 self.rect(13, y - 1, 2, 8, ink);

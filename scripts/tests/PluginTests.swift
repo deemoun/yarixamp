@@ -61,7 +61,7 @@ func pluginTests() {
         let target = PluginManager.folder.appendingPathComponent("Stub.macampplugin")
         assertTrue(getxattr(target.path, "com.apple.quarantine", nil, 0, 0, 0) < 0, "Quarantine mark removed")
         assertTrue(AppConstants.Audio.supportedExtensions.isSuperset(of: ["xyz", "vid"]), "Its formats are playable now")
-        assertTrue(VideoController.isVideo(URL(fileURLWithPath: "/m/a.vid")) && !VideoController.isVideo(URL(fileURLWithPath: "/m/a.xyz")), "Video formats known")
+        assertTrue(PluginManager.isVideo(URL(fileURLWithPath: "/m/a.vid")) && !PluginManager.isVideo(URL(fileURLWithPath: "/m/a.xyz")), "Video formats known")
 
         // Converting: once, with progress, cached
         let input = root.appendingPathComponent("song.xyz")
@@ -134,17 +134,6 @@ func pluginTests() {
 
         // The commands in_ffmpeg gets
         func probe(_ json: String) -> PluginConversion.Probe { try! JSONDecoder().decode(PluginConversion.Probe.self, from: Data(json.utf8)) }
-        let mkv = probe(#"{"streams":[{"index":0,"codec_type":"video","codec_name":"h264","height":1080},{"index":1,"codec_type":"audio","codec_name":"aac"},{"index":2,"codec_type":"audio","codec_name":"opus"},{"index":3,"codec_type":"subtitle","codec_name":"subrip"},{"index":4,"codec_type":"subtitle","codec_name":"hdmv_pgs_subtitle"},{"index":5,"codec_type":"video","codec_name":"mjpeg","disposition":{"attached_pic":1}}],"format":{"duration":"60"}}"#)
-        let (mkvArgs, mkvExt) = PluginConversion.arguments(for: mkv)
-        assertEqual(mkvExt, "mp4", "Video becomes MP4")
-        assertEqual(mkvArgs, ["-map", "0:0", "-c:v", "copy", "-map", "0:1", "-c:a:0", "copy", "-map", "0:2", "-c:a:1", "aac", "-b:a:1", "192k",
-                              "-map", "0:3", "-c:s", "mov_text", "-map_metadata", "0"],
-                    "H.264 and AAC copied, Opus to AAC, text subtitles kept, picture subtitles and cover art left out")
-        let avi = probe(#"{"streams":[{"index":0,"codec_type":"video","codec_name":"mpeg4","height":480},{"index":1,"codec_type":"audio","codec_name":"mp3"}]}"#)
-        assertEqual(Array(PluginConversion.arguments(for: avi).args.prefix(8)), ["-map", "0:0", "-c:v", "h264_videotoolbox", "-b:v", "2500k", "-pix_fmt", "yuv420p"],
-                    "Xvid re-encoded with the hardware H.264 encoder")
-        let hevc = probe(#"{"streams":[{"index":0,"codec_type":"video","codec_name":"hevc"}]}"#)
-        assertTrue(PluginConversion.arguments(for: hevc).args.contains("hvc1"), "HEVC tagged so macOS plays it")
         let song = probe(#"{"streams":[{"index":0,"codec_type":"audio","codec_name":"ape"},{"index":1,"codec_type":"video","codec_name":"png","disposition":{"attached_pic":1}}]}"#)
         assertEqual(PluginConversion.arguments(for: song).ext, "flac", "Audio with cover art is still audio")
         assertEqual(PluginManager.missingPlugin(for: "dsf"), "FFmpeg", "DSF points to the FFmpeg plug-in")
@@ -374,30 +363,9 @@ func pluginTests() {
             print("  (Ogg / MP3: skipped, this FFmpeg plug-in build has no encoders yet)")
         }
 
-        // MKV: H.264 copied, both audio tracks with languages, subtitles as text
-        let mkv = awaitValue { try? await PluginConversion.convert(fixtures.appendingPathComponent("plugin-test.mkv")) }
-        let asset = mkv.map { AVURLAsset(url: $0) }
-        let video = awaitValue { (try? await asset?.loadTracks(withMediaType: .video).first?.load(.isPlayable)) ?? false }
-        let audio = awaitValue { (try? await asset?.loadTracks(withMediaType: .audio).count) ?? 0 }
-        let subs = awaitValue { (try? await asset?.loadMediaSelectionGroup(for: .legible)?.options.count) ?? 0 }
-        assertTrue(video, "MKV picture plays")
-        assertEqual(audio, 2, "Both audio tracks kept")
-        assertTrue(subs >= 1, "Subtitles kept as text")
-        let tracks = awaitValue { await VideoTracks.audioTracks(of: mkv!) }
-        assertEqual(tracks.map(\.title), ["Russian (AAC, 1 ch)", "English (AAC, 1 ch)"], "Track languages carried over")
-        // AVI with Xvid: re-encoded to H.264 that macOS plays
-        let avi = awaitValue { try? await PluginConversion.convert(fixtures.appendingPathComponent("plugin-test.avi")) }
-        let aviCodec = awaitValue { () -> String in
-            guard let avi, let track = try? await AVURLAsset(url: avi).loadTracks(withMediaType: .video).first,
-                  let format = try? await track.load(.formatDescriptions).first else { return "" }
-            return VideoController.fourCC(CMFormatDescriptionGetMediaSubType(format))
+        for ext in ["mkv", "avi", "mp4"] {
+            assertTrue(PluginManager.isVideo(fixtures.appendingPathComponent("plugin-test." + ext)), "Movies go to the Rust desktop")
         }
-        assertEqual(aviCodec, "avc1", "Xvid became H.264")
-        // Through the engine as any track
-        let engine = AudioEngine.shared
-        defer { engine.stop() }
-        let meta = try loadSync(engine, fixtures.appendingPathComponent("plugin-test.mkv"))
-        assertTrue(abs(meta.duration - 2) < 0.2, "Engine plays the MKV's sound (\(meta.duration) s)")
     }
 
     testGroup("General Purpose: windows, menus, style, number settings and cache") {

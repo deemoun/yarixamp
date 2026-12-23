@@ -7,6 +7,16 @@
 // Release each returned buffer once with yarixamp_free. NULL indicates failure.
 typedef struct { uint8_t *data; size_t len; } YarixAmpBuffer;
 void yarixamp_free(YarixAmpBuffer buffer);
+YarixAmpBuffer yarixamp_hls(const char *base, const uint8_t *data, size_t len, int64_t next);
+YarixAmpBuffer yarixamp_hls_audio(const uint8_t *data, size_t len, bool *aac);
+YarixAmpBuffer yarixamp_stations(const char *provider, const char *source, const uint8_t *data, size_t len, size_t limit);
+YarixAmpBuffer yarixamp_eq_builtins(void);
+// Empty input reads the library. One JSON preset updates it and returns the full list.
+YarixAmpBuffer yarixamp_eq_users(const char *path, const uint8_t *data, size_t len);
+// Input is the saved preset list. NULL means no matching genre.
+YarixAmpBuffer yarixamp_eq_genre(const char *genre, const uint8_t *data, size_t len);
+YarixAmpBuffer yarixamp_eq_load(const uint8_t *data, size_t len);
+YarixAmpBuffer yarixamp_eq_save(const uint8_t *data, size_t len);
 #define YARIXAMP_M3U 1U
 #define YARIXAMP_PLS 2U
 #define YARIXAMP_XSPF 3U
@@ -200,3 +210,6 @@ double yarixamp_seek_target(double seconds, double duration, bool live);
 void yarixamp_graph_render(YarixAmpGraph *, const YarixAmpMix *, float *buses[3][2], uint32_t frames, bool reset, YarixAmpPluginProcess plugin, void *context, void *output);
 void yarixamp_monitor(const YarixAmpMix *, bool enabled);
 bool yarixamp_monitor_read(const YarixAmpMix *, float *left, float *right, size_t frames);
+
+void yarixamp_video_tiles(unsigned, unsigned, bool, int, void *,
+    void (*)(void *, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned));

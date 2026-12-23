@@ -51,7 +51,7 @@ extension PlayerCoordinator {
         return [window.frame.minX, window.frame.maxY - size.height, size.width, size.height].map(Double.init)
     }
 
-    /// Frame of the Library / Video windows, kept in windowPositions[key]
+    /// Frame of the Library window, kept in windowPositions[key]
     func saveAuxFrame(_ window: NSWindow?, _ key: String) {
         guard let window, let entry = savedFrame(of: window) else { return }
         persistence.state.windowPositions[key] = entry

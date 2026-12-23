@@ -565,3 +565,135 @@ pub unsafe extern "C" fn yarixamp_process(
         }
     }
 }
+
+#[unsafe(no_mangle)]
+pub extern "C" fn yarixamp_eq_builtins() -> Buffer {
+    use crate::audio::presets::{BUILTINS, builtin};
+    unsafe {
+        transform(std::ptr::null(), 0, |_| {
+            serde_json::to_vec(&BUILTINS.map(builtin)).ok()
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn yarixamp_eq_load(data: *const u8, len: usize) -> Buffer {
+    unsafe {
+        transform(data, len, |bytes| {
+            serde_json::to_vec(&crate::audio::presets::decode(bytes)?).ok()
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn yarixamp_eq_save(data: *const u8, len: usize) -> Buffer {
+    use crate::audio::presets::{Preset, encode};
+    unsafe {
+        transform(data, len, |bytes| {
+            encode(&serde_json::from_slice::<Vec<Preset>>(bytes).ok()?)
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn yarixamp_eq_users(
+    path: *const c_char,
+    data: *const u8,
+    len: usize,
+) -> Buffer {
+    use crate::audio::presets::{Edit, edit_users, users};
+    unsafe {
+        transform(data, len, |bytes| {
+            let path = input_path(path)?;
+            let list = if bytes.is_empty() {
+                users(&path)
+            } else {
+                edit_users(&path, Edit::Save(serde_json::from_slice(bytes).ok()?))
+            }
+            .ok()?;
+            serde_json::to_vec(&list).ok()
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn yarixamp_eq_genre(
+    genre: *const c_char,
+    data: *const u8,
+    len: usize,
+) -> Buffer {
+    use crate::audio::presets::{Preset, for_genre};
+    unsafe {
+        transform(data, len, |bytes| {
+            if genre.is_null() {
+                return None;
+            }
+            let users: Vec<Preset> = serde_json::from_slice(bytes).ok()?;
+            serde_json::to_vec(&for_genre(CStr::from_ptr(genre).to_str().ok()?, &users)?).ok()
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn yarixamp_hls(
+    base: *const c_char,
+    data: *const u8,
+    len: usize,
+    next: i64,
+) -> Buffer {
+    unsafe {
+        transform(data, len, |bytes| {
+            if base.is_null() {
+                return None;
+            }
+            let base = url::Url::parse(CStr::from_ptr(base).to_str().ok()?).ok()?;
+            serde_json::to_vec(&crate::hls::parse(
+                std::str::from_utf8(bytes).ok()?,
+                &base,
+                next.try_into().ok(),
+            )?)
+            .ok()
+        })
+    }
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn yarixamp_hls_audio(data: *const u8, len: usize, aac: *mut bool) -> Buffer {
+    unsafe {
+        transform(data, len, |bytes| {
+            if aac.is_null() {
+                return None;
+            }
+            let (kind, out) = crate::hls::audio(bytes)?;
+            *aac = kind;
+            Some(out)
+        })
+    }
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn yarixamp_stations(
+    provider: *const c_char,
+    source: *const c_char,
+    data: *const u8,
+    len: usize,
+    limit: usize,
+) -> Buffer {
+    unsafe {
+        transform(data, len, |bytes| {
+            if provider.is_null() || source.is_null() {
+                return None;
+            }
+            let id = CStr::from_ptr(provider).to_str().ok()?;
+            let src = CStr::from_ptr(source).to_str().ok()?;
+            if data.is_null() {
+                return serde_json::to_vec(&crate::directory::urls(id, src, limit)).ok();
+            }
+            serde_json::to_vec(&crate::directory::parse(
+                id,
+                &url::Url::parse(src).ok()?,
+                bytes,
+                limit,
+            )?)
+            .ok()
+        })
+    }
+}

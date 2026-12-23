@@ -1,10 +1,14 @@
-//! Classic audio preferences. Device discovery never opens an output stream.
+//! Desktop settings. Device discovery never opens an output stream.
 use super::*;
 use audio::{Sound, Visual};
 use controls::{BLUE, FACE, INK, Paint, WHITE};
 use yarixamp_core::playback;
 
-const WIDTH: usize = 506;
+mod pages;
+#[cfg(target_os = "macos")]
+mod radio;
+const SIDE: usize = 146;
+const WIDTH: usize = 506 + SIDE;
 const HEIGHT: usize = 476;
 const ROOMS: [&str; 7] = [
     "Small room",
@@ -32,7 +36,11 @@ const RIGHT: usize = 372;
 
 #[derive(Default)]
 pub struct Setup {
-    display: Option<Display>,
+    pub(crate) display: Option<Display>,
+    page: usize,
+    option: usize,
+    #[cfg(target_os = "macos")]
+    pub radio: radio::Directory,
     font: Option<ab_glyph::FontVec>,
     devices: Vec<(String, String)>,
     selected: usize,
@@ -123,13 +131,19 @@ impl Setup {
             .map_or(0, |i| i + 1);
         self.redraw();
     }
-    fn draw(&mut self, state: &State) -> Result<(), Box<dyn Error>> {
+    fn draw(&mut self, state: &State, view: &View, scale: usize) -> Result<(), Box<dyn Error>> {
         let mut d = self.display.take().unwrap();
-        let result = self.paint(&mut d, state);
+        let result = self.paint(&mut d, state, view, scale);
         self.display = Some(d);
         result
     }
-    fn paint(&self, d: &mut Display, state: &State) -> Result<(), Box<dyn Error>> {
+    fn paint(
+        &self,
+        d: &mut Display,
+        state: &State,
+        view: &View,
+        scale: usize,
+    ) -> Result<(), Box<dyn Error>> {
         let size = d.window.inner_size();
         if size.width == 0 || size.height == 0 {
             return Ok(());
@@ -145,20 +159,21 @@ impl Setup {
                 dpi: d.window.scale_factor() as f32,
             },
             state,
+            view,
+            scale,
         );
         pixels.present()?;
         d.painted = true;
         Ok(())
     }
-    fn render(&self, p: &mut Paint, state: &State) {
-        p.pixels.fill(FACE);
+    fn audio(&self, p: &mut Paint, state: &State) {
         for (y, name) in [
             (7, "Playback device"),
             (91, "Display and effects"),
             (296, "Track transitions"),
         ] {
-            p.rect(9, y, WIDTH - 18, 22, BLUE);
-            p.label(16, y, WIDTH - 34, name, WHITE);
+            p.rect(9, y, WIDTH - SIDE - 18, 22, BLUE);
+            p.label(16, y, WIDTH - SIDE - 34, name, WHITE);
         }
         for (i, y) in Y.into_iter().enumerate() {
             if i == self.focus {
@@ -213,7 +228,7 @@ impl Setup {
         } else {
             p.label(15, 64, 478, &format!("Selected output: {active}"), INK);
         }
-        p.rect(10, 430, WIDTH - 20, 1, 0x808080);
+        p.rect(10, 430, WIDTH - SIDE - 20, 1, 0x808080);
         p.label(13, 441, 295, "Tab to select, arrows to adjust.", INK);
         p.button(310, 440, 102, "Reset effects");
         p.button(418, 440, 78, "Close");
@@ -222,7 +237,12 @@ impl Setup {
 
 impl App {
     pub fn open_setup(&mut self, el: &ActiveEventLoop) {
+        self.open_settings(el, 1);
+    }
+    pub fn open_settings(&mut self, el: &ActiveEventLoop, page: usize) {
+        self.select_page(page);
         if let Some(d) = &self.setup.display {
+            d.window.set_minimized(false);
             d.window.focus_window();
             return;
         }
@@ -234,7 +254,7 @@ impl App {
             return;
         }
         let attrs = Window::default_attributes()
-            .with_title("YarixAmp Audio Setup")
+            .with_title("YarixAmp Settings")
             .with_inner_size(LogicalSize::new(WIDTH as f64, HEIGHT as f64))
             .with_resizable(false);
         self.setup.display = Some(Display::new(el, attrs));
@@ -280,7 +300,7 @@ impl App {
             lo + (fraction * f64::from(hi - lo)).round() as i32,
         )));
     }
-    fn setup_click(&mut self, x: usize, y: usize) {
+    fn audio_click(&mut self, x: usize, y: usize) {
         if (440..464).contains(&y) {
             if (310..412).contains(&x) {
                 self.send(Command::Effects(Sound {
@@ -324,15 +344,17 @@ impl App {
         let pos = d.cursor.to_logical::<f64>(dpi);
         match event {
             WindowEvent::RedrawRequested => {
-                if let Err(e) = self.setup.draw(&self.state) {
-                    eprintln!("Audio setup draw failed: {e}");
+                if let Err(e) = self.setup.draw(&self.state, &self.view, self.scale) {
+                    eprintln!("Settings draw failed: {e}");
                 }
                 return;
             }
             WindowEvent::CursorMoved { position, .. } => {
                 d.cursor = position;
                 if self.setup.dragging {
-                    self.slide_effect(position.to_logical::<f64>(dpi).x as usize);
+                    self.slide_effect(
+                        (position.to_logical::<f64>(dpi).x as usize).saturating_sub(SIDE),
+                    );
                 }
                 return;
             }
@@ -347,11 +369,31 @@ impl App {
                 ..
             }
             | WindowEvent::Focused(false) => self.setup.dragging = false,
+            #[cfg(target_os = "macos")]
+            WindowEvent::MouseWheel { delta, .. } if self.setup.page == 3 => {
+                let dy = match delta {
+                    winit::event::MouseScrollDelta::LineDelta(_, y) => y,
+                    winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32,
+                };
+                self.setup.radio.step(-dy.signum() as isize);
+            }
             WindowEvent::CloseRequested => self.setup.display = None,
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 use NamedKey::*;
                 match event.logical_key.as_ref() {
                     Key::Named(Escape) => self.setup.display = None,
+                    Key::Named(F1) => self.select_page(0),
+                    Key::Named(F2) => self.select_page(1),
+                    Key::Named(F3) => self.select_page(2),
+                    #[cfg(target_os = "macos")]
+                    Key::Named(F4) => self.select_page(3),
+                    #[cfg(target_os = "macos")]
+                    Key::Named(F6) => self.select_page(4),
+                    Key::Named(F7) => self.select_page(pages::DISPLAY),
+                    Key::Named(F8) => self.select_page(pages::PLAYBACK),
+                    #[cfg(target_os = "macos")]
+                    key if self.setup.page == 3 => self.radio_key(key, event.repeat),
+                    key if self.setup.page != 1 => self.option_key(key, event.repeat),
                     Key::Named(Enter) if self.setup.focus == 0 && !event.repeat => {
                         self.apply_output()
                     }
@@ -406,22 +448,40 @@ fn controls_and_preview() {
     assert!(setup.selected_id().is_none());
     let Some(font) = controls::font() else { return };
     let mut pixels = vec![0; WIDTH * HEIGHT];
-    setup.render(
-        &mut Paint {
-            font: &font,
-            pixels: &mut pixels,
-            width: WIDTH,
-            dpi: 1.,
-        },
-        &state,
-    );
-    assert!(pixels.contains(&BLUE));
-    if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
-        image::RgbImage::from_fn(WIDTH as u32, HEIGHT as u32, |x, y| {
-            let [_, r, g, b] = pixels[y as usize * WIDTH + x as usize].to_be_bytes();
-            image::Rgb([r, g, b])
-        })
-        .save(PathBuf::from(dir).join("desktop-audio.png"))
-        .unwrap();
+    for (page, name) in [
+        "general",
+        "audio",
+        "migration",
+        #[cfg(target_os = "macos")]
+        "radio",
+        #[cfg(target_os = "macos")]
+        "video",
+        "display",
+        "playback",
+    ]
+    .iter()
+    .enumerate()
+    {
+        setup.page = page;
+        setup.render(
+            &mut Paint {
+                font: &font,
+                pixels: &mut pixels,
+                width: WIDTH,
+                dpi: 1.,
+            },
+            &state,
+            &View::default(),
+            1,
+        );
+        assert!(pixels.contains(&BLUE));
+        if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
+            image::RgbImage::from_fn(WIDTH as u32, HEIGHT as u32, |x, y| {
+                let [_, r, g, b] = pixels[y as usize * WIDTH + x as usize].to_be_bytes();
+                image::Rgb([r, g, b])
+            })
+            .save(PathBuf::from(dir).join(format!("desktop-{name}.png")))
+            .unwrap();
+        }
     }
 }

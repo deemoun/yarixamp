@@ -1,5 +1,42 @@
 # YarixAmp changelog
 
+## Unreleased
+
+- Play MKV and AVI in the macOS Rust desktop through the offline FFmpeg
+  converter. Start from the first fragment and seek on demand, even on
+  pause. Plug-in 1.3 avoids copying the input. The Swift app now forwards
+  local movies to Desktop.
+
+- Choose named movie tracks and subtitles from the Video menu, remember
+  their languages separately and display the current skin's video frame.
+  Anchor movie playback to the host clock after a seek.
+
+- Play local movies on the macOS Rust desktop with multiple audio tracks,
+  embedded subtitles, local SRT, full screen and synchronized audio effects.
+- Add Video, Display and Playback preferences, manual playlist advance,
+  relative playlist export and compatible Swift preference import.
+
+- Play unencrypted HLS radio in the macOS Rust app. Share HLS audio extraction
+  and station parsers with Swift. Download radio lists only on confirmation.
+- Group general options, audio, Swift imports and offline radio search in Settings.
+
+- Play direct internet radio on macOS with per-connection consent, ICY
+  titles and radio bookmarks. Keep local sessions offline.
+- Keep the pointer anchor and window masks stable across Mac display
+  changes and recover unreachable panels when dragging ends.
+- Add a classic two-column menu and local bookmarks. Import Swift bookmarks,
+  playlists and compatible settings from **Settings → Import from Swift** on request.
+- Add macOS menus, Finder document opening, grouped player minimization,
+  optional global shortcuts and system media controls to the Rust desktop.
+
+- Launch the Rust desktop by default on macOS. Use `./run.sh --swift` for
+  the fallback app and its existing profile.
+- Share built-in equalizer presets and EQF import and export through Rust.
+  Open the Presets menu with **F** in the equalizer.
+- Save and delete named presets, import a Swift preset library and enable
+  **AUTO** for genre matching in the desktop equalizer. The Swift fallback
+  now uses the same Rust storage and matching logic with its own profile.
+
 ## 1.0.0
 
 - Start the independent YarixAmp release series with separate settings and local data.

@@ -9,7 +9,9 @@ mod timeline;
 pub use playlist::parse_extinf;
 pub mod audio;
 pub mod bookmarks;
+pub mod directory;
 mod ffi;
+pub mod hls;
 pub mod library;
 pub mod metadata;
 pub mod skin;
@@ -18,3 +20,4 @@ pub mod vorbis;
 #[cfg(feature = "playback")]
 pub mod live;
 pub mod scheduler;
+pub mod video;

@@ -89,7 +89,7 @@ func visualizerTests() {
 
         // Dockable windows: Winamp's, the Visualizer Studio and installed plug-in windows
         let windowIDs = WindowID.allCases
-        assertEqual(windowIDs, [.main, .equalizer, .playlist, .library, .video, .studio, .albumArt], "Dockable windows")
+        assertEqual(windowIDs, [.main, .equalizer, .playlist, .library, .studio, .albumArt], "Dockable windows")
         assertTrue(WindowID.plugin("com.example.lyrics").keepsOwnSize, "Plug-in windows keep their size in Double Size mode")
         assertTrue(WindowID.studio.keepsOwnSize, "The Studio keeps its size in Double Size mode")
         assertTrue(WindowID.library.keepsOwnSize && WindowID.playlist.keepsOwnSize && !WindowID.main.keepsOwnSize,

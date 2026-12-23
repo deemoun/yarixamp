@@ -204,7 +204,7 @@ extension PlayerCoordinator {
         menu.addItem(menuItem("Playlist Editor", #selector(handleTogglePlaylist), key: "e", mods: [.option], checked: mainView.plToggle.isOn))
         menu.addItem(menuItem("Equalizer", #selector(handleToggleEqualizer), key: "g", mods: [.option], checked: mainView.eqToggle.isOn))
         menu.addItem(menuItem("Library", #selector(handleToggleLibrary), key: "l", mods: [.option], checked: libraryWindow?.isVisible ?? false))
-        menu.addItem(menuItem("Video", #selector(handleToggleVideo), key: "v", mods: [.option], checked: video?.window.isVisible ?? false))
+        menu.addItem(menuItem("Video", #selector(handleToggleVideo), key: "v", mods: [.option]))
         // A General Purpose plug-in adds its window here, as gen_ml added the Library
         if persistence.state.albumArtEnabled {
             menu.addItem(menuItem(Self.albumArtTitle, #selector(handleToggleAlbumArt), checked: albumArtWindow?.isVisible ?? false))

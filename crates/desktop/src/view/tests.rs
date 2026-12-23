@@ -8,7 +8,16 @@ fn classic_window_and_panels() {
     .unwrap();
     let mut canvas = Canvas::new(skin);
     let mut state = State::default();
-    let mut view = View::default();
+    let mut view = View {
+        menu: Some(Panel::Eq),
+        menu_kind: Menu::Presets(0),
+        ..Default::default()
+    };
+    let first = canvas.draw(&state, &view, Panel::Eq).to_vec();
+    view.menu_kind = Menu::Presets(19);
+    assert_ne!(first, canvas.draw(&state, &view, Panel::Eq));
+    view.menu = None;
+    view.menu_kind = Menu::Main;
     let normal = canvas.draw(&state, &view, Panel::Main).to_vec();
     assert_eq!(normal.len(), WIDTH * HEIGHT);
     canvas.text("A", 0, 0, 18, 0);
@@ -23,9 +32,32 @@ fn classic_window_and_panels() {
     view.pressed = None;
     for (name, panel) in [
         ("main", Panel::Main),
+        ("context", Panel::Main),
         ("eq", Panel::Eq),
+        ("presets", Panel::Eq),
+        ("user-presets", Panel::Eq),
+        ("name-preset", Panel::Eq),
         ("playlist", Panel::Playlist),
     ] {
+        view.menu_kind = match name {
+            "presets" => Menu::Presets(13),
+            "user-presets" => {
+                state.auto_eq = true;
+                view.presets = vec![yarixamp_core::audio::presets::Preset {
+                    name: "Alternative Rock".into(),
+                    preamp_db: 0.,
+                    bands_db: [0.; 10],
+                }]
+                .into();
+                Menu::Presets(crate::presets::USERS)
+            }
+            "name-preset" => {
+                view.edit_name = "Рок".into();
+                Menu::NamePreset
+            }
+            _ => Menu::Main,
+        };
+        view.menu = (name == "context" || view.menu_kind != Menu::Main).then_some(panel);
         view.visible[panel as usize] = true;
         if panel != Panel::Main {
             state.status = Status::Playing;
@@ -158,4 +190,36 @@ fn spectrum_waveform_and_off() {
         .save(std::path::PathBuf::from(dir).join("desktop-spectrum.png"))
         .unwrap();
     }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn movie_frame_falls_back_by_sheet_and_density() {
+    let base = yarixamp_core::skin::load_wsz(include_bytes!(
+        "../../../../YarixAmp/Resources/base-2.91.wsz"
+    ))
+    .unwrap();
+    let mut canvas = Canvas::new(base);
+    let mut skin = Skin {
+        scale: 4,
+        ..Default::default()
+    };
+    skin.images
+        .insert("VIDEO".into(), image::RgbaImage::new(234, 119));
+    canvas.custom = Some(skin);
+    assert_eq!(canvas.movie_sheet().unwrap().1, 1);
+    canvas
+        .custom
+        .as_mut()
+        .unwrap()
+        .images
+        .insert("MB".into(), image::RgbaImage::new(936, 476));
+    assert_eq!(canvas.movie_sheet().unwrap().1, 4);
+    canvas
+        .custom
+        .as_mut()
+        .unwrap()
+        .images
+        .insert("VIDEO".into(), image::RgbaImage::new(940, 476));
+    assert_eq!(canvas.movie_sheet().unwrap().0.width(), 940);
 }

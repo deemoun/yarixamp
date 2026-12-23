@@ -15,6 +15,10 @@ fn position(x: i32, y: i32) -> winit::dpi::Position {
     }
 }
 fn monitor(m: winit::monitor::MonitorHandle) -> Rect {
+    #[cfg(target_os = "macos")]
+    if let Some(area) = macos::work_area(&m) {
+        return area;
+    }
     let f = units(m.scale_factor());
     let pos = m.position().to_logical::<i32>(f);
     let size = m.size().to_logical::<i32>(f);
@@ -191,9 +195,11 @@ impl App {
         if size.width == 0 || size.height == 0 {
             return Ok(());
         }
+        // macOS masks use points. Crossing a Retina boundary keeps the same mask.
+        let mask_size = size.to_logical::<u32>(units(d.window.scale_factor()));
         let key = (
-            size.width,
-            size.height,
+            mask_size.width,
+            mask_size.height,
             self.view.shade[p as usize],
             self.view.menu == Some(p),
         );
@@ -315,6 +321,32 @@ impl App {
             (d.cursor.y * h as f64 / size.height.max(1) as f64).floor() as i32,
         )
     }
+    #[cfg(target_os = "macos")]
+    pub fn verify_window_moves(&self) {
+        let start = self.frames();
+        let main = start[0].unwrap();
+        for screen in &self.monitors {
+            let delta = (screen.x + 32 - main.x, screen.y + 32 - main.y);
+            let moved = layout::drag(start, 0, delta, 0, None);
+            self.place(moved);
+            for (expected, actual) in moved.into_iter().zip(self.frames()) {
+                let (a, b) = (expected.unwrap(), actual.unwrap());
+                assert!(
+                    a.x.abs_diff(b.x) <= 1 && a.y.abs_diff(b.y) <= 1,
+                    "{a:?} moved to {b:?}"
+                );
+            }
+        }
+        self.place(start);
+        println!("Checked player group on {} display(s)", self.monitors.len());
+    }
+
+    pub fn finish_drag(&mut self) {
+        if matches!(self.drag.take(), Some(Drag::Move(..))) {
+            self.check_monitors = true;
+            self.place(layout::recover(self.frames(), &self.monitors));
+        }
+    }
     pub fn begin_move(&mut self, p: Panel) {
         let frames = self.frames();
         if frames[p as usize].is_none() {
@@ -327,30 +359,43 @@ impl App {
     pub fn move_group(&self, p: Panel, start: Frames, cursor: PhysicalPosition<f64>) {
         let win = self.win(p);
         let i = p as usize;
-        let Some(f) = start[i] else { return };
-        let Ok(pos) = win.outer_position() else {
-            return;
-        };
-        let pos = pos.to_logical::<i32>(units(win.scale_factor()));
         let now = self.cursor_in_desktop(p);
         let delta = (
-            pos.x - f.x + (now.x - cursor.x).round() as i32,
-            pos.y - f.y + (now.y - cursor.y).round() as i32,
+            (now.x - cursor.x).round() as i32,
+            (now.y - cursor.y).round() as i32,
         );
+        #[cfg(target_os = "macos")]
+        let screen = self.monitors.iter().copied().find(|s| {
+            now.x >= s.x as f64
+                && now.x < (s.x + s.w) as f64
+                && now.y >= s.y as f64
+                && now.y < (s.y + s.h) as f64
+        });
+        #[cfg(not(target_os = "macos"))]
         let screen = win.current_monitor().map(monitor);
         self.place(layout::drag(
             start,
             i,
             delta,
-            (10. * win.scale_factor() / units(win.scale_factor()) * self.scale as f64) as i32,
+            if self.view.display.snap {
+                (10. * win.scale_factor() / units(win.scale_factor()) * self.scale as f64) as i32
+            } else {
+                0
+            },
             screen,
         ));
     }
 
+    #[cfg(target_os = "macos")]
+    fn cursor_in_desktop(&self, _: Panel) -> PhysicalPosition<f64> {
+        macos::pointer()
+    }
+
+    #[cfg(not(target_os = "macos"))]
     fn cursor_in_desktop(&self, p: Panel) -> PhysicalPosition<f64> {
         let d = self.displays[p as usize].as_ref().unwrap();
-        let f = units(d.window.scale_factor());
-        PhysicalPosition::new(d.cursor.x / f, d.cursor.y / f)
+        let pos = d.window.outer_position().unwrap_or_default();
+        PhysicalPosition::new(pos.x as f64 + d.cursor.x, pos.y as f64 + d.cursor.y)
     }
     pub fn sync_monitors(&mut self, el: &ActiveEventLoop) {
         let mut frames = self.frames();
@@ -367,7 +412,6 @@ impl App {
                 continue;
             }
             changed = true;
-            d.mask_key = None;
             if let (Some(before), Some(after)) = (&mut frames[i], &mut new[i]) {
                 let old = logical.to_physical::<i32>(d.dpi / units(d.dpi));
                 let next = logical.to_physical::<i32>(dpi / units(dpi));
@@ -379,15 +423,17 @@ impl App {
             d.dpi = dpi;
             d.window.request_redraw();
         }
-        if changed {
+        if changed && !cfg!(target_os = "macos") {
             self.place(layout::reflow(frames, new));
         }
         let screens: Vec<_> = el.available_monitors().map(monitor).collect();
         if !screens.is_empty() && self.monitors != screens {
             self.monitors = screens;
-            self.place(layout::recover(self.frames(), &self.monitors));
+            if !matches!(self.drag, Some(Drag::Move(..))) {
+                self.place(layout::recover(self.frames(), &self.monitors));
+            }
         }
-        if changed && matches!(self.drag, Some(Drag::Move(..))) {
+        if !cfg!(target_os = "macos") && changed && matches!(self.drag, Some(Drag::Move(..))) {
             self.begin_move(self.source);
         }
     }

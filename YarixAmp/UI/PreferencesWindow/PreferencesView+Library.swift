@@ -134,7 +134,6 @@ extension PreferencesView {
             Win32Checkbox("Play entire playlist on playlist item doubleclick", isOn: setting(\.libraryPlayWholePlaylist))
             Win32Checkbox("Play entire query on single query item doubleclick", isOn: setting(\.libraryPlayWholeQuery))
             Win32Checkbox("Open library on main window lightning bolt click", isOn: setting(\.libraryOnLightningBolt))
-            Win32Checkbox("Open library to Video view on video/TV button click", isOn: setting(\.libraryTVButtonOpensVideo))
             // YarixAmp's own (principle: new things in their own group at the bottom)
             Win32GroupBox("Library folders") {
                 VStack(alignment: .leading, spacing: 4) {

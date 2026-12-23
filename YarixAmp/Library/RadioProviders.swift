@@ -1,22 +1,10 @@
+import YarixAmpCore
 import Foundation
 import NaturalLanguage
 
 /// Multi-source radio directory fetchers (Radio Browser, SomaFM, Icecast/Xiph yp.xml, Custom M3U/PLS URL)
 /// that populate LibraryDatabase for instant local search, filtering, and sorting.
 public enum RadioProviders {
-    static let somaFMURL = URL(string: "https://somafm.com/channels.json")!
-    static let icecastURL = URL(string: "https://dir.xiph.org/yp.xml")!
-    static let requestTimeout: TimeInterval = 15
-    /// yp.xml is several MB
-    static let icecastTimeout: TimeInterval = 30
-    /// SomaFM: listener-supported, San Francisco, English-speaking hosts; its JSON names quality, not kbps
-    enum SomaFM {
-        static let country = "United States", countryCode = "US", language = "english"
-        static let namePrefix = "SomaFM: "
-        static let homepage = "https://somafm.com/"
-        static let highBitrate = 128, lowBitrate = 64
-    }
-
     /// Parses comma-separated preferred languages from Preferences (e.g. "russian, english").
     public static func parsePreferredLanguages(_ raw: String) -> [String] {
         raw.split(separator: ",")
@@ -74,23 +62,18 @@ public enum RadioProviders {
 
     public static func fetch(provider: RadioProviderID, customURL: String = "", limit: Int) async throws -> [RadioStation] {
         guard !YarixAmpNetwork.isOffline else { throw YarixAmpNetwork.offlineError }
-        switch provider {
-        case .radiobrowser:
-            return try await RadioDirectory.stations(limit: limit)
-        case .somafm:
-            let data = try await fetchData(somaFMURL, timeout: requestTimeout)
-            return try parseSomaFMJSON(data)
-        case .icecast:
-            let data = try await fetchData(icecastURL, timeout: icecastTimeout)
-            return parseIcecastXML(data, limit: limit)
-        case .custom:
-            let trimmed = customURL.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let url = URL(string: trimmed), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
-                throw URLError(.badURL)
-            }
-            let data = try await fetchData(url, timeout: requestTimeout)
-            return parseCustomPlaylist(data, sourceURL: url)
+        guard let json = yarixamp_stations(provider.rawValue, customURL, nil, 0, max(0, limit)).copiedData()
+        else { throw URLError(.badURL) }
+        var failure: Error = URLError(.badURL)
+        for url in try JSONDecoder().decode([URL].self, from: json) {
+            try Task.checkCancellation()
+            guard !YarixAmpNetwork.isOffline else { throw YarixAmpNetwork.offlineError }
+            do {
+                let data = try await fetchData(url, timeout: provider == .icecast ? 30 : 15)
+                return try parse(provider, data, url.absoluteString, limit)
+            } catch { failure = error }
         }
+        throw failure
     }
 
     private static func fetchData(_ url: URL, timeout: TimeInterval) async throws -> Data {
@@ -104,43 +87,31 @@ public enum RadioProviders {
         return data
     }
 
-    // MARK: - Parsers
+    private static func parse(_ provider: RadioProviderID, _ data: Data, _ url: String, _ limit: Int) throws -> [RadioStation] {
+        let result = data.withUnsafeBytes {
+            yarixamp_stations(provider.rawValue, url, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, max(0, limit))
+        }
+        guard let json = result.copiedData() else { throw URLError(.cannotParseResponse) }
+        var stations = try JSONDecoder().decode([RadioStation].self, from: json)
+        if provider == .icecast {
+            let recognizer = NLLanguageRecognizer()
+            for i in stations.indices {
+                stations[i].language = guessedLanguage(name: stations[i].name, genre: stations[i].tags, recognizer: recognizer)
+            }
+        }
+        return stations
+    }
 
-    /// Parses SomaFM's https://somafm.com/channels.json
-    public static func parseSomaFMJSON(_ data: Data) throws -> [RadioStation] {
-        struct Root: Decodable { let channels: [Channel] }
-        struct Channel: Decodable {
-            let id: String
-            let title: String
-            let genre: String?
-            let listeners: String?
-            let playlists: [PL]?
-            struct PL: Decodable { let url: String; let format: String; let quality: String }
-        }
-        let root = try JSONDecoder().decode(Root.self, from: data)
-        return root.channels.compactMap { ch in
-            let pls = ch.playlists ?? []
-            let chosen = pls.first { $0.format == "mp3" && $0.quality == "highest" }
-                ?? pls.first { $0.format == "mp3" }
-                ?? pls.first { $0.format == "aac" }
-                ?? pls.first
-            guard let chosen else { return nil }
-            let bitrate = ["highest", "high"].contains(chosen.quality) ? SomaFM.highBitrate : SomaFM.lowBitrate
-            return RadioStation(
-                providerId: RadioProviderID.somafm.rawValue,
-                stationuuid: ch.id,
-                name: SomaFM.namePrefix + ch.title,
-                url_resolved: chosen.url,
-                tags: (ch.genre ?? "").replacingOccurrences(of: "|", with: ", "),
-                bitrate: bitrate,
-                clickcount: Int(ch.listeners ?? "") ?? 0,
-                codec: chosen.format.uppercased(),
-                country: SomaFM.country,
-                countrycode: SomaFM.countryCode,
-                language: SomaFM.language,
-                homepage: SomaFM.homepage + ch.id + "/"
-            )
-        }
+    static func parseSomaFMJSON(_ data: Data) throws -> [RadioStation] {
+        try parse(.somafm, data, "https://example.invalid/", 50000)
+    }
+
+    static func parseIcecastXML(_ data: Data, limit: Int) -> [RadioStation] {
+        (try? parse(.icecast, data, "https://example.invalid/", limit)) ?? []
+    }
+
+    static func parseCustomPlaylist(_ data: Data, sourceURL: URL) -> [RadioStation] {
+        (try? parse(.custom, data, sourceURL.absoluteString, 50000)) ?? []
     }
 
     /// Least confidence for a guessed station language; below it the station has none (0.6 let placeholder names such
@@ -179,84 +150,5 @@ public enum RadioProviders {
         var seen: Set<String> = []
         return text.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init)
             .filter { languageNames.contains($0) && seen.insert($0).inserted }
-    }
-
-    /// Parses Icecast / Xiph directory XML (https://dir.xiph.org/yp.xml)
-    public static func parseIcecastXML(_ data: Data, limit: Int) -> [RadioStation] {
-        let delegate = IcecastXMLDelegate(limit: limit)
-        let parser = XMLParser(data: data)
-        parser.delegate = delegate
-        parser.parse()
-        return delegate.stations
-    }
-
-    /// Parses a user-supplied .m3u / .m3u8 / .pls radio list into RadioStations
-    public static func parseCustomPlaylist(_ data: Data, sourceURL: URL) -> [RadioStation] {
-        let text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
-        let lower = sourceURL.pathExtension.lowercased()
-        let tracks: [TrackItem]
-        if lower == "pls" || text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("[playlist]") {
-            tracks = PlaylistIO.parsePLS(content: text, baseURL: sourceURL.deletingLastPathComponent())
-        } else {
-            tracks = PlaylistIO.parseM3U(content: text, baseURL: sourceURL.deletingLastPathComponent())
-        }
-        // The stream URL is the station's id: stable across refreshes, so favorites survive them
-        return tracks.map { t in
-            RadioStation(providerId: RadioProviderID.custom.rawValue, stationuuid: t.url.absoluteString,
-                         name: t.title.isEmpty ? t.url.lastPathComponent : t.title, url_resolved: t.url.absoluteString)
-        }
-    }
-}
-
-private final class IcecastXMLDelegate: NSObject, XMLParserDelegate {
-    let limit: Int
-    var stations: [RadioStation] = []
-    private var inEntry = false
-    private var currentTag = ""
-    private var fields: [String: String] = [:]
-    private let recognizer = NLLanguageRecognizer()
-
-    init(limit: Int) { self.limit = limit }
-
-    func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?,
-                qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
-        if elementName == "entry" {
-            inEntry = true
-            fields.removeAll(keepingCapacity: true)
-        } else if inEntry {
-            currentTag = elementName
-        }
-    }
-
-    func parser(_ parser: XMLParser, foundCharacters string: String) {
-        guard inEntry, !currentTag.isEmpty else { return }
-        fields[currentTag, default: ""] += string
-    }
-
-    func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
-        if elementName == "entry", inEntry {
-            inEntry = false
-            let name = (fields["server_name"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let url = (fields["listen_url"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            if !name.isEmpty, !url.isEmpty, url.hasPrefix("http") {
-                let genre = (fields["genre"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                let bitrate = Int((fields["bitrate"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
-                let mime = (fields["server_type"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                let codec = mime.contains("mpeg") ? "MP3" : mime.contains("aac") ? "AAC" : mime.contains("ogg") ? "OGG" : mime.contains("opus") ? "OPUS" : ""
-                stations.append(RadioStation(
-                    providerId: RadioProviderID.icecast.rawValue,
-                    stationuuid: url,
-                    name: name,
-                    url_resolved: url,
-                    tags: genre.replacingOccurrences(of: " ", with: ", "),
-                    bitrate: bitrate,
-                    codec: codec,
-                    language: RadioProviders.guessedLanguage(name: name, genre: genre, recognizer: recognizer)
-                ))
-                if stations.count >= limit { parser.abortParsing() }
-            }
-        } else if elementName == currentTag {
-            currentTag = ""
-        }
     }
 }

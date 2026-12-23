@@ -2,9 +2,9 @@
 # ==============================================================================
 # Builds YarixAmp's FFmpeg plug-in (in_ffmpeg): build/plugins/YarixAmp FFmpeg.macampplugin
 #
-# A trimmed, LGPL-only FFmpeg (ffmpeg + ffprobe, universal arm64 + x86_64, static): demuxers and decoders for
+# A trimmed, LGPL-only FFmpeg (ffmpeg + ffprobe, universal arm64 + x86_64, shared libraries): demuxers and decoders for
 # MKV/WebM/AVI/WMV/FLV/MPEG and WMA/APE/WavPack/TTA/AC3/DTS/DSF/DFF, muxers for MP4 and FLAC, the Mac's hardware H.264
-# encoder. YarixAmp runs it as a separate program to convert such files once into MP4/FLAC it can play.
+# encoder. YarixAmp runs it as a separate program to produce short movie fragments and converted audio.
 # Also the encoders CD Ripping offers with the plug-in installed: MP3 (LAME, LGPL) and Ogg Vorbis (libvorbis + libogg, BSD),
 # built from source and linked in statically.
 # Only macOS system libraries are linked (no Homebrew): the plug-in runs on any Mac with macOS 14+.
@@ -106,7 +106,7 @@ build_arch() {
         --enable-shared --disable-static --install-name-dir='@executable_path/../Frameworks' --prefix="$dir/install" \
         --enable-small --disable-debug --disable-doc --disable-network \
         --disable-programs --enable-ffmpeg --enable-ffprobe \
-        --disable-everything --enable-protocol=file,pipe \
+        --disable-everything --enable-protocol=file,pipe,fd \
         --enable-demuxer="$(join "${DEMUXERS[@]}")" --enable-decoder="$(join "${DECODERS[@]}")" \
         --enable-encoder="$(join "${ENCODERS[@]}")" --enable-muxer="$(join "${MUXERS[@]}")" \
         --enable-parser="$(join "${PARSERS[@]}")" --enable-bsf="$(join "${BSFS[@]}")" --enable-filter="$(join "${FILTERS[@]}")" \
@@ -151,13 +151,14 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
 <dict>
     <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.ffmpeg</string>
     <key>CFBundleName</key><string>YarixAmp FFmpeg</string>
-    <key>CFBundleShortVersionString</key><string>1.2</string>
+    <key>CFBundleShortVersionString</key><string>1.3</string>
     <key>MacAmpPluginKind</key><string>converter</string>
-    <key>MacAmpPluginTitle</key><string>YarixAmp FFmpeg Decoder 1.2 (FFmpeg $VERSION) [in_ffmpeg]</string>
+    <key>MacAmpPluginTitle</key><string>YarixAmp FFmpeg Decoder 1.3 (FFmpeg $VERSION) [in_ffmpeg]</string>
     <key>MacAmpPluginEncoders</key>
     <array><string>ogg</string><string>mp3</string></array>
     <key>MacAmpPluginAudioExtensions</key>
     <array><string>wma</string><string>ape</string><string>wv</string><string>tta</string><string>ac3</string><string>dts</string><string>mka</string><string>amr</string><string>dsf</string><string>dff</string></array>
+    <key>MacAmpPluginFileDescriptor</key><true/>
     <key>MacAmpPluginVideoExtensions</key>
     <array><string>mkv</string><string>webm</string><string>avi</string><string>wmv</string><string>asf</string><string>flv</string><string>mpg</string><string>mpeg</string><string>vob</string><string>ts</string><string>m2ts</string><string>mts</string><string>3gp</string><string>ogv</string></array>
 </dict>

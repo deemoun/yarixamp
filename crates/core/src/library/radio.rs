@@ -2,7 +2,8 @@ use super::Library;
 use rusqlite::{OptionalExtension, Result, params, params_from_iter};
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Station {
     #[serde(rename = "providerId")]
     pub provider_id: String,

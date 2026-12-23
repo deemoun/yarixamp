@@ -64,7 +64,7 @@ impl Row {
     pub fn segment(&self) -> bool {
         self.track.start != 0. || self.track.end.is_some()
     }
-    fn location(&self) -> Result<String> {
+    pub fn location(&self) -> Result<String> {
         let path = std::path::absolute(&self.track.path)?;
         let mut url = url::Url::from_file_path(path).map_err(|_| "Invalid file path")?;
         if self.segment() {
@@ -74,7 +74,29 @@ impl Row {
         Ok(url.into())
     }
 }
-pub const AUDIO_EXTENSIONS: [&str; 4] = ["wav", "mp3", "flac", "ogg"];
+#[cfg(target_os = "macos")]
+pub fn needs_converter(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| {
+        MEDIA_EXTENSIONS[7..]
+            .iter()
+            .any(|s| ext.eq_ignore_ascii_case(s))
+    })
+}
+pub fn movie(path: &Path) -> bool {
+    cfg!(target_os = "macos")
+        && path.extension().is_some_and(|ext| {
+            MEDIA_EXTENSIONS[4..]
+                .iter()
+                .any(|s| ext.eq_ignore_ascii_case(s))
+        })
+}
+#[cfg(target_os = "macos")]
+pub const MEDIA_EXTENSIONS: [&str; 21] = [
+    "wav", "mp3", "flac", "ogg", "mp4", "mov", "m4v", "mkv", "webm", "avi", "wmv", "asf", "flv",
+    "mpg", "mpeg", "vob", "ts", "m2ts", "mts", "3gp", "ogv",
+];
+#[cfg(not(target_os = "macos"))]
+pub const MEDIA_EXTENSIONS: [&str; 4] = ["wav", "mp3", "flac", "ogg"];
 pub fn load(paths: Vec<PathBuf>) -> Result<Vec<Arc<Row>>> {
     let mut tracks = vec![];
     for path in paths {
@@ -82,7 +104,7 @@ pub fn load(paths: Vec<PathBuf>) -> Result<Vec<Arc<Row>>> {
         let local = playback::local_path(name)?;
         if local.is_dir() {
             let mut files = vec![];
-            let extensions = AUDIO_EXTENSIONS.map(String::from).into();
+            let extensions = MEDIA_EXTENSIONS.map(String::from).into();
             scan::scan(
                 &local,
                 &extensions,
@@ -106,7 +128,9 @@ pub fn load(paths: Vec<PathBuf>) -> Result<Vec<Arc<Row>>> {
     }
     Ok(tracks.into_iter().map(|t| Arc::new(Row::new(t))).collect())
 }
-pub fn export(rows: &Rows, path: &Path) -> Result<()> {
+pub fn export(rows: &Rows, path: &Path, relative: bool) -> Result<()> {
+    let parent = std::path::absolute(path.parent().ok_or("Invalid destination")?)?;
+
     let format = path
         .extension()
         .and_then(|e| e.to_str())
@@ -120,7 +144,18 @@ pub fn export(rows: &Rows, path: &Path) -> Result<()> {
         .iter()
         .map(|r| {
             Ok(Entry {
-                location: r.location()?,
+                location: if relative
+                    && !r.segment()
+                    && let Ok(local) = std::path::absolute(&r.track.path)?.strip_prefix(&parent)
+                    && let Some(name) = local.to_str()
+                    && name.trim() == name
+                    && !name.contains("#t=")
+                    && !name.contains(['%', '\n', '\r'])
+                {
+                    format!("./{name}")
+                } else {
+                    r.location()?
+                },
                 title: r.label(),
                 duration: r.duration,
                 ..Default::default()
@@ -141,6 +176,9 @@ pub fn write_tags(row: &Row) -> Result<()> {
         return Err("Edit segment titles in the playlist only".into());
     }
     let path = &row.track.path;
+    if movie(path) {
+        return Err("Movie tags are read-only".into());
+    }
     let stat = fs::symlink_metadata(path)?;
     if !stat.is_file() || stat.permissions().readonly() {
         return Err("Choose a writable regular file".into());
@@ -278,6 +316,26 @@ mod tests {
     fn fixture(ext: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../scripts/fixtures/tone.{ext}"))
     }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn movie_formats_and_original_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["A.MKV", "B.avi", "C.mov"] {
+            std::fs::write(dir.path().join(name), []).unwrap();
+        }
+        let rows = load(vec![dir.path().into()]).unwrap();
+        assert_eq!(rows.len(), 3);
+        for (i, row) in rows.iter().enumerate() {
+            assert!(movie(&row.track.path));
+            assert_eq!(needs_converter(&row.track.path), i < 2);
+            assert!(write_tags(row).is_err());
+        }
+        let file = dir.path().join("movies.m3u");
+        export(&rows.into(), &file, true).unwrap();
+        let text = std::fs::read_to_string(file).unwrap();
+        assert!(text.contains("A.MKV") && text.contains("B.avi"));
+    }
+
     #[test]
     fn selection_move_crop_sort_and_dedup() {
         let mut l = List::default();
@@ -329,7 +387,7 @@ mod tests {
         assert_eq!(l.rows.len(), 2);
         for ext in ["m3u", "m3u8", "pls"] {
             let out = dir.path().join(format!("list.{ext}"));
-            export(&l.rows, &out).unwrap();
+            export(&l.rows, &out, true).unwrap();
             let imported = load(vec![out]).unwrap();
             assert_eq!(imported[0].track.path, path);
             assert_eq!(imported[1].track.path, path);
@@ -338,9 +396,23 @@ mod tests {
             assert_eq!(imported[1].label(), l.rows[1].label());
         }
         let original = fs::read(&path).unwrap();
-        assert!(export(&l.rows, &path).is_err());
+        assert!(export(&l.rows, &path, false).is_err());
         assert!(write_tags(&l.rows[1]).is_err());
         assert_eq!(original, fs::read(path).unwrap());
+    }
+    #[test]
+    fn relative_playlist_survives_relocation() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("old");
+        fs::create_dir(&folder).unwrap();
+        let path = folder.join("Track 1.flac");
+        fs::copy(fixture("flac"), &path).unwrap();
+        let rows = Arc::new(load(vec![path]).unwrap());
+        export(&rows, &folder.join("test.m3u"), true).unwrap();
+        let moved = dir.path().join("moved");
+        fs::rename(folder, &moved).unwrap();
+        let items = load(vec![moved.join("test.m3u")]).unwrap();
+        assert_eq!(items[0].track.path, moved.join("Track 1.flac"));
     }
     #[test]
     fn tags_on_disposable_audio() {

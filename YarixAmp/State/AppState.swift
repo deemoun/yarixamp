@@ -344,21 +344,14 @@ public struct AppState: Codable {
     /// Video ▸ Subtitles: the language picked last, picked again in the next video (nil: subtitles off)
     public var videoSubtitleLanguage: String? = nil
 
-    /// Options ▸ Video (the 2.95 page without its Windows-only overlay / DirectDraw settings)
+    /// Preserve legacy values for explicit desktop profile imports.
     public var videoKeepAspectStorage: Bool? = nil
-    public var videoKeepAspect: Bool { get { videoKeepAspectStorage ?? true } set { videoKeepAspectStorage = newValue } }
     public var videoAutoOpenStorage: Bool? = nil
-    public var videoAutoOpen: Bool { get { videoAutoOpenStorage ?? true } set { videoAutoOpenStorage = newValue } }
     public var videoAutoResizeStorage: Bool? = nil
-    public var videoAutoResize: Bool { get { videoAutoResizeStorage ?? true } set { videoAutoResizeStorage = newValue } }
     public var videoAutoCloseStorage: Bool? = nil
-    public var videoAutoClose: Bool { get { videoAutoCloseStorage ?? true } set { videoAutoCloseStorage = newValue } }
     public var videoRemoveFullscreenOnStopStorage: Bool? = nil
-    public var videoRemoveFullscreenOnStop: Bool { get { videoRemoveFullscreenOnStopStorage ?? false } set { videoRemoveFullscreenOnStopStorage = newValue } }
     public var videoDisableScreensaverStorage: Bool? = nil
-    public var videoDisableScreensaver: Bool { get { videoDisableScreensaverStorage ?? true } set { videoDisableScreensaverStorage = newValue } }
     public var videoStopOnCloseStorage: Bool? = nil
-    public var videoStopOnClose: Bool { get { videoStopOnCloseStorage ?? true } set { videoStopOnCloseStorage = newValue } }
 
     /// Options ▸ CD Ripping: where, how named, which encoder, tags, add to the library
     public var cdRipFolderStorage: String? = nil

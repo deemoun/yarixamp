@@ -9,7 +9,7 @@ extension PlayerCoordinator {
         mainWindow?.level = level
         eqWindow?.level = level
         plWindow?.level = persistence.state.playlistAlwaysOnTop ? .floating : .normal
-        for window in [libraryWindow, albumArtWindow, video?.window] + pluginWindows.allWindows { window?.level = level }
+        for window in [libraryWindow, albumArtWindow] + pluginWindows.allWindows { window?.level = level }
         bringAllWindowsToFront()
         mainView?.alwaysOnTopButton?.isSelected = enabled
     }
@@ -76,8 +76,8 @@ extension PlayerCoordinator {
         
         let keyWin = NSApp.keyWindow
         
-        // Library, Video, plug-in windows and the Studio come up too, under the player, or they stay behind other apps
-        for aux in [libraryWindow, albumArtWindow, video?.window, visualizerStudioWindow] + pluginWindows.allWindows {
+        // Library, plug-in windows and the Studio come up too, under the player, or they stay behind other apps
+        for aux in [libraryWindow, albumArtWindow, visualizerStudioWindow] + pluginWindows.allWindows {
             if let aux, aux.isVisible, !aux.isMiniaturized { aux.orderFront(nil) }
         }
         if persistence.state.isPlaylistVisible, let pl = plWindow, !pl.isMiniaturized {
@@ -111,7 +111,7 @@ extension PlayerCoordinator {
 
     /// In Winamp the other windows belong to the main one: they go into the Dock with the player and come back with it
     func hideAuxWindowsForMinimize() {
-        let open = ([libraryWindow, albumArtWindow, video?.window, visualizerStudioWindow] + pluginWindows.allWindows).compactMap { $0 }
+        let open = ([libraryWindow, albumArtWindow, visualizerStudioWindow] + pluginWindows.allWindows).compactMap { $0 }
             .filter { $0.isVisible && !$0.isMiniaturized && !$0.styleMask.contains(.fullScreen) }
         hiddenByMinimize += open
         open.forEach { $0.orderOut(nil) }

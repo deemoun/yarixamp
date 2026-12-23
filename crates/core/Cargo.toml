@@ -21,10 +21,11 @@ rand = { version = "0.9", default-features = false, features = ["small_rng"] }
 roxmltree = "0.21"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tempfile = "3"
 rodio = { version = "0.22", default-features = false, features = ["mp3", "flac", "wav", "vorbis"] }
 ureq = { version = "3.6", default-features = false, features = ["rustls"], optional = true }
 
-url = { version = "2", optional = true }
+url = { version = "2", features = ["serde"] }
 percent-encoding = { version = "2", optional = true }
 lofty = "0.26.0"
 midly = { version = "0.5.3", default-features = false, features = ["std"] }
@@ -32,7 +33,7 @@ rustfft = "6.4.1"
 
 [features]
 playback = ["local-playback", "dep:ureq"]
-local-playback = ["dep:url", "dep:percent-encoding", "rodio/playback"]
+local-playback = ["dep:percent-encoding", "rodio/playback"]
 
 [dev-dependencies]
 crc32fast = "1"

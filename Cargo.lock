@@ -3071,6 +3071,7 @@ version = "1.29.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
 dependencies = [
+ "getrandom 0.4.4",
  "js-sys",
  "serde_core",
  "wasm-bindgen",
@@ -3760,6 +3761,7 @@ dependencies = [
  "symphonia",
  "symphonia-core",
  "symphonia-metadata",
+ "tempfile",
  "unicode-normalization",
  "ureq",
  "url",
@@ -3772,18 +3774,21 @@ name = "yarixamp-desktop"
 version = "1.0.0"
 dependencies = [
  "ab_glyph",
+ "cc",
  "image",
  "lofty",
  "objc2-app-kit 0.3.2",
  "objc2-core-graphics",
  "objc2-quartz-core 0.3.2",
  "rfd",
+ "rodio",
  "serde",
  "serde_json",
  "softbuffer",
  "tempfile",
  "toml",
  "url",
+ "uuid",
  "windows-sys 0.61.2",
  "winit",
  "x11rb",

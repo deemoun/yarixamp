@@ -19,10 +19,13 @@ serde_json = "1"
 toml = "1"
 tempfile = "3"
 url = "2"
+uuid = { version = "1", features = ["v4"] }
 lofty = "0.26"
 image = { version = "0.25", default-features = false, features = ["png", "ico"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+yarixamp-core = { path = "../core", features = ["playback"] }
+rodio = { version = "0.22", default-features = false }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSView", "objc2-quartz-core"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGPath", "CGAffineTransform"] }
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["CALayer", "CAShapeLayer", "objc2-core-graphics", "objc2-core-foundation"] }
@@ -32,3 +35,6 @@ windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 x11rb = { version = "0.13", features = ["shape"] }
+
+[build-dependencies]
+cc = "1"

@@ -1,19 +1,16 @@
 # YarixAmp Makefile
-.PHONY: all build run release run-release clean dmg help
+.PHONY: all build run release run-release swift clean dmg help
 
 all: build
 
-build:
-	@./build.sh build
+build release:
+	@./scripts/build_desktop.sh
 
-run:
-	@./build.sh run
+run run-release:
+	@./run.sh
 
-release:
+swift:
 	@./build.sh release
-
-run-release:
-	@./build.sh run-release
 
 clean:
 	@./build.sh clean
@@ -22,4 +19,7 @@ dmg:
 	@./build.sh dmg
 
 help:
-	@./build.sh help
+	@echo "build/release  Build the Rust desktop for this Mac"
+	@echo "run/run-release  Build and run the Rust desktop"
+	@echo "swift/dmg  Build the Swift fallback or its disk image"
+	@echo "clean  Remove DerivedData and build outputs"

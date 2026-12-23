@@ -36,7 +36,7 @@ public struct RadioStation: Codable, Identifiable, Hashable {
     public let codec: String
     public let country: String
     public let countrycode: String
-    public let language: String
+    public internal(set) var language: String
     public let votes: Int
     public let homepage: String
 
@@ -111,41 +111,5 @@ public enum RadioDirectory {
             }
         }
         public var maxBitrate: Int? { self == .low ? 63 : nil }
-    }
-
-    /// Round-robin name first, then fixed mirrors when it doesn't answer
-    static let servers = [
-        "https://all.api.radio-browser.info",
-        "https://de2.api.radio-browser.info",
-        "https://fi1.api.radio-browser.info",
-    ]
-    static let requestTimeout: TimeInterval = 15
-
-    /// The most popular stations (Library prefs: max streams to fetch); search and filters run on the local copy.
-    public static func stations(limit: Int) async throws -> [RadioStation] {
-        try await get("/json/stations/search", [URLQueryItem(name: "hidebroken", value: "true"), URLQueryItem(name: "order", value: "clickcount"),
-                                                 URLQueryItem(name: "reverse", value: "true"), URLQueryItem(name: "limit", value: String(limit))])
-    }
-
-    static func get<T: Decodable>(_ path: String, _ query: [URLQueryItem]) async throws -> T {
-        guard !YarixAmpNetwork.isOffline else { throw YarixAmpNetwork.offlineError }
-        var lastError: Error = URLError(.cannotConnectToHost)
-        for host in servers {
-            var components = URLComponents(string: host + path)!
-            components.queryItems = query
-            var request = URLRequest(url: components.url!)
-            request.timeoutInterval = requestTimeout
-            request.setValue(AppConstants.App.apiUserAgent, forHTTPHeaderField: "User-Agent")
-            do {
-                let (data, response) = try await YarixAmpNetwork.data(for: request, limit: YarixAmpNetwork.maxReplyBytes)
-                if let http = response as? HTTPURLResponse, http.statusCode != 200 {
-                    throw URLError(.badServerResponse)
-                }
-                return try JSONDecoder().decode(T.self, from: data)
-            } catch {
-                lastError = error
-            }
-        }
-        throw lastError
     }
 }

@@ -161,7 +161,6 @@ extension PlayerCoordinator {
         persistence.state.isMainWindowShade = mainView.isShadeMode
         persistence.state.isEqWindowShade = eqView.isShadeMode
         persistence.state.isPlaylistShade = plView.isShadeMode
-        saveAuxFrame(video?.window, WindowID.video.rawValue)
         if let studio = visualizerStudioWindow {
             persistence.state.isStudioVisible = isOpen(studio)
             if !studio.styleMask.contains(.fullScreen) { saveAuxFrame(studio, WindowID.studio.rawValue) }

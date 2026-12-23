@@ -69,12 +69,22 @@ pub fn load(path: &Path) -> Option<Skin> {
     let hd = path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("msz"));
+    decode(files::assets(path, false)?, hd)
+}
+
+pub fn load_wsz(bytes: &[u8]) -> Option<Skin> {
+    decode(
+        files::archive(Cursor::new(bytes), bytes.len() as u64, false)?,
+        false,
+    )
+}
+
+fn decode(assets: BTreeMap<String, Vec<u8>>, hd: bool) -> Option<Skin> {
     let mut skin = Skin {
         scale: if hd { 4 } else { 1 },
         ..Default::default()
     };
     let mut remaining = MAX_PIXELS;
-    let assets = files::assets(path, false)?;
     if assets.is_empty() {
         return None;
     }

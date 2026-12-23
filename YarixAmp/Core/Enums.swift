@@ -31,7 +31,6 @@ public enum WindowID: Hashable, Codable {
     case equalizer
     case playlist
     case library
-    case video
     /// Visualizer Studio: YarixAmp's own window, docked like Winamp's AVS window
     case studio
     /// Album Art plug-in (General Purpose)
@@ -39,7 +38,7 @@ public enum WindowID: Hashable, Codable {
     /// A General Purpose plug-in's window (`"<plugin id>.<window id>"`)
     case plugin(String)
 
-    public static let allCases: [WindowID] = [.main, .equalizer, .playlist, .library, .video, .studio, .albumArt]
+    public static let allCases: [WindowID] = [.main, .equalizer, .playlist, .library, .studio, .albumArt]
 
     public var rawValue: String {
         switch self {
@@ -47,7 +46,6 @@ public enum WindowID: Hashable, Codable {
         case .equalizer: "equalizer"
         case .playlist: "playlist"
         case .library: "library"
-        case .video: "video"
         case .studio: "studio"
         case .albumArt: "albumArt"
         case .plugin(let key): "plugin.\(key)"
@@ -62,7 +60,6 @@ public enum WindowID: Hashable, Codable {
         case .equalizer: "YarixAmp Equalizer"
         case .playlist: "YarixAmp Playlist Editor"
         case .library: "YarixAmp Library"
-        case .video: "YarixAmp Video"
         case .studio: "YarixAmp Visualizer Studio"
         case .albumArt: "YarixAmp Album Art"
         case .plugin: nil

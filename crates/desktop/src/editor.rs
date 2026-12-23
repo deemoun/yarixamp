@@ -28,8 +28,9 @@ pub struct Editor {
     pub mods: ModifiersState,
     last: Option<(u64, Instant)>,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum Action {
+    Bookmark,
     Add,
     Folder,
     Remove,
@@ -64,6 +65,7 @@ pub const MENUS: [&[(&str, Action)]; 5] = [
     &[
         ("JUMP TO TRACK", Action::Jump),
         ("EDIT TITLE / ARTIST", Action::Tags),
+        ("BOOKMARK SELECTED", Action::Bookmark),
         ("MOVE UP", Action::Up),
         ("MOVE DOWN", Action::Down),
         ("SORT BY TITLE", Action::Sort),
@@ -77,7 +79,7 @@ pub const MENUS: [&[(&str, Action)]; 5] = [
 pub fn menu_rect(n: usize, w: usize, h: usize) -> (usize, usize) {
     (
         if n == 4 { w - 134 } else { 10 + n * 29 },
-        h - 34 - MENUS[n].len() * 12,
+        h.saturating_sub(34 + MENUS[n].len() * 12).max(2),
     )
 }
 fn alert(msg: impl ToString) {
@@ -92,19 +94,21 @@ impl App {
     }
     fn pick_files(&mut self, replace: bool) {
         if let Some(paths) = rfd::FileDialog::new()
-            .set_title("Open audio or playlist")
+            .set_title("Open media or playlist")
             .add_filter(
-                "Audio and playlists",
+                "Media and playlists",
                 &[
-                    "mp3", "flac", "ogg", "wav", "m3u", "m3u8", "pls", "cue", "xspf",
-                ],
+                    &crate::list::MEDIA_EXTENSIONS[..],
+                    &["m3u", "m3u8", "pls", "cue", "xspf"],
+                ]
+                .concat(),
             )
             .pick_files()
         {
             self.import(paths, replace);
         }
     }
-    pub fn import(&mut self, paths: Vec<PathBuf>, replace: bool) {
+    pub fn import(&mut self, mut paths: Vec<PathBuf>, replace: bool) {
         if self.view.editor.busy {
             alert("Wait for the current import to finish.");
             return;
@@ -112,7 +116,11 @@ impl App {
         self.view.editor.busy = true;
         self.redraw();
         let proxy = self.proxy.clone();
+        let sort = self.view.display.sort;
         std::thread::spawn(move || {
+            if sort {
+                paths.sort_by_cached_key(|path| path.to_string_lossy().to_lowercase());
+            }
             let rows = list::load(paths).map_err(|e| e.to_string());
             let _ = proxy.send_event(Message::Loaded(rows, replace));
         });
@@ -150,11 +158,16 @@ impl App {
             .min(list.rows.len().saturating_sub(rows));
         self.redraw();
     }
-    fn action(&mut self, a: Action) {
+    pub fn action(&mut self, a: Action) {
         let ed = &mut self.view.editor;
         ed.dialog = None;
         let l = &mut ed.list;
         match a {
+            Action::Bookmark => {
+                if let Err(e) = self.bookmark(true) {
+                    alert(e)
+                }
+            }
             Action::Add => self.pick_files(false),
             Action::Open => self.pick_files(true),
             Action::Folder => {
@@ -167,7 +180,7 @@ impl App {
                     .set_file_name("Playlist.m3u8")
                     .add_filter("Playlists", &["m3u", "m3u8", "pls"])
                     .save_file()
-                    && let Err(e) = list::export(&l.rows, &path)
+                    && let Err(e) = list::export(&l.rows, &path, self.view.display.relative)
                 {
                     alert(e)
                 }

@@ -132,5 +132,6 @@ pub mod dsp;
 pub mod graph;
 pub mod mixer;
 mod pitch;
+pub mod presets;
 pub mod resample;
 pub mod stream;
