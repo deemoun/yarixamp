@@ -3,6 +3,8 @@
 mod audio;
 mod controls;
 mod cursor;
+#[cfg(target_os = "macos")]
+mod disk;
 mod editor;
 #[cfg(target_os = "macos")]
 mod file_info;
@@ -11,6 +13,8 @@ mod library;
 mod list;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+mod offline;
 mod presets;
 mod profile;
 mod setup;
@@ -46,6 +50,10 @@ enum Drag {
 }
 enum Message {
     #[cfg(target_os = "macos")]
+    Writer(disk::Update),
+    #[cfg(target_os = "macos")]
+    WriteFrom(usize),
+    #[cfg(target_os = "macos")]
     Info(file_info::Update),
     #[cfg(target_os = "macos")]
     Mac(String, f64),
@@ -59,6 +67,8 @@ enum Message {
     Loaded(Result<Vec<std::sync::Arc<list::Row>>, String>, bool),
 }
 struct App {
+    #[cfg(target_os = "macos")]
+    writer: disk::Writer,
     #[cfg(target_os = "macos")]
     art_generation: u64,
     #[cfg(target_os = "macos")]
@@ -93,6 +103,10 @@ fn is_skin(path: &std::path::Path) -> bool {
 }
 impl App {
     fn send(&self, c: Command) {
+        #[cfg(target_os = "macos")]
+        if self.writer.route(&c, self) {
+            return;
+        }
         let _ = self.tx.send(c);
     }
     fn zoom(&mut self) {
@@ -415,6 +429,8 @@ fn button(x: i32, y: i32) -> Option<usize> {
 
 impl ApplicationHandler<Message> for App {
     fn exiting(&mut self, _: &ActiveEventLoop) {
+        #[cfg(target_os = "macos")]
+        self.writer.shutdown();
         if let Err(e) = self.save_profile() {
             assert!(!self.smoke, "Could not save test profile: {e}");
             profile::warn(format!("Could not save desktop profile: {e}"));
@@ -457,6 +473,10 @@ impl ApplicationHandler<Message> for App {
                 self.library_update(update);
                 return;
             }
+            #[cfg(target_os = "macos")]
+            Message::Writer(update) => return self.writer.update(update),
+            #[cfg(target_os = "macos")]
+            Message::WriteFrom(index) => return self.write_on_play(index),
             Message::Player(s) => *s,
             Message::Loaded(rows, replace) => {
                 self.imported(rows, replace);
@@ -854,6 +874,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         setup: Default::default(),
         #[cfg(target_os = "macos")]
         art_generation: 0,
+        #[cfg(target_os = "macos")]
+        writer: Default::default(),
         library: Default::default(),
         profile: None,
         origins: [None; 3],

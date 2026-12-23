@@ -243,3 +243,68 @@ impl Source for Opus {
         Ok(())
     }
 }
+
+// Rodio's TakeDuration rounds the time of each sample down to whole nanoseconds.
+// Count interleaved frames instead so adjacent CUE tracks meet on a channel boundary.
+struct Clip<S> {
+    source: S,
+    length: Duration,
+    samples: u64,
+    remaining: u64,
+}
+
+pub(super) fn clip<S: Source>(source: S, start: Duration, length: Duration) -> Result<impl Source> {
+    let rate = source.sample_rate().get() as u128;
+    let frame = |t: Duration| t.as_nanos() * rate / 1_000_000_000;
+    let samples =
+        u64::try_from((frame(start + length) - frame(start)) * source.channels().get() as u128)?;
+    Ok(Clip {
+        source,
+        length,
+        samples,
+        remaining: samples,
+    })
+}
+impl<S: Source> Iterator for Clip<S> {
+    type Item = f32;
+    fn next(&mut self) -> Option<f32> {
+        self.remaining = self.remaining.checked_sub(1)?;
+        self.source.next()
+    }
+}
+impl<S: Source> Source for Clip<S> {
+    fn channels(&self) -> ChannelCount {
+        self.source.channels()
+    }
+    fn sample_rate(&self) -> SampleRate {
+        self.source.sample_rate()
+    }
+    fn current_span_len(&self) -> Option<usize> {
+        if self.remaining == 0 {
+            return None;
+        }
+        Some(
+            self.source
+                .current_span_len()
+                .unwrap_or(usize::MAX)
+                .min(self.remaining as usize),
+        )
+    }
+    fn total_duration(&self) -> Option<Duration> {
+        Some(
+            self.source
+                .total_duration()
+                .unwrap_or(self.length)
+                .min(self.length),
+        )
+    }
+    fn try_seek(&mut self, pos: Duration) -> std::result::Result<(), SeekError> {
+        let pos = pos.min(self.length);
+        self.source.try_seek(pos)?;
+        let frames = pos.as_nanos() * self.sample_rate().get() as u128 / 1_000_000_000;
+        self.remaining = self.samples.saturating_sub(
+            (frames * self.channels().get() as u128).min(self.samples as u128) as u64,
+        );
+        Ok(())
+    }
+}

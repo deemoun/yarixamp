@@ -320,6 +320,22 @@ Ctrl also works in place of Cmd. Removing a row leaves the file on disk.
 Removing the current track stops playback. Save to M3U, M3U8 or PLS to
 keep the displayed names and segment boundaries.
 
+### Disk Writer on macOS
+
+Choose **File → Disk Writer…** or **Playlist → Disk Writer…** in the context
+menu. Export selected rows, the entire playlist, everything from the focused
+row, or files chosen separately. **From next Play to end** arms a single
+silent export. Choose the output folder before pressing Play. Stop or Cancel
+discards the unfinished file and keeps completed tracks. Existing names get
+numbered alternatives.
+
+WAV, AIFF, FLAC and Apple Lossless use 16-bit audio. AAC and Apple Lossless
+use M4A containers. For MP3 and Ogg Vorbis install the
+[offline FFmpeg plug-in](guide/plugins/ffmpeg.md) or use a build that includes it.
+Choose 128–320 kbps for lossy formats. Export uses the decoded source and CUE
+range, without player effects, tags or artwork. Allow space for a temporary
+WAV when using the plug-in.
+
 ### Album art and File Info on macOS
 
 Use **Window → Album Art** (⌘5) for a separate resizable panel that follows

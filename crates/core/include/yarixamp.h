@@ -56,6 +56,8 @@ YarixAmpBuffer yarixamp_unique(const uint8_t *data, size_t len);
 YarixAmpBuffer yarixamp_metadata(int fd, YarixAmpBuffer *cover);
 YarixAmpBuffer yarixamp_folder_art(const char *path);
 YarixAmpBuffer yarixamp_save_mp3(const char *path, const uint8_t *json, size_t len, const uint8_t *art, size_t size);
+// Output is a fresh path in the caller's private staging folder. The callback is synchronous.
+bool yarixamp_convert_audio(const char *input, const char *output, const char *codec, uint32_t kbps, double start, double end, bool (*cancel)(void));
 bool yarixamp_render_midi(int input_fd, int output_fd);
 YarixAmpBuffer yarixamp_id3v2_file(int fd);
 #endif

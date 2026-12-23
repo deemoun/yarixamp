@@ -138,3 +138,6 @@ pub mod stream;
 
 #[cfg(target_os = "macos")]
 pub(crate) mod midi;
+
+#[cfg(target_os = "macos")]
+pub mod disk;

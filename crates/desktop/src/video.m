@@ -259,7 +259,7 @@ void movie_skin(const uint8_t *pixels, unsigned w, unsigned h, unsigned d, unsig
 }
 
 // Inspect the manifest without loading any code from the plug-in.
-bool movie_converter(const char *bundle, const char *extension, bool *descriptor) {
+bool desktop_converter(bool audio, const char *bundle, const char *extension, bool *descriptor) {
     @autoreleasepool {
         NSString *path = [[NSString stringWithUTF8String:bundle] stringByAppendingPathComponent:@"Contents/Info.plist"];
         NSData *data = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:nil];
@@ -268,7 +268,7 @@ bool movie_converter(const char *bundle, const char *extension, bool *descriptor
         if (![info isKindOfClass:NSDictionary.class] || ![info[@"MacAmpPluginKind"] isEqual:@"converter"]
             || info[@"MacAmpPluginRenderer"]) return false;
         *descriptor = [info[@"MacAmpPluginFileDescriptor"] isEqual:@YES];
-        id formats = info[@"MacAmpPluginVideoExtensions"];
+        id formats = info[audio ? @"MacAmpPluginEncoders" : @"MacAmpPluginVideoExtensions"];
         if (![formats isKindOfClass:NSArray.class]) return false;
         NSString *ext = [NSString stringWithUTF8String:extension];
         for (id name in formats)

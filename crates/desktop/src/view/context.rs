@@ -29,6 +29,8 @@ enum Item {
     Radio,
     #[cfg(target_os = "macos")]
     Art,
+    #[cfg(target_os = "macos")]
+    ExportAudio,
 }
 use Item::*;
 const BOOKS: usize = 2;
@@ -68,6 +70,8 @@ const GROUPS: &[(&str, &[Entry])] = &[
             ("Show playlist         P", Key("p")),
             #[cfg(target_os = "macos")]
             ("File info...", Edit(Action::Tags)),
+            #[cfg(target_os = "macos")]
+            ("Disk Writer...", ExportAudio),
             ("Save playlist...", Edit(Action::Save)),
             ("Select all", Edit(Action::All)),
             ("Sort by title", Edit(Action::Sort)),
@@ -357,6 +361,8 @@ impl App {
             Visual => return self.send(Command::CycleVisual),
             #[cfg(target_os = "macos")]
             Art => return self.album_art(true),
+            #[cfg(target_os = "macos")]
+            ExportAudio => return self.disk_writer(),
             Minimize => return self.minimize(),
             #[cfg(target_os = "macos")]
             Radio => return self.open_radio(""),

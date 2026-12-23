@@ -44,10 +44,10 @@ ausnd = "0.7"
 opus-pure = "0.2.6"
 hound = "3.5"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["NSData", "NSArray", "NSEnumerator"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSValue", "NSData", "NSArray", "NSEnumerator"] }
 objc2-audio-toolbox = { version = "0.3", default-features = false, features = ["AudioComponent"] }
 objc2-avf-audio = { version = "0.3", default-features = false, features = [
-    "std", "AVAudioBuffer", "AVAudioEngine", "AVAudioFormat", "AVAudioMixerNode",
+    "std", "AVAudioFile", "AVAudioSettings", "AVAudioBuffer", "AVAudioEngine", "AVAudioFormat", "AVAudioMixerNode",
     "AVAudioNode", "AVAudioSequencer", "AVAudioTypes", "AVAudioUnit",
     "AVAudioUnitMIDIInstrument", "objc2-audio-toolbox", "objc2-core-audio-types"
 ] }

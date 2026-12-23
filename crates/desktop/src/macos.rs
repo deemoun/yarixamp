@@ -192,6 +192,8 @@ impl App {
                     self.setup_event(WindowEvent::CloseRequested);
                 }
             }
+            "writer" => self.disk_writer(),
+            "writer-cancel" => self.cancel_writer(),
             "art" => self.album_art(true),
             "info"
                 if self

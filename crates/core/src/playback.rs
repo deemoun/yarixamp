@@ -114,11 +114,16 @@ impl Track {
             let length = Duration::try_from_secs_f64(end)?
                 .checked_sub(start)
                 .ok_or("invalid range")?;
-            // Rodio 0.22 stops when exactly one sample period remains.
-            let limit = length
-                .checked_add(Duration::from_nanos(1))
-                .ok_or("invalid range")?;
-            return Ok(Box::new(source.take_duration(limit)));
+            #[cfg(target_os = "macos")]
+            return Ok(Box::new(formats::clip(source, start, length)?));
+            #[cfg(not(target_os = "macos"))]
+            {
+                // Rodio 0.22 stops when exactly one sample period remains.
+                let limit = length
+                    .checked_add(Duration::from_nanos(1))
+                    .ok_or("invalid range")?;
+                return Ok(Box::new(source.take_duration(limit)));
+            }
         }
         Ok(Box::new(source))
     }

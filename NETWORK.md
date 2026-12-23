@@ -146,7 +146,17 @@ The system requires administrator authorization for pktap. A future packet
 test should cover the player and each plug-in separately, include effective
 PIDs, loopback and physical interfaces, and verify a positive control.
 
-## Desktop video conversion
+## Desktop offline conversion
+
+Disk Writer uses system codecs for WAV, AIFF, FLAC, ALAC and AAC. An explicit
+MP3 or Ogg Vorbis export checks the installed or bundled FFmpeg encoder manifest
+and runs FFmpeg under the same offline PluginHost (role 0) as movie conversion.
+It inherits a staged WAV on stdin and a new output file on stdout. Only the
+pipe protocol is enabled. No source or destination path is passed as an argument.
+The helper retains its existing Music and cache entitlements. A missing or
+rejected helper fails the export. There is no network or system FFmpeg fallback.
+
+### Movies
 
 On macOS only, playing a supported non-native movie invokes the installed or
 bundled FFmpeg converter. The desktop validates its converter manifest, stages

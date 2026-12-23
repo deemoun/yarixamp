@@ -1,4 +1,5 @@
-import AVFoundation
+import Foundation
+import YarixAmpCore
 
 /// Winamp's Disk Writer output (out_disk): instead of the speakers, playback goes into audio files.
 /// YarixAmp writes them with the encoders macOS has: WAV, AIFF, FLAC, Apple Lossless, AAC; with the FFmpeg plug-in also
@@ -43,26 +44,6 @@ public enum DiskWriterFormat: String, CaseIterable, Codable {
     /// Bitrate choices (kbps) for AAC, Ogg Vorbis and MP3 in CD Ripping ▸ Encoder; Disk Writer uses 256
     public static let aacBitrates = [128, 160, 192, 256, 320]
 
-    func settings(sampleRate: Double, channels: AVAudioChannelCount, aacKbps: Int = 256) -> [String: Any] {
-        var settings: [String: Any] = [AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: channels]
-        switch self {
-        case .wav, .aiff, .ogg, .mp3: // Ogg / MP3: a WAV first, the plug-in encodes it
-            settings[AVFormatIDKey] = kAudioFormatLinearPCM
-            settings[AVLinearPCMBitDepthKey] = 16
-            settings[AVLinearPCMIsFloatKey] = false
-            settings[AVLinearPCMIsBigEndianKey] = self == .aiff
-        case .flac:
-            settings[AVFormatIDKey] = kAudioFormatFLAC
-            settings[AVEncoderBitDepthHintKey] = 16
-        case .alac:
-            settings[AVFormatIDKey] = kAudioFormatAppleLossless
-            settings[AVEncoderBitDepthHintKey] = 16
-        case .aac:
-            settings[AVFormatIDKey] = kAudioFormatMPEG4AAC
-            settings[AVEncoderBitRateKey] = aacKbps * 1000
-        }
-        return settings
-    }
 }
 
 public enum DiskWriter {
@@ -89,7 +70,17 @@ public enum DiskWriter {
         let range = track.url.playbackRange
         let pcmOutput = encoder == nil ? staged.url : staged.url.deletingPathExtension().appendingPathExtension("wav")
         let job = Task.detached(priority: .userInitiated) {
-            try convert(audioURL, range: range, to: pcmOutput, format: format, aacKbps: aacKbps) { Task.isCancelled }
+            let codec = format.needsEncoderPlugin ? "wav" : format.rawValue
+            guard audioURL.isFileURL, let rate = UInt32(exactly: aacKbps) else { throw CocoaError(.fileReadUnsupportedScheme) }
+            let ok = audioURL.path.withCString { input in
+                pcmOutput.path.withCString { output in
+                    codec.withCString { name in
+                        yarixamp_convert_audio(input, output, name, rate, range?.start ?? 0, range?.end ?? -1, { Task.isCancelled })
+                    }
+                }
+            }
+            try Task.checkCancellation()
+            guard ok else { throw CocoaError(.fileWriteUnknown) }
         }
         try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
         if let encoder {
@@ -107,25 +98,6 @@ public enum DiskWriter {
             let destination = folder.appendingPathComponent(title).appendingPathExtension(format.fileExtension)
             if try staged.moveIfAvailable(to: destination) { return destination }
             number += 1
-        }
-    }
-
-    static func convert(_ input: URL, range: (start: TimeInterval, end: TimeInterval?)?, to output: URL,
-                        format: DiskWriterFormat, aacKbps: Int = 256, isCancelled: () -> Bool) throws {
-        let source = try AVAudioFile(forReading: input)
-        let pcm = source.processingFormat
-        let first = AVAudioFramePosition((range?.start ?? 0) * pcm.sampleRate)
-        let last = range?.end.map { min(source.length, AVAudioFramePosition($0 * pcm.sampleRate)) } ?? source.length
-        source.framePosition = min(first, source.length)
-        let target = try AVAudioFile(forWriting: output, settings: format.settings(sampleRate: pcm.sampleRate, channels: pcm.channelCount, aacKbps: aacKbps),
-                                     commonFormat: pcm.commonFormat, interleaved: pcm.isInterleaved)
-        let buffer = AVAudioPCMBuffer(pcmFormat: pcm, frameCapacity: 32768)!
-        while source.framePosition < last {
-            if isCancelled() { throw CancellationError() }
-            let frames = AVAudioFrameCount(min(32768, last - source.framePosition))
-            try source.read(into: buffer, frameCount: frames)
-            guard buffer.frameLength > 0 else { break }
-            try target.write(from: buffer)
         }
     }
 

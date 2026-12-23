@@ -8,7 +8,14 @@ Formats macOS can't play by itself.
 
 - **Video:** MKV, WebM, AVI, WMV, FLV, MPEG, TS, 3GP
 - **Audio:** WMA, APE, WavPack, TTA, AC-3, DTS, MKA, AMR, DSF, DFF (DSD)
-- **CD Ripping and Disk Writer** gain Ogg Vorbis and MP3, tags included.
+- **CD Ripping and Disk Writer** gain Ogg Vorbis and MP3.
+
+## Desktop audio export
+
+Choose **File → Disk Writer…** on macOS and select MP3 or Ogg Vorbis.
+The offline helper reads a temporary WAV and writes the encoded stream through
+standard output. Desktop export does not copy tags or artwork. The converter
+lookup order and helper permissions match movie conversion.
 
 ## Rust desktop movies
 

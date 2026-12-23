@@ -917,6 +917,7 @@
 				"$(SRCROOT)/crates/core/src/audio/presets.rs",
 				"$(SRCROOT)/crates/core/src/metadata.rs",
 				"$(SRCROOT)/crates/core/src/audio/midi.rs",
+				"$(SRCROOT)/crates/core/src/audio/disk.rs",
 				"$(SRCROOT)/crates/core/src/bookmarks.rs",
 				"$(SRCROOT)/crates/core/src/vorbis.rs",
 				"$(SRCROOT)/crates/core/src/library/mod.rs",

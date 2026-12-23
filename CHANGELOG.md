@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add Disk Writer to the Mac desktop with seven offline output formats,
+  cancellable batches and collision-safe names. Keep MP3 and Ogg Vorbis in
+  the offline plug-in host. End CUE ranges on whole audio frames.
+
 - Add Album Art (⌘5) and File Info (⌘I) to the Mac desktop. Edit local tags
   and embedded artwork, verify the audio and refresh the playlist and library.
 - Share the Rust MP3 writer and local artwork lookup with the fallback app.

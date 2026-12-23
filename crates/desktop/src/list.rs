@@ -92,7 +92,7 @@ pub fn movie(path: &Path) -> bool {
                 .any(|s| ext.eq_ignore_ascii_case(s))
         })
 }
-const AUDIO_COUNT: usize = if cfg!(target_os = "macos") { 17 } else { 4 };
+pub(crate) const AUDIO_COUNT: usize = if cfg!(target_os = "macos") { 17 } else { 4 };
 #[cfg(target_os = "macos")]
 pub const MEDIA_EXTENSIONS: [&str; 34] = [
     "wav", "mp3", "flac", "ogg", "mp2", "m4a", "aif", "aiff", "opus", "oga", "au", "snd", "aac",

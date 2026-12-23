@@ -122,6 +122,7 @@ void desktop_menu(bool smoke) {
 
     NSMenu *file = menu(bar, @"File");
     item(file, @"Open Audio or Playlist…", @"o", @"open");
+    item(file, @"Disk Writer…", @"", @"writer");
     item(file, @"File Info…", @"i", @"info");
     item(file, @"Open Radio Stream…", @"u", @"radio");
     item(file, @"Radio Directory…", @"", @"directory");
@@ -256,3 +257,79 @@ void desktop_movie_choices(bool audio, const char *json, int selected) {
     }
 }
 NSMenu *desktop_video_menu(void) { return videoMenu; }
+
+static NSPanel *writerPanel;
+static NSTextField *writerLabel;
+
+@interface WriterButtons : NSObject
+@end
+@implementation WriterButtons
+- (void)cancel:(id)sender { desktop_action("writer-cancel",0); }
+- (void)format:(NSPopUpButton *)button {
+    [button.superview viewWithTag:201].hidden = button.indexOfSelectedItem < 4;
+    [button.superview viewWithTag:202].hidden = button.indexOfSelectedItem < 4;
+}
+@end
+static WriterButtons *writerButtons;
+
+bool desktop_export_options(size_t count, size_t selected, size_t *scope, size_t *codec, uint32_t *kbps) {
+    if (!writerButtons) writerButtons = [WriterButtons new];
+    NSAlert *alert = [NSAlert new];
+    alert.messageText = @"Disk Writer";
+    alert.informativeText = @"Write local audio without playback. Existing files keep their names. MP3 and Ogg require the offline FFmpeg plug-in.";
+    NSView *body = [[NSView alloc] initWithFrame:NSMakeRect(0,0,390,106)];
+    alert.accessoryView = body;
+    NSArray *names = @[@"Source", @"Format", @"Bitrate"];
+    NSArray *choices = @[
+        @[@"From focused track to end", @"Selected tracks", @"Entire playlist", @"Choose audio files…", @"From next Play to end"],
+        @[@"WAV (PCM)", @"AIFF (PCM)", @"FLAC", @"Apple Lossless (.m4a)", @"AAC (.m4a)", @"Ogg Vorbis", @"MP3"],
+        @[@"128 kbps",@"160 kbps",@"192 kbps",@"256 kbps",@"320 kbps"]];
+    NSMutableArray<NSPopUpButton *> *menus = [NSMutableArray array];
+    for (NSInteger i=0;i<3;i++) {
+        NSTextField *label = [NSTextField labelWithString:names[i]];
+        label.frame = NSMakeRect(0,75-i*34,83,21);
+        NSPopUpButton *menu = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(82,72-i*34,306,28) pullsDown:NO];
+        menu.accessibilityLabel = names[i];
+        [menu addItemsWithTitles:choices[i]];
+        [body addSubview:label];
+        [body addSubview:menu];
+        [menus addObject:menu];
+        if (i==2) { label.tag=201; menu.tag=202; }
+    }
+    menus[0].autoenablesItems = NO;
+    for (NSMenuItem *item in menus[0].itemArray) {
+        NSInteger i = [menus[0] indexOfItem:item];
+        item.enabled = i==3 || (i==1 ? selected>0 : count>0);
+    }
+    [menus[0] selectItemAtIndex:count ? 0 : 3];
+    [menus[2] selectItemAtIndex:3];
+    menus[1].target = writerButtons;
+    menus[1].action = @selector(format:);
+    [writerButtons format:menus[1]];
+    [alert addButtonWithTitle:@"Continue…"];
+    [alert addButtonWithTitle:@"Cancel"];
+    if ([alert runModal]!=NSAlertFirstButtonReturn) return false;
+    *scope = menus[0].indexOfSelectedItem;
+    *codec = menus[1].indexOfSelectedItem;
+    *kbps = menus[2].titleOfSelectedItem.intValue;
+    return true;
+}
+
+void desktop_export_status(const char *text) {
+    if (!*text) { [writerPanel orderOut:nil]; return; }
+    if (!writerPanel) {
+        writerPanel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,430,102)
+            styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
+        writerPanel.title = @"Disk Writer";
+        [writerPanel center];
+        writerLabel = [NSTextField labelWithString:@""];
+        writerLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+        writerLabel.frame = NSMakeRect(18,58,394,23);
+        [writerPanel.contentView addSubview:writerLabel];
+        NSButton *cancel = [NSButton buttonWithTitle:@"Cancel" target:writerButtons action:@selector(cancel:)];
+        cancel.frame = NSMakeRect(312,12,102,32);
+        [writerPanel.contentView addSubview:cancel];
+    }
+    writerLabel.stringValue = [NSString stringWithUTF8String:text];
+    if (!writerPanel.visible) [writerPanel orderFront:nil];
+}

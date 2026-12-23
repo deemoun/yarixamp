@@ -303,6 +303,19 @@ through the library worker after success. Keep row IDs and CUE labels intact.
 Run `cargo test --locked -p yarixamp-desktop -- file_info:: tag_refresh tags_on_disposable_audio`
 on disposable files.
 
+### Phase 6.3 — Disk Writer
+
+Keep macOS encoder settings and PCM conversion in `crates/core/src/audio/disk.rs`.
+The Swift CD adapter calls `yarixamp_convert_audio`. Keep desktop batch state,
+CUE tests, cancellation and no-clobber publication in `crates/desktop/src/disk.rs`.
+Verify staged output by decoding it before publication. Use `offline.rs` for
+both movie and audio converters. Require PluginHost role 0, fixed codecs and
+the pipe protocol for MP3 and Vorbis. Never fall back to a system executable.
+Run `cargo test --locked -p yarixamp-desktop disk::tests` on macOS with system
+codecs available. Build the signed desktop and set YARIXAMP_FFMPEG_PLUGIN
+to the absolute plug-in path before running
+`cargo test --locked -p yarixamp-desktop sandboxed_ -- --ignored --test-threads=1`.
+
 ### Audio backends
 
 Keep file I/O and decoding on the LocalFeed producer. The built-in audio unit

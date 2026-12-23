@@ -1,4 +1,5 @@
 // Local converters always run through the signed offline App Sandbox host.
+use crate::offline::{offline, run, stage_tools};
 use serde::Deserialize;
 use std::{
     env,
@@ -12,7 +13,6 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::Duration,
 };
 use tempfile::TempDir;
 
@@ -179,9 +179,7 @@ pub struct Job {
 }
 impl Job {
     pub fn start(source: PathBuf, pos: f64) -> Self {
-        let helper = env::current_exe()
-            .map(|p| p.with_file_name("../Helpers/PluginHost"))
-            .unwrap_or_default();
+        let helper = crate::offline::helper();
         Self::spawn(source, helper, pos)
     }
     fn spawn(source: PathBuf, helper: PathBuf, pos: f64) -> Self {
@@ -234,89 +232,12 @@ impl Drop for Job {
     }
 }
 
-fn run(command: &mut Command, cancel: &AtomicBool, stale: impl Fn() -> bool) -> Result<bool> {
-    if cancel.load(Ordering::Relaxed) {
-        return Err("Canceled".into());
-    }
-    let mut child = command.spawn()?;
-    loop {
-        if let Some(status) = child.try_wait()? {
-            if status.success() {
-                return Ok(true);
-            }
-            return Err(format!("Offline FFmpeg helper failed ({status})").into());
-        }
-        if cancel.load(Ordering::Relaxed) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("Canceled".into());
-        }
-        if stale() {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Ok(false);
-        }
-        thread::sleep(Duration::from_millis(15));
-    }
-}
-
-unsafe extern "C" {
-    fn movie_converter(
-        bundle: *const c_char,
-        extension: *const c_char,
-        descriptor: *mut bool,
-    ) -> bool;
-}
-
 fn convert(source: PathBuf, helper: &Path, window: &Window) -> Result<()> {
     let cancel = &window.canceled;
     let home = env::home_dir().ok_or("No home directory")?;
-    let plugin = env::var_os("YARIXAMP_FFMPEG_PLUGIN")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            let bundled = helper.with_file_name("../Resources/YarixAmp FFmpeg.macampplugin");
-            if bundled.is_dir() {
-                bundled
-            } else {
-                home.join(
-                    "Library/Application Support/YarixAmp/Plug-ins/YarixAmp FFmpeg.macampplugin",
-                )
-            }
-        });
     let ext = source.extension().ok_or("Missing movie extension")?;
-    let bundle = CString::new(plugin.as_os_str().as_encoded_bytes())?;
-    let format = CString::new(ext.as_encoded_bytes())?;
-    let mut descriptor = false;
-    if !plugin.is_absolute()
-        || !unsafe { movie_converter(bundle.as_ptr(), format.as_ptr(), &mut descriptor) }
-    {
-        return Err("Install the YarixAmp FFmpeg plug-in to play this movie".into());
-    }
-    if !helper.is_file() {
-        return Err("Missing offline PluginHost in the desktop application".into());
-    }
-    let stage = tempfile::tempdir()?;
+    let (stage, descriptor) = stage_tools(helper, ext, false)?;
     let root = stage.path();
-    let host = root.join("PluginHost");
-    fs::copy(helper, &host)?;
-    // Keep @executable_path/../Frameworks valid inside the private staging directory.
-    for dir in ["MacOS", "Frameworks"] {
-        let from = plugin.join("Contents").join(dir);
-        if dir == "Frameworks" && !from.exists() {
-            continue;
-        }
-        fs::create_dir(root.join(dir))?;
-        for item in fs::read_dir(from)? {
-            let item = item?;
-            let needed = match dir {
-                "MacOS" => matches!(item.file_name().to_str(), Some("ffprobe" | "ffmpeg")),
-                _ => item.path().extension().is_some_and(|e| e == "dylib"),
-            };
-            if needed && item.file_type()?.is_file() {
-                fs::copy(item.path(), root.join(dir).join(item.file_name()))?;
-            }
-        }
-    }
     if !source.is_file() {
         return Err("Expected a regular local movie".into());
     }
@@ -329,24 +250,13 @@ fn convert(source: PathBuf, helper: &Path, window: &Window) -> Result<()> {
         path
     };
     let command = |tool: &str| -> Result<Command> {
-        let mut cmd = Command::new(&host);
-        cmd.env_clear()
-            .stdin(if descriptor {
-                Stdio::from(fs::File::open(&source)?)
-            } else {
-                Stdio::null()
-            })
-            .env("PATH", "/usr/bin:/bin")
-            .env("LANG", "en_US.UTF-8")
-            .current_dir(root)
-            .arg("0")
-            .arg(root.join("MacOS").join(tool))
-            .args([
-                "-v",
-                "error",
-                "-protocol_whitelist",
-                if descriptor { "fd" } else { "file" },
-            ]);
+        let mut cmd = offline(root, tool);
+        cmd.stdin(if descriptor {
+            Stdio::from(fs::File::open(&source)?)
+        } else {
+            Stdio::null()
+        })
+        .arg(if descriptor { "fd" } else { "file" });
         Ok(cmd)
     };
     let mut json = tempfile::tempfile()?;
@@ -444,6 +354,7 @@ fn stage_input(source: &Path, input: &Path, cancel: &AtomicBool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn seek_discards_old_parts_and_keeps_short_tail_with_picture() {

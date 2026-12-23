@@ -5,7 +5,7 @@ Keep the classic skinned player fast, usable offline and free of telemetry.
 Rust is the default macOS launcher. Keep the Swift client as a fallback for
 features still being ported and remove duplicate code one feature at a time.
 
-**Current phase 6 — macOS desktop parity.** Local playback (6.1) and local artwork and tag editing (6.2) are complete. Next up is 6.3, Disk Writer and offline conversion. Resume Linux and Windows hardware work later.
+**Current phase 6 — macOS desktop parity.** Local playback, artwork, tag editing and offline audio export (6.1–6.3) are complete. Next up is 6.4, audio CDs and ripping. Resume Linux and Windows hardware work later.
 Phase 5.7 still needs measurements on a physical Intel Mac.
 Keep layout and input portable across macOS, Linux and Windows. Phase 4 still tracks Mac backend and hardware parity.
 
@@ -21,7 +21,7 @@ and never reads its profile. Keep platform migration out of the player UI.
 | Library | Local SQLite, scans, search, playlists, bookmarks, local album art and File Info | Separate ID3v1 controls, bookmark and library preferences, smart views, Subsonic and UPnP |
 | Radio and video | ICY, station catalog, basic HLS, native video, offline FFmpeg | Encrypted HLS, fMP4, byte ranges, long playback and physical latency |
 | Mac integration | Menus, shortcuts, Finder document types and media keys | Default-app management, document icons, accessibility and device changes |
-| Disc and export | Playlist export | Audio CD playback, ripping, Disk Writer and audio conversion |
+| Disc and export | Playlist export, Disk Writer and local audio conversion | Audio CD playback and ripping |
 | Visualization and extensions | Spectrum, waveform, offline movie converter | AVS editor, MilkDrop, GOOM, external decoders, general and DSP plug-ins, installation and permissions |
 
 Keep the Swift app in `YarixAmp/` until these paths have replacements.
@@ -333,10 +333,12 @@ ships the required notices and calls the portable core on both Mac architectures
 - [x] Verify writes on staged copies, compare decoded PCM and reject stale edits.
       Test opaque ID3 frames, picture round trips, queue duplicates and SQLite
       search after an edit. Share folder lookup and MP3 writing with the fallback.
-- [ ] **6.3 — Disk Writer and offline conversion.** Start with local WAV and
-      FLAC export, cancellation, output conflict checks and decoded sample tests.
-      Preserve the source file and keep optional converters in the offline helper.
-- [ ] Port CD playback and ripping.
+- [x] **6.3 — Disk Writer and offline conversion.** Export local files and
+      playlist ranges to WAV, AIFF, FLAC, ALAC or AAC. Keep MP3 and Ogg Vorbis
+      in the offline helper. Verify decoded frames, cancellation, CUE boundaries
+      and collision handling. Share the Rust encoder with the fallback app.
+- [ ] **6.4 — Audio CDs and ripping.** Port disc playback and ripping, then
+      retire the remaining Swift Disk Writer controls and CD adapter.
 - [ ] Port Subsonic and UPnP browsing with explicit network access.
 - [ ] Port default-app management and document icons.
 
