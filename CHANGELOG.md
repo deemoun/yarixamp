@@ -2,10 +2,23 @@
 
 ## Unreleased
 
+- Add Album Art (⌘5) and File Info (⌘I) to the Mac desktop. Edit local tags
+  and embedded artwork, verify the audio and refresh the playlist and library.
+- Share the Rust MP3 writer and local artwork lookup with the fallback app.
+
+- Play local Ogg Opus (mono and stereo), AU, AAC-LC in ADTS and MIDI on macOS.
+  Use the system General MIDI bank and include note release in track lengths.
+- Remove migration screens and legacy profile import. Keep existing desktop data.
+- Play M4A (AAC-LC and Apple Lossless), MP2 and PCM AIFF in the Rust Mac app.
+  Keep AIFF metadata out of the decoded audio.
+- Share Cyrillic text repair and ICY song parsing between both Mac clients.
+  Ignore station JSON replies in place of track names.
+
 - Play MKV and AVI in the macOS Rust desktop through the offline FFmpeg
   converter. Start from the first fragment and seek on demand, even on
-  pause. Plug-in 1.3 avoids copying the input. The Swift app now forwards
-  local movies to Desktop.
+  pause. Skip raw audio scans that delayed large MKV files. Plug-in 1.4
+  reads the original directly and preserves H.264 and HEVC B-frame timing.
+  The Swift app now forwards local movies to Desktop.
 
 - Choose named movie tracks and subtitles from the Video menu, remember
   their languages separately and display the current skin's video frame.
@@ -18,14 +31,13 @@
 
 - Play unencrypted HLS radio in the macOS Rust app. Share HLS audio extraction
   and station parsers with Swift. Download radio lists only on confirmation.
-- Group general options, audio, Swift imports and offline radio search in Settings.
+- Group general options, audio and offline radio search in Settings.
 
 - Play direct internet radio on macOS with per-connection consent, ICY
   titles and radio bookmarks. Keep local sessions offline.
 - Keep the pointer anchor and window masks stable across Mac display
   changes and recover unreachable panels when dragging ends.
-- Add a classic two-column menu and local bookmarks. Import Swift bookmarks,
-  playlists and compatible settings from **Settings → Import from Swift** on request.
+- Add a classic two-column menu and local bookmarks.
 - Add macOS menus, Finder document opening, grouped player minimization,
   optional global shortcuts and system media controls to the Rust desktop.
 
@@ -33,7 +45,7 @@
   the fallback app and its existing profile.
 - Share built-in equalizer presets and EQF import and export through Rust.
   Open the Presets menu with **F** in the equalizer.
-- Save and delete named presets, import a Swift preset library and enable
+- Save and delete named presets, import a JSON preset library and enable
   **AUTO** for genre matching in the desktop equalizer. The Swift fallback
   now uses the same Rust storage and matching logic with its own profile.
 

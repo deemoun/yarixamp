@@ -21,3 +21,6 @@ pub mod vorbis;
 pub mod live;
 pub mod scheduler;
 pub mod video;
+
+#[cfg(target_os = "macos")]
+pub mod tag_edit;

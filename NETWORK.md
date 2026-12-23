@@ -151,7 +151,7 @@ PIDs, loopback and physical interfaces, and verify a positive control.
 On macOS only, playing a supported non-native movie invokes the installed or
 bundled FFmpeg converter. The desktop validates its converter manifest, stages
 the offline helper, tools and libraries in a temporary folder. With plug-in
-1.3 it passes a read-only local file on stdin and permits only the fd input
+1.3 or later it passes a read-only local file on stdin and permits only the fd input
 protocol. Legacy builds receive a local clone or copy and only the file
 protocol. No local server is started. Both ffprobe and ffmpeg
 require PluginHost role 0 even during radio playback. There is no system

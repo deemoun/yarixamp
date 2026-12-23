@@ -24,10 +24,11 @@ enum Item {
     Rename,
     Remove,
     Back,
-    Migration,
     Minimize,
     #[cfg(target_os = "macos")]
     Radio,
+    #[cfg(target_os = "macos")]
+    Art,
 }
 use Item::*;
 const BOOKS: usize = 2;
@@ -65,6 +66,8 @@ const GROUPS: &[(&str, &[Entry])] = &[
         "Playlist",
         &[
             ("Show playlist         P", Key("p")),
+            #[cfg(target_os = "macos")]
+            ("File info...", Edit(Action::Tags)),
             ("Save playlist...", Edit(Action::Save)),
             ("Select all", Edit(Action::All)),
             ("Sort by title", Edit(Action::Sort)),
@@ -86,6 +89,8 @@ const GROUPS: &[(&str, &[Entry])] = &[
         "Windows",
         &[
             ("Media library         M", Key("m")),
+            #[cfg(target_os = "macos")]
+            ("Album art", Art),
             ("Always on top         A", Key("a")),
             ("Windowshade           W", Key("w")),
             ("Cycle size            D", Key("d")),
@@ -103,7 +108,6 @@ const GROUPS: &[(&str, &[Entry])] = &[
         "Options",
         &[
             ("Settings...           ,", Key(",")),
-            ("Import from Swift...", Migration),
             ("Remaining time", Clock),
             ("Cycle visualization", Visual),
         ],
@@ -332,6 +336,8 @@ impl App {
         self.view.menu = None;
         let result = match item {
             Key(k) => return self.key(p, winit::keyboard::Key::Character(k.into()), el),
+            #[cfg(target_os = "macos")]
+            Edit(Action::Tags) if p != Panel::Playlist => return self.current_info(),
             Edit(a) => return self.action(a),
             Toggle => return self.key(p, winit::keyboard::Key::Named(Space), el),
             EqOn => return self.send(Command::Eq),
@@ -349,6 +355,8 @@ impl App {
                 return;
             }
             Visual => return self.send(Command::CycleVisual),
+            #[cfg(target_os = "macos")]
+            Art => return self.album_art(true),
             Minimize => return self.minimize(),
             #[cfg(target_os = "macos")]
             Radio => return self.open_radio(""),
@@ -374,7 +382,6 @@ impl App {
                 return;
             }
             Remove => self.remove_mark(c.mark.unwrap()),
-            Migration => return self.open_settings(el, 2),
         };
         if let Err(e) = result {
             profile::warn(e);

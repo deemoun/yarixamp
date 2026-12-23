@@ -81,7 +81,6 @@
 		AA2BBF0F6C992A5E46B7A987 /* PlayerCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAC2BB3C6AE0885E199BF702 /* PlayerCoordinator.swift */; };
 		AAE0CA665F5ECB5A40A155FB /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA5EF6CB8C8A2B5ED39134E5 /* AppState.swift */; };
 		AA23E98EB7712053029F4B2D /* AudioDeviceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0D4B086012575E24AB9073 /* AudioDeviceManager.swift */; };
-		AA962CBA81A5E99B6E7BCA00 /* MIDIRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB2CBA81A5E99B6E7BCA0029 /* MIDIRenderer.swift */; };
 		AA3AF846DE5D12CDC2CD418A /* DiskWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABF846DE5D12CDC2CD418AB6 /* DiskWriter.swift */; };
 		AA6CEB4C05DBFB5A7397E865 /* AudioEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA6886CEEE22F05C6A878759 /* AudioEngine.swift */; };
 		AA00DEAB8724A25242A42B3C /* AudioMetadataService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AADF92433DF4605233A653D6 /* AudioMetadataService.swift */; };
@@ -255,7 +254,6 @@
 		AAC2BB3C6AE0885E199BF702 /* PlayerCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlayerCoordinator.swift"; sourceTree = "<group>"; };
 		AA5EF6CB8C8A2B5ED39134E5 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppState.swift"; sourceTree = "<group>"; };
 		AA0D4B086012575E24AB9073 /* AudioDeviceManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AudioDeviceManager.swift"; sourceTree = "<group>"; };
-		AB2CBA81A5E99B6E7BCA0029 /* MIDIRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MIDIRenderer.swift"; sourceTree = "<group>"; };
 		ABF846DE5D12CDC2CD418AB6 /* DiskWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DiskWriter.swift"; sourceTree = "<group>"; };
 		AA6886CEEE22F05C6A878759 /* AudioEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AudioEngine.swift"; sourceTree = "<group>"; };
 		D5B1A2C3E4F5061728394A5C /* YarixAmpDSPUnit.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "ObjCBridge/YarixAmpDSPUnit.m"; sourceTree = "<group>"; };
@@ -525,7 +523,6 @@
 				D5B1A2C3E4F5061728394A5C /* YarixAmpDSPUnit.m */,
 				D5B1A2C3E4F5061728394A5D /* YarixAmpDSPUnit.h */,
 				ABF846DE5D12CDC2CD418AB6 /* DiskWriter.swift */,
-				AB2CBA81A5E99B6E7BCA0029 /* MIDIRenderer.swift */,
 				AADF92433DF4605233A653D6 /* AudioMetadataService.swift */,
 				AA05E180143679538AA8E2C1 /* EqualizerPresets.swift */,
 				AA962E83A0FAE25570805F4F /* FFTAnalyzer.swift */,
@@ -907,6 +904,7 @@
 				"$(SRCROOT)/crates/cli/Cargo.toml",
 				"$(SRCROOT)/crates/core/src/playlist.rs",
 				"$(SRCROOT)/crates/core/src/tags.rs",
+				"$(SRCROOT)/crates/core/src/tag_edit.rs",
 				"$(SRCROOT)/crates/core/src/audio/mod.rs",
 				"$(SRCROOT)/crates/core/src/audio/analyzer.rs",
 				"$(SRCROOT)/crates/core/src/audio/device.rs",
@@ -918,6 +916,7 @@
 				"$(SRCROOT)/crates/core/src/audio/dsp.rs",
 				"$(SRCROOT)/crates/core/src/audio/presets.rs",
 				"$(SRCROOT)/crates/core/src/metadata.rs",
+				"$(SRCROOT)/crates/core/src/audio/midi.rs",
 				"$(SRCROOT)/crates/core/src/bookmarks.rs",
 				"$(SRCROOT)/crates/core/src/vorbis.rs",
 				"$(SRCROOT)/crates/core/src/library/mod.rs",
@@ -936,6 +935,8 @@
 				"$(SRCROOT)/crates/core/src/ffi.rs",
 				"$(SRCROOT)/crates/core/src/playback.rs",
 				"$(SRCROOT)/crates/core/src/playback/scope.rs",
+				"$(SRCROOT)/crates/core/src/playback/aiff.rs",
+				"$(SRCROOT)/crates/core/src/playback/formats.rs",
 				"$(SRCROOT)/crates/core/src/player.rs",
 				"$(SRCROOT)/crates/core/src/timeline.rs",
 				"$(SRCROOT)/crates/core/src/scheduler.rs",
@@ -1047,7 +1048,6 @@
 				AA6CEB4C05DBFB5A7397E866 /* ObjCExceptionCatcher.m in Sources */,
 				D5B1A2C3E4F5061728394A5B /* YarixAmpDSPUnit.m in Sources */,
 				AA3AF846DE5D12CDC2CD418A /* DiskWriter.swift in Sources */,
-				AA962CBA81A5E99B6E7BCA00 /* MIDIRenderer.swift in Sources */,
 				AA00DEAB8724A25242A42B3C /* AudioMetadataService.swift in Sources */,
 				AA1DD7DC105F775895AD4CD4 /* EqualizerPresets.swift in Sources */,
 				AA3C615651677658C9AE8BC3 /* FFTAnalyzer.swift in Sources */,

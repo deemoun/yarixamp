@@ -50,7 +50,7 @@ pub struct File {
     pub changed: bool,
 }
 
-fn modified(meta: &std::fs::Metadata) -> Option<f64> {
+pub fn modified(meta: &std::fs::Metadata) -> Option<f64> {
     let time = meta.modified().ok()?;
     let seconds = time
         .duration_since(UNIX_EPOCH)

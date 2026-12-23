@@ -5,9 +5,30 @@ Keep the classic skinned player fast, usable offline and free of telemetry.
 Rust is the default macOS launcher. Keep the Swift client as a fallback for
 features still being ported and remove duplicate code one feature at a time.
 
-**Current: Phase 6, macOS first.** Resume Linux and Windows hardware work later.
+**Current phase 6 — macOS desktop parity.** Local playback (6.1) and local artwork and tag editing (6.2) are complete. Next up is 6.3, Disk Writer and offline conversion. Resume Linux and Windows hardware work later.
 Phase 5.7 still needs measurements on a physical Intel Mac.
 Keep layout and input portable across macOS, Linux and Windows. Phase 4 still tracks Mac backend and hardware parity.
+
+### macOS migration inventory
+
+Keep this inventory in the repository. The desktop uses Rust, Objective-C
+system adapters and C plug-in helpers. It runs independently of the fallback
+and never reads its profile. Keep platform migration out of the player UI.
+
+| Area | Rust desktop today | Remaining Mac work |
+| --- | --- | --- |
+| Playback | Player, queue, seeking, fades, gapless, output selection, EQ, DSP, Ogg Opus, AU, MIDI and ADTS AAC-LC | HE-AAC, multichannel Opus, remaining system decoders, silence removal and hardware checks |
+| Library | Local SQLite, scans, search, playlists, bookmarks, local album art and File Info | Separate ID3v1 controls, bookmark and library preferences, smart views, Subsonic and UPnP |
+| Radio and video | ICY, station catalog, basic HLS, native video, offline FFmpeg | Encrypted HLS, fMP4, byte ranges, long playback and physical latency |
+| Mac integration | Menus, shortcuts, Finder document types and media keys | Default-app management, document icons, accessibility and device changes |
+| Disc and export | Playlist export | Audio CD playback, ripping, Disk Writer and audio conversion |
+| Visualization and extensions | Spectrum, waveform, offline movie converter | AVS editor, MilkDrop, GOOM, external decoders, general and DSP plug-ins, installation and permissions |
+
+Keep the Swift app in `YarixAmp/` until these paths have replacements.
+Phase 7 covers visualizers and plug-ins. Phase 8 separately tracks the
+Swift client, Xcode and C bridges used only by that client, Swift tools
+and tests in `scripts/`, and optional Swift plug-in examples in `plugins/`.
+Preserve compatibility with existing plug-ins regardless of their language.
 
 ## Migration rules
 
@@ -92,13 +113,13 @@ ships the required notices and calls the portable core on both Mac architectures
       Compare with AVFoundation and test truncated blocks and multi-page packets.
 - [x] Read common ID3v2.2, ID3v2.3 and ID3v2.4 text frames and comments in Rust.
       Check declared frame lengths before decoding. Test UTF-16, broken tags and
-      the existing Swift writer against a disposable MP3 copy.
+      the shared Rust writer against a disposable MP3 copy.
 - [x] Prefer playlist titles, then ID3v2, ID3v1 or Vorbis metadata in the CLI.
 - [x] Plan queue insertion, stable sorting and exact URL deduplication in Rust.
       Use the macOS locale for comparisons and keep CUE ranges distinct.
 - [x] Read local container metadata, technical properties, MPEG frame flags and embedded pictures in Rust.
       Library and playlist reads skip picture data. The macOS host handles permissions,
-      unsupported files, plug-in metadata and the MIDI synthesizer's release tail.
+      unsupported files and plug-in metadata. Rust includes the MIDI release in playback timing.
 - [x] Read AU stream properties and calculate MIDI and RIFF MIDI timing in Rust.
 - [ ] Expand parity tests for advanced ID3v2 flags and unusual containers before retiring platform fallbacks.
       Preserve unknown frames and audio payloads before replacing tag writes.
@@ -154,8 +175,7 @@ ships the required notices and calls the portable core on both Mac architectures
       the pre-master visualization queue and final gain. Test muted output.
 - [ ] Replace AVAudioEngine source scheduling, format adapters and varispeed
       on the primary path after checking timing and route changes.
-- [ ] Cover the remaining system codec and AVPlayer paths, including Opus,
-      HE-AAC, encrypted HLS and fMP4. Retain native playback until verified.
+- [ ] Cover the remaining system codec and AVPlayer paths, including HE-AAC, encrypted HLS and fMP4. Retain native playback until verified.
 - [ ] Compare decoding, seeking, gapless playback, crossfade, ReplayGain, EQ, DSP
       and FFT against AVFoundation. Keep the existing engine until parity is verified.
 - [ ] Test device changes, sample rates, latency and underruns on real hardware.
@@ -297,14 +317,37 @@ ships the required notices and calls the portable core on both Mac architectures
 
 ## Phase 6 — Desktop parity
 
+- [x] Keep parity tracking in this document and verify direct dependencies
+      of the Rust executable and both plug-in helpers during packaging.
+- [x] Share Cyrillic text recovery and ICY payload parsing with the Swift client.
+- [x] Play local M4A (AAC-LC and Apple Lossless), MP2 and PCM AIFF directly
+      in the Mac desktop. Test folder import, seeking and tag edits on copies.
+- [x] **6.1 — Local Mac audio.** Play mono and stereo Ogg Opus, AU, standalone
+      ADTS AAC-LC, SMF and RIFF MIDI. Reuse the system General MIDI bank.
+      Test decoded samples, duration, seeking and tag round trips where supported.
+      Retire the Swift renderer and keep the fallback cache adapter.
+- [x] **6.2 — Local artwork and tags.** Show embedded covers and nearby JPEG
+      or PNG artwork on demand. Follow playback in a separate Album Art panel.
+      Open File Info from the queue or library and edit 16 fields, replace,
+      remove or export a picture. Keep CUE titles independent.
+- [x] Verify writes on staged copies, compare decoded PCM and reject stale edits.
+      Test opaque ID3 frames, picture round trips, queue duplicates and SQLite
+      search after an edit. Share folder lookup and MP3 writing with the fallback.
+- [ ] **6.3 — Disk Writer and offline conversion.** Start with local WAV and
+      FLAC export, cancellation, output conflict checks and decoded sample tests.
+      Preserve the source file and keep optional converters in the offline helper.
+- [ ] Port CD playback and ripping.
+- [ ] Port Subsonic and UPnP browsing with explicit network access.
+- [ ] Port default-app management and document icons.
+
 - [x] Default macOS launch and Make build/run targets to Rust. Keep the Swift
       client accessible through `./run.sh --swift` with its own profile.
 - [x] Move the 17 factory presets and EQF codec into Rust. Test Swift round
       trips, remove the duplicate Swift implementation and wire Presets in the GUI.
 - [x] Share named EQ preset storage and genre matching through Rust. Support
-      explicit Swift JSON import and verify AUTO during crossfade on macOS.
-- [x] Offer explicit read-only import of Swift bookmarks, local playlist
-      entries and compatible settings. Preserve CUE ranges and bookmark IDs.
+      explicit preset file import and verify AUTO during crossfade on macOS.
+- [x] Remove legacy profile import and migration screens. Preserve existing
+      desktop settings, bookmarks, CUE ranges and playlist files.
 - [x] Add a classic keyboard and mouse context menu, playlist selection
       bookmarks and independent, portable bookmark storage.
 - [x] Connect macOS menus, window commands, Finder documents, optional
@@ -313,7 +356,7 @@ ships the required notices and calls the portable core on both Mac architectures
 - [ ] Verify VoiceOver, physical media keys, headphone routing, shortcut
       conflicts and window recovery across Spaces on macOS.
 - [x] Support explicit direct HTTP(S) radio in the macOS Rust desktop with
-      ICY metadata, station bookmarks, Swift station import and offline startup.
+      ICY metadata, station bookmarks and offline startup.
 - [x] Track the global pointer in macOS points across display changes. Verify
       window placement on two monitors and recover inaccessible title bars.
 - [ ] Check visual smoothness during live pointer drags across mixed-DPI displays.
@@ -321,18 +364,20 @@ ships the required notices and calls the portable core on both Mac architectures
       audio extraction with Swift. Test the Rust desktop producer on loopback.
 - [x] Share Rust Radio Browser, Icecast, SomaFM and custom list parsing. Add
       confirmed manual downloads, SQLite caching and offline station search on macOS.
-- [x] Consolidate desktop General, Audio, Swift import and radio into Settings.
+- [x] Consolidate desktop General, Audio and radio into Settings.
 - [ ] Check public providers and sustained HLS playback on macOS with explicit consent.
 - [x] Play local MP4, MOV and M4V on macOS. Route selected audio through the
       Rust Session, sync a muted AVPlayerLayer and handle full screen and subtitles.
-      Share SRT discovery, parsing, drift thresholds and sizing with Swift.
-- [x] Add Video, Display and Playback preferences and explicit import of compatible
-      Swift settings. Preserve offline defaults, EQ and session behavior.
+      Keep SRT discovery, parsing, drift thresholds and sizing in Rust.
+- [x] Add Video, Display and Playback preferences. Preserve offline defaults, EQ and session behavior.
 - [x] List audio and subtitle tracks by name, remember languages separately and
-      support VIDEO.BMP / MB.BMP frames. Share the AppKit surface with Swift.
+      support VIDEO.BMP / MB.BMP frames on the desktop AppKit surface.
 - [x] Compare the Rust source clock and muted AVPlayer on a two-hour silent MP4
       for two minutes continuously and after three seeks. See AGENTS.md.
-- [ ] Measure physical output latency and sustained full-length playback on hardware.
+- [x] Test 600 seconds of continuous 4K60 MKV playback at 76 Mb/s and seek
+      across a two-hour 4K Main 10 timeline. Verify decoded timing markers,
+      B-frame order and exact fragment handoff. See PERFORMANCE.md.
+- [ ] Measure physical output latency and uninterrupted two-hour playback on hardware.
 - [x] Convert MKV and AVI through a signed offline FFmpeg helper from Rust.
       Verify real fixtures, language and subtitle retention, cancellation and
       rejection of the network helper. Remove the Swift player, track extraction,

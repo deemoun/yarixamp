@@ -21,6 +21,8 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 enum Job {
     Open,
     Scan(Vec<PathBuf>),
+    #[cfg(target_os = "macos")]
+    Refresh(Vec<PathBuf>),
     Forget(String),
     Save(String),
     Delete(String),
@@ -36,7 +38,7 @@ fn text(path: &Path) -> Result<String> {
 }
 
 fn read_item(file: &scan::File) -> Option<Item> {
-    let m = metadata::read(File::open(&file.path).ok()?, false)?;
+    let m = metadata::read_for_playback(File::open(&file.path).ok()?, false)?;
     let (mut title, artist) = m.title_artist();
     if title.is_empty() {
         title = Path::new(&file.path).file_name()?.to_str()?.into();
@@ -93,6 +95,23 @@ fn update(
     }
     match job {
         Job::Open => return Ok((Arc::new(data), status)),
+        #[cfg(target_os = "macos")]
+        Job::Refresh(paths) => {
+            for path in paths {
+                if let Some(item) = data.items.iter_mut().find(|i| Path::new(&i.url) == path) {
+                    *item = read_item(&scan::File {
+                        path: text(&path)?,
+                        modified: scan::modified(&path.metadata()?),
+                        changed: true,
+                    })
+                    .ok_or("Tags saved but library refresh failed")?;
+                    status = "Tags updated".into();
+                }
+            }
+            if status.is_empty() {
+                return Ok((Arc::new(data), status));
+            }
+        }
         Job::Save(q) => {
             query(&q)?;
             if !data.views.iter().any(|v| v.query == q) {
@@ -264,6 +283,8 @@ pub struct Browser {
     data: Arc<Snapshot>,
     job: Option<Arc<AtomicBool>>,
     dropped: Vec<PathBuf>,
+    #[cfg(target_os = "macos")]
+    refresh: Vec<PathBuf>,
     status: String,
     filter: Filter,
     generation: usize,
@@ -316,7 +337,25 @@ impl Browser {
 }
 
 impl App {
+    #[cfg(target_os = "macos")]
+    pub fn library_info(&self) {
+        let b = &self.library;
+        if let Some(i) = b.hits.get(b.focus) {
+            self.file_info(b.data.items[*i].url.clone().into(), None);
+        }
+    }
+    #[cfg(target_os = "macos")]
+    pub fn refresh_tags(&mut self, path: PathBuf) {
+        if self.profile.is_some() {
+            self.library.refresh.push(path);
+        }
+    }
     pub fn scan_dropped_folders(&mut self) {
+        #[cfg(target_os = "macos")]
+        if self.library.job.is_none() && !self.library.refresh.is_empty() {
+            let paths = std::mem::take(&mut self.library.refresh);
+            self.library_job(Job::Refresh(paths));
+        }
         if self.library.job.is_none() && !self.library.dropped.is_empty() {
             let paths = std::mem::take(&mut self.library.dropped);
             self.library_job(Job::Scan(paths));

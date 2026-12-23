@@ -23,6 +23,9 @@ YarixAmpBuffer yarixamp_eq_save(const uint8_t *data, size_t len);
 #define YARIXAMP_CUE 4U
 YarixAmpBuffer yarixamp_playlist(const uint8_t *data, size_t len, uint32_t kind);
 YarixAmpBuffer yarixamp_export(const uint8_t *data, size_t len, uint32_t kind, bool extended);
+// Return UTF-8. Repair expects a UTF-8 string, otherwise decode raw bytes.
+YarixAmpBuffer yarixamp_text(const uint8_t *data, size_t len, bool repair);
+YarixAmpBuffer yarixamp_icy_title(const uint8_t *data, size_t len);
 YarixAmpBuffer yarixamp_id3v1(const uint8_t *data, size_t len);
 double yarixamp_cue_seconds(const uint8_t *data, size_t len);
 // -1 means no current track or no next track.
@@ -51,6 +54,9 @@ YarixAmpBuffer yarixamp_unique(const uint8_t *data, size_t len);
 #if defined(__unix__) || defined(__APPLE__)
 // Pass NULL for a lightweight read. Free both returned buffers after a full read.
 YarixAmpBuffer yarixamp_metadata(int fd, YarixAmpBuffer *cover);
+YarixAmpBuffer yarixamp_folder_art(const char *path);
+YarixAmpBuffer yarixamp_save_mp3(const char *path, const uint8_t *json, size_t len, const uint8_t *art, size_t size);
+bool yarixamp_render_midi(int input_fd, int output_fd);
 YarixAmpBuffer yarixamp_id3v2_file(int fd);
 #endif
 

@@ -48,9 +48,18 @@ for the current Mac architecture. The Rust preview still supports an explicit
 `./scripts/build_desktop.sh --universal` with both Darwin Rust targets installed.
 See the [macOS performance comparison](PERFORMANCE.md) for measurements and reproduction steps.
 
+### Local audio on macOS
+
+Play MP3, MP2, WAV, FLAC, PCM AIFF, M4A (AAC-LC and Apple Lossless),
+standalone ADTS AAC-LC, Ogg Vorbis, mono or stereo Ogg Opus and Sun AU
+without a converter. MIDI and RIFF MIDI use the built-in General MIDI
+instruments. The player renders them to a temporary WAV before playback.
+Long sequences can take time to start. The file closes with the track.
+See the [Mac inventory](ROADMAP.md#macos-migration-inventory) for remaining work.
+
 ### macOS menus and shortcuts
 
-Use Finder's **Open With → YarixAmp Desktop** for MP3, WAV, FLAC, OGG, MP4, M4V, MOV, MKV, AVI,
+Use Finder's **Open With → YarixAmp Desktop** for MP3, MP2, M4A, AIF, AIFF, WAV, FLAC, OGG, OGA, OPUS, AAC, AU, SND, MID, MIDI, RMI, KAR, MP4, M4V, MOV, MKV, AVI,
 M3U, M3U8, PLS, XSPF, CUE, WSZ and MSZ files. Opening media or playlists
 replaces the queue and starts playback. Opening a skin keeps the queue.
 The app registers as an alternate viewer and leaves your defaults alone.
@@ -118,8 +127,9 @@ YARIXAMP_FFMPEG_PLUGIN="$PWD/build/plugins/YarixAmp FFmpeg.macampplugin" ./run.s
 Playback starts with the first four-second fragment. Seeking prioritizes
 the requested position, including while paused. The player prepares one
 fragment ahead and keeps the previous one for short backward seeks. Stop
-or select another row to cancel. FFmpeg plug-in 1.3 reads the open file
-directly. Older builds can require a full input copy on other volumes.
+or select another row to cancel. Use FFmpeg plug-in 1.4 or newer to preserve
+frame timing in H.264 and HEVC movies with B-frames. Versions before 1.3
+can require a full input copy on other volumes.
 Compatible video is copied. Other video uses H.264 via VideoToolbox.
 Audio tracks and supported text subtitles are retained. Image subtitles are skipped.
 Playlists, sidecar subtitles and saved sessions refer to the original file.
@@ -170,27 +180,6 @@ bookmark leaves the media file and playlist alone. Bookmarks are saved
 immediately in the desktop profile's `bookmarks.json`, independently of
 session restore. Files under the portable root move with the player.
 
-### Import from Swift
-
-Open **Settings → Import from Swift**. Choose a category, then select the corresponding
-file from `~/Library/Application Support/YarixAmp/` or a backup. The source
-files stay unchanged. Each import is independent.
-
-| Category | Swift file | Desktop behavior |
-| --- | --- | --- |
-| Bookmarks | `session.json` | Merge by local file URL and CUE range. Existing titles win. |
-| Radio bookmarks (macOS) | `session.json` | Merge public HTTP(S) addresses without contacting stations. |
-| Playlist | `playlist.json` | Append in order, keeping duplicates and CUE ranges. Playback stays unchanged. |
-| Settings | `session.json` | Confirm changes to volume, balance, EQ, shuffle, repeat, crossfade, visualization, speed, pitch, reverb mix, clock, scale, pinning, video and playlist display options. |
-| EQ presets | `eq_presets.json` | Merge named presets without replacing existing names. |
-
-Playlist import accepts local WAV, MP3, FLAC and OGG entries plus MP4, M4V and MOV on macOS. Unsupported
-entries and streams are skipped. Disconnected local files can remain in the list.
-Settings and the playlist save on clean exit. Enable **Restore Session**
-to keep the queue. Desktop audio routing, skin, global shortcuts and
-network preferences stay separate. Add music folders in the desktop
-library to build a fresh index. The Swift database stays in place.
-
 ### Equalizer presets
 
 Press **E** and click **Presets** or press **F** in the equalizer. Choose
@@ -205,8 +194,7 @@ In **Presets**, press **S**, type a name such as `Soft Rock` and press
 Click a name to apply it or click its **X** to confirm deletion. You can
 also press **Delete** or **Backspace** on a selected user preset.
 
-Press **I** in **Presets** to import the Swift library from
-`~/Library/Application Support/YarixAmp/eq_presets.json`. Import keeps
+Press **I** in **Presets** to select a saved JSON preset library. Import keeps
 existing names with identical spelling and leaves the original file intact.
 The desktop stores `eq_presets.json` in its own profile, including in portable mode.
 
@@ -244,8 +232,7 @@ Click or drag a slider for larger changes. **Esc** closes the window.
 ### Rust desktop settings and sessions
 
 Press **comma** or **⌘,** on macOS to open Settings. The classic menu
-also offers **Options → Settings**. Use the sidebar or **F1–F3** for
-General, Audio and Import from Swift. On macOS **F4** opens Radio directory
+also offers **Options → Settings**. Use the sidebar or **F1** for General and **F2** for Audio. On macOS **F4** opens Radio directory
 and **F6** opens Video. **F7** opens Display, including playlist numbering,
 cursor style, analyzer peaks, window snapping and playlist sorting on open.
 Relative playlist export uses paths inside the destination folder where possible.
@@ -285,7 +272,7 @@ disables saving for that run.
 
 Press **M** in the player or choose **Media Library** from its menu.
 Use **Add folder** or drop local folders on the library window. Recursive
-scans index MP3, FLAC, Ogg and WAV files plus MP4, MOV and M4V on macOS. Use **F5** or **Rescan** after
+scans index MP3, FLAC, Ogg and WAV files plus the [additional Mac audio formats](#local-audio-on-macos), MP4, MOV and M4V on macOS. Use **F5** or **Rescan** after
 adding files or editing tags. Unchanged tracks reuse cached metadata.
 **Cancel** stops an unfinished scan before the database update. Unavailable
 folders keep their entries. **Forget folder** removes its catalog entries
@@ -327,14 +314,31 @@ The **ADD**, **REM**, **SEL**, **MISC** and **LIST OPTS** buttons open editing m
 | Play a row | Double-click or Enter |
 | Jump by title, artist or path | J, type a query, Tab for the next match, Enter to play |
 | Add files, replace the list or save it | Cmd+L, Cmd+O or Cmd+S |
-| Edit title and artist | F2 or Cmd+I, Tab to switch fields, Escape to cancel |
+| Open File Info | F2 or Cmd+I, Tab to switch fields, Escape to cancel |
 
 Ctrl also works in place of Cmd. Removing a row leaves the file on disk.
-Removing the current track stops playback. **LIST ONLY** or Enter updates
-the playlist label. Save to M3U, M3U8 or PLS to keep the displayed names
-and segment boundaries. **WRITE FILE** or Cmd+Enter asks for confirmation
-before replacing the audio file with a verified tagged copy. Segment edits
-stay in the playlist.
+Removing the current track stops playback. Save to M3U, M3U8 or PLS to
+keep the displayed names and segment boundaries.
+
+### Album art and File Info on macOS
+
+Use **Window → Album Art** (⌘5) for a separate resizable panel that follows
+the playing track. The player prefers embedded artwork. It then looks beside
+the local file for JPEG or PNG images named folder, cover, front, album,
+albumart or albumartsmall, in that order. Lookup is case-insensitive and offline.
+
+Open **File → File Info** (⌘I) or press **F2** on a playlist or library row.
+Edit title, artist, album, album artist, recording date, track and disc numbers
+and totals, genre, composer, comment, copyright, encoder, original artist and URL.
+Available fields depend on the format. **Choose** accepts JPEG or PNG up to
+16 MiB. **Remove** clears the embedded picture. **Export** saves a copy under
+a new name. Editing text leaves nearby image files alone.
+
+**List Only** updates just the selected playlist label. Use this for CUE
+segments. **Write Tags** asks for confirmation, then checks the tags and
+compares decoded audio before replacing the original. Large files can take
+time. Successful writes update matching full-track rows and refresh indexed
+library results. A file outside the library stays outside it.
 
 ### Rust CLI
 
@@ -396,7 +400,7 @@ AudioFileStream splits packets. Rust decodes MP3, AAC-LC and Ogg Vorbis,
 buffers stereo audio and starts playback after 750 ms. Other profiles can
 use system codecs. Encrypted HLS and fMP4 can fall back to AVPlayer outside
 the graph, with AVPlayer volume and no built-in DSP.
-The Mac host also handles tag editing and plug-ins. Rust handles bookmark
+The Mac host also handles plug-ins. Rust handles tag writes, bookmark
 edits and deduplication. The app keeps bookmarks in the existing session.json file.
 
 ```sh
@@ -486,7 +490,7 @@ Converters always run offline. Direct access to custom file locations may fail.
 - **Internet radio:** SHOUTcast and Icecast streams with live titles.
 - **Audio CD:** play and rip to FLAC, ALAC, AAC, WAV or AIFF (Ogg Vorbis and MP3 with the FFmpeg plug-in),
   with M3U/PLS playlists of the rip.
-- **Media Library** with local media, playlists, Internet Radio, your Subsonic server (Navidrome, Gonic, Airsonic) and UPnP / DLNA media servers such as a NAS, plus a **Video** window.
+- **Media Library** with local media, playlists, Internet Radio, your Subsonic server (Navidrome, Gonic, Airsonic) and UPnP / DLNA media servers such as a NAS. Movies open in the Rust desktop.
 - **Visualizer:** spectrum and oscilloscope in the main window, full-screen Visualizer Studio, MilkDrop through projectM, What A Goom! 1.99.4, and Advanced Visualization Studio 2.81d with its editor.
 - **Track Info** with ID3 tag editing, Winamp-style Preferences, About, context menus and the 2.95 hotkeys
   (on any keyboard layout), global hotkeys and media keys.

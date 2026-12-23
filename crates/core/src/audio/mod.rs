@@ -135,3 +135,6 @@ mod pitch;
 pub mod presets;
 pub mod resample;
 pub mod stream;
+
+#[cfg(target_os = "macos")]
+pub(crate) mod midi;

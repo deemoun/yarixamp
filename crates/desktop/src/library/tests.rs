@@ -129,3 +129,56 @@ fn rescan_updates_tags_without_duplicate_rows() -> Result<()> {
     assert_eq!(asc[1], desc[0]);
     Ok(())
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn tag_refresh_updates_only_indexed_file_and_search() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("song.flac");
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/fixtures/tone.flac"),
+        &path,
+    )?;
+    let db = root.path().join("library.sqlite");
+    let run =
+        |job| update(&db, Some(root.path()), job, &AtomicBool::new(false), |_| {}).map(|(s, _)| s);
+    run(Job::Scan(vec![root.path().into()]))?;
+    let mut edit = yarixamp_core::tag_edit::Edit::open(&path)?;
+    for (n, text) in [
+        (0, "Changed"),
+        (2, "Новый альбом"),
+        (4, "1997"),
+        (5, "8"),
+        (9, "Jazz"),
+        (11, "Live"),
+    ] {
+        edit.values[n] = text.into();
+    }
+    edit.save(|tmp| crate::file_info::verify(&path, tmp))?;
+    let other = root.path().join("new.wav");
+    wave(&other)?;
+    run(Job::Refresh(vec![path, other]))?;
+    let data = run(Job::Open)?;
+    assert_eq!(data.items.len(), 1);
+    let item = &data.items[0];
+    assert_eq!(
+        (
+            &*item.title,
+            &*item.album,
+            &*item.year,
+            item.track_number,
+            &*item.genre,
+            &*item.comment
+        ),
+        ("Changed", "Новый альбом", "1997", 8, "Jazz", "Live")
+    );
+    assert_eq!(
+        Filter {
+            search: "новый".into(),
+            ..Default::default()
+        }
+        .results(&data)?,
+        [0]
+    );
+    Ok(())
+}

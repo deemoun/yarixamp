@@ -40,7 +40,14 @@ SRCROOT="$PWD" TARGET_BUILD_DIR="$PWD" CONTENTS_FOLDER_PATH="$app/Contents" \
 for helper in "$app"/Contents/Helpers/*PluginHost; do
     codesign --verify --strict "$helper"
 done
+# The desktop and its two helpers must launch independently of the Swift fallback.
+links=$(otool -arch all -L "$dest" "$app"/Contents/Helpers/*PluginHost)
+if grep -Eq '/libswift[^/]*\.dylib|/YarixAmp\.app/Contents/' <<<"$links"; then
+    echo "Unexpected Swift dependency in the Rust desktop or a plug-in helper" >&2
+    exit 1
+fi
 cp LICENSE YarixAmp/Resources/base-2.91.wsz "$resources/"
+cp -R crates/desktop/licenses "$resources/"
 icons=build/Desktop.iconset
 mkdir -p "$icons"
 for image in YarixAmp/Assets.xcassets/AppIcon.appiconset/*.png; do

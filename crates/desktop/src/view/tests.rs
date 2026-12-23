@@ -109,6 +109,7 @@ fn classic_window_and_panels() {
     let rows = canvas.draw(&state, &view, Panel::Playlist).to_vec();
     for dialog in (0..5).map(Dialog::Menu).chain([
         Dialog::Jump("glass".into()),
+        #[cfg(not(target_os = "macos"))]
         Dialog::Tags {
             index: 1,
             title: "Glass Harbour".into(),

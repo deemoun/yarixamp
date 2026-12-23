@@ -1,6 +1,8 @@
 //! Playlist snapshots are shared with the playback worker. Row identity survives edits.
+#[cfg(any(test, not(target_os = "macos")))]
+use std::fs;
 use std::{
-    fs::{self, File},
+    fs::File,
     io::Write,
     path::{Path, PathBuf},
     sync::{
@@ -38,7 +40,7 @@ impl Row {
             .is_file()
             .then(|| File::open(&track.path).ok())
             .flatten()
-            .and_then(|f| metadata::read(f, false))
+            .and_then(|f| metadata::read_for_playback(f, false))
             .unwrap_or_default();
         if track.title.is_empty() {
             (track.title, track.artist) = info.title_artist();
@@ -77,7 +79,7 @@ impl Row {
 #[cfg(target_os = "macos")]
 pub fn needs_converter(path: &Path) -> bool {
     path.extension().is_some_and(|ext| {
-        MEDIA_EXTENSIONS[7..]
+        MEDIA_EXTENSIONS[AUDIO_COUNT + 3..]
             .iter()
             .any(|s| ext.eq_ignore_ascii_case(s))
     })
@@ -85,14 +87,16 @@ pub fn needs_converter(path: &Path) -> bool {
 pub fn movie(path: &Path) -> bool {
     cfg!(target_os = "macos")
         && path.extension().is_some_and(|ext| {
-            MEDIA_EXTENSIONS[4..]
+            MEDIA_EXTENSIONS[AUDIO_COUNT..]
                 .iter()
                 .any(|s| ext.eq_ignore_ascii_case(s))
         })
 }
+const AUDIO_COUNT: usize = if cfg!(target_os = "macos") { 17 } else { 4 };
 #[cfg(target_os = "macos")]
-pub const MEDIA_EXTENSIONS: [&str; 21] = [
-    "wav", "mp3", "flac", "ogg", "mp4", "mov", "m4v", "mkv", "webm", "avi", "wmv", "asf", "flv",
+pub const MEDIA_EXTENSIONS: [&str; 34] = [
+    "wav", "mp3", "flac", "ogg", "mp2", "m4a", "aif", "aiff", "opus", "oga", "au", "snd", "aac",
+    "mid", "midi", "kar", "rmi", "mp4", "mov", "m4v", "mkv", "webm", "avi", "wmv", "asf", "flv",
     "mpg", "mpeg", "vob", "ts", "m2ts", "mts", "3gp", "ogv",
 ];
 #[cfg(not(target_os = "macos"))]
@@ -170,6 +174,19 @@ pub fn export(rows: &Rows, path: &Path, relative: bool) -> Result<()> {
     Ok(())
 }
 
+#[cfg(all(test, target_os = "macos"))]
+pub fn write_tags(row: &Row) -> Result<()> {
+    if row.segment() || movie(&row.track.path) {
+        return Err("Read only".into());
+    }
+    let path = &row.track.path;
+    let mut edit = yarixamp_core::tag_edit::Edit::open(path)?;
+    edit.values[0] = row.track.title.clone();
+    edit.values[1] = row.track.artist.clone();
+    edit.save(|tmp| crate::file_info::verify(path, tmp))
+}
+
+#[cfg(not(target_os = "macos"))]
 pub fn write_tags(row: &Row) -> Result<()> {
     use lofty::{prelude::*, tag::Tag};
     if row.segment() {
@@ -414,10 +431,127 @@ mod tests {
         let items = load(vec![moved.join("test.m3u")]).unwrap();
         assert_eq!(items[0].track.path, moved.join("Track 1.flac"));
     }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_audio_formats() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, target) in [
+            ("tone.m4a", "Apple Lossless.M4A"),
+            ("lyrics-m4a.m4a", "AAC.m4a"),
+            ("tone.aiff", "Track.aif"),
+            ("tone.mp2", "Track.mp2"),
+            ("tone.opus", "Voice.OPUS"),
+            ("tone.opus", "Voice.ogg"),
+            ("tone.opus", "Voice.oga"),
+            ("tone.au", "Voice.snd"),
+            ("tune.mid", "Song.midi"),
+            ("tune.mid", "Song.kar"),
+            ("tone.au", "Voice.au"),
+            ("tone.aac", "Voice.aac"),
+            ("tune.mid", "Song.mid"),
+            ("tune.rmi", "Song.rmi"),
+        ] {
+            fs::copy(
+                fixture("flac").with_file_name(name),
+                dir.path().join(target),
+            )
+            .unwrap();
+        }
+        let rows = load(vec![dir.path().into()]).unwrap();
+        assert_eq!(rows.len(), 14);
+        let original = load(vec![fixture("flac")]).unwrap()[0]
+            .track
+            .decode()
+            .unwrap()
+            .collect::<Vec<_>>();
+        for row in rows {
+            if row.track.path.ends_with("Apple Lossless.M4A")
+                || row.track.path.ends_with("Track.aif")
+            {
+                assert!(row.track.decode().unwrap().eq(original.iter().copied()));
+            }
+            let track = &row.track;
+            assert!(!movie(&track.path) && !needs_converter(&track.path));
+
+            assert!(row.duration > 0.);
+            let mut source = track.decode().unwrap();
+            let rate = source.sample_rate().get() as f64 * source.channels().get() as f64;
+            let pcm = source.by_ref().collect::<Vec<_>>();
+            assert!(
+                pcm.iter().all(|v| v.is_finite()) && pcm.iter().any(|v| v.abs() > 0.001),
+                "{}",
+                track.path.display()
+            );
+            assert!(
+                (pcm.len() as f64 / rate - row.duration).abs() < 0.1,
+                "{}: {} samples",
+                track.path.display(),
+                pcm.len()
+            );
+            if track.path.file_stem().unwrap() == "Voice"
+                && track.path.extension().unwrap() != "aac"
+            {
+                assert_eq!(pcm.len(), rate as usize);
+            }
+            source
+                .try_seek(std::time::Duration::from_millis(250))
+                .unwrap();
+            let rest = source.by_ref().count();
+            assert!(
+                ((pcm.len() as f64 - rest as f64) / rate - 0.25).abs() < 0.05,
+                "{}: {} of {}",
+                track.path.display(),
+                rest,
+                pcm.len()
+            );
+            if track.path.ends_with("Voice.OPUS") || track.path.ends_with("Voice.au") {
+                source
+                    .try_seek(std::time::Duration::from_millis(290))
+                    .unwrap();
+                assert_eq!(source.count(), (rate as usize * 71) / 100);
+            }
+        }
+        for (name, size) in [
+            ("Track.aif", 120),
+            ("Voice.au", 64),
+            ("Voice.OPUS", 12),
+            ("Voice.aac", 3),
+            ("Song.mid", 8),
+            ("Song.rmi", 16),
+        ] {
+            let truncated = dir.path().join(name);
+            File::options()
+                .write(true)
+                .open(&truncated)
+                .unwrap()
+                .set_len(size)
+                .unwrap();
+            assert!(
+                load(vec![truncated]).unwrap()[0].track.decode().is_err(),
+                "{name}"
+            );
+        }
+    }
+
     #[test]
     fn tags_on_disposable_audio() {
         let dir = tempfile::tempdir().unwrap();
-        for ext in ["flac", "mp3", "ogg", "wav"] {
+        for ext in [
+            "flac",
+            "mp3",
+            "ogg",
+            "wav",
+            #[cfg(target_os = "macos")]
+            "m4a",
+            #[cfg(target_os = "macos")]
+            "aiff",
+            #[cfg(target_os = "macos")]
+            "mp2",
+            #[cfg(target_os = "macos")]
+            "opus",
+            #[cfg(target_os = "macos")]
+            "aac",
+        ] {
             let path = dir.path().join(format!("copy.{ext}"));
             if ext == "wav" {
                 let mut wav=b"RIFF\x24\x01\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x80\x3e\x00\x00\x02\x00\x10\x00data\x00\x01\x00\x00".to_vec();
@@ -433,7 +567,9 @@ mod tests {
             write_tags(&row).unwrap();
             let edited = load(vec![path]).unwrap();
             assert_eq!(edited[0].label(), "Artist - Песня", "{ext}");
-            assert_eq!(row.track.decode().unwrap().collect::<Vec<_>>(), samples);
+            let after = row.track.decode().unwrap().collect::<Vec<_>>();
+            assert_eq!(after.len(), samples.len(), "{ext}");
+            assert!(after == samples, "{ext} PCM changed");
         }
     }
 }

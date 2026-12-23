@@ -192,6 +192,24 @@ impl App {
                     self.setup_event(WindowEvent::CloseRequested);
                 }
             }
+            "art" => self.album_art(true),
+            "info"
+                if self
+                    .library
+                    .display
+                    .as_ref()
+                    .is_some_and(|d| d.window.has_focus()) =>
+            {
+                self.library_info()
+            }
+            "info"
+                if self.displays[2]
+                    .as_ref()
+                    .is_some_and(|d| d.window.has_focus()) =>
+            {
+                self.action(editor::Action::Tags)
+            }
+            "info" => self.current_info(),
             "front" => {
                 self.place(layout::recover(self.frames(), &self.monitors));
                 for d in self.displays.iter().flatten().rev() {
@@ -201,7 +219,7 @@ impl App {
             }
             "minimize" => self.minimize(),
             "open" => self.open(),
-            "directory" => self.open_settings(el, 3),
+            "directory" => self.open_settings(el, 2),
             "radio" => self.open_radio(""),
             "folder" => {
                 if let Some(path) = rfd::FileDialog::new().pick_folder() {

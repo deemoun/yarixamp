@@ -10,6 +10,7 @@ use yarixamp_core::queue::Edit;
 pub enum Dialog {
     Menu(usize),
     Jump(String),
+    #[cfg(not(target_os = "macos"))]
     Tags {
         index: usize,
         title: String,
@@ -64,6 +65,9 @@ pub const MENUS: [&[(&str, Action)]; 5] = [
     ],
     &[
         ("JUMP TO TRACK", Action::Jump),
+        #[cfg(target_os = "macos")]
+        ("FILE INFO / TAGS", Action::Tags),
+        #[cfg(not(target_os = "macos"))]
         ("EDIT TITLE / ARTIST", Action::Tags),
         ("BOOKMARK SELECTED", Action::Bookmark),
         ("MOVE UP", Action::Up),
@@ -143,7 +147,7 @@ impl App {
         }
         self.redraw();
     }
-    fn changed(&mut self, replace: bool) {
+    pub(crate) fn changed(&mut self, replace: bool) {
         self.send(Command::List(self.view.editor.list.rows.clone(), replace));
         self.reveal_focus();
     }
@@ -191,13 +195,21 @@ impl App {
             Action::Jump => ed.dialog = Some(Dialog::Jump(String::new())),
             Action::Tags => {
                 if let Some(row) = l.rows.get(l.focus) {
-                    ed.dialog = Some(Dialog::Tags {
-                        index: l.focus,
-                        title: row.track.title.clone(),
-                        artist: row.track.artist.clone(),
-                        field: 0,
-                        replace: true,
-                    });
+                    #[cfg(target_os = "macos")]
+                    {
+                        let row = row.clone();
+                        return self.file_info(row.track.path.clone(), Some(row));
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        ed.dialog = Some(Dialog::Tags {
+                            index: l.focus,
+                            title: row.track.title.clone(),
+                            artist: row.track.artist.clone(),
+                            field: 0,
+                            replace: true,
+                        });
+                    }
                 }
             }
             _ => {
@@ -217,6 +229,7 @@ impl App {
         }
         self.redraw();
     }
+    #[cfg(not(target_os = "macos"))]
     fn save_tags(&mut self, disk: bool) {
         let ed = &mut self.view.editor;
         let Some(Dialog::Tags {
@@ -312,6 +325,7 @@ impl App {
                     }
                     text
                 }
+                #[cfg(not(target_os = "macos"))]
                 Dialog::Tags {
                     title,
                     artist,
@@ -491,6 +505,7 @@ impl App {
                         }
                     }
                 }
+                #[cfg(not(target_os = "macos"))]
                 Dialog::Tags { field, replace, .. } => {
                     if (39..69).contains(&y) {
                         *field = usize::from(y >= 54);

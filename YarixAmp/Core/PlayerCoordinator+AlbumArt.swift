@@ -1,3 +1,4 @@
+import YarixAmpCore
 import Cocoa
 
 /// Album Art, a General Purpose plug-in (off by default, like the 2.x Album Art plug-ins): the playing track's cover in a
@@ -69,9 +70,6 @@ extension PlayerCoordinator {
 /// Where a track's cover comes from, in this order: the picture in the file's tags, an image file in its folder
 /// (folder.jpg, cover.jpg...); for a Subsonic / media server track a downloaded copy's tags, else the server's cover
 enum AlbumArt {
-    static let folderNames = ["folder", "cover", "front", "album", "albumart", "albumartsmall"]
-    static let imageExtensions = ["jpg", "jpeg", "png"]
-
     /// The picture's bytes (an NSImage is made from them on the main thread)
     static func imageData(for url: URL) async -> Data? {
         if RemoteTrack.isTrack(url) {
@@ -90,14 +88,7 @@ enum AlbumArt {
     }
 
     static func folderImage(in folder: URL) -> Data? {
-        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        let byName = Dictionary(files.map { ($0.lastPathComponent.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
-        for name in folderNames {
-            for ext in imageExtensions {
-                if let file = byName["\(name).\(ext)"], let data = try? Data(contentsOf: file) { return data }
-            }
-        }
-        return nil
+        folder.path.withCString { yarixamp_folder_art($0).copiedData() }
     }
 }
 

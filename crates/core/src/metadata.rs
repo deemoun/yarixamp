@@ -163,7 +163,7 @@ impl Metadata {
             self.frames
                 .iter()
                 .find(|(k, _)| k == key)
-                .map(|(_, v)| v.clone())
+                .map(|(_, v)| tags::repair(v).into_owned())
         };
         (
             value("TIT2")
@@ -176,6 +176,21 @@ impl Metadata {
     }
 }
 
+/// Include the rendered instrument release in playlist and library timing.
+pub fn read_for_playback(file: File, artwork: bool) -> Option<Metadata> {
+    let info = read(file, artwork)?;
+    #[cfg(target_os = "macos")]
+    if info.format == "MIDI" {
+        return Some(Metadata {
+            duration: info.duration + crate::audio::midi::TAIL,
+            sample_rate: crate::audio::midi::RATE,
+            channels: 2,
+            ..info
+        });
+    }
+    Some(info)
+}
+
 pub fn read(file: File, artwork: bool) -> Option<Metadata> {
     let stat = file.metadata().ok()?;
     if !stat.is_file() {
@@ -183,6 +198,10 @@ pub fn read(file: File, artwork: bool) -> Option<Metadata> {
     }
     let mut input = BufReader::new(file);
     let header = input.fill_buf().ok()?;
+    // EBML payloads can resemble raw MPEG frames and trigger a full movie scan.
+    if header.starts_with(b"\x1a\x45\xdf\xa3") {
+        return None;
+    }
     if header.starts_with(b".snd") {
         return au(header, stat.len());
     }
@@ -315,7 +334,7 @@ fn au(header: &[u8], size: u64) -> Option<Metadata> {
     })
 }
 
-fn midi_data(mut data: &[u8]) -> Option<&[u8]> {
+pub(crate) fn midi_data(mut data: &[u8]) -> Option<&[u8]> {
     if data.starts_with(b"MThd") {
         return Some(data);
     }
@@ -334,7 +353,7 @@ fn midi_data(mut data: &[u8]) -> Option<&[u8]> {
 }
 
 // MIDI stores tempo changes in ticks. The renderer adds its own release tail.
-fn midi(data: &[u8]) -> Option<Metadata> {
+pub(crate) fn midi(data: &[u8]) -> Option<Metadata> {
     use midly::{MetaMessage, Timing, TrackEventKind};
     let (header, tracks) = midly::parse(midi_data(data)?).ok()?;
     if header.format == midly::Format::Sequential {

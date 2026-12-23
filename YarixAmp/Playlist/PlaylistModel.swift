@@ -108,7 +108,6 @@ public struct TrackItem: Codable, Identifiable, Equatable {
     /// Rust reads local streams first. Platform readers cover unrecognized containers.
     public static func resolveDuration(from url: URL) async -> TimeInterval {
         guard url.isFileURL else { return 0 }
-        if MIDIRenderer.isMIDI(url) { return MIDIRenderer.duration(of: url) }
         // Modules, WMA, APE...: the plug-in knows the length without converting
         if PluginConversion.needsConversion(url), let info = await PluginConversion.info(for: url), info.duration > 0 { return info.duration }
         if let metadata = AudioMetadataService.shared.portable(url) { return metadata.techInfo.duration }

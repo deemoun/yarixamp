@@ -159,10 +159,14 @@ impl Window {
     fn needed(&self) -> Option<u64> {
         let n = self.cursor.load(Ordering::Relaxed);
         let mut parts = self.parts.lock().unwrap();
-        parts.retain(|&k, _| k.abs_diff(n) <= 1);
-        [n, n + 1]
+        // Unlink large fragments outside the lock shared with the UI and PCM reader.
+        let expired: Vec<_> = parts.extract_if(.., |&k, _| k.abs_diff(n) > 1).collect();
+        let wanted = [n, n + 1]
             .into_iter()
-            .find(|&k| k <= self.index(self.duration()) && !parts.contains_key(&k))
+            .find(|&k| k <= self.index(self.duration()) && !parts.contains_key(&k));
+        drop(parts);
+        drop(expired);
+        wanted
     }
 }
 pub struct Job {
@@ -541,6 +545,8 @@ mod tests {
                 (rodio::Source::total_duration(&movie).unwrap().as_secs_f64() - 2.).abs() < 0.25
             );
             if ext == "mkv" {
+                // The fixture has B-frames. MP4 must preserve distinct decode and display times.
+                assert!(fs::read(&path).unwrap().windows(4).any(|w| w == b"ctts"));
                 assert_eq!(movie.choices.audio.len(), 2);
                 assert_eq!(movie.index, 1);
                 assert_eq!(

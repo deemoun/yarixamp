@@ -1,6 +1,6 @@
 # FFmpeg (in_ffmpeg)
 
-**Version 1.3** (FFmpeg 9.0.2 with LAME and libvorbis, LGPL) · input and converter plug-in · needs YarixAmp 0.12
+**Version 1.4** (FFmpeg 9.0.2 with LAME and libvorbis, LGPL) · input and converter plug-in · needs YarixAmp 0.12
 
 build: `scripts/build_ffmpeg_plugin.sh`
 
@@ -14,8 +14,9 @@ Formats macOS can't play by itself.
 
 Open a local movie through Finder, the file picker or the playlist. The player
 prepares short MP4 fragments on demand. Seeking cancels obsolete work.
-Version 1.3 reads the original through a read-only file descriptor. Older
-versions clone or copy it first. Compatible tracks are copied. Other picture
+Since version 1.3 the converter reads a read-only file descriptor. Older
+versions clone or copy the input first. Version 1.4 preserves H.264 and
+HEVC frame presentation order when copying video with B-frames. Other picture
 tracks use H.264 and other sound tracks use AAC. Select audio and text
 subtitles in the Video menu. External SRT files stay beside the original.
 The player keeps the current, previous and next fragments in its working

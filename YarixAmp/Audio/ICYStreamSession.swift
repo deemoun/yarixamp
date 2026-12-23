@@ -1,4 +1,5 @@
 import Foundation
+import YarixAmpCore
 
 /// A streaming network session that connects to SHOUTcast and Icecast servers,
 /// requests and parses live ICY metadata (station name, bitrate, live song titles),
@@ -219,28 +220,15 @@ public class ICYStreamSession: NSObject, URLSessionDataDelegate {
     }
     
     // MARK: - Metadata Payload Parsing
-    /// Some stations (101.ru) send the song's title, then a server reply with an HTTP chunk tail in its place:
-    /// `Radio101 - {"status":1,"message":"Ok"}\r\n0`. That one is empty here, so the song's title stays.
-    static func cleanStreamTitle(_ raw: String) -> String {
-        // Nothing after a line break belongs to the title
-        let title = String(raw.prefix { !$0.isNewline }).trimmingCharacters(in: .whitespaces)
-        if let open = title.firstIndex(of: "{"), title.hasSuffix("}"),
-           (try? JSONSerialization.jsonObject(with: Data(title[open...].utf8))) is [String: Any] {
-            return ""
+    static func streamTitle(_ data: Data) -> String {
+        let result = data.withUnsafeBytes {
+            yarixamp_icy_title($0.bindMemory(to: UInt8.self).baseAddress, $0.count)
         }
-        return title
+        return result.copiedData().map { String(decoding: $0, as: UTF8.self) } ?? ""
     }
 
     private func parseMetadataPayload(_ data: Data) {
-        // Many Russian stations send StreamTitle in CP1251 without declaring it
-        let rawString = TextEncoding.decode(data)
-        
-        // Typical format: StreamTitle='Artist - Song Title';StreamUrl='';
-        guard let titleRange = rawString.range(of: "StreamTitle='") else { return }
-        let afterPrefix = rawString[titleRange.upperBound...]
-        guard let endRange = afterPrefix.range(of: "';") else { return }
-        let streamTitle = Self.cleanStreamTitle(String(afterPrefix[..<endRange.lowerBound]))
-        
+        let streamTitle = Self.streamTitle(data)
         guard !streamTitle.isEmpty, streamTitle != currentStreamTitle else { return }
         self.currentStreamTitle = streamTitle
         

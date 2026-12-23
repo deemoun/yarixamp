@@ -226,10 +226,8 @@ audio outputs separately.
 
 Keep the classic skin menu, hit testing and navigation in
 `crates/desktop/src/view/context.rs`. Use core bookmark edits and media
-range validation in `crates/desktop/src/profile/swift.rs`. Keep bookmark
-writes atomic and independent of session restore. Only import explicitly
-chosen Swift JSON. Append playlist rows without starting playback and
-keep network settings, device IDs, plug-ins and global shortcuts private
+range validation in `crates/desktop/src/profile/bookmarks.rs`. Keep bookmark
+writes atomic and independent of session restore. Keep network settings, device IDs, plug-ins and global shortcuts private
 to each client. Test with disposable profiles and offline files.
 
 Keep AppKit, Carbon and MediaPlayer bindings in `crates/desktop/src/macos.m`
@@ -269,10 +267,41 @@ each at halfway, 30 seconds before the end and back at one minute. Skip the
 first 1.5 seconds of each interval for seek recovery. For MKV and AVI use
 at least 100 seconds of footage. The probe samples 14 seconds at the start
 and six seconds per jump, then checks three rapid seeks while paused. Require p95 below 150 ms
-and maximum below 400 ms. These are clock samples, not physical A/V latency.
-Keep new settings compatible with older profiles. Import only explicitly
-selected Swift preferences. Cover manual advance, relative playlist export
+and maximum below 400 ms. For a longer first interval set
+`YARIXAMP_VIDEO_SOAK_SECONDS=600` with a silent file at least 602 seconds
+long. Reject gaps of 500 ms or more between ready playback samples with
+advancing audio. These are clock samples, not physical A/V latency.
+Keep EBML out of the raw audio probe. Keep H.264 and HEVC decoders enabled
+in the plug-in for B-frame timestamp detection even with stream copy.
+See PERFORMANCE.md for the 4K and synchronization checks.
+Keep new settings compatible with older profiles. Cover manual advance, relative playlist export
 and read-only movie tags with disposable fixtures.
+
+### Phase 6 — Mac desktop parity
+
+Keep migration status in ROADMAP.md only. Do not expose legacy profile
+imports or migration controls in the desktop. Keep the Rust desktop and both helper binaries independent of the
+Swift fallback. Use `tags.rs` for Cyrillic recovery and ICY title parsing.
+Keep Mac audio features in the target-specific Rodio dependency and update
+`list.rs`, Finder document types, scan tests and tag round trips together.
+The AIFF reader in `playback/aiff.rs` bounds SSND reads for Symphonia 0.5.
+The lossless M4A and AIFF fixtures are transcodes of `scripts/fixtures/tone.flac`.
+Compare decoded samples before removing the boundary check.
+Keep AU and Ogg Opus sources in `playback/formats.rs`. Use Symphonia for
+ADTS AAC-LC. Render MIDI offline in `audio/midi.rs` and use
+`metadata::read_for_playback` for release timing in both clients.
+### Phase 6.2 — Local artwork and File Info
+
+Keep file I/O and staged writes in `crates/core/src/tag_edit.rs`. The fallback
+uses the same MP3 writer and folder image lookup through the C ABI.
+Keep the desktop draft, artwork generation check and queue updates in
+`crates/desktop/src/file_info.rs`. Use `file_info.m` for AppKit controls and
+ImageIO thumbnails. Keep field order aligned with the core and Swift adapter.
+Read artwork on demand. Never embed a nearby image during an unrelated edit.
+Compare decoded PCM before atomic replacement. Refresh only indexed paths
+through the library worker after success. Keep row IDs and CUE labels intact.
+Run `cargo test --locked -p yarixamp-desktop -- file_info:: tag_refresh tags_on_disposable_audio`
+on disposable files.
 
 ### Audio backends
 
@@ -309,7 +338,7 @@ Keep run.sh, run.bat and the manual GitHub Actions build in sync.
 
 Use the shared Rust container reader for local metadata. Pass a null cover
 output for playlist and library reads. Swift owns security-scoped access,
-fallbacks, tag writing and the MIDI release tail. Bookmark changes preserve
+fallback readers and the legacy tag form. Bookmark changes preserve
 session UUIDs. Swift saves session.json and refreshes the menu. Run
 `cargo test --locked -p yarixamp-core --test metadata` for both features.
 
@@ -338,6 +367,7 @@ Set `YARIXAMP_SNAPSHOT_DIR` for macOS window snapshots at 1x and 2x.
 ```
 crates/core/               # Portable Rust library, C ABI, playback and tests
 crates/core/src/metadata.rs # Container tags, artwork, MPEG properties and MIDI timing
+crates/core/src/tag_edit.rs # macOS staged writes, artwork and legacy ID3 adapter
 crates/core/src/bookmarks.rs # Session-compatible bookmark edits
 crates/core/src/library/   # SQLite, radio, folder scanning, path index and queries
 crates/core/src/skin/      # Archive reader, image decoders, styles, sprite and font tables

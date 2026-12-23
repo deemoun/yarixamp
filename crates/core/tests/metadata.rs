@@ -86,6 +86,10 @@ fn tempo_change_and_invalid_headers() {
         std::fs::write(&file, bytes).unwrap();
         metadata::read(File::open(&file).unwrap(), false)
     };
+    // An embedded audio stream does not make an EBML container an MP3.
+    let mut ebml = b"\x1a\x45\xdf\xa3".to_vec();
+    ebml.extend_from_slice(include_bytes!("../../../scripts/fixtures/tone.mp3"));
+    assert!(probe(&ebml).is_none());
     // Two quarter notes at 96 ticks per beat, first 120 BPM and then 60 BPM.
     let music =
         b"MThd\0\0\0\x06\0\0\0\x01\0\x60MTrk\0\0\0\x0b\x60\xff\x51\x03\x0f\x42\x40\x60\xff\x2f\0";

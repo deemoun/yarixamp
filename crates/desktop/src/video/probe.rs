@@ -8,8 +8,22 @@ pub struct Probe {
     began: Option<Instant>,
     errors: Vec<f64>,
     corrections: usize,
+    continuous: Option<u32>,
+    last_progress: Option<(f64, f64)>,
+    max_gap: f64,
+    minute: u32,
 }
 impl Probe {
+    pub fn new() -> Self {
+        let continuous = std::env::var("YARIXAMP_VIDEO_SOAK_SECONDS")
+            .ok()
+            .map(|s| s.parse().expect("Expected whole seconds"));
+        Self {
+            continuous,
+            ..Self::default()
+        }
+    }
+
     pub fn sample(
         &mut self,
         picture: f64,
@@ -28,7 +42,16 @@ impl Probe {
             .elapsed()
             .as_secs_f64();
         let start = [0., duration * 0.5, duration - 30., 60.][self.stage];
-        let length = if segmented {
+        let length = if self.stage == 0
+            && let Some(seconds) = self.continuous
+        {
+            let length = f64::from(seconds);
+            assert!(
+                length >= 14. && length <= duration - 2.,
+                "Leave two seconds before EOF"
+            );
+            length
+        } else if segmented {
             if self.stage == 0 { 14. } else { 6. }
         } else if self.stage == 0 {
             120.
@@ -44,6 +67,21 @@ impl Probe {
             "Unexpected audio position {audio} after seek to {start}"
         );
         assert!(picture.is_finite());
+        if let Some((last, position)) = self.last_progress {
+            self.max_gap = self.max_gap.max(elapsed - last);
+            if audio > position {
+                self.last_progress = Some((elapsed, audio));
+            }
+        } else {
+            self.last_progress = Some((elapsed, audio));
+        }
+        if elapsed >= f64::from(self.minute + 1) * 60. {
+            self.minute += 1;
+            println!(
+                "Continuous playback: {elapsed:.1}s, source {audio:.3}s, longest progress gap {:.1} ms",
+                self.max_gap * 1000.
+            );
+        }
         self.errors.push((picture - audio).abs());
         self.corrections += usize::from(correcting);
         if elapsed < length {
@@ -59,6 +97,11 @@ impl Probe {
             self.corrections
         );
         assert!(n > 40 && p95 < 0.15 && self.errors[n - 1] < 0.4);
+        println!("Longest progress gap {:.1} ms", self.max_gap * 1000.);
+        assert!(self.max_gap < 0.5, "Movie playback stalled");
+        self.last_progress = None;
+        self.max_gap = 0.;
+        self.minute = 0;
         self.stage += 1;
         self.began = None;
         self.errors.clear();

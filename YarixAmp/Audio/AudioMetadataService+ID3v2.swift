@@ -131,174 +131,36 @@ extension AudioMetadataService {
             }
         }
     }
-    
-    // MARK: - MP3 In-Place Tag Writing
-    
-    func writeMP3Tags(_ metadata: AudioFileMetadata, to url: URL) throws {
-        let fileData = try Data(contentsOf: url, options: .alwaysMapped)
-        guard fileData.count >= 128 else {
-            throw NSError(domain: "YarixAmp.AudioMetadataService", code: 2, userInfo: [
-                NSLocalizedDescriptionKey: "File is too small to contain audio frames."
-            ])
-        }
-        
-        // 1. Identify and strip existing ID3v2 tag at the start of file
-        var audioStartOffset = 0
-        if fileData.count >= 10 && fileData[0] == 0x49 && fileData[1] == 0x44 && fileData[2] == 0x33 { // "ID3"
-            let size = decodeSynchsafe(fileData[6..<10])
-            audioStartOffset = 10 + Int(size)
-        }
-        
-        // 2. Identify and strip existing ID3v1 tag at the end of file (128 bytes)
-        var audioEndOffset = fileData.count
-        if fileData.count >= 128 {
-            let last128 = fileData[(fileData.count - 128)...]
-            if last128[last128.startIndex] == 0x54 && last128[last128.startIndex + 1] == 0x41 && last128[last128.startIndex + 2] == 0x47 { // "TAG"
-                audioEndOffset = fileData.count - 128
-            }
-        }
-        
-        if audioStartOffset > audioEndOffset {
-            audioStartOffset = 0
-            audioEndOffset = fileData.count
-        }
-        
-        let audioPayload = fileData[audioStartOffset..<audioEndOffset]
-        
-        // 3. Build new ID3v2.3 tag
-        var newID3v2Data = Data()
-        if metadata.id3v2.hasTag {
-            newID3v2Data = buildID3v2Tag(metadata.id3v2, artwork: metadata.artwork)
-        }
-        
-        // 4. Build new ID3v1 tag
-        var newID3v1Data = Data()
-        if metadata.id3v1.hasTag {
-            newID3v1Data = buildID3v1Tag(metadata.id3v1)
-        }
-        
-        // 5. Combine: [ID3v2] + [Audio Frames] + [ID3v1]
-        var combined = Data()
-        combined.reserveCapacity(newID3v2Data.count + audioPayload.count + newID3v1Data.count)
-        combined.append(newID3v2Data)
-        combined.append(audioPayload)
-        combined.append(newID3v1Data)
-        
-        // 6. Write atomically to disk
-        try combined.write(to: url, options: .atomic)
-    }
 
-    // MARK: - ID3v2.3 Tag Generator
-    
-    private func buildID3v2Tag(_ tag: ID3v2Tag, artwork: ArtworkInfo?) -> Data {
-        var framesData = Data()
-        
-        // Text Frames (Encoding: 0x03 for UTF-8)
-        func appendTextFrame(id: String, value: String) {
-            guard !value.isEmpty else { return }
-            var frame = Data()
-            frame.append(0x03) // UTF-8 encoding flag
-            if let valData = value.data(using: .utf8) {
-                frame.append(valData)
+    func writeMP3Tags(_ metadata: AudioFileMetadata, to url: URL) throws {
+        let tag = metadata.id3v2
+        func number(_ text: String) -> [String] {
+            let parts = text.components(separatedBy: "/")
+            return [parts[0], parts.count > 1 ? parts[1] : ""]
+        }
+        var fields = [tag.title, tag.artist, tag.album, "", tag.year]
+        fields += number(tag.trackNumber) + number(tag.discNumber)
+        fields += [tag.genre, tag.composer, tag.comment, tag.copyright, tag.encodedBy, tag.originalArtist, tag.url]
+        var request: [String: Any] = ["enabled": tag.hasTag, "values": fields]
+        let old = metadata.id3v1
+        if old.hasTag {
+            request["legacy"] = ["title": old.title, "artist": old.artist, "album": old.album,
+                                 "year": old.year, "comment": old.comment,
+                                 "trackNumber": old.trackNumber, "genreIndex": old.genreIndex] as [String: Any]
+        }
+        let json = try JSONSerialization.data(withJSONObject: request)
+        let image = metadata.artwork?.imageData ?? Data()
+        let response = url.path.withCString { path in
+            json.withUnsafeBytes { data in
+                image.withUnsafeBytes { art in
+                    yarixamp_save_mp3(path, data.bindMemory(to: UInt8.self).baseAddress, data.count,
+                                      art.bindMemory(to: UInt8.self).baseAddress, art.count).copiedData()
+                }
             }
-            appendFrame(id: id, payload: frame, to: &framesData)
         }
-        
-        appendTextFrame(id: "TIT2", value: tag.title)
-        appendTextFrame(id: "TPE1", value: tag.artist)
-        appendTextFrame(id: "TALB", value: tag.album)
-        appendTextFrame(id: "TYER", value: tag.year)
-        appendTextFrame(id: "TRCK", value: tag.trackNumber)
-        appendTextFrame(id: "TPOS", value: tag.discNumber)
-        appendTextFrame(id: "TCON", value: tag.genre)
-        appendTextFrame(id: "TCOM", value: tag.composer)
-        appendTextFrame(id: "TOPE", value: tag.originalArtist)
-        appendTextFrame(id: "TCOP", value: tag.copyright)
-        appendTextFrame(id: "TENC", value: tag.encodedBy)
-        
-        // URL frame (WXXX)
-        if !tag.url.isEmpty {
-            var wxxx = Data()
-            wxxx.append(0x00) // ISO Latin 1 description
-            wxxx.append(0x00) // empty description null terminator
-            if let urlBytes = tag.url.data(using: .isoLatin1) {
-                wxxx.append(urlBytes)
-            }
-            appendFrame(id: "WXXX", payload: wxxx, to: &framesData)
+        let message = response.flatMap { String(data: $0, encoding: .utf8) } ?? "Could not verify the tags."
+        guard message == "OK" else {
+            throw NSError(domain: "YarixAmp.AudioMetadataService", code: 2, userInfo: [NSLocalizedDescriptionKey: message])
         }
-        
-        // Comment frame (COMM)
-        if !tag.comment.isEmpty {
-            var comm = Data()
-            comm.append(0x03) // UTF-8
-            comm.append(contentsOf: [0x65, 0x6E, 0x67]) // Language: "eng"
-            comm.append(0x00) // Short description null terminator
-            if let cBytes = tag.comment.data(using: .utf8) {
-                comm.append(cBytes)
-            }
-            appendFrame(id: "COMM", payload: comm, to: &framesData)
-        }
-        
-        // Artwork frame (APIC)
-        if let art = artwork, !art.imageData.isEmpty {
-            var apic = Data()
-            apic.append(0x03) // UTF-8 description
-            // MIME type (null terminated ASCII)
-            if let mimeBytes = art.mimeType.data(using: .ascii) {
-                apic.append(mimeBytes)
-            }
-            apic.append(0x00) // MIME null terminator
-            apic.append(0x03) // Picture Type: 0x03 = Front Cover
-            apic.append(0x00) // Description null terminator
-            apic.append(art.imageData)
-            appendFrame(id: "APIC", payload: apic, to: &framesData)
-        }
-        
-        // Build 10-byte ID3v2.3 Header
-        var header = Data()
-        header.append(contentsOf: [0x49, 0x44, 0x33]) // "ID3"
-        header.append(contentsOf: [0x03, 0x00])       // Version 2.3.0
-        header.append(0x00)                         // Flags: 0
-        header.append(encodeSynchsafe(UInt32(framesData.count)))
-        
-        header.append(framesData)
-        return header
-    }
-    
-    private func appendFrame(id: String, payload: Data, to output: inout Data) {
-        guard let idBytes = id.data(using: .ascii), idBytes.count == 4 else { return }
-        output.append(idBytes)
-        
-        // 32-bit big-endian frame size (normal uint in ID3v2.3)
-        var sizeBE = UInt32(payload.count).bigEndian
-        output.append(Data(bytes: &sizeBE, count: 4))
-        
-        // 2-byte flags (0x0000)
-        output.append(contentsOf: [0x00, 0x00])
-        
-        // Payload
-        output.append(payload)
-    }
-    
-    // MARK: - Synchsafe Integer Helpers
-    
-    private func decodeSynchsafe(_ slice: Data) -> UInt32 {
-        var result: UInt32 = 0
-        for byte in slice {
-            result = (result << 7) | UInt32(byte & 0x7F)
-        }
-        return result
-    }
-    
-    private func encodeSynchsafe(_ value: UInt32) -> Data {
-        var val = value
-        let b3 = UInt8(val & 0x7F)
-        val >>= 7
-        let b2 = UInt8(val & 0x7F)
-        val >>= 7
-        let b1 = UInt8(val & 0x7F)
-        val >>= 7
-        let b0 = UInt8(val & 0x7F)
-        return Data([b0, b1, b2, b3])
     }
 }

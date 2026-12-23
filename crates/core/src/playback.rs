@@ -93,7 +93,21 @@ impl Track {
     pub fn decode(&self) -> Result<Box<dyn Source + Send>> {
         let file =
             File::open(&self.path).map_err(|error| format!("{}: {error}", self.path.display()))?;
-        let decoder = crate::audio::decode(file)?;
+        #[cfg(target_os = "macos")]
+        {
+            let ext = self
+                .path
+                .extension()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_ascii_lowercase();
+            self.segment(formats::decode(file, &ext)?)
+        }
+        #[cfg(not(target_os = "macos"))]
+        self.segment(crate::audio::decode(file)?)
+    }
+
+    fn segment(&self, decoder: impl Source + Send + 'static) -> Result<Box<dyn Source + Send>> {
         let start = Duration::try_from_secs_f64(self.start)?;
         let source = decoder.skip_duration(start);
         if let Some(end) = self.end {
@@ -417,6 +431,10 @@ struct QueuedTrack {
     duration: f64,
 }
 
+#[cfg(target_os = "macos")]
+mod aiff;
+#[cfg(target_os = "macos")]
+mod formats;
 mod scope;
 use scope::Scope;
 

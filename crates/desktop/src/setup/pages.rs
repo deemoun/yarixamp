@@ -3,7 +3,6 @@ use super::*;
 const PAGES: &[&str] = &[
     "General",
     "Audio",
-    "Import from Swift",
     #[cfg(target_os = "macos")]
     "Radio directory",
     #[cfg(target_os = "macos")]
@@ -11,7 +10,7 @@ const PAGES: &[&str] = &[
     "Display",
     "Playback",
 ];
-pub(super) const DISPLAY: usize = if cfg!(target_os = "macos") { 5 } else { 3 };
+pub(super) const DISPLAY: usize = if cfg!(target_os = "macos") { 4 } else { 2 };
 pub(super) const PLAYBACK: usize = DISPLAY + 1;
 const LOOK: &[&str] = &[
     "Show playlist numbers",
@@ -56,24 +55,14 @@ const GENERAL: &[&str] = &[
     #[cfg(target_os = "macos")]
     "Global shortcuts",
 ];
-const IMPORT: &[&str] = &[
-    "Bookmarks",
-    "Playlist",
-    "Player settings",
-    "EQ presets",
-    #[cfg(target_os = "macos")]
-    "Radio bookmarks",
-];
-
 impl Setup {
     fn options(&self) -> &'static [&'static str] {
         match self.page {
             0 => GENERAL,
-            2 => IMPORT,
             DISPLAY => LOOK,
             PLAYBACK => PLAY,
             #[cfg(target_os = "macos")]
-            4 => VIDEO,
+            3 => VIDEO,
             _ => &[],
         }
     }
@@ -121,7 +110,7 @@ impl Setup {
         p.label(16, 7, 468, PAGES[self.page], WHITE);
         p.button(418, 440, 78, "Close");
         #[cfg(target_os = "macos")]
-        if self.page == 3 {
+        if self.page == 2 {
             return self.radio.render(p);
         }
         p.label(
@@ -129,10 +118,9 @@ impl Setup {
             36,
             470,
             match self.page {
-                2 => "Choose what to copy. Your Swift profile stays unchanged.",
                 PLAYBACK => "Manual advance stops at the end of each track.",
                 #[cfg(target_os = "macos")]
-                4 => "Use the Video menu for size, audio tracks and subtitles.",
+                3 => "Use the Video menu for size, audio tracks and subtitles.",
                 _ => "Changes apply immediately and are saved on quit.",
             },
             INK,
@@ -143,7 +131,7 @@ impl Setup {
                 p.rect(10, y, 3, 24, BLUE);
             }
             p.label(20, y, 310, name, INK);
-            let status = if self.page != 0 && self.page != 2 {
+            let status = if self.page != 0 {
                 let on = match self.page {
                     DISPLAY => *{ view.display }.flag(i),
                     PLAYBACK => [
@@ -154,7 +142,7 @@ impl Setup {
                         state.auto_eq,
                     ][i],
                     #[cfg(target_os = "macos")]
-                    4 => *{ view.video }.flag(i),
+                    3 => *{ view.video }.flag(i),
                     _ => false,
                 };
                 if on {
@@ -162,8 +150,6 @@ impl Setup {
                 } else {
                     "Off".to_owned()
                 }
-            } else if self.page == 2 {
-                "Import...".to_owned()
             } else {
                 let flag = match i {
                     0 => Some(view.restore_session),
@@ -187,9 +173,9 @@ impl Setup {
             441,
             396,
             if cfg!(target_os = "macos") {
-                "Tab to select, Enter to change, F1–F4, F6–F8."
+                "Tab to select, Enter to change, F1–F2, F4, F6–F8."
             } else {
-                "Tab to select, Enter to change, F1–F3, F7–F8."
+                "Tab to select, Enter to change, F1–F2, F7–F8."
             },
             INK,
         );
@@ -202,7 +188,7 @@ impl App {
         self.setup.dragging = false;
         self.setup.option = 0;
         #[cfg(target_os = "macos")]
-        if page == 3 && !self.setup.radio.busy {
+        if page == 2 && !self.setup.radio.busy {
             self.load_stations(None);
         }
         self.setup.redraw();
@@ -223,7 +209,7 @@ impl App {
             return self.audio_click(x, y);
         }
         #[cfg(target_os = "macos")]
-        if self.setup.page == 3 {
+        if self.setup.page == 2 {
             return self.radio_click(x, y);
         }
         if y >= 70 && (y - 70) % 35 < 24 && (15..490).contains(&x) {
@@ -237,6 +223,9 @@ impl App {
     pub(super) fn option_key(&mut self, key: Key<&str>, repeat: bool) {
         use NamedKey::*;
         let count = self.setup.options().len();
+        if count == 0 {
+            return;
+        }
         match key {
             Key::Named(Tab | ArrowDown) => self.setup.option = (self.setup.option + 1) % count,
             Key::Named(ArrowUp) => self.setup.option = (self.setup.option + count - 1) % count,
@@ -265,42 +254,35 @@ impl App {
                 });
             }
             #[cfg(target_os = "macos")]
-            4 => {
+            3 => {
                 *self.view.video.flag(i) ^= true;
                 self.refresh_movie_options(i);
                 return;
             }
             _ => {}
         }
-        let result = if self.setup.page == 2 {
-            if i == 3 {
-                return self.select_preset(presets::IMPORT);
-            }
-            self.import_swift(["bookmarks", "playlist", "settings", "", "stations"][i])
-        } else {
-            match i {
-                0 | 1 | 7 | 8 => self.preference(match i {
-                    0 => "s",
-                    1 => "r",
-                    7 => "i",
-                    _ => "e",
-                }),
-                _ => {
-                    match i {
-                        2 => self.view.remaining ^= true,
-                        3 => self.pin(),
-                        4 => self.zoom(),
-                        5 => self.pick_skin(),
-                        6 => self.change_skin(None),
-                        #[cfg(target_os = "macos")]
-                        9 => {
-                            self.view.global_shortcuts ^= true;
-                            self.register_shortcuts();
-                        }
-                        _ => {}
+        let result = match i {
+            0 | 1 | 7 | 8 => self.preference(match i {
+                0 => "s",
+                1 => "r",
+                7 => "i",
+                _ => "e",
+            }),
+            _ => {
+                match i {
+                    2 => self.view.remaining ^= true,
+                    3 => self.pin(),
+                    4 => self.zoom(),
+                    5 => self.pick_skin(),
+                    6 => self.change_skin(None),
+                    #[cfg(target_os = "macos")]
+                    9 => {
+                        self.view.global_shortcuts ^= true;
+                        self.register_shortcuts();
                     }
-                    Ok(())
+                    _ => {}
                 }
+                Ok(())
             }
         };
         if let Err(e) = result {

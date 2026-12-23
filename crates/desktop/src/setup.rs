@@ -370,7 +370,7 @@ impl App {
             }
             | WindowEvent::Focused(false) => self.setup.dragging = false,
             #[cfg(target_os = "macos")]
-            WindowEvent::MouseWheel { delta, .. } if self.setup.page == 3 => {
+            WindowEvent::MouseWheel { delta, .. } if self.setup.page == 2 => {
                 let dy = match delta {
                     winit::event::MouseScrollDelta::LineDelta(_, y) => y,
                     winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32,
@@ -384,15 +384,14 @@ impl App {
                     Key::Named(Escape) => self.setup.display = None,
                     Key::Named(F1) => self.select_page(0),
                     Key::Named(F2) => self.select_page(1),
-                    Key::Named(F3) => self.select_page(2),
                     #[cfg(target_os = "macos")]
-                    Key::Named(F4) => self.select_page(3),
+                    Key::Named(F4) => self.select_page(2),
                     #[cfg(target_os = "macos")]
-                    Key::Named(F6) => self.select_page(4),
+                    Key::Named(F6) => self.select_page(3),
                     Key::Named(F7) => self.select_page(pages::DISPLAY),
                     Key::Named(F8) => self.select_page(pages::PLAYBACK),
                     #[cfg(target_os = "macos")]
-                    key if self.setup.page == 3 => self.radio_key(key, event.repeat),
+                    key if self.setup.page == 2 => self.radio_key(key, event.repeat),
                     key if self.setup.page != 1 => self.option_key(key, event.repeat),
                     Key::Named(Enter) if self.setup.focus == 0 && !event.repeat => {
                         self.apply_output()
@@ -451,7 +450,6 @@ fn controls_and_preview() {
     for (page, name) in [
         "general",
         "audio",
-        "migration",
         #[cfg(target_os = "macos")]
         "radio",
         #[cfg(target_os = "macos")]

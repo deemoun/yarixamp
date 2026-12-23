@@ -88,14 +88,6 @@ public class AudioMetadataService {
               let info = try? JSONDecoder().decode(Container.self, from: bytes),
               info.duration > 0, info.duration < AppConstants.Audio.maxTrackSeconds else { return nil }
         var metadata = AudioFileMetadata(url: url)
-        if info.format == "MIDI" {
-            metadata.techInfo.duration = info.duration + MIDIRenderer.tail
-            metadata.techInfo.formatDescription = info.format
-            metadata.techInfo.sampleRate = MIDIRenderer.sampleRate
-            metadata.techInfo.channelMode = "Stereo"
-            reconcileTags(&metadata)
-            return metadata
-        }
         guard info.sampleRate > 0, info.channels > 0 else { return nil }
         var tech = AudioTechnicalInfo()
         tech.duration = info.duration
@@ -178,7 +170,7 @@ public class AudioMetadataService {
     
     // MARK: - Public Write API
     
-    /// Writes updated metadata (ID3v1 and ID3v2.3) in-place to the target audio file.
+    /// Keep security-scoped access open through the atomic tag replacement.
     public func writeMetadata(_ metadata: AudioFileMetadata, to url: URL) throws {
         let isSecurityScoped = url.startAccessingSecurityScopedResource()
         defer {

@@ -211,8 +211,7 @@ public final class MediaLibrary: ObservableObject {
         item.year = pick(v2.year, v1.year)
         item.comment = pick(v2.comment, v1.comment)
         item.trackNumber = Int(v2.trackNumber.split(separator: "/").first ?? "") ?? Int(v1.trackNumber)
-        item.length = MIDIRenderer.isMIDI(url) && meta.techInfo.formatDescription != "MIDI"
-            ? MIDIRenderer.duration(of: url) : meta.techInfo.duration
+        item.length = meta.techInfo.duration
         item.isVideo = PluginManager.isVideo(url)
         item.modified = file.modified
         return item

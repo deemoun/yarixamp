@@ -179,6 +179,8 @@ void movie_part(const char *path, bool advance) {
     if (!advance) {
         AVPlayer *next = mutedPlayer();
         [next replaceCurrentItemWithPlayerItem:[AVPlayerItem playerItemWithAsset:asset]];
+        // An edit list can otherwise cue the next keyframe several seconds into a long GOP.
+        [next seekToTime:kCMTimeZero toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
         standby = [AVPlayerLayer playerLayerWithPlayer:next];
         standby.frame = picture.frame;
         return;

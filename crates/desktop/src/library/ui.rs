@@ -293,6 +293,8 @@ impl App {
                         let replace = !b.mods.shift_key();
                         self.library_play(replace, ctrl)
                     }
+                    #[cfg(target_os = "macos")]
+                    Key::Named(F2) if !event.repeat => self.library_info(),
                     Key::Named(F5) if !event.repeat => self.library_job(Job::Scan(vec![])),
                     Key::Named(k @ (ArrowUp | ArrowDown | Home | End | PageUp | PageDown)) => {
                         let n = match k {

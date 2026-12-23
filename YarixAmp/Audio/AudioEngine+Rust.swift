@@ -1,3 +1,4 @@
+import CryptoKit
 import AVFoundation
 import YarixAmpCore
 import YarixAmpObjC
@@ -145,5 +146,46 @@ final class PCMRateConverter {
                                    dst[0], stereo ? dst[1] : nil, count, last) else { return nil }
         output.frameLength = count
         return output
+    }
+}
+
+// The host owns cache paths and file access. Rust renders the sequence.
+public enum MIDIRenderer {
+    public static let extensions: Set<String> = ["mid", "midi", "rmi", "kar"]
+
+    public static func isMIDI(_ url: URL) -> Bool {
+        url.isFileURL && extensions.contains(url.pathExtension.lowercased())
+    }
+
+    /// The rendered audio for `url`, rendering it on first use (or after the MIDI file changed).
+    public static func renderedFile(for url: URL) async throws -> URL {
+        let cached = try cacheURL(for: url)
+        if FileManager.default.fileExists(atPath: cached.path) { return cached }
+        try await Task.detached(priority: .userInitiated) { try render(url, to: cached) }.value
+        return cached
+    }
+
+    static func cacheURL(for url: URL) throws -> URL {
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        let stamp = "\(url.standardizedFileURL.path)|\((attributes[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)|\((attributes[.size] as? Int) ?? 0)"
+        let name = Insecure.MD5.hash(data: Data(stamp.utf8)).map { String(format: "%02x", $0) }.joined()
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("YarixAmp/MIDI", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent(name + ".wav")
+    }
+
+    private static func render(_ url: URL, to output: URL) throws {
+        let partial = output.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+        try Data().write(to: partial, options: .withoutOverwriting)
+        defer { try? FileManager.default.removeItem(at: partial) }
+        let input = try FileHandle(forReadingFrom: url)
+        defer { try? input.close() }
+        let file = try FileHandle(forWritingTo: partial)
+        let rendered = yarixamp_render_midi(input.fileDescriptor, file.fileDescriptor)
+        try file.close()
+        guard rendered else { throw CocoaError(.fileReadCorruptFile) }
+        do { try FileManager.default.moveItem(at: partial, to: output) }
+        catch CocoaError.fileWriteFileExists { return }
     }
 }

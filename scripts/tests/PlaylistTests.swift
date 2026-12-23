@@ -287,8 +287,10 @@ func playlistTests() {
 
     // 14. CP1251 Cyrillic auto-detection (ID3 / playlists / stream titles)
     testGroup("CP1251 Cyrillic Auto-Detection") {
+        let windows1251 = String.Encoding(rawValue:
+            CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.windowsCyrillic.rawValue)))
         func mojibake(_ s: String) -> String {
-            String(data: s.data(using: TextEncoding.windows1251)!, encoding: .isoLatin1)!
+            String(data: s.data(using: windows1251)!, encoding: .isoLatin1)!
         }
         for original in ["Кино - Группа крови", "Алиса - Трасса Е-95", "ДДТ - Что такое осень", "Ляпис Трубецкой", "DDT - Осень", "Ёлка - Прованс"] {
             let broken = mojibake(original)
@@ -303,7 +305,7 @@ func playlistTests() {
 
         // Raw bytes: UTF-8, CP1251, and genuine Latin-1
         assertEqual(TextEncoding.decode("Кино".data(using: .utf8)!), "Кино", "UTF-8 bytes decode as UTF-8")
-        assertEqual(TextEncoding.decode("Группа крови".data(using: TextEncoding.windows1251)!), "Группа крови", "CP1251 bytes decode as Cyrillic")
+        assertEqual(TextEncoding.decode("Группа крови".data(using: windows1251)!), "Группа крови", "CP1251 bytes decode as Cyrillic")
         assertEqual(TextEncoding.decode("Björk".data(using: .isoLatin1)!), "Björk", "Latin-1 bytes stay Latin-1 (old ID3v1 behaviour turned this into 'Bjцrk')")
 
         // M3U written by an old Windows player in CP1251
@@ -311,7 +313,7 @@ func playlistTests() {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let m3uURL = dir.appendingPathComponent("cp1251.m3u")
-        try m3u.data(using: TextEncoding.windows1251)!.write(to: m3uURL)
+        try m3u.data(using: windows1251)!.write(to: m3uURL)
         let loaded = awaitValue { await PlaylistIO.loadPlaylist(from: m3uURL) }
         assertEqual(loaded.count, 1, "CP1251 M3U parsed")
         assertEqual(loaded.first?.title, "Кино - Звезда по имени Солнце", "CP1251 M3U title decoded as Cyrillic")

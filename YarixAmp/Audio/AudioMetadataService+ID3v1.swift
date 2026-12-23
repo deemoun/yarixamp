@@ -36,37 +36,4 @@ extension AudioMetadataService {
             return tag
         }
     }
-
-    // MARK: - ID3v1 Tag Generator
-    
-    func buildID3v1Tag(_ tag: ID3v1Tag) -> Data {
-        var data = Data(count: 128)
-        data[0] = 0x54 // 'T'
-        data[1] = 0x41 // 'A'
-        data[2] = 0x47 // 'G'
-        
-        encodeString(tag.title, into: &data, offset: 3, length: 30)
-        encodeString(tag.artist, into: &data, offset: 33, length: 30)
-        encodeString(tag.album, into: &data, offset: 63, length: 30)
-        encodeString(tag.year, into: &data, offset: 93, length: 4)
-        encodeString(tag.comment, into: &data, offset: 97, length: 28)
-        
-        data[125] = 0x00 // ID3v1.1 indicator
-        data[126] = tag.trackNumber
-        data[127] = tag.genreIndex
-        
-        return data
-    }
-    
-    private func encodeString(_ string: String, into data: inout Data, offset: Int, length: Int) {
-        // Encode using Windows-1251 (or ISO Latin 1 fallback) so Russian titles display authentically
-        let cfEnc = CFStringEncoding(CFStringEncodings.windowsCyrillic.rawValue)
-        let nsEnc = CFStringConvertEncodingToNSStringEncoding(cfEnc)
-        let bytes = string.data(using: String.Encoding(rawValue: nsEnc)) ?? string.data(using: .isoLatin1) ?? string.data(using: .utf8) ?? Data()
-        
-        let writeCount = min(bytes.count, length)
-        for i in 0..<writeCount {
-            data[offset + i] = bytes[i]
-        }
-    }
 }

@@ -6,6 +6,23 @@ pub fn decode(data: &[u8]) -> Cow<'_, str> {
     if let Ok(text) = std::str::from_utf8(data) {
         return Cow::Borrowed(text.strip_prefix('\u{feff}').unwrap_or(text));
     }
+    cyrillic(data).unwrap_or_else(|| Cow::Owned(data.iter().copied().map(char::from).collect()))
+}
+
+pub fn repair(text: &str) -> Cow<'_, str> {
+    if !text.is_ascii()
+        && let Some(bytes) = text
+            .chars()
+            .map(|c| u8::try_from(c).ok())
+            .collect::<Option<Vec<_>>>()
+        && let Some(decoded) = cyrillic(&bytes)
+    {
+        return Cow::Owned(decoded.into_owned());
+    }
+    Cow::Borrowed(text)
+}
+
+fn cyrillic(data: &[u8]) -> Option<Cow<'_, str>> {
     let (mut likely, mut accented) = (0, 0);
     for word in data.split(|b| !b.is_ascii_alphabetic() && *b < 0xc0) {
         let high = word.iter().filter(|&&b| b >= 0xc0).count();
@@ -18,7 +35,7 @@ pub fn decode(data: &[u8]) -> Cow<'_, str> {
         }
     }
     if likely > 0 && likely >= accented {
-        let (text, _, bad) = encoding_rs::WINDOWS_1251.decode(data);
+        let (text, bad) = encoding_rs::WINDOWS_1251.decode_without_bom_handling(data);
         let (mut cyrillic, mut other) = (0, 0);
         for c in text.chars().filter(|c| !c.is_ascii() && c.is_alphabetic()) {
             if ('\u{400}'..='\u{4ff}').contains(&c) {
@@ -28,13 +45,69 @@ pub fn decode(data: &[u8]) -> Cow<'_, str> {
             }
         }
         if !bad && cyrillic > 0 && cyrillic >= other * 4 {
-            return text;
+            return Some(text);
         }
     }
-    Cow::Owned(data.iter().copied().map(char::from).collect())
+    None
 }
 
-#[derive(Debug, Default, Serialize)]
+pub(crate) fn radio_text(bytes: &[u8]) -> String {
+    let text = match std::str::from_utf8(bytes) {
+        Ok(s) => Cow::Borrowed(s.trim_start_matches('\u{feff}')),
+        Err(_) => cyrillic(bytes).unwrap_or_else(|| {
+            encoding_rs::WINDOWS_1252
+                .decode_without_bom_handling(bytes)
+                .0
+        }),
+    };
+    text.trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(256)
+        .collect()
+}
+
+pub(crate) fn icy_title(data: &[u8]) -> Option<String> {
+    let prefix = b"StreamTitle='";
+    let i = data
+        .windows(prefix.len())
+        .position(|s| s.eq_ignore_ascii_case(prefix))?;
+    let rest = &data[i + prefix.len()..];
+    let end = rest.windows(2).position(|s| s == b"';")?;
+    let line = rest[..end].split(|b| matches!(b, b'\r' | b'\n')).next()?;
+    // Some stations replace a song with a JSON status reply and a chunk trailer.
+    if let Some(open) = line.iter().position(|&b| b == b'{')
+        && serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(&line[open..])
+            .is_ok()
+    {
+        return None;
+    }
+    Some(radio_text(line))
+}
+
+#[test]
+fn legacy_text_and_icy() {
+    assert_eq!(repair("Êèíî"), "Кино");
+    for text in ["Кино", "Björk", "Sigur Rós", ""] {
+        assert_eq!(repair(text), text);
+    }
+    assert_eq!(
+        icy_title(b"streamtitle='\xca\xe8\xed\xee\r\n0';").as_deref(),
+        Some("Кино")
+    );
+    assert_eq!(
+        icy_title(b"StreamTitle='Band - {Live}';").as_deref(),
+        Some("Band - {Live}")
+    );
+    assert_eq!(
+        icy_title(b"StreamTitle='Station - {\"status\":1}\r\n0';"),
+        None
+    );
+    assert_eq!(icy_title(b"StreamTitle='unfinished"), None);
+    assert_eq!(radio_text(b"Rock \x96 Pop"), "Rock – Pop");
+}
+
+#[derive(Debug, Default, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Id3v1 {
     pub title: String,

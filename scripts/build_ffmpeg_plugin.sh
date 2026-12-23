@@ -77,8 +77,8 @@ build_deps() {
 join() { local IFS=,; echo "$*"; }
 DEMUXERS=(matroska avi asf flv mov mpegps mpegts ogg ape wv tta ac3 eac3 dts dtshd truehd mlp flac mp3 aac wav w64 aiff caf
           dsf iff srt ass webvtt mpegvideo m4v h264 hevc amr)
-# No h264 / hevc / vp9 decoders: those are copied into the MP4 as they are (macOS decodes them), never re-encoded
-DECODERS=(vp8 mpeg4 msmpeg4v1 msmpeg4v2 msmpeg4v3 wmv1 wmv2 wmv3 vc1 mpeg1video mpeg2video mjpeg theora flv h263 h263p
+# Probing H.264 and HEVC needs decoder reorder depth for B-frame timestamps even with stream copy.
+DECODERS=(h264 hevc vp8 mpeg4 msmpeg4v1 msmpeg4v2 msmpeg4v3 wmv1 wmv2 wmv3 vc1 mpeg1video mpeg2video mjpeg theora flv h263 h263p
           aac aac_latm mp1 mp2 mp3 mp1float mp2float mp3float ac3 eac3 dca truehd mlp opus vorbis flac alac
           wmav1 wmav2 wmapro wmavoice wmalossless ape wavpack tta amrnb amrwb adpcm_ms adpcm_ima_wav
           dsd_lsbf dsd_msbf dsd_lsbf_planar dsd_msbf_planar
@@ -151,9 +151,9 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
 <dict>
     <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.ffmpeg</string>
     <key>CFBundleName</key><string>YarixAmp FFmpeg</string>
-    <key>CFBundleShortVersionString</key><string>1.3</string>
+    <key>CFBundleShortVersionString</key><string>1.4</string>
     <key>MacAmpPluginKind</key><string>converter</string>
-    <key>MacAmpPluginTitle</key><string>YarixAmp FFmpeg Decoder 1.3 (FFmpeg $VERSION) [in_ffmpeg]</string>
+    <key>MacAmpPluginTitle</key><string>YarixAmp FFmpeg Decoder 1.4 (FFmpeg $VERSION) [in_ffmpeg]</string>
     <key>MacAmpPluginEncoders</key>
     <array><string>ogg</string><string>mp3</string></array>
     <key>MacAmpPluginAudioExtensions</key>

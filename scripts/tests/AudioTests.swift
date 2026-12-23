@@ -154,11 +154,14 @@ func audioTests() {
         assertTrue(receivedArtist != nil, "Artist metadata update received")
         assertTrue(receivedTitle != nil, "Title metadata update received")
         assertEqual(receivedBitrate, 128, "Bitrate metadata update received")
+        func titleFromPayload(_ title: String) -> String {
+            ICYStreamSession.streamTitle(Data("StreamTitle='\(title)';StreamUrl='';".utf8))
+        }
         // 101.ru: a server reply with an HTTP chunk tail in place of the song is ignored, the song's title stays
-        assertEqual(ICYStreamSession.cleanStreamTitle(#"Radio101 - {"status":1,"message":"Ok","result":"Ok","errorCode":0}"# + "\r\n0"), "",
+        assertEqual(titleFromPayload(#"Radio101 - {"status":1,"message":"Ok","result":"Ok","errorCode":0}"# + "\r\n0"), "",
                     "JSON reply in StreamTitle ignored")
-        assertEqual(ICYStreamSession.cleanStreamTitle("Artist - Song\r\n0"), "Artist - Song", "Nothing after a line break")
-        assertEqual(ICYStreamSession.cleanStreamTitle("Band - {Live}"), "Band - {Live}", "Braces that aren't JSON stay")
+        assertEqual(titleFromPayload("Artist - Song\r\n0"), "Artist - Song", "Nothing after a line break")
+        assertEqual(titleFromPayload("Band - {Live}"), "Band - {Live}", "Braces that aren't JSON stay")
     }
 
     // 4. AudioEngine DSP Effects Tests
@@ -1542,14 +1545,15 @@ func audioTests() {
         // MIDI: length without rendering; rendered once with the GM synth, then reused
         let mid = fixtures.appendingPathComponent("tune.mid")
         assertTrue(MIDIRenderer.isMIDI(mid), "Recognised as MIDI")
-        assertTrue(abs(MIDIRenderer.duration(of: mid) - (2.0 + MIDIRenderer.tail)) < 0.05, "MIDI length from the sequence, release tail included (\(MIDIRenderer.duration(of: mid)))")
+        let midDuration = AudioMetadataService.shared.portable(mid)?.techInfo.duration ?? 0
+        assertTrue(abs(midDuration - 3.5) < 0.05, "MIDI length from the sequence, release tail included (\(midDuration))")
         let cached = try MIDIRenderer.cacheURL(for: mid)
         try? FileManager.default.removeItem(at: cached)
         let rendered = awaitValue { (try? await MIDIRenderer.renderedFile(for: mid)) ?? mid }
         assertEqual(rendered, cached, "Rendered into the cache")
         let audio = try AVAudioFile(forReading: rendered)
         let seconds = Double(audio.length) / audio.processingFormat.sampleRate
-        assertTrue(abs(seconds - (2.0 + MIDIRenderer.tail)) < 0.1, "Rendered length = music + release tail (\(seconds))")
+        assertTrue(abs(seconds - 3.5) < 0.1, "Rendered length = music + release tail (\(seconds))")
         let buffer = AVAudioPCMBuffer(pcmFormat: audio.processingFormat, frameCapacity: AVAudioFrameCount(audio.length))!
         try audio.read(into: buffer)
         let peak = (0..<Int(buffer.frameLength)).reduce(Float(0)) { max($0, abs(buffer.floatChannelData![0][$1])) }
@@ -1558,14 +1562,14 @@ func audioTests() {
         _ = awaitValue { (try? await MIDIRenderer.renderedFile(for: mid)) ?? mid }
         assertEqual(try FileManager.default.attributesOfItem(atPath: cached.path)[.modificationDate] as? Date, stamp, "Second play reuses the cache")
         let rmi = fixtures.appendingPathComponent("tune.rmi")
-        assertEqual(MIDIRenderer.duration(of: rmi), MIDIRenderer.duration(of: mid), "RIFF-wrapped .rmi unwraps to the same music")
+        assertEqual(AudioMetadataService.shared.portable(rmi)?.techInfo.duration ?? 0, midDuration, "RIFF-wrapped .rmi unwraps to the same music")
 
         var finished = 0
         let savedFinished = engine.onPlaybackFinished
         defer { engine.onPlaybackFinished = savedFinished }
         engine.onPlaybackFinished = { finished += 1 }
         let meta = try loadSync(engine, mid)
-        assertTrue(abs(meta.duration - (2.0 + MIDIRenderer.tail)) < 0.1, "Engine plays the rendered MIDI (\(meta.duration) s)")
+        assertTrue(abs(meta.duration - 3.5) < 0.1, "Engine plays the rendered MIDI (\(meta.duration) s)")
         engine.play()
         assertTrue(spinRunLoop(until: { finished == 1 }, timeout: 6), "MIDI plays to the end")
         let item = awaitValue { await TrackItem.create(from: mid) }
@@ -1629,7 +1633,7 @@ func audioTests() {
         let cueOut = awaitValue { try? await DiskWriter.write(cueTrack, to: folder, format: .wav) }
         assertTrue(abs(((try? length(cueOut!)) ?? 0) - 1.0) < 0.02, "CUE track: just its 1 s range")
         let midOut = awaitValue { try? await DiskWriter.write(TrackItem(url: fixtures.appendingPathComponent("tune.mid"), title: "Tune"), to: folder, format: .flac) }
-        assertTrue(abs(((try? length(midOut!)) ?? 0) - (2.0 + MIDIRenderer.tail)) < 0.1, "MIDI written from its rendering")
+        assertTrue(abs(((try? length(midOut!)) ?? 0) - 3.5) < 0.1, "MIDI written from its rendering")
 
         // Play with the Disk Writer as output writes the playlist from the selected track on, no sound
         let c = PlayerCoordinator.shared

@@ -125,5 +125,73 @@ Use the video smoke procedure in AGENTS.md to repeat this check.
 Neither run required a corrective seek during the measured intervals.
 The absolute difference between AVPlayer time and the Rust source clock
 excludes the first 1.5 seconds of each interval. Display scanout, speaker
-latency, high-resolution decoding and uninterrupted two-hour playback
-remain unmeasured.
+latency and uninterrupted two-hour playback remain unmeasured.
+
+## Apple Silicon 4K MKV checks
+
+Run the Release desktop executable directly so the test process inherits
+the interval setting. Use a disposable test directory, a synthetic silent
+file and the offline FFmpeg plug-in. The example assumes a bundled plug-in.
+The interval override applies only to the first stage of the sync smoke test.
+
+```sh
+YARIXAMP_VIDEO_SOAK_SECONDS=600 \
+  "build/YarixAmp Desktop.app/Contents/MacOS/yarixamp-desktop" \
+  --smoke-test --video-sync /path/to/silent-4k.mkv
+```
+
+The sustained load fixture was a 615-second, 5.86 GB file with 3840 × 2160
+HEVC Main at 60 fps, 76.2 Mb/s and silent 48 kHz stereo AAC. A repeated
+eight-second test pattern used two-second closed GOPs with B-frames.
+Before the EBML check, one instrumented launch spent 20.9 s in the playlist
+audio metadata reader and another 24.4 s reading metadata after starting
+audio. The first frame check failed. With the fix and plug-in 1.4, the
+packaged player reported a ready frame and track list 1.92 s after launch
+in one run. File caching and concurrent workloads affect these timings.
+
+### Decoded timing markers
+
+The source and picture clocks alone cannot detect reordered frame timestamps.
+A separate 16-second HEVC Main 10 fixture used 3840 × 2160 at 30 fps,
+61.3 Mb/s, six-second closed GOPs, 48 kHz stereo AAC and four fragments.
+Each second, a 100 ms white flash and an 880 Hz pulse started at 250 ms.
+Inspect this file offline to avoid displaying flashes or playing tones.
+
+Compare the first white frame timestamp in each second of the remuxed MP4
+with the first decoded left-channel sample above 0.15 in absolute value
+from the desktop PCM producer. Include its preloaded block. Allow one frame
+for quantization. Across 16 pairs, the maximum difference was 116.9 ms with
+plug-in 1.3 and 16.9 ms with 1.4. The latter preserves the distinction
+between decode and presentation times during stream copy. These tests
+exclude the latency of actual display and speaker hardware.
+
+### Fragment handoff
+
+The 60 fps fixture contains repeated sections with keyframes progressively
+offset by 105, 210, 315 and 420 ms from the four-second boundaries. In a
+600 s run using plug-in 1.3, p95 clock error was 37.9 ms, but the maximum
+reached 420 ms and the player issued 62 corrective seeks. This failed the
+400 ms limit. A separate 24 fps HEVC Main 10 fixture with six-second GOPs
+reproduced the problem with plug-in 1.4. At source time 8.032 s, the
+prepared player reported 4.000 s instead of 0.032 s into its fragment.
+The standby player now seeks exactly to local zero before handoff.
+
+Clock samples exclude the first 1.5 seconds of each interval. Progress gaps
+include time between observations with a ready picture and advancing audio.
+They do not count individual dropped frames or measure display refresh.
+
+| 600 s run on the same 4K60 file | p95 / max clock difference | Corrective seeks | Longest progress gap |
+| --- | ---: | ---: | ---: |
+| 1.3, default standby position | 37.9 / 420.0 ms | 62 | 140.2 ms |
+| 1.4, default standby position | 38.5 / 420.0 ms | 62 | 139.5 ms |
+| 1.4, exact standby seek | 35.5 / 117.8 ms | 0 | 139.9 ms |
+
+The final extracted build reported the first ready picture after 2.18 s,
+collected 15,236 samples during the first interval, then passed seeks to
+307.5, 585 and 60 s. Three consecutive paused seeks settled in 189 ms.
+The runs overlapped on one machine. The startup numbers are single observations.
+
+The two-hour 3840 × 2160 Main 10 timeline used a low-bitrate synthetic
+pattern at 24 fps. Sampling the opening, 3600.1 s, 7170.2 s and 60 s
+gave maxima of 85.4, 83.2, 80.3 and 72.0 ms with zero corrective seeks.
+The paused seek sequence settled in 289 ms. Only those intervals were tested.

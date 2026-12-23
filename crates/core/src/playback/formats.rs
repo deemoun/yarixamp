@@ -1,0 +1,245 @@
+//! Local macOS sources. Keep decoding on the feed producer.
+use super::Result;
+use ausnd::{AuReader, Sample};
+use opus_pure::OpusDecoder;
+use rodio::{ChannelCount, SampleRate, Source, source::SeekError};
+use std::{
+    fs::File,
+    io::{BufReader, Seek},
+    os::unix::fs::FileExt,
+    time::Duration,
+};
+use symphonia::core::{
+    formats::{FormatOptions, FormatReader, SeekMode, SeekTo},
+    io::MediaSourceStream,
+    probe::Hint,
+};
+
+pub(super) fn decode(file: File, ext: &str) -> Result<Box<dyn Source + Send>> {
+    match ext {
+        "aiff" | "aif" => Ok(Box::new(super::aiff::decode(file)?)),
+        "au" | "snd" => Ok(Box::new(Au::open(file)?)),
+        "mid" | "midi" | "kar" | "rmi" => {
+            let mut pcm = tempfile::tempfile()?;
+            crate::audio::midi::render(file, pcm.try_clone()?)?;
+            pcm.rewind()?;
+            Ok(Box::new(crate::audio::decode(pcm)?))
+        }
+        "opus" => Ok(Box::new(Opus::open(file)?)),
+        "ogg" | "oga" if is_opus(&file)? => Ok(Box::new(Opus::open(file)?)),
+        _ => Ok(Box::new(crate::audio::decode(file)?)),
+    }
+}
+
+fn is_opus(file: &File) -> Result<bool> {
+    let mut header = [0; 27];
+    file.read_exact_at(&mut header, 0)?;
+    let mut magic = [0; 8];
+    file.read_exact_at(&mut magic, 27 + header[26] as u64)?;
+    Ok(&header[..4] == b"OggS" && &magic == b"OpusHead")
+}
+
+struct Au {
+    reader: AuReader<BufReader<File>>,
+    channels: ChannelCount,
+    rate: SampleRate,
+    frames: u64,
+}
+impl Au {
+    fn open(file: File) -> Result<Self> {
+        let size = file.metadata()?.len();
+        let reader =
+            AuReader::new(BufReader::new(file)).map_err(|e| format!("AU header: {e:?}"))?;
+        let info = reader.info();
+        if !(1..=32).contains(&info.channels) || !(1..=768000).contains(&info.sample_rate) {
+            return Err("Invalid AU audio format".into());
+        }
+        if info
+            .sample_byte_len
+            .is_some_and(|bytes| 24 + info.description_byte_len as u64 + bytes as u64 > size)
+        {
+            return Err("Truncated AU audio".into());
+        }
+        let channels = ChannelCount::new(info.channels as u16).unwrap();
+        let rate = SampleRate::new(info.sample_rate).unwrap();
+        let samples = reader
+            .resolved_sample_len()
+            .map_err(|e| format!("AU length: {e:?}"))?;
+        if samples == 0 || !samples.is_multiple_of(info.channels as u64) {
+            return Err("Incomplete AU frames".into());
+        }
+        Ok(Self {
+            frames: samples / info.channels as u64,
+            channels,
+            rate,
+            reader,
+        })
+    }
+}
+impl Iterator for Au {
+    type Item = f32;
+    fn next(&mut self) -> Option<f32> {
+        let value = match self.reader.read_sample().ok()?? {
+            Sample::I8(n) => n as f32 / 128.,
+            Sample::I16(n) => n as f32 / 32768.,
+            Sample::I24(n) => n as f32 / 8388608.,
+            Sample::I32(n) => n as f32 / 2147483648.,
+            Sample::F32(n) => n,
+            Sample::F64(n) => n as f32,
+        };
+        Some(if value.is_finite() { value } else { 0. })
+    }
+}
+impl Source for Au {
+    fn channels(&self) -> ChannelCount {
+        self.channels
+    }
+    fn sample_rate(&self) -> SampleRate {
+        self.rate
+    }
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+    fn total_duration(&self) -> Option<Duration> {
+        Some(Duration::from_secs_f64(
+            self.frames as f64 / self.rate.get() as f64,
+        ))
+    }
+    fn try_seek(&mut self, pos: Duration) -> std::result::Result<(), SeekError> {
+        let frame = (pos.as_secs_f64() * self.rate.get() as f64).round() as u64;
+        self.reader
+            .seek(frame.min(self.frames) * self.channels.get() as u64)
+            .map_err(|e| {
+                SeekError::Other(std::sync::Arc::new(std::io::Error::other(format!("{e:?}"))))
+            })
+    }
+}
+
+struct Opus {
+    stream: Box<dyn FormatReader>,
+    id: u32,
+    decoder: OpusDecoder,
+    channels: ChannelCount,
+    gain: f32,
+    start: u64,
+    end: u64,
+    position: u64,
+    pcm: Vec<f32>,
+    ready: std::ops::Range<usize>,
+}
+
+impl Opus {
+    fn open(file: File) -> Result<Self> {
+        let media = MediaSourceStream::new(Box::new(file), Default::default());
+        let options = FormatOptions {
+            enable_gapless: true,
+            ..Default::default()
+        };
+        let stream = symphonia::default::get_probe()
+            .format(&Hint::new(), media, &options, &Default::default())?
+            .format;
+        let track = stream.default_track().ok_or("Missing Opus track")?;
+        let params = &track.codec_params;
+        let header = params.extra_data.as_deref().ok_or("Missing OpusHead")?;
+        if header.len() < 19
+            || !header.starts_with(b"OpusHead")
+            || header[18] != 0
+            || !(1..=2).contains(&header[9])
+        {
+            return Err("Expected mono or stereo Ogg Opus".into());
+        }
+        let channels = header[9] as usize;
+        let start = params
+            .start_ts
+            .checked_add(u16::from_le_bytes(header[10..12].try_into()?) as u64)
+            .ok_or("Invalid Opus pre-skip")?;
+        let end = params
+            .start_ts
+            .checked_add(params.n_frames.ok_or("Missing Opus duration")?)
+            .filter(|v| *v > start && *v - start < 48000 * super::playlist::MAX_SECONDS as u64)
+            .ok_or("Invalid Opus duration")?;
+        let gain = 10f32.powf(i16::from_le_bytes(header[16..18].try_into()?) as f32 / 5120.);
+        let id = track.id;
+        let mut source = Self {
+            stream,
+            id,
+            decoder: OpusDecoder::new(48000, channels)?,
+            channels: ChannelCount::new(channels as u16).unwrap(),
+            gain,
+            start,
+            end,
+            position: start,
+            pcm: vec![0.; 5760 * channels],
+            ready: 0..0,
+        };
+        source.fill()?;
+        Ok(source)
+    }
+    fn fill(&mut self) -> Result<()> {
+        while self.ready.is_empty() {
+            let packet = self.stream.next_packet()?;
+            if packet.track_id() != self.id {
+                continue;
+            }
+            let n = self.decoder.decode(&packet.data, 5760, &mut self.pcm)? as u64;
+            let channels = self.channels.get() as usize;
+            let first = self.position.saturating_sub(packet.ts).min(n);
+            let last = self.end.saturating_sub(packet.ts).min(n);
+            self.ready = first as usize * channels..last as usize * channels;
+            self.position = self.position.max(packet.ts.saturating_add(n));
+        }
+        Ok(())
+    }
+}
+impl Iterator for Opus {
+    type Item = f32;
+    fn next(&mut self) -> Option<f32> {
+        if self.ready.is_empty() {
+            if self.position >= self.end {
+                return None;
+            }
+            self.fill().ok()?;
+        }
+        Some(self.pcm[self.ready.next()?] * self.gain)
+    }
+}
+impl Source for Opus {
+    fn channels(&self) -> ChannelCount {
+        self.channels
+    }
+    fn sample_rate(&self) -> SampleRate {
+        SampleRate::new(48000).unwrap()
+    }
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+    fn total_duration(&self) -> Option<Duration> {
+        Some(Duration::from_secs_f64(
+            (self.end - self.start) as f64 / 48000.,
+        ))
+    }
+    fn try_seek(&mut self, pos: Duration) -> std::result::Result<(), SeekError> {
+        let target = self
+            .start
+            .saturating_add((pos.as_secs_f64() * 48000.).round() as u64)
+            .min(self.end);
+        // Decode 80 ms of pre-roll to restore the Opus prediction state.
+        self.stream
+            .seek(
+                SeekMode::Accurate,
+                SeekTo::TimeStamp {
+                    ts: target.saturating_sub(3840),
+                    track_id: self.id,
+                },
+            )
+            .map_err(|e| {
+                SeekError::Other(std::sync::Arc::new(std::io::Error::other(format!("{e:?}"))))
+            })?;
+        self.decoder
+            .reset_state()
+            .map_err(|e| SeekError::Other(std::sync::Arc::new(e)))?;
+        self.ready = 0..0;
+        self.position = target;
+        Ok(())
+    }
+}

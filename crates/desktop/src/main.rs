@@ -4,6 +4,8 @@ mod audio;
 mod controls;
 mod cursor;
 mod editor;
+#[cfg(target_os = "macos")]
+mod file_info;
 mod layout;
 mod library;
 mod list;
@@ -44,6 +46,8 @@ enum Drag {
 }
 enum Message {
     #[cfg(target_os = "macos")]
+    Info(file_info::Update),
+    #[cfg(target_os = "macos")]
     Mac(String, f64),
     #[cfg(target_os = "macos")]
     Finder(PathBuf),
@@ -55,6 +59,8 @@ enum Message {
     Loaded(Result<Vec<std::sync::Arc<list::Row>>, String>, bool),
 }
 struct App {
+    #[cfg(target_os = "macos")]
+    art_generation: u64,
     #[cfg(target_os = "macos")]
     video: video::Screen,
     #[cfg(target_os = "macos")]
@@ -445,6 +451,8 @@ impl ApplicationHandler<Message> for App {
                 self.setup.outputs(outputs, &self.state);
                 return;
             }
+            #[cfg(target_os = "macos")]
+            Message::Info(update) => return self.info_update(update),
             Message::Library(update) => {
                 self.library_update(update);
                 return;
@@ -515,7 +523,13 @@ impl ApplicationHandler<Message> for App {
         }
         #[cfg(target_os = "macos")]
         macos::now_playing(&self.state, &state);
+        #[cfg(target_os = "macos")]
+        let art_changed = changed || self.state.station.is_some() != state.station.is_some();
         self.state = state;
+        #[cfg(target_os = "macos")]
+        if art_changed {
+            self.album_art(false);
+        }
         #[cfg(target_os = "macos")]
         self.update_video();
     }
@@ -826,7 +840,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let smoke = args.next_if(|arg| arg == "--smoke-test").is_some();
     #[cfg(target_os = "macos")]
     let probe = (smoke && args.next_if(|arg| arg == "--video-sync").is_some())
-        .then(video::probe::Probe::default);
+        .then(video::probe::Probe::new);
     let portable = args.next_if(|arg| arg == "--portable").is_some();
     let files: Vec<_> = args.map(PathBuf::from).collect();
     let el = EventLoop::<Message>::with_user_event().build()?;
@@ -838,6 +852,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         #[cfg(target_os = "macos")]
         probe,
         setup: Default::default(),
+        #[cfg(target_os = "macos")]
+        art_generation: 0,
         library: Default::default(),
         profile: None,
         origins: [None; 3],

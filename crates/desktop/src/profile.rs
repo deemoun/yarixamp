@@ -1,6 +1,7 @@
-//! Desktop profiles never share storage with the Swift client.
-mod swift;
+mod bookmarks;
 use crate::{App, Command, State, is_skin, list::Row};
+#[cfg(target_os = "macos")]
+pub(crate) use bookmarks::confirm;
 use serde::{Deserialize, Serialize};
 use std::{
     env, fs,
@@ -9,8 +10,6 @@ use std::{
     sync::{Arc, mpsc},
     time::Duration,
 };
-#[cfg(target_os = "macos")]
-pub(crate) use swift::confirm;
 use yarixamp_core::playback::local_path;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;

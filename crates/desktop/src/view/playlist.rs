@@ -161,6 +161,7 @@ impl Canvas {
                         (0xc0c0c0, 0),
                     );
                 }
+                #[cfg(not(target_os = "macos"))]
                 Dialog::Tags {
                     title,
                     artist,

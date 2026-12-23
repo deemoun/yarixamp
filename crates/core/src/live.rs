@@ -24,22 +24,6 @@ pub struct Info {
 
 type Updates = Option<Weak<Mutex<Info>>>;
 
-fn clean(bytes: &[u8]) -> String {
-    let decoded = String::from_utf8_lossy(bytes);
-    let text = if matches!(decoded, std::borrow::Cow::Owned(_)) {
-        encoding_rs::WINDOWS_1252
-            .decode_without_bom_handling(bytes)
-            .0
-    } else {
-        decoded
-    };
-    text.trim()
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(256)
-        .collect()
-}
-
 fn check(updates: &Updates) -> io::Result<()> {
     if updates.as_ref().is_some_and(|u| u.strong_count() == 0) {
         return Err(io::Error::other("stream canceled"));
@@ -65,19 +49,10 @@ impl<R: Read> Read for Icy<R> {
             let mut block = [0; 4080];
             let data = &mut block[..size[0] as usize * 16];
             self.reader.read_exact(data)?;
-            if !data.is_empty()
-                && let Some(info) = self.updates.as_ref().and_then(Weak::upgrade)
+            if let Some(info) = self.updates.as_ref().and_then(Weak::upgrade)
+                && let Some(title) = crate::tags::icy_title(data)
             {
-                let prefix = b"StreamTitle='";
-                if let Some(i) = data
-                    .windows(prefix.len())
-                    .position(|s| s.eq_ignore_ascii_case(prefix))
-                {
-                    let rest = &data[i + prefix.len()..];
-                    if let Some(end) = rest.windows(2).position(|s| s == b"';") {
-                        info.lock().unwrap().title = clean(&rest[..end]);
-                    }
-                }
+                info.lock().unwrap().title = title;
             }
             self.left = self.interval;
         }
@@ -275,7 +250,7 @@ fn connect(raw: &str, updates: Updates) -> Result<impl Source + Send + 'static, 
                 response
                     .headers()
                     .get(key)
-                    .map(|v| clean(v.as_bytes()))
+                    .map(|v| crate::tags::radio_text(v.as_bytes()))
                     .unwrap_or_default()
             };
             *info.lock().unwrap() = Info {

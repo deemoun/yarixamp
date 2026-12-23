@@ -88,6 +88,29 @@ pub unsafe extern "C" fn yarixamp_export(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn yarixamp_text(data: *const u8, len: usize, repair: bool) -> Buffer {
+    unsafe {
+        transform(data, len, |bytes| {
+            let text = if repair {
+                tags::repair(std::str::from_utf8(bytes).ok()?)
+            } else {
+                tags::decode(bytes)
+            };
+            Some(text.into_owned().into_bytes())
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn yarixamp_icy_title(data: *const u8, len: usize) -> Buffer {
+    unsafe {
+        transform(data, len, |bytes| {
+            tags::icy_title(bytes).map(String::into_bytes)
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn yarixamp_id3v1(data: *const u8, len: usize) -> Buffer {
     unsafe {
         transform(data, len, |bytes| {
@@ -483,7 +506,7 @@ pub unsafe extern "C" fn yarixamp_library_call(
 pub unsafe extern "C" fn yarixamp_metadata(fd: i32, cover: *mut Buffer) -> Buffer {
     unsafe {
         read_file(fd, |file| {
-            let mut meta = crate::metadata::read(file, !cover.is_null())?;
+            let mut meta = crate::metadata::read_for_playback(file, !cover.is_null())?;
             if !cover.is_null() && !meta.cover.is_empty() {
                 *cover = Buffer::from_bytes(std::mem::take(&mut meta.cover));
             }
@@ -694,6 +717,44 @@ pub unsafe extern "C" fn yarixamp_stations(
                 limit,
             )?)
             .ok()
+        })
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn yarixamp_folder_art(path: *const std::ffi::c_char) -> Buffer {
+    std::panic::catch_unwind(|| crate::tag_edit::folder_art(&unsafe { input_path(path) }?))
+        .ok()
+        .flatten()
+        .map(Buffer::from_bytes)
+        .unwrap_or_default()
+}
+
+#[cfg(target_os = "macos")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn yarixamp_save_mp3(
+    path: *const std::ffi::c_char,
+    data: *const u8,
+    len: usize,
+    art: *const u8,
+    size: usize,
+) -> Buffer {
+    if size > 16 << 20 || (size > 0 && art.is_null()) || len > 2 << 20 {
+        return Buffer::default();
+    }
+    unsafe {
+        transform(data, len, |bytes| {
+            let mut edit: crate::tag_edit::Legacy = serde_json::from_slice(bytes).ok()?;
+            edit.artwork = Some(if size == 0 {
+                vec![]
+            } else {
+                std::slice::from_raw_parts(art, size).to_vec()
+            });
+            Some(match edit.save(&input_path(path)?) {
+                Ok(()) => b"OK".to_vec(),
+                Err(e) => e.to_string().into_bytes(),
+            })
         })
     }
 }

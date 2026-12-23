@@ -18,7 +18,7 @@
             <key>CFBundleTypeRole</key><string>Viewer</string>
             <key>LSHandlerRank</key><string>Alternate</string>
             <key>CFBundleTypeExtensions</key>
-            <array><string>mp3</string><string>wav</string><string>flac</string><string>ogg</string></array>
+            <array><string>mp3</string><string>wav</string><string>flac</string><string>ogg</string><string>mp2</string><string>m4a</string><string>aif</string><string>aiff</string><string>opus</string><string>oga</string><string>au</string><string>snd</string><string>aac</string><string>mid</string><string>midi</string><string>kar</string><string>rmi</string></array>
         </dict>
         <dict>
             <key>CFBundleTypeName</key><string>Movie</string>
