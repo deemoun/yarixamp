@@ -45,6 +45,18 @@ pub struct Display {
 
 impl Display {
     pub fn new(el: &ActiveEventLoop, attrs: winit::window::WindowAttributes) -> Self {
+        #[cfg(not(target_os = "macos"))]
+        let attrs = {
+            let image = image::load_from_memory(include_bytes!(
+                "../../../assets/macos/AppIcon.appiconset/icon_128x128@1x.png"
+            ))
+            .expect("bundled app icon")
+            .into_rgba8();
+            let (width, height) = image.dimensions();
+            attrs.with_window_icon(
+                winit::window::Icon::from_rgba(image.into_raw(), width, height).ok(),
+            )
+        };
         let window = Rc::new(el.create_window(attrs).expect("create desktop window"));
         let context = softbuffer::Context::new(window.clone()).expect("create display context");
         let surface =
@@ -123,7 +135,6 @@ impl App {
                 .with_inner_size(self.size(p))
                 .with_window_level(self.level())
                 .with_resizable(false)
-                .with_transparent(cfg!(target_os = "macos"))
                 .with_decorations(false);
             if let Some(main) = self.frames()[0] {
                 let frames = self.frames();
@@ -218,6 +229,10 @@ impl App {
             } else {
                 shape::Shape::new(self.canvas.skin(), p, key.2)
             };
+            #[cfg(target_os = "macos")]
+            if mask.empty() != d.mask.empty() {
+                d.window.set_transparent(!mask.empty());
+            }
             if !mask.empty() || !d.mask.empty() {
                 mask.apply(&d.window, self.view.size(p).1);
             }
@@ -316,7 +331,7 @@ impl App {
             self.view.editor.marker = None;
         }
         self.view.menu = None;
-        self.drag = None;
+        self.finish_drag();
         self.redraw();
     }
     pub fn pin(&mut self) {
@@ -357,6 +372,9 @@ impl App {
     }
 
     pub fn finish_drag(&mut self) {
+        if matches!(self.drag, Some(Drag::Seek(_))) {
+            self.view.seek_preview = None;
+        }
         if matches!(self.drag.take(), Some(Drag::Move(..))) {
             self.check_monitors = true;
             self.place(layout::recover(self.frames(), &self.monitors));

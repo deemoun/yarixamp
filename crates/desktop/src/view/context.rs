@@ -26,6 +26,7 @@ enum Item {
     Back,
     Minimize,
     About,
+    Updates,
     Classic,
     #[cfg(target_os = "macos")]
     Radio,
@@ -102,6 +103,7 @@ const GROUPS: &[(&str, &[Entry])] = &[
             ("Cycle size            D", Key("d")),
             ("Minimize", Minimize),
             ("About YarixAmp...", About),
+            ("Check for Updates...", Updates),
         ],
     ),
     (
@@ -382,6 +384,7 @@ impl App {
             ExportAudio => return self.disk_writer(),
             Minimize => return self.minimize(),
             About => return crate::about(),
+            Updates => return self.check_updates(),
             Classic => return self.classic(true),
             #[cfg(target_os = "macos")]
             Radio => return self.open_radio(""),

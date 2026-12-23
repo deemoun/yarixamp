@@ -8,6 +8,14 @@
 extern void desktop_action(const char *name, double value);
 extern void desktop_file(const char *url, int mode);
 
+void desktop_stack_panel(void *activeView, void *panelView) {
+    NSWindow *active = ((__bridge NSView *)activeView).window;
+    NSWindow *panel = ((__bridge NSView *)panelView).window;
+    if (!active.visible || !panel.visible || panel.miniaturized || active.level != panel.level) return;
+    // Keep the selected panel in front without changing keyboard focus or pinning the group.
+    [panel orderWindow:NSWindowBelow relativeTo:active.windowNumber];
+}
+
 static void openURLs(id __unused self, SEL __unused cmd, NSApplication *__unused app, NSArray<NSURL *> *urls) {
     for (NSURL *url in urls) {
         if (url.isFileURL) desktop_file(url.absoluteString.UTF8String, -1);
@@ -157,11 +165,13 @@ unsigned desktop_shortcuts(bool enabled) {
 static NSAttributedString *aboutCredits(NSString *repository) {
     NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
     style.alignment = NSTextAlignmentCenter;
-    NSString *intro = @"Based on MacAmp by AlexReL · MIT License\n";
+    NSString *intro = @"YarixAmp by Dmitry Yarygin\nBased on MacAmp by AlexReL\n";
     NSMutableAttributedString *credits = [[NSMutableAttributedString alloc]
         initWithString:[intro stringByAppendingString:repository]
         attributes:@{NSParagraphStyleAttributeName: style, NSForegroundColorAttributeName: NSColor.labelColor,
                      NSFontAttributeName: [NSFont systemFontOfSize:12]}];
+    [credits addAttribute:NSFontAttributeName value:[NSFont boldSystemFontOfSize:13]
+                    range:[intro rangeOfString:@"YarixAmp by Dmitry Yarygin"]];
     [credits addAttributes:@{NSLinkAttributeName: [NSURL URLWithString:repository],
                              NSForegroundColorAttributeName: NSColor.linkColor}
                      range:NSMakeRange(intro.length, repository.length)];
@@ -180,11 +190,16 @@ void desktop_about(const char *repository) {
 
 void desktop_menu(bool smoke) {
     if (actions) return;
+    // Reload the bundled artwork even when the Dock has cached an older build.
+    NSURL *url = [NSBundle.mainBundle URLForResource:@"AppIcon" withExtension:@"icns"];
+    NSImage *icon = url ? [[NSImage alloc] initWithContentsOfURL:url] : nil;
+    if (icon.isValid) NSApp.applicationIconImage = icon;
     actions = [YarixActions new];
     if (!smoke) NSApp.servicesProvider = actions;
     NSMenu *bar = [NSMenu new];
     NSMenu *app = menu(bar, @"YarixAmp");
     item(app, @"About YarixAmp", @"", @"about");
+    item(app, @"Check for Updates…", @"", @"updates");
     item(app, @"Settings…", @",", @"settings");
     item(app, @"Library Settings…", @"", @"library-settings");
     item(app, @"Plug-ins…", @"", @"plugins");

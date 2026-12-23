@@ -18,10 +18,34 @@ void desktop_file(const char *url, int mode) {
 void desktop_cd_result(const char *s, void *ctx) {}
 void cd_watch(bool enabled) {}
 
+static void checkPanelStack(void) {
+    NSMutableArray<NSWindow *> *windows = [NSMutableArray array];
+    for (int i = 0; i < 4; i++) {
+        NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(20,20,32,32)
+            styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+        [windows addObject:w];
+        [w orderFront:nil];
+    }
+    NSWindow *eq = windows[0], *playlist = windows[1], *other = windows[2], *player = windows[3];
+    NSWindow *key = NSApp.keyWindow;
+    desktop_stack_panel((__bridge void *)player.contentView, (__bridge void *)playlist.contentView);
+    desktop_stack_panel((__bridge void *)player.contentView, (__bridge void *)eq.contentView);
+    NSArray *order = [NSWindow windowNumbersWithOptions:0];
+    assert([order indexOfObject:@(player.windowNumber)] < [order indexOfObject:@(eq.windowNumber)]);
+    assert([order indexOfObject:@(eq.windowNumber)] < [order indexOfObject:@(playlist.windowNumber)]);
+    assert([order indexOfObject:@(playlist.windowNumber)] < [order indexOfObject:@(other.windowNumber)]);
+    assert([order containsObject:@(other.windowNumber)] && key == NSApp.keyWindow);
+    [eq orderOut:nil];
+    desktop_stack_panel((__bridge void *)player.contentView, (__bridge void *)eq.contentView);
+    assert(!eq.visible);
+    for (NSWindow *w in windows) [w orderOut:nil];
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp finishLaunching];
+        checkPanelStack();
         desktop_menu(true);
         assert([lastAction isEqual:@"repeat"]);
         NSMenu *skins = [[[NSApp.mainMenu itemWithTitle:@"File"] submenu] itemWithTitle:@"Skins"].submenu;
@@ -33,8 +57,11 @@ int main(void) {
         NSMenu *windows = [NSApp.mainMenu itemWithTitle:@"Window"].submenu;
         [app performActionForItemAtIndex:[app indexOfItemWithTitle:@"About YarixAmp"]];
         assert([lastAction isEqual:@"about"]);
+        [app performActionForItemAtIndex:[app indexOfItemWithTitle:@"Check for Updates…"]];
+        assert([lastAction isEqual:@"updates"]);
         NSString *repo = @"https://github.com/deemoun/yarixamp";
         NSAttributedString *credits = aboutCredits(repo);
+        assert([credits.string isEqualToString:[@"YarixAmp by Dmitry Yarygin\nBased on MacAmp by AlexReL\n" stringByAppendingString:repo]]);
         NSURL *link = [credits attribute:NSLinkAttributeName atIndex:credits.length - 1 effectiveRange:NULL];
         assert([link.absoluteString isEqual:repo]);
         NSMenuItem *settings = [app itemWithTitle:@"Settings…"];

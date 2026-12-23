@@ -43,8 +43,10 @@ Drop local files onto the window
 or press **O** to replace the queue. **Space** toggles playback, **Z/B** skip
 tracks, the arrow keys seek and adjust volume, **S/R** toggle shuffle and
 repeat, **E/P** show the equalizer or playlist, and **D** cycles through 1x to 4x.
+Drag the seek bar to preview a time and release to jump there.
 Click the clock to show remaining time. **Q** quits.
 
+On macOS, click any player panel to bring the group to the front.
 Drag the player's title bar to move the player, equalizer and playlist
 together, even with gaps between them. Drag the equalizer or playlist by
 its own title bar to move it independently. Resize the playlist from

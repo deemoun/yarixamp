@@ -61,6 +61,10 @@ Press **M**, choose **Add folder**, then type an artist, album or song title. Ch
 
 ## Explore more
 
+To check for a new stable version, right-click the player and choose
+**Windows → Check for Updates**. On macOS you can also use the **YarixAmp** menu.
+If an update is available, you can open [GitHub Releases](https://github.com/deemoun/yarixamp/releases) to download it.
+
 - [Edit playlists](MANUAL.md#playlist-editor), [save EQ presets](MANUAL.md#equalizer-presets) and [set up crossfade](MANUAL.md#audio-settings).
 - [Keep your settings on a portable drive](MANUAL.md#desktop-settings-and-sessions).
 - On macOS, try [internet radio](MANUAL.md#internet-radio-on-macos), [video](MANUAL.md#local-video-on-macos), [visualizers](MANUAL.md#visualizers-on-macos) and [plug-ins](MANUAL.md#plug-ins-on-macos). [Network access](NETWORK.md) starts off.

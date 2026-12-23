@@ -96,6 +96,9 @@ def verify(app, arch):
     subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
     info = plistlib.loads((contents / "Info.plist").read_bytes())
     require(info["CFBundleIdentifier"] == "com.deemoun.YarixAmp.desktop", "Wrong app identity")
+    require(info.get("CFBundleIconFile") == "AppIcon", "Wrong Dock icon")
+    require(info.get("NSHumanReadableCopyright") == "© 2026 Dmitry Yarygin",
+            "Unexpected About copyright line")
     binary = contents / "MacOS" / info["CFBundleExecutable"]
     image = binary.read_bytes()
     require(b"YARIXAMP_BENCH_SCALE" not in image, "Benchmark build")

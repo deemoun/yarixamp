@@ -302,3 +302,42 @@ fn afterglow_is_default_and_reversible() {
         .unwrap();
     }
 }
+
+#[test]
+fn seek_preview_follows_pointer_and_ignores_playback_ticks() {
+    let mut view = View::default();
+    let mut state = State {
+        duration: 219.,
+        position: 60.,
+        status: Status::Paused,
+        ..Default::default()
+    };
+    let grab = view.seek_grab(&state, 79.5).unwrap();
+    view.preview_seek(79.5, grab);
+    assert!((view.position(&state) - 60.).abs() < 1e-6);
+    view.preview_seek(129., grab);
+    assert_eq!(view.position(&state), 109.5);
+    let skin = yarixamp_core::skin::load(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/Afterglow.wsz"),
+    )
+    .unwrap();
+    let mut canvas = Canvas::new(skin);
+    for remaining in [false, true] {
+        view.remaining = remaining;
+        let preview = canvas.draw(&state, &view, Panel::Main).to_vec();
+        state.position = 61.;
+        assert_eq!(preview, canvas.draw(&state, &view, Panel::Main));
+        view.seek_preview = None;
+        assert_ne!(preview, canvas.draw(&state, &view, Panel::Main));
+        state.position = 109.5;
+        assert_eq!(preview, canvas.draw(&state, &view, Panel::Main));
+        view.preview_seek(129., grab);
+    }
+    assert_eq!(view.preview_seek(-1., grab), 0.);
+    assert_eq!(view.preview_seek(300., grab), 1.);
+    state.status = Status::Stopped;
+    assert!(view.seek_grab(&state, 100.).is_none());
+    state.status = Status::Playing;
+    state.station = Some(("radio".into(), String::new()));
+    assert!(view.seek_grab(&state, 100.).is_none());
+}

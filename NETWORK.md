@@ -2,6 +2,13 @@
 
 ## Default behavior
 
+**Check for Updates** makes one HTTPS request to
+`https://api.github.com/repos/deemoun/yarixamp/releases/latest` only on demand.
+GitHub receives the IP address and standard HTTP headers. The installed version
+is compared locally. The same 20-second, 128 KiB and no-redirect limits as
+Get Classic apply. Only confirming the update prompt opens the fixed project
+releases page in the default browser. The player never downloads an installer.
+
 **Get Classic** in the Skins menu or Settings requests one fixed
 [Skin Museum archive](https://r2.webampskins.org/skins/2f245e741b6bd4e1a122a28489f0c7b7.wsz)
 over HTTPS only when the local file is missing. The host receives the IP
@@ -106,6 +113,7 @@ classic skin colors named after the Minibrowser.
 
 | Feature | Trigger and destination | Data |
 | --- | --- | --- |
+| Updates | Manual check at api.github.com, optional browser visit to github.com | IP and HTTP headers, browser cookies may apply on the releases page |
 | Streams and playlists | Open or play a URL while online. Playlists, redirects and HLS can select additional hosts. | URL, request headers, playlist and audio requests, byte ranges |
 | Radio directory | Use Download list in the desktop. Opening the directory only reads the local cache. | Directory requests to selected Radio Browser mirrors (all, de2, fi1 under api.radio-browser.info), somafm.com, dir.xiph.org or a custom URL. Search and language filters run locally. |
 | Audio CD metadata | Select **Look Up** in the desktop Audio CD dialog to contact musicbrainz.org once. | Disc ID and table of contents |

@@ -130,7 +130,7 @@ impl Tree {
                         "Playback position",
                         "seek",
                         [16, 72, 248, 10],
-                        [s.position.floor(), 0., s.duration, 5.],
+                        [v.position(s).floor(), 0., s.duration, 5.],
                         "seconds",
                     );
                 }
@@ -244,7 +244,7 @@ impl Tree {
         t
     }
 }
-fn view(window: &Window) -> Option<*mut c_void> {
+pub(super) fn view(window: &Window) -> Option<*mut c_void> {
     let RawWindowHandle::AppKit(handle) = window.window_handle().ok()?.as_raw() else {
         return None;
     };

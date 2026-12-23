@@ -52,6 +52,7 @@ pub enum Command {
     Step(bool),
     Select(usize),
     Seek(f64),
+    Scrub(u64, f64),
     Volume(f32),
     Balance(f32),
     Manual,
@@ -661,7 +662,8 @@ impl Audio {
                     self.start(0.)?
                 }
             }
-            Seek(fraction)
+            Scrub(track, _) if track != self.ui.current => {}
+            Scrub(_, fraction) | Seek(fraction)
                 if self.ui.station.is_none()
                     && self.session.player().status() != Status::Stopped =>
             {
@@ -676,7 +678,7 @@ impl Audio {
                 }
                 self.session.seek(pos)?;
             }
-            Seek(_) => {}
+            Scrub(..) | Seek(_) => {}
             Volume(v) => {
                 p.set_volume(v);
                 self.ui.volume = p.volume();
@@ -888,6 +890,10 @@ pub fn spawn(proxy: EventLoopProxy<Message>) -> mpsc::Sender<Command> {
                     Err(_) => break,
                 }
             };
+            let scrubbed = match &cmd {
+                Some(Command::Scrub(_, fraction)) => Some(*fraction),
+                _ => None,
+            };
             let result = cmd.map_or(Ok(()), |c| a.handle(c)).and_then(|_| a.tick());
             if let Err(err) = result {
                 #[cfg(target_os = "macos")]
@@ -957,7 +963,7 @@ pub fn spawn(proxy: EventLoopProxy<Message>) -> mpsc::Sender<Command> {
                 a.output = None;
             }
             if proxy
-                .send_event(Message::Player(Box::new(a.ui.clone())))
+                .send_event(Message::Player(Box::new(a.ui.clone()), scrubbed))
                 .is_err()
             {
                 break;
@@ -1080,6 +1086,12 @@ fn resume_on_device() {
                 a.handle(Command::RemotePlay).unwrap();
                 assert_eq!(a.session.player().status(), Status::Playing);
                 assert!(a.session.position() > 42.);
+                a.ui.duration = a.session.player().duration();
+                let id = a.ui.current;
+                a.handle(Command::Scrub(id.wrapping_add(1), 0.)).unwrap();
+                assert!(a.session.position() > 42.);
+                a.handle(Command::Scrub(id, 0.25)).unwrap();
+                assert!((a.session.position() - a.ui.duration * 0.25).abs() < 0.5);
                 a.handle(Command::Toggle).unwrap();
                 assert_eq!(a.session.player().status(), Status::Paused);
             }

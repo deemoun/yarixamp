@@ -247,6 +247,7 @@ impl App {
             key if key.starts_with("video-") => self.video_action(key),
             "close" if self.close_movie() => {}
             "about" => about(),
+            "updates" => self.check_updates(),
             "quit" => el.exit(),
             "close" => {
                 if let Some(p) = panel {
@@ -482,6 +483,26 @@ pub fn prompt<T: serde::de::DeserializeOwned>(
 }
 
 impl App {
+    pub fn stack_panels(&self, active: Panel) {
+        unsafe extern "C" {
+            fn desktop_stack_panel(active: *mut std::ffi::c_void, panel: *mut std::ffi::c_void);
+        }
+        let win = self.win(active);
+        if !win.has_focus() {
+            return;
+        }
+        let Some(front) = accessibility::view(win) else {
+            return;
+        };
+        for panel in self.displays.iter().rev().flatten() {
+            if panel.window.id() != win.id()
+                && let Some(view) = accessibility::view(&panel.window)
+            {
+                // Both views belong to live winit windows on the main thread.
+                unsafe { desktop_stack_panel(front, view) };
+            }
+        }
+    }
     pub fn shell_visibility(&self) {
         unsafe extern "C" {
             fn desktop_visibility(menu: bool, hide: bool);

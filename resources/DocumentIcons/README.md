@@ -6,8 +6,8 @@ draws each icon and calls macOS iconutil to assemble its resolutions.
 
 | ID | Default document | Mark |
 | --- | --- | --- |
-| 201 | Audio | Waveform |
-| 202 | Playlist | List |
+| 201 | Audio | Vinyl Y and waveform |
+| 202 | Playlist | Vinyl Y and three list rows |
 | 203 | WSZ skin | Three diamonds |
 | 204 | HD MSZ skin | Five diamonds |
 

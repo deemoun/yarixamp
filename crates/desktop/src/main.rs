@@ -7,6 +7,7 @@ mod controls;
 mod cursor;
 #[cfg(target_os = "macos")]
 mod disk;
+mod download;
 mod editor;
 #[cfg(target_os = "macos")]
 mod file_info;
@@ -30,6 +31,7 @@ mod setup;
 mod shape;
 #[cfg(target_os = "macos")]
 mod studio;
+mod updates;
 #[cfg(target_os = "macos")]
 mod video;
 mod view;
@@ -52,7 +54,7 @@ use yarixamp_core::{player::Status, skin};
 enum Drag {
     Volume,
     Balance,
-    Seek,
+    Seek(f64),
     Gain(usize),
     Scroll,
     Resize,
@@ -60,6 +62,7 @@ enum Drag {
     Move(layout::Frames, PhysicalPosition<f64>),
 }
 enum Message {
+    Release(Result<semver::Version, String>),
     Classic(Result<PathBuf, String>),
     #[cfg(target_os = "macos")]
     ServerAction(remote::Action),
@@ -97,7 +100,7 @@ enum Message {
     Stations(Result<Vec<yarixamp_core::library::Station>, String>),
     Outputs(Result<Vec<(String, String)>, String>),
     Library(library::Update),
-    Player(Box<State>),
+    Player(Box<State>, Option<f64>),
     Loaded(
         Result<Vec<std::sync::Arc<list::Row>>, String>,
         bool,
@@ -130,6 +133,7 @@ struct App {
     cursors: cursor::Cursors,
     canvas: Canvas,
     // While downloading, a newer skin choice cancels application but keeps the cache.
+    checking_release: bool,
     apply_classic: Option<bool>,
     view: View,
     state: State,
@@ -218,7 +222,19 @@ impl App {
             _ => {}
         }
     }
+    fn seek_x(&self) -> f64 {
+        let d = self.displays[Panel::Main as usize].as_ref().unwrap();
+        d.cursor.x * view::WIDTH as f64 / d.window.inner_size().width.max(1) as f64
+    }
     fn slide(&mut self, p: Panel, release: bool) {
+        if let Some(Drag::Seek(grab)) = self.drag {
+            let fraction = self.view.preview_seek(self.seek_x(), grab);
+            if release {
+                self.drag = None;
+                self.send(Command::Scrub(self.state.current, fraction));
+            }
+            return self.win(p).request_redraw();
+        }
         let (x, y) = self.point(p);
         let shade = self.view.shade[p as usize];
         match self.drag {
@@ -257,7 +273,6 @@ impl App {
             } else {
                 (x - 196) as f32 / 12.
             })),
-            Some(Drag::Seek) if release => self.send(Command::Seek((x - 30) as f64 / 219.)),
             Some(Drag::Gain(i)) => self.send(Command::Gain(i, (69 - y) as f32 * 12. / 26.)),
             _ => {}
         }
@@ -341,7 +356,12 @@ impl App {
                     (39..=99, 26..=39) => self.view.remaining = !self.view.remaining,
                     (107..=174, 57..=69) => self.drag = Some(Drag::Volume),
                     (177..=214, 57..=69) => self.drag = Some(Drag::Balance),
-                    (16..=263, 72..=81) => self.drag = Some(Drag::Seek),
+                    (16..=263, 72..=81) => {
+                        self.drag = self
+                            .view
+                            .seek_grab(&self.state, self.seek_x())
+                            .map(Drag::Seek);
+                    }
                     (219..=241, 58..=69) => self.toggle(Panel::Eq),
                     (242..=264, 58..=69) => self.toggle(Panel::Playlist),
                     (164..=209, 89..=103) => self.send(Command::Shuffle),
@@ -533,6 +553,10 @@ impl ApplicationHandler<Message> for App {
     }
     fn user_event(&mut self, _el: &ActiveEventLoop, message: Message) {
         let state = match message {
+            Message::Release(result) => {
+                self.checking_release = false;
+                return updates::show(result);
+            }
             Message::Classic(result) => {
                 if self.apply_classic.take() == Some(true) {
                     match result {
@@ -619,7 +643,24 @@ impl ApplicationHandler<Message> for App {
             Message::Writer(update) => return self.writer.update(update),
             #[cfg(target_os = "macos")]
             Message::WriteFrom(index) => return self.write_on_play(index),
-            Message::Player(s) => *s,
+            Message::Player(s, scrubbed) => {
+                // Keep the preview through queued playback ticks until this seek completes.
+                if s.current != self.state.current
+                    || s.status == Status::Stopped
+                    || s.station.is_some()
+                {
+                    if matches!(self.drag, Some(Drag::Seek(_))) {
+                        self.drag = None;
+                    }
+                    self.view.seek_preview = None;
+                } else if !matches!(self.drag, Some(Drag::Seek(_)))
+                    && scrubbed.is_some()
+                    && self.view.seek_preview == scrubbed
+                {
+                    self.view.seek_preview = None;
+                }
+                *s
+            }
             Message::Loaded(rows, replace, start) => {
                 self.view.editor.busy = false;
                 match (rows, start) {
@@ -976,6 +1017,9 @@ impl ApplicationHandler<Message> for App {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.displays[i].as_mut().unwrap().cursor = position;
+                if self.source == p && matches!(self.drag, Some(Drag::Seek(_))) {
+                    return self.slide(p, false);
+                }
                 #[cfg(target_os = "macos")]
                 if p == Panel::Main {
                     self.main_hover(true)
@@ -999,6 +1043,8 @@ impl ApplicationHandler<Message> for App {
                 state: ElementState::Pressed,
                 ..
             } => {
+                #[cfg(target_os = "macos")]
+                self.stack_panels(p);
                 self.source = p;
                 self.press(p, el);
             }
@@ -1061,17 +1107,19 @@ impl ApplicationHandler<Message> for App {
                 self.key(p, event.logical_key, el)
             }
             #[cfg(target_os = "macos")]
-            WindowEvent::Focused(true) if p == Panel::Main => {
-                if self.displays[1..]
-                    .iter()
-                    .flatten()
-                    .any(|d| d.window.is_visible() == Some(false))
+            WindowEvent::Focused(true) => {
+                if p == Panel::Main
+                    && self.displays[1..]
+                        .iter()
+                        .flatten()
+                        .any(|d| d.window.is_visible() == Some(false))
                 {
                     for d in self.displays[1..].iter().flatten() {
                         d.window.set_visible(true);
                     }
                     self.win(Panel::Main).focus_window();
                 }
+                self.stack_panels(p);
             }
             WindowEvent::Occluded(hidden) => {
                 #[cfg(feature = "benchmark")]
@@ -1108,7 +1156,7 @@ fn about() {
     let answer = MessageDialog::new()
         .set_title("About YarixAmp")
         .set_description(format!(
-            "YarixAmp {}\n© 2026 {} (YarixAmp contributions)\nBased on MacAmp © 2026 AlexReL\nMIT License\n\nOpen the project on GitHub?\n{url}",
+            "YarixAmp {}\n© 2026 {}\nBased on MacAmp by AlexReL\n\nOpen the project on GitHub?\n{url}",
             env!("CARGO_PKG_VERSION"), env!("CARGO_PKG_AUTHORS")
         ))
         .set_buttons(MessageButtons::YesNo)
@@ -1116,6 +1164,19 @@ fn about() {
     if answer != MessageDialogResult::Yes {
         return;
     }
+    open_browser(url);
+}
+
+fn open_browser(url: &'static str) {
+    #[cfg(target_os = "macos")]
+    if !std::process::Command::new("/usr/bin/open")
+        .arg(url)
+        .status()
+        .is_ok_and(|s| s.success())
+    {
+        profile::warn(format!("Could not open the browser. Visit {url}"));
+    }
+    #[cfg(not(target_os = "macos"))]
     std::thread::spawn(move || {
         #[cfg(windows)]
         let opened = {
@@ -1132,7 +1193,7 @@ fn about() {
             .status()
             .is_ok_and(|s| s.success());
         if !opened {
-            MessageDialog::new()
+            rfd::MessageDialog::new()
                 .set_title("Could not open browser")
                 .set_description(url)
                 .show();
@@ -1198,6 +1259,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         displays: [None, None, None],
         cursors: Default::default(),
         canvas: Canvas::new(skin),
+        checking_release: false,
         apply_classic: None,
         view: View {
             visible: [true, smoke, smoke],

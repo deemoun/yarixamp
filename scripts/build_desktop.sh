@@ -80,7 +80,8 @@ for name in WinampAudioFile.icns WinampPlaylist.icns; do
     source_icon="$docs/Choices/yarix-icon-201.icns"
     if [[ "$name" == WinampPlaylist.icns ]]; then source_icon="$docs/Choices/yarix-icon-202.icns"; fi
     for choice in "$docs"/Choices/*.icns; do
-        if cmp -s "$resources/$name" "$choice"; then
+        if cmp -s "$resources/$name" "$choice" ||
+           cmp -s "$resources/$name" "$resources/DocumentIconChoices/${choice##*/}"; then
             source_icon="$choice"
             break
         fi
@@ -92,3 +93,5 @@ cp crates/desktop/Info.plist "$app/Contents/"
 plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
+# Let macOS notice resource changes in an existing app bundle.
+touch "$app"

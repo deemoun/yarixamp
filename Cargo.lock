@@ -3970,6 +3970,7 @@ dependencies = [
  "rfd",
  "rodio",
  "roxmltree",
+ "semver",
  "serde",
  "serde_json",
  "softbuffer",

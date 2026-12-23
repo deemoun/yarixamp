@@ -51,6 +51,7 @@ pub struct View {
     pub shade: [bool; 3],
     pub extra: (usize, usize),
     pub scroll: usize,
+    pub seek_preview: Option<f64>,
     pub pressed: Option<usize>,
     pub remaining: bool,
     pub pinned: bool,
@@ -67,6 +68,30 @@ pub struct View {
     pub portable: bool,
 }
 impl View {
+    pub fn position(&self, s: &State) -> f64 {
+        self.seek_preview
+            .map_or(s.position, |fraction| fraction * s.duration)
+    }
+
+    pub fn seek_grab(&self, s: &State, x: f64) -> Option<f64> {
+        if s.status == Status::Stopped || s.station.is_some() || s.duration <= 0. {
+            return None;
+        }
+        let left = 16. + 219. * (self.position(s) / s.duration).clamp(0., 1.);
+        // Keep the point under the cursor when grabbing the thumb off-center.
+        Some(if (left.floor()..left.floor() + 29.).contains(&x) {
+            x - left
+        } else {
+            14.
+        })
+    }
+
+    pub fn preview_seek(&mut self, x: f64, grab: f64) -> f64 {
+        let fraction = ((x - 16. - grab) / 219.).clamp(0., 1.);
+        self.seek_preview = Some(fraction);
+        fraction
+    }
+
     pub fn size(&self, p: Panel) -> (usize, usize) {
         let (dx, dy) = if p == Panel::Playlist {
             self.extra
@@ -338,10 +363,15 @@ impl Canvas {
         self.stride = w * self.density;
         self.pixels.resize(self.stride * h * self.density, 0);
         self.pixels.fill(0);
-        let seconds = if v.remaining && s.station.is_none() {
-            (s.duration - s.position).max(0.)
+        let position = if p == Panel::Main {
+            v.position(s)
         } else {
             s.position
+        };
+        let seconds = if v.remaining && s.station.is_none() {
+            (s.duration - position).max(0.)
+        } else {
+            position
         } as usize;
         let scroll = if v.display.marquee {
             (s.position * 4.) as usize
@@ -543,7 +573,7 @@ impl Canvas {
         if s.duration > 0. {
             self.sprite(
                 "POS_THUMB",
-                16 + ((s.position / s.duration).clamp(0., 1.) * 219.) as usize,
+                16 + ((v.position(s) / s.duration).clamp(0., 1.) * 219.) as usize,
                 72,
             );
         }

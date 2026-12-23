@@ -154,12 +154,12 @@ impl App {
         replace: bool,
         start: Option<usize>,
     ) {
+        self.finish_drag();
         let ed = &mut self.view.editor;
         ed.dialog = None;
         ed.marker = None;
         ed.last = None;
         self.view.pressed = None;
-        self.drag = None;
         ed.list.insert(rows, replace);
         if let Some(index) = start {
             ed.list.select(index, false, false);

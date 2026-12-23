@@ -129,11 +129,16 @@ build commands and ownership are in README.md and AGENTS.md.
 - [x] Bundle only [Afterglow](guide/images/afterglow.png) as the default.
       Offer explicit Classic installation from the Skin Museum. Restore
       saved skins offline and use generated fixtures for HD and cursor tests.
-- [x] Use the split Y mark for the Mac app and menu bar. Include matching
-      audio and playlist icons and preserve existing Finder icon choices.
+- [x] Use the vinyl and lightning Y badge for the app and a monochrome
+      lightning Y for the Mac menu bar. Use a waveform for audio files and
+      list rows for playlists. Preserve existing Finder icon choices.
 
 ### 9.7 — macOS startup and stability
 
+- [x] Offer a manual stable release check with an optional GitHub Releases
+      link. Keep startup offline.
+- [x] Raise the visible macOS player panels together and restrict window
+      transparency to panels with a skin mask.
 - [x] Reproduce the idle startup stall with covered panels. Request the
       first frame after a skin change and test skin loading in the native
       packager. All 60 launches of the extracted app passed.
