@@ -89,7 +89,7 @@ fn backup(db: &Connection, path: &Path, version: i32) -> Result<()> {
     let tmp = dest.with_extension(format!("{}.tmp", std::process::id()));
     fs::File::create_new(&tmp).map_err(|_| rusqlite::Error::InvalidPath(tmp.clone()))?;
     let result = db
-        .backup(rusqlite::MAIN_DB, &tmp, None)
+        .backup(rusqlite::MAIN_DB, &tmp, rusqlite::backup::NO_PROGRESS)
         .and_then(|_| fs::rename(&tmp, &dest).map_err(|_| rusqlite::Error::InvalidPath(dest)));
     if result.is_err() {
         let _ = fs::remove_file(tmp);

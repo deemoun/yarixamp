@@ -1,8 +1,8 @@
 # Modules (in_mod)
 
-**libopenmpt 0.8.10** (BSD) · input plug-in · needs YarixAmp 0.12
+**libopenmpt 0.8.10** (BSD) · input plug-in
 
-build: `scripts/build_mod_plugin.sh`
+Build with `scripts/build_mod_plugin.sh`
 
 Tracker music from the Amiga and PC demoscene: MOD, XM, S3M, IT, MPTM, MTM, 669, STM, ULT, MED, OKT, FAR, AMF, DMF,
 PSM and UMX.

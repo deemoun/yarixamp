@@ -1,6 +1,6 @@
 # Signal Processing Studio (dsp_sps)
 
-**Version 1.0** · DSP/Effect plug-in · needs YarixAmp 0.19 · no network ·
+**Version 1.0** · DSP/Effect plug-in · no network ·
 [source](../../plugins/dsp_sps/)
 
 Winamp's Signal Processing Studio: each preset is a small program that changes the sound, with four sliders and four
@@ -14,8 +14,6 @@ Winamp, one DSP/Effect plug-in works at a time: picking it turns YarixAmp's own 
 again next time if you leave it open.
 
 ## The window
-
-<img src="../images/sps-window.png" width="550" alt="Signal Processing Studio window: the Echo preset with Delay, Repeats, Level and Ping-pong sliders, Enable, Prev, Next, Triggers 1 to 4 and Presets">
 
 | Control | What it does |
 |---|---|

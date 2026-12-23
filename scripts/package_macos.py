@@ -9,6 +9,7 @@ import platform
 import plistlib
 import subprocess
 import tempfile
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = "YarixAmp Desktop.app"
@@ -23,15 +24,23 @@ def cargo_home():
     return Path(os.getenv("CARGO_HOME", Path.home() / ".cargo")).resolve()
 
 
-def notices(target, destination):
+def notices(targets, destination, package_name="yarixamp-desktop"):
     tree = subprocess.check_output([
-        "cargo", "tree", "--locked", "--target", target, "-p", "yarixamp-desktop",
+        "cargo", "tree", "--locked", "-p", package_name,
+        *(f"--target={target}" for target in targets),
         "-e", "normal", "--prefix", "none", "--no-dedupe",
     ], text=True)
-    dependencies = {tuple(line.split()[:2]) for line in tree.splitlines()}
+    dependencies = {tuple(line.split()[:2]) for line in tree.splitlines() if line.strip()}
     metadata = json.loads(subprocess.check_output([
-        "cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target,
+        "cargo", "metadata", "--locked", "--format-version", "1",
+        *(f"--filter-platform={target}" for target in targets),
     ]))
+    # Some crates publish their license only at the upstream workspace root.
+    supplements = ROOT / "scripts/notices"
+    sources = {}
+    for line in (supplements / "index.txt").read_text().splitlines():
+        crate, version, filename, url = line.split()
+        sources[crate, version] = (supplements / filename, url)
     texts = defaultdict(list)
     inventory = []
     for package in metadata["packages"]:
@@ -47,9 +56,15 @@ def notices(target, destination):
                  f.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE"))]
         if package["license_file"]:
             files.append(folder / package["license_file"])
-        require(package["license"] or files, f"Missing license for {name}")
-        inventory.append(f"{name} | {package['license'] or 'see notice'} | "
-                         f"https://crates.io/crates/{key[0]}/{package['version']}")
+        source = f"https://crates.io/crates/{key[0]}/{package['version']}"
+        if not files:
+            extra = sources.get((key[0], package["version"]))
+            require(extra, f"Review missing license text for {name} in scripts/notices")
+            file, url = extra
+            files.append(file)
+            source += " | " + url
+        require(all(file.stat().st_size for file in files), f"Empty notice for {name}")
+        inventory.append(f"{name} | {package['license'] or 'see notice'} | {source}")
         for file in sorted(set(files)):
             texts[file.read_text().strip()].append(name + " / " + file.name)
     require(inventory and not dependencies, f"Incomplete Cargo inventory: {dependencies}")
@@ -63,6 +78,21 @@ def notices(target, destination):
 def verify(app, arch):
     contents = app / "Contents"
     resources = contents / "Resources"
+    from build_avs_presets import HEADER, presets
+    expected_presets = {f"{name}.avs": HEADER + data for name, data in presets()}
+    require({p.name: p.read_bytes() for p in (resources / "AVS").glob("*.avs")} == expected_presets,
+            "Unexpected or modified AVS presets")
+    choices = resources / "DocumentIconChoices"
+    icons = [f"yarix-icon-{n}.icns" for n in range(201, 205)]
+    require(sorted(p.name for p in choices.glob("*.icns")) == icons, "Unexpected Finder icons")
+    for target, name in zip(("AudioFile", "Playlist", "Skin", "SkinHD"), icons):
+        original = (ROOT / "resources/DocumentIcons/Choices" / name).read_bytes()
+        require(original and (resources / f"Winamp{target}.icns").read_bytes() ==
+                (choices / name).read_bytes() == original,
+                f"Wrong default Finder icon for {target}")
+    require(not (resources / "base-2.91.wsz").exists(), "Unexpected bundled Classic skin")
+    require((resources / "LICENSE").read_bytes() == (ROOT / "LICENSE").read_bytes(),
+            "Packaged MIT notice differs from LICENSE")
     subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
     info = plistlib.loads((contents / "Info.plist").read_bytes())
     require(info["CFBundleIdentifier"] == "com.deemoun.YarixAmp.desktop", "Wrong app identity")
@@ -77,8 +107,7 @@ def verify(app, arch):
             require(slices == arch, f"Wrong architecture: {file}")
     for name in ("LICENSE", "AVS-LICENSES.txt", "GOOM-LICENSE.txt", "GOOM-source.zip",
                  "projectM-LGPL-2.1.txt", "projectM-source.tar.gz", "Rust-notices.txt",
-                 "base-2.91.wsz", "AppIcon.icns", "YarixMenu.png",
-                 "DocumentIconChoices/yarix-icon-201.icns", "DocumentIconChoices/yarix-icon-202.icns"):
+                 "AppIcon.icns", "YarixMenu.png"):
         require((resources / name).stat().st_size, f"Empty {name}")
     expected = plistlib.loads(Path("PluginHost/PluginHost.entitlements").read_bytes())
     for name in ("PluginHost", "NetworkPluginHost"):
@@ -89,9 +118,11 @@ def verify(app, arch):
         require(plistlib.loads(signed) == expected, f"Unexpected permissions: {name}")
     if arch == platform.machine():
         version = subprocess.check_output([binary, "--version"], text=True).strip()
-        require(version == "YarixAmp Desktop " + info["CFBundleShortVersionString"], version)
+        require(version == "YarixAmp Desktop " + info.get("YarixAmpVersion", info["CFBundleShortVersionString"]), version)
         subprocess.run([binary, "--smoke-test"], check=True, timeout=60, cwd=app.parent,
-                       env=dict(os.environ, YARIXAMP_TEST_RECOVERY="1"))
+                       env=dict(os.environ, YARIXAMP_TEST_RECOVERY="1", YARIXAMP_TEST_STUDIO="1"))
+        subprocess.run([binary, "--smoke-test"], check=True, timeout=30, cwd=app.parent,
+                       env=dict(os.environ, YARIXAMP_TEST_UPGRADE="1"))
         # A skin change invalidates panels that Settings may already cover.
         subprocess.run([binary, "--smoke-test", Path("resources/Afterglow.wsz").resolve()],
                        check=True, timeout=15, cwd=app.parent)
@@ -109,7 +140,7 @@ def main():
         stage = Path(tmp).resolve().relative_to(ROOT)
         resources = stage / APP / "Contents/Resources"
         resources.mkdir(parents=True)
-        notices(target, resources / "Rust-notices.txt")
+        notices([target], resources / "Rust-notices.txt")
         flags = os.environ.get("CARGO_ENCODED_RUSTFLAGS")
         flags = flags.split("\x1f") if flags else os.environ.get("RUSTFLAGS", "").split()
         for path, alias in ((Path.home(), "home"), (cargo_home(), "cargo"), (ROOT, "yarixamp")):
@@ -117,9 +148,15 @@ def main():
         subprocess.run(["scripts/build_desktop.sh"] + (["--intel"] if args.intel else []),
                        env=dict(os.environ, YARIXAMP_STAGE=str(stage),
                                 CARGO_ENCODED_RUSTFLAGS="\x1f".join(flags)), check=True)
-        version = plistlib.loads((stage / APP / "Contents/Info.plist").read_bytes())["CFBundleShortVersionString"]
+        info = plistlib.loads((stage / APP / "Contents/Info.plist").read_bytes())
+        version = info.get("YarixAmpVersion", info["CFBundleShortVersionString"])
         archive = stage / f"YarixAmp-Desktop-{version}-macOS-{arch}.zip"
-        subprocess.run(["ditto", "-c", "-k", "--keepParent", stage / APP, archive], check=True)
+        subprocess.run(["ditto", "-c", "-k", "--norsrc", "--noextattr", "--noacl",
+                        "--keepParent", stage / APP, archive], check=True)
+        with zipfile.ZipFile(archive) as package:
+            for name in package.namelist():
+                require(not name.startswith("__MACOSX/") and not Path(name).name.startswith("._"),
+                        f"Unexpected Finder metadata in ZIP: {name}")
         extracted = stage / "verified"
         subprocess.run(["ditto", "-x", "-k", archive, extracted], check=True)
         verify((extracted / APP).resolve(), arch)

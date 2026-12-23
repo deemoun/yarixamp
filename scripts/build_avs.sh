@@ -43,7 +43,7 @@ done
 lipo -create "$STAGING"/libavs-*.dylib -output "$STAGING/libavs.dylib"
 # One arch per call: Xcode 27's lipo rejects -verify_arch with two
 for arch in $ARCHS; do lipo "$STAGING/libavs.dylib" -verify_arch "$arch"; done
-# Local symbols only (2.4 of 6.5 MB); the exported AVS API stays. Xcode signs the copy it embeds.
+# Local symbols only (2.4 of 6.5 MB); the exported AVS API stays. The desktop build signs its copy.
 xcrun strip -x "$STAGING/libavs.dylib"
 
 {

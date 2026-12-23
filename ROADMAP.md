@@ -39,7 +39,7 @@ build commands and ownership are in README.md and AGENTS.md.
 ## Phase 8 — Retire the macOS fallback and migrate independent tools
 
 - [x] Move the bundled skins, document icons and AVS presets to resources/,
-      image catalogs to assets/macos/ and engine sources to vendor/.
+      app artwork to assets/macos/ and engine sources to vendor/.
       Keep the demo under scripts/fixtures.
 - [x] Remove the Swift UI, Xcode project, static library, module maps,
       fallback launch command and comparison workflow. Keep the desktop
@@ -91,8 +91,8 @@ build commands and ownership are in README.md and AGENTS.md.
 
 ### 9.2 — Before public macOS distribution
 
-- [ ] Resolve provenance of the bundled skin, icons and preset artwork.
-      Review package notices, including crates without root license files.
+- [x] Replace inherited player artwork, document icons and AVS presets.
+- [ ] Review package notices, including crates without root license files.
       Audit optional plug-in distributions separately.
 - [ ] Test sustained idle and multi-hour playback, dropouts, memory growth,
       sleep and physical device removal. Check VoiceOver, custom dialogs,
@@ -126,9 +126,9 @@ build commands and ownership are in README.md and AGENTS.md.
 
 ### 9.6 — YarixAmp visual identity
 
-- [x] Keep the classic Winamp skin as the default. Bundle the original
-      [Afterglow](guide/images/afterglow.png) skin and remember explicit
-      selections. Test switching back to Classic and local WSZ/MSZ loading.
+- [x] Bundle only [Afterglow](guide/images/afterglow.png) as the default.
+      Offer explicit Classic installation from the Skin Museum. Restore
+      saved skins offline and use generated fixtures for HD and cursor tests.
 - [x] Use the split Y mark for the Mac app and menu bar. Include matching
       audio and playlist icons and preserve existing Finder icon choices.
 
@@ -141,7 +141,74 @@ build commands and ownership are in README.md and AGENTS.md.
       runs. Record [CPU, memory and playback progress](PERFORMANCE.md).
       Multi-hour playback and physical output checks remain in 9.2.
 
+### Post-migration cleanup
+
+- [x] Audit Swift sources, Xcode projects, app dependencies and all 18
+      release plug-in ZIPs. Replace the stale Lyrics and Notifications
+      archives with universal Rust builds. Check packaged executables
+      for Swift runtime links before publishing.
+
+### 9.8 — Dependency and distribution audit
+
+- [x] Inventory Mac dependencies, add versioned upstream notices and check
+      native engines, optional plug-in packages and artwork. See
+      [DISTRIBUTION.md](DISTRIBUTION.md) for findings.
+- [x] Compare the lockfile against OSV, update the SQLite bindings and
+      retain system SQLite on Mac. Track transitive maintenance notices.
+- [ ] Review optional plug-in artwork, remaining notice questions and the
+      exact public artifacts before shipping.
+
+### 9.11 — Dependency and size cleanup
+
+- [x] Remove an unused legacy logo, limit Mac codec dependencies to playback
+      builds and strip local symbols from the staged app. Keep diagnostics
+      in Cargo outputs and verify exported symbols and signed helpers.
+
+### 9.12 — Interface and keyboard navigation
+
+- [x] Add reverse matching, mouse controls and accessibility actions to Jump
+      to Track. Mark the active Settings page and support Ctrl+Page Up/Down.
+- [ ] Run a human VoiceOver pass on the dialogs and Settings.
+
+### 9.13 — Install, upgrade and removal
+
+- [x] Check portable install, replacement and removal with disposable copies.
+      Run old settings and corrupt profile smoke tests in the native packager.
+      Document profile location, backup and rollback in the README.
+- [ ] Test Finder installation and upgrades on a clean Mac with a signed
+      distribution build, including login items and file associations.
+
+### 9.14 — Public repository preparation
+
+- [x] Remove unused source sheets, app catalogs, guide screenshots and the
+      Winamp preset extraction workflow. Keep existing Git history.
+- [x] Generate four original Finder icons and six AVS presets. Check the
+      extracted Mac package against the icon files and preset generator.
+- [x] Refresh the manual, plug-in guides, contributor instructions and issue
+      templates. Document source provenance in [DISTRIBUTION.md](DISTRIBUTION.md).
+- [x] Verify the working tree and 188 local commits with Gitleaks. Check
+      local documentation links, workflow syntax and the arm64 ZIP.
+- [x] Document a fallback contact request in [SECURITY.md](SECURITY.md).
+      Private vulnerability reporting was disabled at the time of review.
+- [ ] Run the manual workflow against the chosen source revision and confirm
+      security reporting settings when opening the repository. Earlier
+      commits still contain the artwork listed in [DISTRIBUTION.md](DISTRIBUTION.md).
+
+### 9.15 — Manual release builds
+
+- [x] Build the Apple Silicon ZIP, x86-64 and ARM64 AppImages and Windows
+      x64 EXE through workflow dispatch. Keep Intel macOS optional.
+- [x] Resolve the version from the input or Cargo workspace. Prepare a draft
+      with checksums only after every requested platform succeeds.
+- [ ] Confirm all native builds, downloads and the unpublished draft in GitHub
+      Actions. Check the AppImages with FUSE and on Wayland.
+
 ### Other distributions
+
+- [x] Include Linux and Windows desktop previews and CLI archives in manual
+      builds. Verify the packaged MIT notice and link the project from About.
+      Both x86_64 GNU targets passed workspace compile checks. Native package
+      checks still need a manual run on GitHub Actions.
 
 - [ ] Complete regression, privacy and license checks for each distribution.
       Verify macOS, Windows and Linux packages on clean systems.
@@ -154,4 +221,4 @@ build commands and ownership are in README.md and AGENTS.md.
       previews, validated downloads and local installation. No startup requests.
 - [ ] Add per-track EQ overrides ahead of genre matching, headless PNG window
       renders for regression tests and optional HTML playlist export.
-- [ ] Revisit Linux packages and checksummed release archives after Mac parity.
+- [x] Add Linux AppImages and a desktop release checksum manifest.

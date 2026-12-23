@@ -24,15 +24,15 @@ impl App {
             let elapsed = now.elapsed();
             assert!(unsafe { studio_lit() }, "No colored pixels from {name}");
             if name == "avs" {
-                assert_eq!(studio.presets.len(), 35);
+                assert_eq!(studio.presets.len(), 6);
                 let mut fireworks = 0;
-                for _ in 0..35 {
+                for _ in 0..studio.presets.len() {
                     studio.select(1).unwrap();
                     studio.draw(&tone).unwrap();
                     let model = editor::Editor::new(studio, 0).unwrap();
                     fireworks += model.fireworks(&studio.presets[studio.index]);
                 }
-                assert_eq!(fireworks, 5);
+                assert_eq!(fireworks, 1);
                 editor::verify(studio).unwrap();
                 let slot = if studio.dir.join("AVS/PRESET00.APH").exists() {
                     1

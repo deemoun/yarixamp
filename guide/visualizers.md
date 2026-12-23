@@ -20,7 +20,14 @@ local files without replacing existing files. For a whole pack, use
 **Open Presets Folder**, copy the pack and reopen the engine. Install
 only trusted presets. They run inside the player.
 
+### MilkDrop
+
+Use [local MilkDrop presets](plugins/milkdrop-presets.md) with their textures.
+The engine runs locally and does not fetch a collection.
+
 ### AVS editor
+
+Start with one of the [six bundled presets](plugins/avs-presets.md).
 
 Press **E**. Select a component in the indented tree and choose an effect
 to add. New effects go inside lists or after the selected effect. Choose

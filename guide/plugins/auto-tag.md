@@ -7,8 +7,6 @@ Fixes the tags of the files in your playlist from [MusicBrainz](https://musicbra
 and track number. You see what it found before anything is written, and files it isn't sure about stay as they are.
 Winamp 2.95 had nothing like it (Auto-Tag came with Winamp 5, on Gracenote), so it is an optional plug-in.
 
-<p align="center"><img src="../images/auto-tag-window.png" width="563" alt="Auto-Tag window: seven playlist files, six with the album MusicBrainz found (A Night at the Opera, Discovery, Nevermind, Thriller, OK Computer, Sweet Dreams), Sweet Dreams unchecked to skip it, one file with no match; Look up, Apply and All on top"></p>
-
 ## Turning it on
 
 Enable Auto-Tag in **YarixAmp → Plug-ins…**. Reopen its window from the

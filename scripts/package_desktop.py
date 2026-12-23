@@ -1,5 +1,4 @@
 """Package the native Linux or Windows desktop and smoke-test the extracted app."""
-import os
 from pathlib import Path
 import platform
 import shutil
@@ -17,9 +16,9 @@ def anonymous_owner(info):
     return info
 
 
-def package(binary, system, arch):
+def package(binary, system, arch, version):
     suffix = ".zip" if system == "Windows" else ".tar.gz"
-    output = ROOT / "build" / f"YarixAmp-Desktop-{system}-{arch}{suffix}"
+    output = ROOT / "build" / f"YarixAmp-Desktop-{version}-{system}-{arch}{suffix}"
     output.parent.mkdir(exist_ok=True)
     files = [binary, ROOT / "LICENSE"]
     if system == "Windows":
@@ -34,14 +33,21 @@ def package(binary, system, arch):
 
 
 if __name__ == "__main__":
+    from release_version import configure
+
     system = platform.system()
     if system not in ("Linux", "Windows"):
         raise SystemExit("Use scripts/build_desktop.sh on macOS")
     binary = "yarixamp-desktop.exe" if system == "Windows" else "yarixamp-desktop"
-    archive = package(ROOT / "target/release" / binary, system,
-                      os.environ.get("RUNNER_ARCH", platform.machine()))
+    arch = platform.machine().lower().replace("amd64", "x86_64")
+    version = configure(ROOT, "")
+    archive = package(ROOT / "target/release" / binary, system, arch, version)
     with tempfile.TemporaryDirectory(prefix="YarixAmp test ") as temp:
         shutil.unpack_archive(archive, temp)
         exe = Path(temp) / "YarixAmp" / binary
+        if (exe.parent / "LICENSE").read_bytes() != (ROOT / "LICENSE").read_bytes():
+            raise SystemExit("Packaged MIT notice differs from LICENSE")
         subprocess.run([exe, "--smoke-test"], cwd=temp, check=True, timeout=45)
+        if system == "Windows":
+            shutil.copy2(exe, archive.with_suffix(".exe"))
     print(archive)

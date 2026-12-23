@@ -1,12 +1,10 @@
 # Discord Now Playing (gen_discord)
 
-**Version 1.0** · General Purpose plug-in · needs YarixAmp 0.13 · talks to the Discord app on this Mac ·
+**Version 1.0** · General Purpose plug-in · talks to the Discord app on this Mac ·
 [source](../../plugins/gen_discord/)
 
 Your Discord profile shows what YarixAmp plays: "Listening to YarixAmp", the title, the artist and the time, with a bar to
 the end of the track. Friends see it next to your name.
-
-<img src="../images/discord-activity.png" width="423" alt="Discord profile activity: Listening to YarixAmp, Prism Of Life by Enigma, 04:25 of 04:55">
 
 ## Turning it on
 

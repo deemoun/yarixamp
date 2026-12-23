@@ -1,11 +1,10 @@
 use super::*;
 use std::{os::unix::fs::MetadataExt, process::Command};
 
-pub(super) const CHOICES: [u16; 12] = [201, 202, 102, 131, 162, 163, 164, 178, 179, 180, 181, 182];
+pub(super) const CHOICES: [u16; 4] = [201, 202, 203, 204];
 const TARGETS: [&str; 2] = ["WinampAudioFile.icns", "WinampPlaylist.icns"];
 fn choice(resources: &Path, id: u16) -> PathBuf {
-    let prefix = if id >= 201 { "yarix" } else { "winamp" };
-    resources.join(format!("DocumentIconChoices/{prefix}-icon-{id}.icns"))
+    resources.join(format!("DocumentIconChoices/yarix-icon-{id}.icns"))
 }
 pub(super) fn current(bundle: &Path) -> Result<[u16; 2]> {
     let dir = bundle.join("Contents/Resources");
@@ -118,14 +117,16 @@ fn signed_icons() -> Result<()> {
         .arg(crate::offline::test_app())
         .arg(&copy))?;
     let original = current(&copy)?;
+    assert!(install(&copy, [182, 179]).is_err());
+    assert_eq!(current(&copy)?, original);
     install(&copy, [202, 201])?;
     verify(&copy)?;
     assert_eq!(current(&copy)?, [202, 201]);
-    install(&copy, [182, 179])?;
+    install(&copy, [203, 204])?;
     verify(&copy)?;
-    assert_eq!(current(&copy)?, [182, 179]);
+    assert_eq!(current(&copy)?, [203, 204]);
     fs::write(copy.join("Contents/Resources/LICENSE"), "tampered")?;
     assert!(install(&copy, original).is_err());
-    assert_eq!(current(&copy)?, [182, 179]);
+    assert_eq!(current(&copy)?, [203, 204]);
     Ok(())
 }

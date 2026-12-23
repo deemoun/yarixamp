@@ -246,6 +246,7 @@ impl App {
             "video-close" if el.exiting() => {}
             key if key.starts_with("video-") => self.video_action(key),
             "close" if self.close_movie() => {}
+            "about" => about(),
             "quit" => el.exit(),
             "close" => {
                 if let Some(p) = panel {
@@ -331,8 +332,8 @@ impl App {
                 }
             }
             "skin" => self.pick_skin(),
-            "skin-classic" => self.change_skin(None),
-            "skin-afterglow" => self.change_skin(Some(AFTERGLOW.as_ref())),
+            "skin-classic" => self.classic(true),
+            "skin-afterglow" => self.change_skin(None),
             "bookmark" | "bookmark-selection" => {
                 if let Err(e) = self.bookmark(name == "bookmark-selection") {
                     profile::warn(e);
@@ -458,9 +459,10 @@ impl App {
 
 pub fn about() {
     unsafe extern "C" {
-        fn desktop_about();
+        fn desktop_about(repository: *const c_char);
     }
-    unsafe { desktop_about() }
+    let repository = CString::new(env!("CARGO_PKG_REPOSITORY")).unwrap();
+    unsafe { desktop_about(repository.as_ptr()) }
 }
 
 pub fn prompt<T: serde::de::DeserializeOwned>(

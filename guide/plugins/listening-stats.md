@@ -1,6 +1,6 @@
 # Listening Stats (gen_stats)
 
-**Version 1.0** · General Purpose plug-in · needs YarixAmp 0.19 · no network ·
+**Version 1.0** · General Purpose plug-in · no network ·
 [source](../../plugins/gen_stats/)
 
 Counts what you play and shows it in a window of its own: your Top 10 songs, artists or radio stations of the last
@@ -13,8 +13,6 @@ Enable Listening Stats in **YarixAmp → Plug-ins…**. Plays count even
 when the window is closed. Reopen it from the **Plug-ins** menu.
 
 ## The window
-
-<img src="../images/stats-window.png" width="550" alt="Listening Stats window: Tracks and Week keys lit, a chart of listening time per day, the Top 10 songs with covers, level bars, play counts and play keys, the week's total at the bottom">
 
 | Part | What it does |
 |---|---|

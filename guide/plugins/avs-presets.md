@@ -1,13 +1,19 @@
-# AVS presets from Winamp 2.95
+# AVS presets
 
-**Preset pack** · needs YarixAmp 0.10
+Choose **Visualizers → AVS** on macOS and press **L** to select a preset.
+Use **←** and **→** to step through the six built-in designs.
 
-build: `scripts/build_avs_presets.py`
+| Preset | What to watch for |
+| --- | --- |
+| Firefly | A low waveform with gold sparks on the beat |
+| Halo | Two concentric rings responding to the waveform |
+| Knot | A pink loop that twists as the track plays |
+| Night Drive | Three bands of spectrum peaks |
+| Solar Flare | A gold ring that expands with the spectrum |
+| Twin Tides | Two mirrored waves |
 
-The 112 presets Winamp 2.95 installed with Advanced Visualization Studio (the `newpicks` folder), added to the 35 that
-come with YarixAmp.
+Press **E** to [edit a preset](../visualizers.md#avs-editor). Use **Save As**
+to keep a personal copy. **Import Presets** accepts trusted local AVS files.
+The player never downloads presets automatically.
 
-## Install and use
-
-Unzip and open `YarixAmp AVS Presets.macampplugin`. Open the Visualizer Studio (⌃⇧K), press Space until AVS shows, and
-right-click: the presets are in the menu by folder. See [Visualizers ▸ AVS](../visualizers.md#advanced-visualization-studio).
+[Preset source](../../scripts/build_avs_presets.py) · [Back to the guide](../README.md)

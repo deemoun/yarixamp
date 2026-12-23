@@ -5,8 +5,13 @@ cd "$(dirname "$0")/.."
 export PATH="$PWD/build/tools/cmake/data/bin:$PATH"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-test ! -d YarixAmp.xcodeproj
-test -z "$(find crates scripts PluginHost plugins -name '*.swift' -print -quit)"
+# Check the source tree before staging a subset for the standalone build.
+legacy=$(find . \( -name .git -o -name target -o -name build -o -name DerivedData \) -prune -o \
+    \( -iname '*.swift' -o -iname '*.xcodeproj' -o -iname '*.xcworkspace' \) -print -quit)
+if [[ -n "$legacy" ]]; then
+    echo "Unexpected legacy source or project: $legacy" >&2
+    exit 1
+fi
 clang -fobjc-arc -framework AppKit -framework MediaPlayer -framework CoreAudio -framework Carbon \
     scripts/tests/MacIntegration.m -o "$work/integration"
 "$work/integration"
@@ -27,6 +32,7 @@ codesign --verify --deep --strict "$app"
 test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = com.deemoun.YarixAmp.desktop
 test "$(nm -gU "$app/Contents/MacOS/yarixamp-desktop" | awk '/ _yarixamp_/ {print $NF}')" = _yarixamp_video_tiles
 for binary in "$app"/Contents/{MacOS,Helpers,Frameworks}/*; do
-    if otool -L "$binary" | grep '/libswift'; then exit 1; fi
+    links=$(otool -arch all -L "$binary")
+    if grep '/libswift' <<<"$links"; then exit 1; fi
 done
 "$app/Contents/MacOS/yarixamp-desktop" --smoke-test

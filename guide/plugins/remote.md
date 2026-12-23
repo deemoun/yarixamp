@@ -1,6 +1,6 @@
 # Remote (gen_remote)
 
-**Version 1.2** · General Purpose plug-in · needs YarixAmp 0.15 · uses the local network ·
+**Version 1.2** · General Purpose plug-in · uses the local network ·
 [source](../../plugins/gen_remote/)
 
 A web page that shows what YarixAmp plays and controls it from a phone, a tablet or another computer on the same Wi-Fi.
@@ -8,10 +8,6 @@ Nothing to install on the phone: open the link or scan the QR code.
 
 <details>
 <summary>Screenshots: the page on a phone and on a computer</summary>
-<p align="center">
-  <img src="../images/remote-phone.png" width="200" alt="YarixAmp Remote on a phone: the time display, title, volume and balance, the position bar, transport buttons, the equalizer curve and the playlist">
-  <img src="../images/remote-desktop.png" width="600" alt="YarixAmp Remote in a computer's browser: now playing, the equalizer and the playlist in one frame">
-</p>
 </details>
 
 ## Turning it on
@@ -37,8 +33,6 @@ so a lost connection shows: if YarixAmp quits or the Wi-Fi drops, the time stops
 status reads **Reconnecting…** (a yellow dot on a phone) until YarixAmp is back.
 
 ## Settings
-
-<img src="../images/remote-configure.png" width="400" alt="Remote's Configure window: port, the link with its QR code, access, access code and Tailscale">
 
 | Setting | Choices | What it does |
 |---|---|---|

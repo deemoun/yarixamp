@@ -15,13 +15,11 @@ media servers are excluded. Use a folder writable by the helper.
 
 ## The window
 
-<img src="../images/radio-recorder-window.png" width="550" alt="Radio Recorder window: the song being recorded, the time and size, REC and SPLIT SONGS">
-
-A small recording deck of its own (YarixAmp 0.16 and later), opened from the main menu with the other plug-in windows
+A small recording deck of its own, opened from the main menu with the other plug-in windows
 once the plug-in is on. The display shows the song being recorded and, under it, the time and size of its file; when
 nothing is being recorded it says why (STANDBY, READY: PLAY A RADIO STATION, a station that can't be saved).
 **REC** starts and stops recording without turning the plug-in off; **SPLIT SONGS** is "A file for each song". It
-applies from the next song: the file being written isn't cut when you click it. From YarixAmp 0.17 (plug-in 1.2) its title bar dims while another window is in front, as the player's do, and it stays sharp at Double Size.
+applies from the next song: the file being written isn't cut when you click it. Its title bar dims while another window is in front, as the player's do, and it stays sharp at Double Size.
 
 ## Settings
 

@@ -1,8 +1,8 @@
 # Chiptune (in_gme)
 
-**Game_Music_Emu 0.6.5** (LGPL) · input plug-in · needs YarixAmp 0.12
+**Game_Music_Emu 0.6.5** (LGPL) · input plug-in
 
-build: `scripts/build_chiptune_plugin.sh`
+Build with `scripts/build_chiptune_plugin.sh`
 
 Game console music: NSF and NSFE (NES), SPC (SNES), GBS (Game Boy), VGM, VGZ and GYM (Mega Drive and others), HES (PC
 Engine), KSS (MSX), AY (ZX Spectrum) and SAP (Atari).

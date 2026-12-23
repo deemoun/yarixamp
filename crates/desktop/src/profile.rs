@@ -1,8 +1,7 @@
 mod bookmarks;
 use crate::{App, Command, State, is_skin, list::Row};
 #[cfg(target_os = "macos")]
-pub(crate) use bookmarks::confirm;
-pub(crate) use bookmarks::public_station;
+pub(crate) use bookmarks::{confirm, public_station};
 use serde::{Deserialize, Serialize};
 use std::{
     env, fs,
@@ -344,9 +343,10 @@ impl Settings {
     fn read(path: &Path, base: Option<&Path>) -> Result<Self> {
         let mut s: Self = toml::from_str(&fs::read_to_string(path)?)?;
         s.validate()?;
-        if let Some(skin) = &mut s.skin
-            && skin != Path::new(crate::AFTERGLOW)
-        {
+        if s.skin.as_deref() == Some(Path::new(crate::AFTERGLOW)) {
+            s.skin = None;
+        }
+        if let Some(skin) = &mut s.skin {
             *skin = resolve(skin, base)?;
             if !is_skin(skin) {
                 return Err("Expected a WSZ or MSZ skin".into());
@@ -418,13 +418,7 @@ impl App {
             skin: self
                 .canvas
                 .selection()
-                .map(|p| {
-                    if p == Path::new(crate::AFTERGLOW) {
-                        Ok(p.to_owned())
-                    } else {
-                        stored(p, base)
-                    }
-                })
+                .map(|p| stored(p, base))
                 .transpose()?,
             volume: state.volume,
             balance: state.balance,
@@ -446,7 +440,7 @@ impl App {
                 self.writer.autoplay = s.play_inserted_cds;
             }
             if !self.canvas.select(s.skin.as_deref()) {
-                eprintln!("Saved skin unavailable, using classic skin");
+                eprintln!("Saved skin unavailable, using Afterglow");
             }
         } else if self.canvas.selection() != s.skin.as_deref() {
             self.change_skin(s.skin.as_deref());
@@ -645,6 +639,12 @@ impl App {
             );
             assert!(settings.display.reverse_volume);
             println!("Profile recovery passed");
+        } else if std::env::var_os("YARIXAMP_TEST_UPGRADE").is_some() {
+            assert!(settings.skin.is_none());
+            assert_eq!(settings.scale, 2);
+            assert_eq!(settings.volume, 0.25);
+            assert!(settings.remaining && settings.resume_position);
+            println!("Profile upgrade passed");
         }
         #[cfg(target_os = "macos")]
         assert!(settings.repeat, "The Playback menu action was lost");
@@ -694,6 +694,38 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn portable_install_upgrade_and_removal_keep_user_files() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let bundle = root.path().join("YarixAmp Desktop.app");
+        let exe = bundle.join("Contents/MacOS/yarixamp-desktop");
+        fs::write(root.path().join("YarixAmp.portable"), "")?;
+        let install = || -> Result<Profile> {
+            fs::create_dir_all(exe.parent().unwrap())?;
+            fs::write(&exe, b"test executable")?;
+            Profile::open(&exe, false)
+        };
+        let first = install()?;
+        let settings = first.dir.join("settings.toml");
+        assert!(!settings.exists());
+        assert_eq!(first.base(), Some(root.path()));
+        write(&settings, include_bytes!("../tests/settings-v1.toml"))?;
+        let media = root.path().join("Song.flac");
+        fs::write(&media, b"original")?;
+        drop(first);
+        fs::remove_dir_all(&bundle)?;
+        let upgraded = install()?;
+        let saved = Settings::read(&settings, upgraded.base())?;
+        assert!(saved.skin.is_none());
+        assert_eq!(saved.sound, crate::audio::Sound::default());
+        write(&settings, toml::to_string(&saved)?.as_bytes())?;
+        drop(upgraded);
+        fs::remove_dir_all(bundle)?;
+        assert_eq!(Settings::read(&settings, Some(root.path()))?.volume, 0.25);
+        assert_eq!(fs::read(media)?, b"original");
+        Ok(())
+    }
 
     #[test]
     fn broken_session_keeps_profile_writable_and_preserves_original() -> Result<()> {
@@ -825,7 +857,7 @@ mod tests {
         assert!(read()?.auto_eq);
         settings.skin = Some(crate::AFTERGLOW.into());
         save(&settings)?;
-        assert_eq!(read()?.skin, settings.skin);
+        assert!(read()?.skin.is_none());
         settings.skin = None;
         save(&settings)?;
         assert_eq!(read()?.skin, None);

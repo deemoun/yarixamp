@@ -1,6 +1,6 @@
 # Enhancer (dsp_enhancer)
 
-**Version 1.1** · DSP/Effect plug-in · needs YarixAmp 0.16 · no network ·
+**Version 1.1** · DSP/Effect plug-in · no network ·
 [source](../../plugins/dsp_enhancer/)
 
 Open **YarixAmp → Plug-ins…**, install Enhancer and click **Enable**.
@@ -11,8 +11,6 @@ audio buffering. Late blocks use the original audio.
 The desktop loads custom controls from the installed plug-in skin.
 
 ## The window
-
-<img src="../images/enhancer-window.png" width="550" alt="Enhancer window: Fidelity, Ambience, 3D Surround, Dynamic Boost and Hyperbass sliders, Power, Speakers and Headphones">
 
 | Control | What it does | Starts at |
 |---|---|---|
@@ -25,7 +23,7 @@ The desktop loads custom controls from the installed plug-in skin.
 | Power | Off: the sound passes exactly as it was, for comparing | On |
 
 Drag a slider, click its track to jump there, or turn the mouse wheel over it. Peaks are rounded off softly instead
-of clipping, whatever the settings. From YarixAmp 0.17 (plug-in 1.1) its title bar dims while another window is in front, as the player's do, and it stays sharp at Double Size.
+of clipping, whatever the settings. Its title bar dims while another window is in front, as the player's do, and it stays sharp at Double Size.
 
 ## Good to know
 

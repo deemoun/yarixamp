@@ -29,12 +29,12 @@ fn inside(poly: &[(f32, f32)], x: f32, y: f32) -> bool {
 fn paint(x: f32, y: f32, style: u8) -> u32 {
     let (u, v) = match style {
         0 => (x, y),
-        3 => (x * 0.72 + 14., y * 0.69 + 20.),
+        5 => (x * 0.72 + 14., y * 0.69 + 20.),
         _ => ((x - 50.) / 0.73 + 50., (y - 37.) / 0.73 + 50.),
     };
     let left = inside(FORK, u, v);
     let right = inside(BOLT, u, v);
-    if style == 3 {
+    if style == 5 {
         return if left || right { 0xff000000 } else { 0 };
     }
     let edge = 40. - ((x - 50.).abs().powi(5) + (y - 50.).abs().powi(5)).powf(0.2);
@@ -79,6 +79,15 @@ fn paint(x: f32, y: f32, style: u8) -> u32 {
                     bg = mix(CYAN, 0x8eaaff, i as f32 / 8.)
                 }
             }
+        } else if style >= 3 {
+            let count = if style == 3 { 3 } else { 5 };
+            let step = 50. / count as f32;
+            for i in 0..count {
+                let dx = x - (25. + (i as f32 + 0.5) * step);
+                if dx.abs() + (y - 70.).abs() * 0.55 < step * 0.44 {
+                    bg = mix(CYAN, PINK, i as f32 / (count - 1) as f32);
+                }
+            }
         } else if (29.0..71.0).contains(&x)
             && !(34.0..39.0).contains(&x)
             && [63., 70., 77.].iter().any(|b| (y - b).abs() < 1.8)
@@ -102,8 +111,8 @@ fn render(n: u32, style: u8) -> RgbaImage {
 
 pub fn generate(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let assets = root.join("assets/macos");
-    render(36, 3).save(assets.join("YarixMenu.png"))?;
-    for style in 0..3 {
+    render(36, 5).save(assets.join("YarixMenu.png"))?;
+    for style in 0..=4 {
         let temp = tempfile::Builder::new().suffix(".iconset").tempdir()?;
         for size in [16, 32, 128, 256, 512] {
             for density in [1, 2] {

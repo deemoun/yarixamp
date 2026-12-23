@@ -10,6 +10,8 @@ resources="$app/Contents/Resources"
 bin=yarixamp-desktop
 dest="$app/Contents/MacOS/$bin"
 mkdir -p "$resources" "$app/Contents/MacOS"
+# Incremental builds may still contain the old bundled skin.
+rm -f "$resources/base-2.91.wsz"
 helper_archs=$(uname -m)
 build=(cargo build --release --locked --target-dir target -p "$bin")
 case "${1:-}" in
@@ -32,6 +34,8 @@ case "${1:-}" in
     ;;
   *) echo "Usage: $0 [--intel|--universal]" >&2; exit 2 ;;
 esac
+# Strip only the staged binary. Keep the Cargo build for diagnostics.
+strip -x "$dest"
 for engine in avs goom projectm; do
     ARCHS="$helper_archs" "scripts/build_$engine.sh"
 done
@@ -42,7 +46,7 @@ for lib in build/avs/libavs.dylib build/goom/libgoom.dylib build/projectm/instal
     cp -L "$lib" "$frameworks/"
     codesign --force --sign - "$frameworks/${lib##*/}"
 done
-ditto resources/AVS "$resources/AVS"
+rsync -a --delete resources/AVS/ "$resources/AVS/"
 cp build/avs/AVS-LICENSES.txt build/goom/{GOOM-LICENSE.txt,GOOM-source.zip} \
     build/projectm/{projectM-LGPL-2.1.txt,projectM-source.tar.gz} "$resources/"
 helper_tmp=$(mktemp -d)
@@ -53,13 +57,13 @@ SRCROOT="$PWD" TARGET_BUILD_DIR="$PWD" CONTENTS_FOLDER_PATH="$app/Contents" \
 for helper in "$app"/Contents/Helpers/*PluginHost; do
     codesign --verify --strict "$helper"
 done
-# Keep the desktop and both helpers independent of external app bundles.
-links=$(otool -arch all -L "$dest" "$app"/Contents/Helpers/*PluginHost)
+# Check every shipped architecture, including the visualizer libraries.
+links=$(otool -arch all -L "$dest" "$app"/Contents/Helpers/*PluginHost "$frameworks"/*.dylib)
 if grep -Eq '/libswift[^/]*\.dylib|/YarixAmp\.app/Contents/' <<<"$links"; then
-    echo "Unexpected Swift dependency in the Rust desktop or a plug-in helper" >&2
+    echo "Unexpected Swift or legacy app dependency in the desktop bundle" >&2
     exit 1
 fi
-cp LICENSE resources/base-2.91.wsz assets/macos/YarixMenu.png "$resources/"
+cp LICENSE assets/macos/YarixMenu.png "$resources/"
 cp -R crates/desktop/licenses "$resources/"
 icons=build/Desktop.iconset
 mkdir -p "$icons"
@@ -69,7 +73,8 @@ for image in assets/macos/AppIcon.appiconset/*.png; do
 done
 iconutil -c icns "$icons" -o "$resources/AppIcon.icns"
 docs=resources/DocumentIcons
-cp "$docs"/WinampSkin*.icns "$resources/"
+cp "$docs/Choices/yarix-icon-203.icns" "$resources/WinampSkin.icns"
+cp "$docs/Choices/yarix-icon-204.icns" "$resources/WinampSkinHD.icns"
 # Keep local choices across run.sh builds only when they match a shipped icon.
 for name in WinampAudioFile.icns WinampPlaylist.icns; do
     source_icon="$docs/Choices/yarix-icon-201.icns"
@@ -82,8 +87,7 @@ for name in WinampAudioFile.icns WinampPlaylist.icns; do
     done
     cp "$source_icon" "$resources/$name"
 done
-mkdir -p "$resources/DocumentIconChoices"
-cp "$docs"/Choices/*.icns "$resources/DocumentIconChoices/"
+rsync -a --delete "$docs/Choices/" "$resources/DocumentIconChoices/"
 cp crates/desktop/Info.plist "$app/Contents/"
 plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - "$app"

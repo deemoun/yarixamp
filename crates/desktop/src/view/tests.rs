@@ -2,7 +2,7 @@ use super::*;
 #[test]
 fn classic_window_and_panels() {
     let skin = yarixamp_core::skin::load(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/base-2.91.wsz"),
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/Afterglow.wsz"),
     )
     .unwrap();
     let mut canvas = Canvas::new(skin);
@@ -21,7 +21,7 @@ fn classic_window_and_panels() {
     assert_eq!(normal.len(), WIDTH * HEIGHT);
     canvas.text("A", 0, 0, 18, 0);
     for row in canvas.pixels.as_chunks::<WIDTH>().0.iter().take(6) {
-        assert!(row[5..90].iter().all(|&px| px == 0));
+        assert!(row[5..90].iter().all(|&px| px == 0x070c1d));
     }
     view.inactive[0] = true;
     assert_ne!(normal, canvas.draw(&state, &view, Panel::Main));
@@ -121,16 +121,20 @@ fn classic_window_and_panels() {
         assert_ne!(rows, canvas.draw(&state, &view, Panel::Playlist));
     }
     view.editor.dialog = None;
-    let classic =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/base-2.91.wsz");
-    assert!(canvas.select(Some(&classic)));
+    let custom =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/Afterglow.wsz");
+    assert!(canvas.select(Some(&custom)));
     let expected = canvas.draw(&state, &view, Panel::Main).to_vec();
     let sheets = &mut canvas.custom.as_mut().unwrap().images;
     sheets.insert("CBUTTONS".into(), image::RgbaImage::new(1, 1));
     sheets.remove("VOLUME");
     assert_eq!(canvas.draw(&state, &view, Panel::Main), expected);
-    let hd =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/base-2.91-hd.msz");
+    let tmp = tempfile::tempdir().unwrap();
+    let hd = tmp.path().join("test.msz");
+    std::fs::create_dir(&hd).unwrap();
+    image::RgbaImage::new(1100, 464)
+        .save(hd.join("MAIN.PNG"))
+        .unwrap();
     assert!(canvas.select(Some(&hd)));
     assert!(!canvas.select(Some(&hd.with_extension("bad"))));
     view.extra = (50, 58);
@@ -149,7 +153,7 @@ fn spectrum_waveform_and_off() {
     use crate::audio::Visual;
     let mut canvas = Canvas::new(
         yarixamp_core::skin::load(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/base-2.91.wsz"),
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/Afterglow.wsz"),
         )
         .unwrap(),
     );
@@ -194,7 +198,7 @@ fn spectrum_waveform_and_off() {
 #[cfg(target_os = "macos")]
 #[test]
 fn movie_frame_falls_back_by_sheet_and_density() {
-    let base = yarixamp_core::skin::load_wsz(include_bytes!("../../../../resources/base-2.91.wsz"))
+    let base = yarixamp_core::skin::load_wsz(include_bytes!("../../../../resources/Afterglow.wsz"))
         .unwrap();
     let mut canvas = Canvas::new(base);
     let mut skin = Skin {
@@ -222,8 +226,8 @@ fn movie_frame_falls_back_by_sheet_and_density() {
 }
 
 #[test]
-fn afterglow_is_optional_and_reversible() {
-    let base = yarixamp_core::skin::load_wsz(include_bytes!("../../../../resources/base-2.91.wsz"))
+fn afterglow_is_default_and_reversible() {
+    let base = yarixamp_core::skin::load_wsz(include_bytes!("../../../../resources/Afterglow.wsz"))
         .unwrap();
     let mut canvas = Canvas::new(base);
     let mut view = View {
@@ -268,16 +272,21 @@ fn afterglow_is_optional_and_reversible() {
     };
     view.editor.list.insert(tracks, true);
     view.editor.list.select(1, false, false);
-    let classic = canvas.draw(&state, &view, Panel::Main).to_vec();
-    assert!(canvas.selection().is_none());
-    assert!(canvas.select(Some(crate::AFTERGLOW.as_ref())));
+    let default = canvas.draw(&state, &view, Panel::Main).to_vec();
+    assert!(canvas.afterglow() && canvas.selection().is_none());
+    let custom =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/Afterglow.wsz");
+    assert!(canvas.select(Some(&custom)));
     assert!(!canvas.select(Some(std::path::Path::new(""))));
-    assert!(canvas.afterglow() && canvas.file().is_none());
+    assert_eq!(canvas.selection(), Some(custom.as_path()));
+    assert!(canvas.select(None));
+    assert_eq!(canvas.draw(&state, &view, Panel::Main), default);
     let mut stack = Vec::new();
     for panel in [Panel::Main, Panel::Eq, Panel::Playlist] {
         let frame = canvas.draw(&state, &view, panel);
         assert_eq!(frame.len(), WIDTH * HEIGHT);
-        assert_ne!(frame, classic);
+        let title = &frame[6 * WIDTH + 118..6 * WIDTH + 157];
+        assert!(title.iter().any(|&px| px != title[0]));
         stack.extend_from_slice(frame);
         view.shade[panel as usize] = true;
         assert_eq!(canvas.draw(&state, &view, panel).len(), WIDTH * 14);
@@ -292,6 +301,4 @@ fn afterglow_is_optional_and_reversible() {
         .save(std::path::PathBuf::from(dir).join("afterglow.png"))
         .unwrap();
     }
-    assert!(canvas.select(None));
-    assert_eq!(canvas.draw(&state, &view, Panel::Main), classic);
 }

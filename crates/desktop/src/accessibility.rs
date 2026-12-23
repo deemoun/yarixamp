@@ -74,6 +74,25 @@ impl Tree {
             t.add(&text, "ax-dismiss", [0, 0, w, h]);
             return t;
         }
+        if p == Panel::Playlist
+            && let Some(editor::Dialog::Jump(query)) = &v.editor.dialog
+        {
+            let list = &v.editor.list;
+            let result = list
+                .find(query, list.focus, false)
+                .map(|i| list.rows[i].label())
+                .unwrap_or_else(|| "No match".into());
+            t.add(
+                &format!("Jump to track, {query}, {result}"),
+                "",
+                [30, 26, 215, 30],
+            );
+            t.add("Previous match", "ax-jump-previous", [30, 56, 34, 13]);
+            t.add("Next match", "ax-jump-next", [64, 56, 36, 13]);
+            t.add("Play match", "ax-jump-play", [100, 56, 83, 13]);
+            t.add("Cancel", "ax-jump-cancel", [183, 56, 68, 13]);
+            return t;
+        }
         let short = h == 14;
         if p == Panel::Main {
             t.add(
@@ -318,6 +337,18 @@ impl App {
             "ax-auto" => self.send(Command::AutoEq),
             "ax-presets" => self.open_presets(),
             "ax-add" => self.action(editor::Action::Add),
+            _ if key.starts_with("ax-jump-")
+                && matches!(self.view.editor.dialog, Some(editor::Dialog::Jump(_))) =>
+            {
+                let button = match key {
+                    "ax-jump-previous" => NamedKey::ArrowUp,
+                    "ax-jump-next" => NamedKey::ArrowDown,
+                    "ax-jump-play" => NamedKey::Enter,
+                    "ax-jump-cancel" => NamedKey::Escape,
+                    _ => return,
+                };
+                self.playlist_key(Panel::Playlist, &Key::Named(button));
+            }
             "ax-dismiss" => self.view.menu = None,
             _ if key.starts_with("ax-gain-") => {
                 if let Some(i) = index {
@@ -395,6 +426,17 @@ fn skin_controls_follow_layout_and_transport() {
             .count(),
         11
     );
+    v.editor.dialog = Some(editor::Dialog::Jump("jazz".into()));
+    let dialog = Tree::skin(Panel::Playlist, &s, &v);
+    assert!(dialog.controls[0].label.contains("No match"));
+    assert!(
+        dialog
+            .controls
+            .iter()
+            .any(|c| c.action == "ax-jump-previous")
+    );
+    assert!(!dialog.controls.iter().any(|c| c.action == "ax-add"));
+    v.editor.dialog = None;
     for shade in [false, true] {
         v.shade = [shade; 3];
         for panel in PANELS {

@@ -25,6 +25,8 @@ enum Item {
     Remove,
     Back,
     Minimize,
+    About,
+    Classic,
     #[cfg(target_os = "macos")]
     Radio,
     #[cfg(target_os = "macos")]
@@ -99,14 +101,15 @@ const GROUPS: &[(&str, &[Entry])] = &[
             ("Windowshade           W", Key("w")),
             ("Cycle size            D", Key("d")),
             ("Minimize", Minimize),
+            ("About YarixAmp...", About),
         ],
     ),
     (
         "Skins",
         &[
             ("Load skin...          K", Key("k")),
-            ("Classic skin          0", Key("0")),
             ("Afterglow             9", Key("9")),
+            ("Get Classic (Museum)", Classic),
         ],
     ),
     (
@@ -223,7 +226,9 @@ impl Canvas {
             self.rect(x, y, w - 1, h - 1, 0xffffff);
             self.rect(x + 1, y + 1, w - 3, h - 3, normal.0);
         }
-        let classic = self.selection().is_none();
+        let classic = self
+            .selection()
+            .is_some_and(|p| p.ends_with(crate::museum::FILE));
         let afterglow = self.afterglow();
         let mut line = |x, w, i: usize, text: &str, active: bool, checked: bool, arrow: bool| {
             let y = 8 + i * 10;
@@ -251,7 +256,7 @@ impl Canvas {
                 title
             };
             let checked = match cmd {
-                Key("0") => classic,
+                Classic => classic,
                 Key("9") => afterglow,
                 Key("p") => v.visible[2],
                 Key("e") => v.visible[1],
@@ -376,6 +381,8 @@ impl App {
             #[cfg(target_os = "macos")]
             ExportAudio => return self.disk_writer(),
             Minimize => return self.minimize(),
+            About => return crate::about(),
+            Classic => return self.classic(true),
             #[cfg(target_os = "macos")]
             Radio => return self.open_radio(""),
             Add | Selected => self.bookmark(item == Selected),

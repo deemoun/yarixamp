@@ -63,6 +63,11 @@ Run `cargo test --workspace --locked` for the Rust workspace and
 
 ### macOS release validation
 
+Keep GitHub Actions manual only (`workflow_dispatch`). Never add push or
+pull request triggers. Keep [DISTRIBUTION.md](DISTRIBUTION.md) current when
+shipping new assets. For packages without root notices, verify the exact
+upstream revision and update `scripts/notices/index.txt` and its texts.
+Strip the staged desktop only. Keep the Cargo executable available for debugging.
 Run `python3 scripts/package_macos.py` on a logged-in Mac. Use the same
 packager in manual CI. Build the ZIP in fresh staging, validate the extracted
 app, compare both helper entitlements with the checked-in policy and keep
@@ -71,6 +76,8 @@ test. Keep both native smoke launches, including the idle WSZ case.
 After invalidating a skin, request one frame even for covered panels.
 Continue skipping routine redraws while covered. Use YARIXAMP_TEST_APP for signed and network tests of extracted copies.
 Use offline::test_app() for every desktop test that needs a bundle path.
+Check the actual plug-in ZIPs for Swift dependencies in every architecture
+before release. A rebuilt local bundle can have an older ZIP with the same version.
 Keep benchmark probes out of distribution. Follow PERFORMANCE.md and report
 failed runs, including gaps between visible playback updates. Never infer
 audible continuity or energy use from frame timing alone. Review artwork
@@ -81,6 +88,10 @@ and missing third-party notices before public distribution.
 Keep the app, CLI, core, tests and packaging independent of Swift.
 Use resources/ for skins, AVS presets and document icons, assets/macos/
 for the app icon and vendor/ for native engine sources. Preserve licenses.
+Use the [contribution guide](CONTRIBUTING.md) for the public workflow.
+Keep all four Finder designs in the Afterglow generator. Generate the six
+AVS files with `python3 scripts/build_avs_presets.py`. Package only the
+generated presets. Keep user imports and external packs out of releases.
 The workspace uses an rlib. The only C export from the core is
 yarixamp_video_tiles, called by crates/desktop/src/movie_view.m.
 Keep its declaration in crates/core/include/yarixamp.h in sync.
@@ -136,8 +147,9 @@ sample continuity and fade envelopes. Phase 5 needs native device tests.
 
 ### Native windows and skins
 
-Keep Classic as the default (`None`). Persist the optional Afterglow skin as
-`builtin:Afterglow` and exclude built-ins from folder rotation. Regenerate
+Keep Afterglow as the only bundled skin and default (`None`). Accept the
+legacy `builtin:Afterglow` setting. Only the explicit Get Classic action may
+contact the Museum. Keep restoration, hotkeys and tests offline. Regenerate
 `resources/Afterglow.wsz` with `cargo run --locked -p yarixamp-core --example afterglow`.
 Append `-- --icons` on macOS to regenerate the app, menu and Finder artwork.
 Refresh the preview with `YARIXAMP_SNAPSHOT_DIR="$PWD/guide/images" cargo test --locked -p yarixamp-desktop afterglow`.
@@ -234,7 +246,7 @@ For hardware tests set `YARIXAMP_SILENT_AUDIO` to a silent WAV longer than
 ### Desktop performance
 
 Follow [PERFORMANCE.md](PERFORMANCE.md) for isolated macOS Release comparisons.
-Compare Classic and Afterglow with `--skin classic` and `--skin afterglow`.
+Compare an installed Classic and Afterglow with `--skin /path/to/Classic.wsz` and `--skin afterglow`.
 Keep frame logging behind the Rust `benchmark` feature. Never package benchmark builds.
 Recheck the Core Animation layer layout after softbuffer upgrades and
 preserve nearest-neighbor CPU scaling for unsupported surfaces.
@@ -242,11 +254,14 @@ preserve nearest-neighbor CPU scaling for unsupported surfaces.
 ### Linux and Windows desktop
 
 Keep the CLI as the default on Linux and Windows. Use `./run.sh --gui` or
-`run.bat --gui` for the desktop. Embed the classic WSZ in both executables
+`run.bat --gui` for the desktop. Embed the Afterglow WSZ in both executables
 and share archive validation with the disk loader. After a native release
-build run `scripts/package_desktop.py` with Python 3 to verify the extracted
+build run `scripts/package_desktop.py` with Python 3.11+ to verify the extracted
 app outside the checkout. Linux CI uses Xvfb. Test Wayland and physical
-audio outputs separately.
+audio outputs separately. Keep both native Linux jobs and pinned AppImage
+hashes in sync. Run `python3 -m unittest discover -s scripts/tests -p 'test_release*.py'`
+for version handling. Only apply version changes in a disposable checkout.
+Keep the final GitHub release a draft and restrict write permissions to that job.
 
 ### macOS desktop
 
@@ -531,6 +546,11 @@ Recover damaged settings and sessions independently. Preserve the original
 before replacement and never bypass a profile lock.
 
 ## Project map
+
+Keep README.md focused on first use and MANUAL.md on detailed instructions.
+With YARIXAMP_SNAPSHOT_DIR set, the desktop tests
+`afterglow_is_default_and_reversible` and `render_catalog` produce the
+skin and library screenshots. Keep both MIT notices in every package.
 
 | Path | Responsibility |
 | --- | --- |

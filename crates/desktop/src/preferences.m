@@ -1,7 +1,5 @@
 #import <AppKit/AppKit.h>
 
-void desktop_about(void) { [NSApp orderFrontStandardAboutPanel:nil]; }
-
 void desktop_tip(void *ptr, const char *text) {
     NSView *view = (__bridge NSView *)ptr;
     NSString *tip = text ? @(text) : nil;

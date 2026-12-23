@@ -295,9 +295,8 @@ impl App {
                 )
             };
             let name = match self.canvas.selection() {
-                Some(p) if p == std::path::Path::new(crate::AFTERGLOW) => "Afterglow",
                 Some(p) => p.file_stem().and_then(|n| n.to_str()).unwrap_or("Custom"),
-                None => "Classic",
+                None => "Afterglow",
             };
             let mut palette = json!({"event":"skin","base":self.canvas.selection().is_none(),"name":name,
                 "windowBg":color("NORMALBG",0),"windowText":color("NORMAL",0xff00),"border":"#55556B",

@@ -7,6 +7,12 @@ use std::{
 use winit::keyboard::ModifiersState;
 use yarixamp_core::queue::Edit;
 
+enum Jump {
+    First,
+    Previous,
+    Next,
+}
+
 pub enum Dialog {
     Menu(usize),
     Jump(String),
@@ -291,13 +297,17 @@ impl App {
         ed.dialog = None;
         self.changed(false);
     }
-    fn jump(&mut self, next: bool) {
+    fn jump(&mut self, direction: Jump) {
         let ed = &mut self.view.editor;
         let Some(Dialog::Jump(text)) = &ed.dialog else {
             return;
         };
-        let start = if next { ed.list.focus + 1 } else { 0 };
-        if let Some(i) = ed.list.find(text, start) {
+        let (start, reverse) = match direction {
+            Jump::Previous => (ed.list.focus, true),
+            Jump::Next => (ed.list.focus + 1, false),
+            Jump::First => (0, false),
+        };
+        if let Some(i) = ed.list.find(text, start, reverse) {
             ed.list.select(i, false, false);
             self.reveal_focus();
         } else {
@@ -306,13 +316,15 @@ impl App {
     }
     fn play_focus(&mut self) {
         let ed = &mut self.view.editor;
-        if let Some(Dialog::Jump(query)) = &ed.dialog
-            && ed.list.find(query, ed.list.focus).is_none()
-        {
-            return;
-        }
+        let i = if let Some(Dialog::Jump(query)) = &ed.dialog {
+            let Some(index) = ed.list.find(query, ed.list.focus, false) else {
+                return;
+            };
+            index
+        } else {
+            ed.list.focus
+        };
         ed.dialog = None;
-        let i = ed.list.focus;
         self.send(Command::Select(i));
         self.redraw();
     }
@@ -335,8 +347,10 @@ impl App {
                             self.play_focus();
                             return true;
                         }
-                        Key::Named(NamedKey::ArrowDown | NamedKey::Tab) => {
-                            self.jump(true);
+                        Key::Named(NamedKey::ArrowUp | NamedKey::ArrowDown | NamedKey::Tab) => {
+                            let back = k == Key::Named(NamedKey::ArrowUp)
+                                || (k == Key::Named(NamedKey::Tab) && ed.mods.shift_key());
+                            self.jump(if back { Jump::Previous } else { Jump::Next });
                             return true;
                         }
                         _ => {}
@@ -395,7 +409,7 @@ impl App {
                 }
                 _ => {}
             }
-            self.jump(false);
+            self.jump(Jump::First);
             self.redraw();
             return true;
         }
@@ -513,9 +527,11 @@ impl App {
                     }
                 }
                 Dialog::Jump(_) => {
-                    if (56..69).contains(&y) {
-                        if x < 100 {
-                            self.jump(true)
+                    if (56..69).contains(&y) && (24..251).contains(&x) {
+                        if x < 64 {
+                            self.jump(Jump::Previous)
+                        } else if x < 100 {
+                            self.jump(Jump::Next)
                         } else if x < 183 {
                             self.play_focus()
                         } else {

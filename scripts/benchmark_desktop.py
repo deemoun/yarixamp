@@ -46,9 +46,9 @@ def measure(name, scale, playing, seconds, home, skin):
     env = dict(os.environ, HOME=str(home), CFFIXED_USER_HOME=str(home),
                YARIXAMP_TEST_HOME=str(home), YARIXAMP_BENCH_SCALE=str(scale))
     env.pop("YARIXAMP_BENCH_FILE", None)
-    env.pop("YARIXAMP_BENCH_AFTERGLOW", None)
-    if skin == "afterglow":
-        env["YARIXAMP_BENCH_AFTERGLOW"] = "1"
+    env.pop("YARIXAMP_BENCH_SKIN", None)
+    if skin != "afterglow":
+        env["YARIXAMP_BENCH_SKIN"] = str(Path(skin).resolve(strict=True))
     binary = home / "player"
     os.link(BUILD / name, binary)
     args = [binary, "--portable"]
@@ -129,14 +129,14 @@ if __name__ == "__main__":
     parser.add_argument("players", choices=["rust", "baseline"], nargs="+")
     parser.add_argument("--seconds", type=float, default=4)
     parser.add_argument("--rounds", type=int, default=3)
-    parser.add_argument("--skin", choices=["classic", "afterglow"], default="classic")
+    parser.add_argument("--skin", default="afterglow", help="afterglow or a local WSZ/MSZ path")
     parser.add_argument("--scale", type=int, choices=range(1, 5))
     args = parser.parse_args()
     if args.rounds < 1 or not 1 <= args.seconds <= 3600:
         parser.error("Use at least one round and 1 to 3600 seconds per sample")
     for name in args.players:
         binary = BUILD / name
-        marker = b"YARIXAMP_BENCH_AFTERGLOW" if args.skin == "afterglow" else b"YARIXAMP_BENCH_SCALE"
+        marker = b"YARIXAMP_BENCH_SKIN"
         if not binary.is_file() or marker not in binary.read_bytes():
             parser.error(f"Missing instrumented build at {binary}. See PERFORMANCE.md")
     for trial in range(args.rounds):

@@ -1,5 +1,14 @@
 # Desktop performance on macOS
 
+## Phase 9.11 — arm64 package size
+
+Compared with the 9.7 local candidate, the executable went from 15.74 to
+13.26 MiB (−15.8%). The ZIP went from 11.32 to 10.91 MiB (−3.7%) with
+the expanded notice inventory. These figures include the dependency and
+interface changes as well as symbol stripping. The staged executable
+keeps the exported `yarixamp_video_tiles` symbol. The separate Cargo
+executable retains local symbols for diagnostics.
+
 ## Phase 9.7 — Startup and sustained playback
 
 On macOS 27.2.1 arm64 with two displays, the idle five-window smoke test
@@ -159,7 +168,7 @@ Sprite blits read contiguous RGBA rows and skip transparent pixels.
 ## Measurement limits
 
 - Each sample uses a fresh temporary profile and only the main window.
-  Classic is the default unless a different skin is specified. Playback uses a locally generated 44.1 kHz stereo PCM WAV
+  Afterglow is the default. Use `--skin /path/to/Classic.wsz` to benchmark a local Classic copy. Playback uses a locally generated 44.1 kHz stereo PCM WAV
   with a 440 Hz tone and muted output. Swift's analyzer is set to 30 Hz
   for this comparison. Rust uses its usual 33 ms worker timeout.
 - Launch measures process creation through the first observed frame log
@@ -190,9 +199,9 @@ cargo build --locked -p yarixamp-desktop --release --features benchmark
 cp target/release/yarixamp-desktop build/perf/rust
 caffeinate -di python3 scripts/benchmark_desktop.py rust \
   --rounds 2 --seconds 3 > build/perf/results.jsonl
-for skin in classic afterglow; do
+for skin in /path/to/Classic.wsz afterglow; do
   caffeinate -di python3 scripts/benchmark_desktop.py rust --skin "$skin" \
-    --scale 2 --rounds 1 --seconds 150 > "build/perf/$skin.jsonl" || exit 1
+    --scale 2 --rounds 1 --seconds 150 > "build/perf/${skin##*/}.jsonl" || exit 1
 done
 ```
 

@@ -154,13 +154,37 @@ unsigned desktop_shortcuts(bool enabled) {
     return failed;
 }
 
+static NSAttributedString *aboutCredits(NSString *repository) {
+    NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
+    style.alignment = NSTextAlignmentCenter;
+    NSString *intro = @"Based on MacAmp by AlexReL · MIT License\n";
+    NSMutableAttributedString *credits = [[NSMutableAttributedString alloc]
+        initWithString:[intro stringByAppendingString:repository]
+        attributes:@{NSParagraphStyleAttributeName: style, NSForegroundColorAttributeName: NSColor.labelColor,
+                     NSFontAttributeName: [NSFont systemFontOfSize:12]}];
+    [credits addAttributes:@{NSLinkAttributeName: [NSURL URLWithString:repository],
+                             NSForegroundColorAttributeName: NSColor.linkColor}
+                     range:NSMakeRange(intro.length, repository.length)];
+    return credits;
+}
+
+void desktop_about(const char *repository) {
+    [NSApp orderFrontStandardAboutPanelWithOptions:@{
+        NSAboutPanelOptionApplicationName: @"YarixAmp",
+        NSAboutPanelOptionApplicationVersion: [NSBundle.mainBundle objectForInfoDictionaryKey:@"YarixAmpVersion"]
+            ?: [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"",
+        NSAboutPanelOptionCredits: aboutCredits(@(repository)),
+        NSAboutPanelOptionVersion: @""
+    }];
+}
+
 void desktop_menu(bool smoke) {
     if (actions) return;
     actions = [YarixActions new];
     if (!smoke) NSApp.servicesProvider = actions;
     NSMenu *bar = [NSMenu new];
     NSMenu *app = menu(bar, @"YarixAmp");
-    [app addItemWithTitle:@"About YarixAmp" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
+    item(app, @"About YarixAmp", @"", @"about");
     item(app, @"Settings…", @",", @"settings");
     item(app, @"Library Settings…", @"", @"library-settings");
     item(app, @"Plug-ins…", @"", @"plugins");
@@ -186,8 +210,8 @@ void desktop_menu(bool smoke) {
     item(file, @"Radio Directory…", @"", @"directory");
     item(file, @"Open Folder…", @"O", @"folder");
     NSMenu *skins = menu(file, @"Skins");
-    item(skins, @"Classic", @"", @"skin-classic");
     item(skins, @"Afterglow", @"", @"skin-afterglow");
+    item(skins, @"Get Classic from Skin Museum", @"", @"skin-classic");
     [skins addItem:NSMenuItem.separatorItem];
     item(skins, @"Load Skin…", @"k", @"skin");
     item(file, @"Close Window", @"w", @"close");

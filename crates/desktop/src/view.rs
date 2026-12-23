@@ -179,10 +179,7 @@ impl Canvas {
         self.selected.as_deref()
     }
     fn afterglow(&self) -> bool {
-        self.selection() == Some(crate::AFTERGLOW.as_ref())
-    }
-    pub fn file(&self) -> Option<&std::path::Path> {
-        self.selection().filter(|_| !self.afterglow())
+        self.custom.is_none()
     }
     pub fn select(&mut self, path: Option<&std::path::Path>) -> bool {
         let Some(path) = path else {
@@ -190,12 +187,7 @@ impl Canvas {
             self.custom = None;
             return true;
         };
-        let loaded = if path == std::path::Path::new(crate::AFTERGLOW) {
-            yarixamp_core::skin::load_wsz(include_bytes!("../../../resources/Afterglow.wsz"))
-        } else {
-            yarixamp_core::skin::load(path)
-        };
-        let Some(mut skin) = loaded else {
+        let Some(mut skin) = yarixamp_core::skin::load(path) else {
             return false;
         };
         let Some(main) = skin.images.get_mut("MAIN") else {
@@ -325,41 +317,15 @@ impl Canvas {
     }
     fn label(&mut self, msg: &str, x: usize, y: usize, chars: usize, (paper, ink): (u32, u32)) {
         // A custom TEXT sheet may have a non-black background. Use the base glyph mask for PLEDIT colors.
-        let background = if self.afterglow() {
-            self.text(msg, x, y, chars, 0);
-            0x070c1d
-        } else {
-            let custom = self.custom.take();
-            self.text(msg, x, y, chars, 0);
-            self.custom = custom;
-            0
-        };
+        let custom = self.custom.take();
+        self.text(msg, x, y, chars, 0);
+        self.custom = custom;
+        let background = 0x070c1d;
         let d = self.density;
         for line in y * d..(y + 6) * d {
             let from = line * self.stride + x * d;
             for px in &mut self.pixels[from..from + chars * 5 * d] {
                 *px = if *px == background { paper } else { ink };
-            }
-        }
-    }
-    fn caption(&mut self, label: &str, y: usize) {
-        if self.custom.is_some() {
-            return;
-        }
-        let x = (self.stride - label.len() * 5) / 2;
-        let shift = (self.stride - WIDTH) / 2;
-        for row in y + 4..y + 12 {
-            let base = row * self.stride;
-            let stripe = self.pixels[base + 70];
-            self.pixels[base + shift + 86..base + shift + 194].fill(stripe);
-            self.pixels[base + x - 4..base + self.stride - x + 4].fill(0x323248);
-        }
-        self.text(label, x, y + 5, label.len(), 0);
-        for row in y + 5..y + 11 {
-            for px in
-                &mut self.pixels[row * self.stride + x..row * self.stride + x + label.len() * 5]
-            {
-                *px = if *px == 0 { 0x323248 } else { 0xf6f6ff };
             }
         }
     }
@@ -535,7 +501,6 @@ impl Canvas {
             0,
             0,
         );
-        self.caption("YARIXAMP", 0);
         if v.display.clutter || v.hover_clutter {
             self.sprite("CLUTTER_BG", 10, 22);
         }
@@ -696,7 +661,6 @@ impl Canvas {
             0,
             0,
         );
-        self.caption("EQUALIZER", 0);
         self.toggle("EQ_ON", s.eq, 14, 18);
         self.toggle("EQ_AUTO", s.auto_eq, 40, 18);
         self.sprite("EQ_CLOSE", 264, 3);

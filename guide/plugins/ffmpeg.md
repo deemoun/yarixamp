@@ -1,8 +1,8 @@
 # FFmpeg (in_ffmpeg)
 
-**Version 1.4** (FFmpeg 9.0.2 with LAME and libvorbis, LGPL) · input and converter plug-in · needs YarixAmp 0.12
+**Version 1.4** (FFmpeg 9.0.2 with LAME and libvorbis, LGPL) · input and converter plug-in
 
-build: `scripts/build_ffmpeg_plugin.sh`
+Build with `scripts/build_ffmpeg_plugin.sh`
 
 Formats macOS can't play by itself.
 

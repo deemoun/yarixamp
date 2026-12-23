@@ -82,6 +82,10 @@ fastlane/test_output
 # Artifacts
 webamp-master/
 ClassicSkins/
+/resources/base-2.91.wsz
+/resources/base-2.91-hd.msz
+/guide/images/classic.png
+**/Skins/Classic.wsz
 # Internal notes, screenshots, reverse-engineering material (not published)
 docs/
 /skin/

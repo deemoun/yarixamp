@@ -69,7 +69,7 @@ const GENERAL: &[&str] = &[
     "Always on top",
     "Player size",
     "Choose skin...",
-    "Use classic skin",
+    "Classic from Skin Museum",
     "Use Afterglow skin",
     "Import settings (.toml)...",
     "Export settings (.toml)...",
@@ -82,9 +82,12 @@ const GENERAL: &[&str] = &[
 ];
 impl Setup {
     pub(super) fn page_key(&self, key: NamedKey) -> Option<usize> {
-        if key == NamedKey::Tab && self.mods.control_key() {
+        if self.mods.control_key()
+            && matches!(key, NamedKey::Tab | NamedKey::PageUp | NamedKey::PageDown)
+        {
             let count = PAGES.len();
-            let step = if self.mods.shift_key() { count - 1 } else { 1 };
+            let back = key == NamedKey::PageUp || (key == NamedKey::Tab && self.mods.shift_key());
+            let step = if back { count - 1 } else { 1 };
             return Some((self.page + step) % count);
         }
         PAGES.iter().position(|&(_, shortcut)| shortcut == key)
@@ -172,6 +175,9 @@ impl Setup {
             #[cfg(target_os = "macos")]
             if let Some(tree) = p.access.as_deref_mut() {
                 tree.click(name, [9, y, SIDE - 14, 30]);
+                if self.page == i {
+                    tree.describe_last(format!("{name}, selected"));
+                }
             }
             if i == self.page {
                 p.rect(9, y, SIDE - 14, 30, BLUE);
@@ -195,7 +201,15 @@ impl Setup {
             },
             INK,
         );
-        p.label(15, 404, SIDE - 26, "Ctrl+Tab to cycle", INK);
+        p.label(
+            15,
+            372,
+            SIDE - 26,
+            &format!("Page {} of {}", self.page + 1, PAGES.len()),
+            INK,
+        );
+        p.label(15, 400, SIDE - 26, "Ctrl+Tab to cycle", INK);
+        p.label(15, 420, SIDE - 26, "Esc to close", INK);
         let offset = (SIDE as f32 * p.dpi).round() as usize;
         let Some(pixels) = p.pixels.get_mut(offset..) else {
             return;
@@ -366,7 +380,7 @@ impl Setup {
                     None if i == 4 => format!("{scale}x"),
                     None => [
                         "Browse...",
-                        "Classic",
+                        "Get / apply",
                         "Afterglow",
                         "Import...",
                         "Export...",
@@ -491,8 +505,8 @@ impl App {
                     3 => self.pin(),
                     4 => self.zoom(),
                     5 => self.pick_skin(),
-                    6 => self.change_skin(None),
-                    7 => self.change_skin(Some(AFTERGLOW.as_ref())),
+                    6 => self.classic(true),
+                    7 => self.change_skin(None),
                     #[cfg(target_os = "macos")]
                     11 => self.file_types(),
                     #[cfg(target_os = "macos")]
@@ -541,11 +555,14 @@ fn settings_keyboard_navigation() {
     }
     assert_eq!(settings.page_key(F5), None);
     assert_eq!(settings.page_key(Tab), None);
+    assert_eq!(settings.page_key(PageUp), None);
     settings.mods = ModifiersState::CONTROL | ModifiersState::SHIFT;
     assert_eq!(settings.page_key(Tab), Some(PAGES.len() - 1));
     settings.mods = ModifiersState::CONTROL;
+    assert_eq!(settings.page_key(PageUp), Some(PAGES.len() - 1));
     settings.page = PAGES.len() - 1;
     assert_eq!(settings.page_key(Tab), Some(0));
+    assert_eq!(settings.page_key(PageDown), Some(0));
     settings.mods = ModifiersState::SHIFT;
     for (page, count) in [(0, GENERAL.len()), (1, Y.len()), (DISPLAY, LOOK.len())] {
         settings.page = page;

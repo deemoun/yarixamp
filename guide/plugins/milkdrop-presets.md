@@ -1,14 +1,11 @@
-# MilkDrop presets: Cream of the Crop
+# MilkDrop presets
 
-**Preset pack** · needs YarixAmp 0.11
+Choose **Visualizers → MilkDrop** on macOS. Use **Import Presets** for
+individual trusted `.milk` files. For a folder of presets, choose
+**Open Presets Folder**, copy the files with their textures and reopen MilkDrop.
+Press **L** to find a preset and **Space** to toggle rotation.
 
-build: `scripts/build_milkdrop_presets.py`
+[Local collections](../../MANUAL.md#visualization) are optional. No third-party
+preset pack is included in the player or the plug-in release.
 
-projectM's default pack: 9,795 presets curated by ISOSCELES and sorted into theme folders (Dancer, Fractal, Reaction,
-Waveform and more). Public domain.
-
-## Install and use
-
-Unzip and open `YarixAmp MilkDrop Presets.macampplugin`. Open the Visualizer Studio (⌃⇧K), press Space until MilkDrop
-shows, and right-click: the presets are in the menu by folder, and **Find Preset** searches all of them. See
-[Visualizers ▸ MilkDrop](../visualizers.md#milkdrop).
+[Visualizer controls](../visualizers.md) · [Back to the guide](../README.md)

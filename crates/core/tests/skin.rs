@@ -7,8 +7,8 @@ use yarixamp_core::skin;
 use zip::{ZipWriter, write::SimpleFileOptions};
 
 #[test]
-fn embedded_classic_skin() {
-    let bytes = include_bytes!("../../../resources/base-2.91.wsz");
+fn embedded_afterglow_skin() {
+    let bytes = include_bytes!("../../../resources/Afterglow.wsz");
     let skin = skin::load_wsz(bytes).unwrap();
     assert_eq!(skin.images["MAIN"].dimensions(), (275, 116));
     assert!(skin::load_wsz(&bytes[..20]).is_none());
@@ -17,28 +17,34 @@ fn embedded_classic_skin() {
 #[test]
 fn reference_pixels() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources");
-    // All 18 sheets concatenated in key order after the original chroma key pass.
-    for (name, scale, crc) in [
-        ("base-2.91.wsz", 1, 0xedd4cc00),
-        ("base-2.91-hd.msz", 4, 0xd6e7d112),
-    ] {
-        let skin = skin::load(&root.join(name)).unwrap();
-        assert_eq!(skin.scale, scale);
-        assert_eq!(skin.images.len(), 18);
-        assert_eq!(skin.images["MAIN"].dimensions(), (275 * scale, 116 * scale));
-        let mut hasher = crc32fast::Hasher::new();
-        for sheet in skin.images.values() {
-            hasher.update(sheet.as_raw());
-        }
-        assert_eq!(hasher.finalize(), crc, "{name}");
-        assert_eq!(skin.colors["NORMAL"], 0x00ff00);
-        assert_eq!(skin.palette.len(), 24);
-        assert!(skin.cursors.contains_key("CLOSE"));
-        assert!(
-            skin.masks.is_empty(),
-            "The bundled REGION.TXT contains only commented examples"
-        );
+    let skin = skin::load(&root.join("Afterglow.wsz")).unwrap();
+    assert_eq!(skin.scale, 1);
+    assert_eq!(skin.images.len(), 15);
+    let mut hasher = crc32fast::Hasher::new();
+    for sheet in skin.images.values() {
+        hasher.update(sheet.as_raw());
     }
+    assert_eq!(hasher.finalize(), 0x72494455);
+    assert_eq!(skin.colors["NORMAL"], 0xbbc7ef);
+    assert_eq!(skin.palette.len(), 24);
+}
+
+#[test]
+fn hd_archive() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("hd.msz");
+    let mut zip = ZipWriter::new(File::create(&path).unwrap());
+    zip.start_file("MAIN.PNG", SimpleFileOptions::default())
+        .unwrap();
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::new(1100, 464)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    zip.write_all(png.get_ref()).unwrap();
+    zip.finish().unwrap();
+    let skin = skin::load(&path).unwrap();
+    assert_eq!(skin.scale, 4);
+    assert_eq!(skin.images["MAIN"].dimensions(), (1100, 464));
 }
 
 #[test]

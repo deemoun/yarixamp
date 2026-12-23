@@ -2,6 +2,18 @@
 
 ## Default behavior
 
+**Get Classic** in the Skins menu or Settings requests one fixed
+[Skin Museum archive](https://r2.webampskins.org/skins/2f245e741b6bd4e1a122a28489f0c7b7.wsz)
+over HTTPS only when the local file is missing. The host receives the IP
+address and standard HTTP request headers. No playlist or profile data is sent.
+macOS uses the system HTTPS client with user curl configuration disabled.
+Linux and Windows use ureq. The download allows 20 seconds, 128 KiB and no redirects. The pinned SHA-256
+must match before installation. Startup, hotkeys and subsequent selections
+use local files only. No catalog, update check or automatic retry runs.
+
+About displays the project URL locally. Only clicking the link on macOS or
+confirming the GitHub prompt on Linux or Windows opens the default browser.
+
 The Rust desktop starts offline on every launch. On macOS, **Connect Once**
 allows one HTTP(S) stream, including linked M3U/PLS and HLS playlists,
 live playlist reloads, initialization maps, audio segments, byte ranges

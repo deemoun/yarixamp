@@ -1,6 +1,6 @@
 # Jellyfin (gen_jellyfin)
 
-**Version 1.0** · General Purpose plug-in · needs YarixAmp 0.20 · uses the network ·
+**Version 1.0** · General Purpose plug-in · uses the network ·
 [source](../../plugins/gen_jellyfin/)
 
 Browse your Jellyfin music and playlists in YarixAmp's Media Library. Use the Playlist Editor to add selected songs to a Jellyfin playlist, change favorites or queue an Instant Mix.
@@ -12,11 +12,7 @@ Browse your Jellyfin music and playlists in YarixAmp's Media Library. Use the Pl
 3. Choose **Quick Connect** and approve the code in a signed-in Jellyfin client. You can also enter your username and password and choose **Sign in**.
 4. Open **Media Library → Jellyfin → All Music**. The first refresh may take a moment. Configure shows the connection status and a **Refresh Library** button.
 
-<img src="../images/jellyfin-configure.png" width="400" alt="YarixAmp Jellyfin Configuration: enabled, the server address, Quick Connect, username and password, signed in as listener with 14 songs, Refresh Library and Disconnect">
-
 ## Browse and play
-
-<p align="center"><img src="../images/jellyfin-library.png" width="820" alt="YarixAmp Library with the Jellyfin section in the tree: All Music, Artists, Favorites, Recently Added and the playlists Late Night, Morning Mix and Road Trip; All Music lists 14 songs with artist, title and album"></p>
 
 The Library tree lists **All Music**, **Artists**, **Favorites**, **Recently Added** and each server playlist under **Jellyfin**. Click a branch to browse it, double-click to play it, or right-click for **Play** and **Enqueue**. Drag songs into the Playlist Editor to insert them where you drop. Open an artist to see their albums. Search covers the whole catalog, including genre and year. Clear it to return to the folder.
 
@@ -35,8 +31,6 @@ Select songs from the connected Jellyfin account. Right-click the selection and 
 Open **Window → Jellyfin Playlists**. Enter a name and choose **New** for an empty private playlist or **Save Queue** to save the current queue in order. Every queued song must belong to the connected account.
 
 Click a playlist to open it. On an editable playlist, change its name and click **Rename**, or select an entry and use **Up**, **Down** or **Remove**. Click **Confirm** to remove the selected entry. **Back** returns to the list. Changes affect the server. If a change cannot be verified, check the server before retrying.
-
-<img src="../images/jellyfin-playlists.png" width="413" alt="Jellyfin Playlists window with the Road Trip playlist open: Back, its name and Rename on top, six songs with one selected, Up, Down and Remove at the bottom">
 
 ## Privacy and playback
 

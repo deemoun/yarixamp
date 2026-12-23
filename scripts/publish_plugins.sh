@@ -1,17 +1,11 @@
 #!/bin/bash
-# Publishes the plug-ins for one YarixAmp version as their own GitHub release, `plugins-X.Y` next to `vX.Y`
-# (docs/RELEASE.md, section 5a): every plug-in and preset pack that works with that version, newest of each. Older sets
-# stay as they were, so a YarixAmp that isn't updated keeps a set that fits it. Run by the owner right before
-# the player release, so the player's release lands above it in the list: it needs `gh auth login`.
-# Nothing is published before all checks pass.
-#
-#   scripts/publish_plugins.sh 0.16          create the plugins-0.16 release
-#   scripts/publish_plugins.sh 0.16 --check  checks only, publishes nothing
+# Run scripts/publish_plugins.sh 1.0.0 --check before a separate authorized release.
+# Requires a local v1.0.0 tag, release notes and the matching plug-in ZIPs.
 set -euo pipefail
 
 REPO="deemoun/yarixamp"
 
-# The set for the version being released: a new plug-in version means a new name here (docs/RELEASE.md, 5a)
+# Publish only the reviewed tool list. External preset packs are separate.
 ARCHIVES=(
     YarixAmp-FFmpeg-9.0.2.zip
     YarixAmp-Modules-0.8.10.zip
@@ -31,11 +25,9 @@ ARCHIVES=(
     YarixAmp-Finder-Tags-1.0.zip
     YarixAmp-Listening-Stats-1.0.zip
     YarixAmp-Signal-Processing-Studio-1.0.zip
-    YarixAmp-AVS-Presets-Winamp295.zip
-    YarixAmp-MilkDrop-Presets-CreamOfTheCrop.zip
 )
 # Pages whose plug-in links must point at this version's set
-LINKED_DOCS=(README.md guide/README.md guide/plugins/*.md)
+LINKED_DOCS=(README.md MANUAL.md guide/README.md guide/plugins/*.md)
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -46,22 +38,43 @@ http_code() { curl -sIL -o /dev/null -w '%{http_code}' "$1"; }
 
 VERSION="${1:-}"
 MODE="${2:-}"
+[[ $# -le 2 && ( -z "$MODE" || "$MODE" == "--check" ) ]] || die "unknown release option"
 [ -n "$VERSION" ] || die "usage: scripts/publish_plugins.sh X.Y [--check]"
 PLAYER_TAG="v$VERSION"
 TAG="plugins-$VERSION"
 NOTES="build/RELEASE-plugins-$VERSION.md"
 
 step "Checking $TAG"
-git rev-parse -q --verify "refs/tags/$PLAYER_TAG" >/dev/null || die "no local tag $PLAYER_TAG (docs/RELEASE.md, section 4)"
+git rev-parse -q --verify "refs/tags/$PLAYER_TAG" >/dev/null || die "no local tag $PLAYER_TAG"
 [ -e "$NOTES" ] || die "missing $NOTES"
-for name in "${ARCHIVES[@]}"; do [ -e "build/$name" ] || die "missing build/$name"; done
+# An old ZIP can outlive a rebuilt plug-in with the same version.
+tool=$(mktemp)
+trap 'rm -f "$tool"' EXIT
+for name in "${ARCHIVES[@]}"; do
+    archive="build/$name"
+    [ -f "$archive" ] || die "missing $archive"
+    entries=$(unzip -Z1 "$archive" | grep -E '\.macampplugin/Contents/MacOS/[^/]+$') || die "missing tools in $archive"
+    while IFS= read -r entry; do
+        unzip -p "$archive" "$entry" > "$tool"
+        links=$(otool -arch all -L "$tool")
+        if grep -q '/libswift' <<<"$links"; then die "rebuild $archive with the Rust plug-in"; fi
+    done <<<"$entries"
+done
 # Any link to another set (the old shared `plugins` release or an earlier version) is left over
 stale=$(grep -n -E "releases/(download|tag)/plugins" "${LINKED_DOCS[@]}" | grep -v -E "releases/(download|tag)/$TAG([/)]|$)" || true)
-[ -z "$stale" ] || die "links to another plug-in set (docs/RELEASE.md, section 1):"$'\n'"$stale"
+[ -z "$stale" ] || die "links to another plug-in set:"$'\n'"$stale"
 # ...and only to archives of this set: an updated plug-in has a new file name
 for name in $(grep -h -o -E "releases/download/$TAG/[^)\" ]+" "${LINKED_DOCS[@]}" | sed 's#.*/##' | sort -u); do
     [[ " ${ARCHIVES[*]} " == *" $name "* ]] || die "a page links to $name, which isn't in this set"
 done
+rust_notices="build/YarixAmp-Plugin-Notices-$VERSION.txt"
+python3 - "$rust_notices" <<'PYNOTICES'
+from pathlib import Path
+import sys
+from scripts.package_macos import notices
+
+notices(["aarch64-apple-darwin", "x86_64-apple-darwin"], Path(sys.argv[1]), "yarixamp-plugins")
+PYNOTICES
 if [ "$MODE" = "--check" ]; then
     echo "All checks passed; nothing published."
     exit 0
@@ -75,9 +88,9 @@ git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || git tag "$TAG" "$PLAYER
 git push origin "$TAG"
 
 step "Creating the GitHub release $TAG"
-# Never latest: releases/latest is the player (the site's DMG link and the update check follow it)
+# Keep the latest release reserved for the player.
 gh release create "$TAG" --repo "$REPO" --verify-tag --title "YarixAmp $VERSION plug-ins" --latest=false \
-    --notes-file "$NOTES" "${ARCHIVES[@]/#/build/}"
+    --notes-file "$NOTES" LICENSE "$rust_notices" "${ARCHIVES[@]/#/build/}"
 base="https://github.com/$REPO/releases/download/$TAG"
 for name in "${ARCHIVES[@]}"; do
     code=$(http_code "$base/$name")

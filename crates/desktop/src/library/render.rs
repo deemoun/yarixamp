@@ -336,7 +336,7 @@ impl Browser {
 fn render_catalog() {
     let Some(font) = font() else { return };
     let canvas = Canvas::new(
-        skin::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/base-2.91.wsz"))
+        skin::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/Afterglow.wsz"))
             .unwrap(),
     );
     let mut data = Snapshot::default();

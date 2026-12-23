@@ -254,7 +254,7 @@ fn malformed_and_roles() {
 fn skin_archives() {
     use crate::view::{Canvas, PANELS, View};
     let root =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/base-2.91.wsz");
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/Afterglow.wsz");
     let mut canvas = Canvas::new(yarixamp_core::skin::load(&root).unwrap());
     let mut files = vec![root];
     let output = std::env::var_os("YARIXAMP_SNAPSHOT_DIR").map(std::path::PathBuf::from);
@@ -334,10 +334,16 @@ fn animated_cursor_sequence_and_timing() {
         }
         out
     }
-    let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/base-2.91.wsz");
-    let skin = yarixamp_core::skin::load(&path).unwrap();
-    let icon = chunk(b"icon", &skin.cursors["CLOSE"]);
+    let mut cursor = vec![
+        0, 0, 2, 0, 1, 0, 16, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 22, 0, 0, 0,
+    ];
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::new(16, 16)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    cursor[14..18].copy_from_slice(&(png.position() as u32).to_le_bytes());
+    cursor.extend(png.into_inner());
+    let icon = chunk(b"icon", &cursor);
     let mut body = b"ACON".to_vec();
     let header = [36u32, 2, 2, 0, 0, 0, 0, 6, 3]
         .into_iter()

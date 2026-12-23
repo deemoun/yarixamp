@@ -50,7 +50,6 @@ impl Canvas {
             w - 25,
             0,
         );
-        self.caption("PLAYLIST", 0);
         self.sprite("PL_CLOSE", w - 11, 3);
         self.sprite("PL_SHADE", w - 21, 3);
         for y in (20..foot).step_by(29) {
@@ -149,7 +148,7 @@ impl Canvas {
                 Dialog::Jump(query) => {
                     self.rect(24, 22, 227, 49, 0xc0c0c0);
                     self.label(
-                        "JUMP TO TRACK   TAB NEXT   ESC CANCEL",
+                        "JUMP TO TRACK   UP/DOWN MATCH   ESC CLOSE",
                         30,
                         26,
                         43,
@@ -157,12 +156,12 @@ impl Canvas {
                     );
                     self.label(&format!("{}_", text(query)), 30, 38, 43, (bg, normal));
                     let found = list
-                        .find(query, list.focus)
+                        .find(query, list.focus, false)
                         .map(|i| list.rows[i].label())
                         .unwrap_or_else(|| "NO MATCH".into());
                     self.label(&found, 30, 47, 43, (selected, current));
                     self.label(
-                        "NEXT           PLAY           CANCEL",
+                        "PREV   NEXT    PLAY           CANCEL",
                         33,
                         60,
                         42,

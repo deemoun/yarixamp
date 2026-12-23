@@ -26,7 +26,7 @@ MacAmp changes (marked `MacAmp:` in the code):
 ## YarixAmp FyrewurX compatibility
 
 `e_fyrewurx.cpp` is an independent implementation for the legacy APE ID
-`FunkyFX FyrewurX v1`. Two bundled presets contain five instances with
+`FunkyFX FyrewurX v1`. The original YarixAmp Firefly preset uses one instance with
 an eight-byte configuration (enabled and color, little-endian). The
 renderer approximates the fireworks using bounded particles. It does
 not load an external APE or DLL.

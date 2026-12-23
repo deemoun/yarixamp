@@ -1,12 +1,10 @@
 # Finder Tags (gen_finder_tags)
 
-**Version 1.0** · General Purpose plug-in · needs YarixAmp 0.20 · no network ·
+**Version 1.0** · General Purpose plug-in · no network ·
 [source](../../plugins/gen_finder_tags/)
 
 Puts Finder's colour tags (Red, Orange, Yellow, Green, Blue, Purple, Gray) and tags of your own on files right from the
 playlist, so you don't have to find each file in Finder. Winamp 2.95 had nothing like it, so it is an optional plug-in.
-
-<p align="center"><img src="../images/finder-tags-window.png" width="275" alt="Finder Tags window for two selected playlist files: Red on both, Green, Blue and Road trip on one of them, each colour with its dot; a text field and Add on top, 2 files at the bottom"></p>
 
 ## Turning it on
 

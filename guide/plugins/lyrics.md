@@ -1,6 +1,6 @@
 # Lyrics (gen_lyrics)
 
-**Version 1.1** · General Purpose plug-in · needs YarixAmp 0.13 · uses the network ·
+**Version 1.1** · General Purpose plug-in · uses the network ·
 [source](../../plugins/gen_lyrics/)
 
 Open **YarixAmp → Plug-ins…**, install Lyrics and click **Enable**.
@@ -20,8 +20,6 @@ Local lookup needs file access in the helper. Try tracks in Music.
 Streams skip lyrics lookup. A missing result displays “No lyrics found”.
 
 ## Settings
-
-<img src="../images/lyrics-configure.png" width="400" alt="Lyrics Configure window: font, size and alignment">
 
 | Setting | Choices | Default |
 |---|---|---|

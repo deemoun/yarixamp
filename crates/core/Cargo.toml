@@ -1,10 +1,11 @@
 [package]
 name = "yarixamp-core"
 version.workspace = true
+authors.workspace = true
+repository.workspace = true
 edition = "2024"
 license = "MIT"
 publish = false
-
 
 [dependencies]
 aes = { version = "0.8", optional = true }
@@ -33,19 +34,22 @@ rustfft = "6.4.1"
 
 [features]
 playback = ["local-playback", "symphonia/isomp4", "dep:ureq", "dep:aes", "dep:cbc"]
-local-playback = ["dep:percent-encoding", "rodio/playback"]
+local-playback = [
+    "dep:percent-encoding", "rodio/playback",
+    "dep:ausnd", "dep:opus-pure", "dep:hound", "dep:objc2-audio-toolbox",
+]
 
 [dev-dependencies]
 crc32fast = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-rusqlite = { version = "0.37", features = ["backup"] }
-ausnd = "0.7"
-opus-pure = "0.2.6"
-hound = "3.5"
+rusqlite = { version = "0.41", features = ["backup", "fallible_uint"] }
+ausnd = { version = "0.7", optional = true }
+opus-pure = { version = "0.2.6", optional = true }
+hound = { version = "3.5", optional = true }
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSValue", "NSData", "NSArray", "NSEnumerator"] }
-objc2-audio-toolbox = { version = "0.3", default-features = false, features = ["AudioComponent"] }
+objc2-audio-toolbox = { version = "0.3", default-features = false, features = ["AudioComponent"], optional = true }
 objc2-avf-audio = { version = "0.3", default-features = false, features = [
     "std", "AVAudioFile", "AVAudioSettings", "AVAudioBuffer", "AVAudioEngine", "AVAudioFormat", "AVAudioMixerNode",
     "AVAudioNode", "AVAudioSequencer", "AVAudioTypes", "AVAudioUnit",
@@ -53,4 +57,4 @@ objc2-avf-audio = { version = "0.3", default-features = false, features = [
 ] }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
-rusqlite = { version = "0.37", features = ["backup", "bundled"] }
+rusqlite = { version = "0.41", features = ["backup", "fallible_uint", "bundled"] }

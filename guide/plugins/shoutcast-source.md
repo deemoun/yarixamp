@@ -1,6 +1,6 @@
 # SHOUTcast Source (dsp_sc)
 
-**Version 1.0** · DSP/Effect plug-in · needs YarixAmp 0.18 · uses the network ·
+**Version 1.0** · DSP/Effect plug-in · uses the network ·
 [source](../../plugins/dsp_sc/)
 
 Your own internet radio station, as Winamp's SHOUTcast Source DSP made it: what YarixAmp plays goes, as MP3, to a
@@ -30,8 +30,6 @@ Install the plug-in and choose it in **YarixAmp → Plug-ins…**, select **Enab
 
 **Status** at the top says what happens: *On air* with the link to listen to, and a QR code to open it on a phone,
 or why it isn't on air (wrong password, server not reachable).
-
-<img src="../images/shoutcast-source-configure.png" width="400" alt="SHOUTcast Source Configuration: On air with the listen link and its QR code, and the server settings">
 
 ## How it behaves
 

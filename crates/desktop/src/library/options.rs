@@ -86,6 +86,7 @@ impl Browser {
             })?,
         )
     }
+    #[cfg(target_os = "macos")]
     pub fn reset_columns(&mut self) {
         self.widths = [0; 6];
         self.resize = None;

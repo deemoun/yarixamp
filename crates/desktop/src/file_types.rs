@@ -266,9 +266,9 @@ fn aliases_restore_and_denied_changes() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("types.json");
     let selection: Selection = serde_json::from_str(
-        r#"{"maintain":false,"selected":[1],"enqueue":false,"icons":[131,102]}"#,
+        r#"{"maintain":false,"selected":[1],"enqueue":false,"icons":[201,202]}"#,
     )?;
-    assert_eq!(selection.icons, [131, 102]);
+    assert_eq!(selection.icons, [201, 202]);
     let mut state = Preferences::read(&path)?;
     assert!(!state.enqueue && !state.maintain);
     let mut rows = group(

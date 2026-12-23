@@ -2,155 +2,25 @@
 
 ## 1.0.0 — macOS release candidate (unreleased)
 
-- Redraw covered player windows once after a skin change. This prevents
-  the macOS startup check from waiting indefinitely for the new skin.
-- Add the optional Afterglow skin (9) and keep Classic (0) as the default.
-  Introduce matching macOS app, menu bar, audio file and playlist icons.
-- Return to the last Settings page during a session. Switch pages with
-  Ctrl+Tab and Ctrl+Shift+Tab. Use Shift+Tab, Home and End to move between
-  controls. Show Player brings back hidden companion windows.
-- Keep playback running if a player window fails to draw. Verify the
-  extracted app's own helpers for ripping, export and movie playback.
+- Play local music offline with the shared Rust desktop and CLI. The macOS
+  player uses its own profile and leaves MacAmp data alone.
+- Start with Afterglow, switch to a local WSZ or MSZ, or explicitly install
+  Classic from the Skin Museum. The player remembers the selection offline.
+- Choose from four original Finder icons and six new AVS presets. The macOS
+  release check verifies the artwork and exercises AVS, MilkDrop and GOOM.
+- Browse the library, edit playlists, save EQ presets and configure gapless
+  playback and crossfade. Use the [manual](MANUAL.md) for platform details.
+- Find project credits and the GitHub link in About. Desktop and CLI archives
+  include the original and fork copyright notices.
+- Build the macOS candidate and Linux and Windows previews through manual
+  GitHub Actions runs. Each successful run for a new version creates a draft
+  with a Mac ZIP, x86-64 and ARM64 AppImages, a Windows x64 EXE and checksums.
+  Intel macOS archives are optional.
 
-- Build the desktop ZIP in a fresh folder. Include a SHA-256 sidecar,
-  a Rust dependency inventory and available package notices. Verify
-  signed helper permissions and profile recovery after extraction.
-
-- Retire the Swift application, Xcode project and standalone Swift test runner.
-  Keep the existing desktop bundle ID, profile, skin and plug-in protocol.
-- Move Discord, Finder Tags, Radio Recorder, SHOUTcast Source, Signal
-  Processing Studio, Listening Stats, Auto-Tag, Plex, Jellyfin and the
-  standalone plug-in template to Rust. Auto-Tag now asks the desktop to
-  review and verify each batch. Recording a public station requires
-  the radio.record capability and an explicit session network grant.
-
-- Add keyboard focus to the macOS player and equalizer and expose controls
-  in five windows to accessibility tools. Use Option-Command-4 for AVS.
-- Choose an audio output from Playback. Keep the local playback position
-  when a pinned output disappears. Update Now Playing and login item status.
-
-
-- Add named smart views with editable rules and artist and album browsing
-  to the macOS library. Refresh matches after tag changes.
-- Edit ID3v1 separately from ID3v2, copy fields in either direction and
-  inspect MPEG details. Verify legacy text and decoded audio before replacing
-  a file. Share genre names and tag handling with the fallback.
-
-- Play local HE-AAC and multichannel Opus on macOS. Add optional silence
-  trimming in Audio settings and share the scanner with the Swift fallback.
-- Support HLS byte ranges, AAC fragments and AES-128 segments in the Rust
-  desktop and CLI. Network playback still requires an explicit action.
-
-- List individual chiptune songs, read module metadata and restore numbered
-  songs from playlists, bookmarks and sessions. Make the Swift comparison
-  build optional in manual macOS packaging.
-
-- Share API 1 capability definitions across both macOS hosts. Return
-  request IDs on command errors and support permission-checked enqueue
-  from plug-ins, including standalone track resolvers.
-
-- Add plug-in window docking and restoration, track details, server covers
-  and large playlist pages. Port Remote to Rust with session-only access
-  and a browser command allowlist.
-
-- Run external renderers, FFmpeg audio decoders and API 1 DSP on macOS.
-  Port Enhancer, ReplayGain, Lyrics and Notifications to Rust. Add lyrics
-  windows, QR display and playlist, skin, playback and EQ events.
-
-- Add a macOS plug-in manager for the Rust desktop, basic API 1 tools,
-  offline FFmpeg selection, per-run network permission and crash recovery.
-  Share manifest validation with the Swift client.
-
-- Add the AVS editor, preset hotkeys, live dissolves, favorites, docking,
-  GOOM Cube and advanced visualizer controls to the Rust desktop. Replace
-  the duplicate Swift editor, cube and settings UI. Add a native FyrewurX
-  compatibility effect for two bundled AVS files.
-
-- Add a Rust Studio window on macOS for AVS, MilkDrop and GOOM, with
-  stereo input and local presets. Share frame processing with the fallback.
-- Reuse the running app on plain macOS launches. Back up malformed settings
-  and sessions separately so a failed restore no longer disables saving.
-
-- Add Library, Interface, Bookmarks and Radio filters pages on macOS.
-  Support adjustable columns, optional local search history, playlist and
-  query playback from a selected track, and multi-select bookmark actions.
-  Add Dock, menu bar, login, title font and skin options. Remove the
-  corresponding Swift settings pages and automatic radio refresh.
-
-- Add macOS File Types settings, default player selection and restoration,
-  Finder Play and Enqueue services, and classic audio and playlist icon choices.
-  Replace the Swift association and icon managers and icon generator.
-
-- Browse and play Subsonic and UPnP / DLNA libraries on the Rust Mac desktop.
-  Keep accounts and server queues in memory and require an explicit connection
-  or discovery request. Remove the Swift server clients.
-
-- Play, enqueue and rip Audio CDs on the Mac desktop. Add optional autoplay,
-  manual MusicBrainz lookup, tagging, library import and relative playlists.
-  Retire the Swift CD player, ripper and Disk Writer adapter.
-
-- Add Disk Writer to the Mac desktop with seven offline output formats,
-  cancellable batches and collision-safe names. Keep MP3 and Ogg Vorbis in
-  the offline plug-in host. End CUE ranges on whole audio frames.
-
-- Add Album Art (⌘5) and File Info (⌘I) to the Mac desktop. Edit local tags
-  and embedded artwork, verify the audio and refresh the playlist and library.
-- Share the Rust MP3 writer and local artwork lookup with the fallback app.
-
-- Play local Ogg Opus (mono and stereo), AU, AAC-LC in ADTS and MIDI on macOS.
-  Use the system General MIDI bank and include note release in track lengths.
-- Remove migration screens and legacy profile import. Keep existing desktop data.
-- Play M4A (AAC-LC and Apple Lossless), MP2 and PCM AIFF in the Rust Mac app.
-  Keep AIFF metadata out of the decoded audio.
-- Share Cyrillic text repair and ICY song parsing between both Mac clients.
-  Ignore station JSON replies in place of track names.
-
-- Play MKV and AVI in the macOS Rust desktop through the offline FFmpeg
-  converter. Start from the first fragment and seek on demand, even on
-  pause. Skip raw audio scans that delayed large MKV files. Plug-in 1.4
-  reads the original directly and preserves H.264 and HEVC B-frame timing.
-  The Swift app now forwards local movies to Desktop.
-
-- Choose named movie tracks and subtitles from the Video menu, remember
-  their languages separately and display the current skin's video frame.
-  Anchor movie playback to the host clock after a seek.
-
-- Play local movies on the macOS Rust desktop with multiple audio tracks,
-  embedded subtitles, local SRT, full screen and synchronized audio effects.
-- Add Video, Display and Playback preferences, manual playlist advance,
-  relative playlist export and compatible Swift preference import.
-
-- Play unencrypted HLS radio in the macOS Rust app. Share HLS audio extraction
-  and station parsers with Swift. Download radio lists only on confirmation.
-- Group general options, audio and offline radio search in Settings.
-
-- Play direct internet radio on macOS with per-connection consent, ICY
-  titles and radio bookmarks. Keep local sessions offline.
-- Keep the pointer anchor and window masks stable across Mac display
-  changes and recover unreachable panels when dragging ends.
-- Add a classic two-column menu and local bookmarks.
-- Add macOS menus, Finder document opening, grouped player minimization,
-  optional global shortcuts and system media controls to the Rust desktop.
-
-- Launch the Rust desktop by default on macOS. Use `./run.sh --swift` for
-  the fallback app and its existing profile.
-- Share built-in equalizer presets and EQF import and export through Rust.
-  Open the Presets menu with **F** in the equalizer.
-- Save and delete named presets, import a JSON preset library and enable
-  **AUTO** for genre matching in the desktop equalizer. The Swift fallback
-  now uses the same Rust storage and matching logic with its own profile.
-
-## 1.0.0
-
-- Start the independent YarixAmp release series with separate settings and local data.
-- Share a Rust playback core, playlist engine, skin reader and media library across clients.
-- Include a cross-platform CLI and a native Rust desktop preview for macOS.
-  The Swift app remains the default macOS client.
-- Disable background network requests by default.
+For engineering details, see the [migration history](MIGRATION.md) and
+[release roadmap](ROADMAP.md). The upstream versions below predate YarixAmp.
 
 ## MacAmp history
-
-The entries below describe upstream releases before the fork.
 
 ## 0.20
 

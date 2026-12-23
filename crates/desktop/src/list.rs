@@ -360,15 +360,19 @@ impl List {
         }
         self.apply(order);
     }
-    pub fn find(&self, text: &str, start: usize) -> Option<usize> {
+    pub fn find(&self, text: &str, start: usize, reverse: bool) -> Option<usize> {
         let query = text.to_lowercase();
-        (0..self.rows.len())
-            .map(|n| (n + start) % self.rows.len())
-            .find(|&i| {
-                let r = &self.rows[i];
-                let haystack = format!("{} {}", r.label(), r.track.path.display()).to_lowercase();
-                query.split_whitespace().all(|word| haystack.contains(word))
-            })
+        let mut indices = (0..self.rows.len()).map(|n| (n + start) % self.rows.len());
+        let matches = |&i: &usize| {
+            let r = &self.rows[i];
+            let haystack = format!("{} {}", r.label(), r.track.path.display()).to_lowercase();
+            query.split_whitespace().all(|word| haystack.contains(word))
+        };
+        if reverse {
+            indices.rfind(matches)
+        } else {
+            indices.find(matches)
+        }
     }
 }
 
@@ -421,12 +425,15 @@ mod tests {
         assert_eq!(l.rows.len(), 4);
         assert_eq!(l.rows[3].id, current);
         l.sort();
-        assert_eq!(l.find("FLAC b", 0), Some(1));
+        assert_eq!(l.find("FLAC b", 0, false), Some(1));
+        assert_eq!(l.find("", 0, true), Some(3));
+        assert_eq!(l.find("FLAC b", 1, true), Some(1));
+        assert_eq!(l.find("missing", 0, true), None);
         l.edit(queue::Edit::Crop);
         assert_eq!(l.rows.len(), 3);
         l.edit(queue::Edit::Remove);
         assert!(l.rows.is_empty());
-        assert_eq!(l.find("", 0), None);
+        assert_eq!(l.find("", 0, false), None);
     }
     #[test]
     fn folder_and_segment_round_trip() {

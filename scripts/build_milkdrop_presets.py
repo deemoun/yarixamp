@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the MilkDrop preset pack: build/plugins/YarixAmp MilkDrop Presets.macampplugin and, for the site and the
-release, build/YarixAmp-MilkDrop-Presets-CreamOfTheCrop.zip (named as YarixAmp-AVS-Presets-Winamp295.zip).
+"""Builds the MilkDrop preset pack: build/plugins/YarixAmp MilkDrop Presets.macampplugin and a local ZIP.
 
 projectM's default pack, "Cream of the Crop" by ISOSCELES (github.com/projectM-visualizer/presets-cream-of-the-crop):
 9,795 presets in theme folders, public domain by its LICENSE.md, which goes into the pack with the README.

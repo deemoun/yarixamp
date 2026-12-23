@@ -1,0 +1,13 @@
+version = 1
+restore_session = true
+resume_position = true
+scale = 2
+pinned = false
+remaining = true
+skin = "builtin:Afterglow"
+volume = 0.25
+balance = 0.0
+shuffle = false
+repeat = false
+eq = false
+gains = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]

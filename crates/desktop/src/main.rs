@@ -17,6 +17,7 @@ mod library;
 mod list;
 #[cfg(target_os = "macos")]
 mod macos;
+mod museum;
 #[cfg(target_os = "macos")]
 mod offline;
 #[cfg(target_os = "macos")]
@@ -59,6 +60,7 @@ enum Drag {
     Move(layout::Frames, PhysicalPosition<f64>),
 }
 enum Message {
+    Classic(Result<PathBuf, String>),
     #[cfg(target_os = "macos")]
     ServerAction(remote::Action),
     #[cfg(target_os = "macos")]
@@ -127,6 +129,8 @@ struct App {
     displays: [Option<Display>; 3],
     cursors: cursor::Cursors,
     canvas: Canvas,
+    // While downloading, a newer skin choice cancels application but keeps the cache.
+    apply_classic: Option<bool>,
     view: View,
     state: State,
     tx: Sender<Command>,
@@ -170,11 +174,14 @@ impl App {
     }
     fn change_skin(&mut self, path: Option<&std::path::Path>) {
         if self.canvas.select(path) {
+            if let Some(apply) = &mut self.apply_classic {
+                *apply = false;
+            }
             #[cfg(target_os = "macos")]
             self.canvas.movie_skin();
             #[cfg(target_os = "macos")]
             self.plugin_colors(true);
-            if self.canvas.file().is_none() {
+            if self.canvas.selection().is_none() {
                 self.view.display.random_skin = false
             }
         } else {
@@ -467,8 +474,8 @@ impl App {
                 "b" => self.transport(4),
                 "o" | "l" => self.open(),
                 "k" => self.pick_skin(),
-                "0" => self.change_skin(None),
-                "9" => self.change_skin(Some(AFTERGLOW.as_ref())),
+                "0" => self.classic(false),
+                "9" => self.change_skin(None),
                 "a" => self.pin(),
                 "w" => self.shade(p),
                 "d" => self.zoom(),
@@ -526,6 +533,15 @@ impl ApplicationHandler<Message> for App {
     }
     fn user_event(&mut self, _el: &ActiveEventLoop, message: Message) {
         let state = match message {
+            Message::Classic(result) => {
+                if self.apply_classic.take() == Some(true) {
+                    match result {
+                        Ok(path) => self.change_skin(Some(&path)),
+                        Err(error) => profile::warn(format!("Could not install Classic.\n{error}")),
+                    }
+                }
+                return;
+            }
             #[cfg(target_os = "macos")]
             Message::ServerAction(action) => return self.server_action(action),
             #[cfg(target_os = "macos")]
@@ -690,7 +706,7 @@ impl ApplicationHandler<Message> for App {
             && state.status == Status::Playing
             && state.station.is_none()
             && (changed || self.state.status == Status::Stopped)
-            && let Some(current) = self.canvas.file()
+            && let Some(current) = self.canvas.selection()
             && let Some(dir) = current.parent()
             && let Ok(files) = std::fs::read_dir(dir)
         {
@@ -1082,6 +1098,48 @@ impl ApplicationHandler<Message> for App {
     }
 }
 
+#[cfg(target_os = "macos")]
+use macos::about;
+
+#[cfg(not(target_os = "macos"))]
+fn about() {
+    use rfd::{MessageButtons, MessageDialog, MessageDialogResult};
+    let url = env!("CARGO_PKG_REPOSITORY");
+    let answer = MessageDialog::new()
+        .set_title("About YarixAmp")
+        .set_description(format!(
+            "YarixAmp {}\n© 2026 {} (YarixAmp contributions)\nBased on MacAmp © 2026 AlexReL\nMIT License\n\nOpen the project on GitHub?\n{url}",
+            env!("CARGO_PKG_VERSION"), env!("CARGO_PKG_AUTHORS")
+        ))
+        .set_buttons(MessageButtons::YesNo)
+        .show();
+    if answer != MessageDialogResult::Yes {
+        return;
+    }
+    std::thread::spawn(move || {
+        #[cfg(windows)]
+        let opened = {
+            use std::ptr::{null, null_mut};
+            use windows_sys::Win32::UI::Shell::ShellExecuteW;
+            let wide = url.encode_utf16().chain([0]).collect::<Vec<_>>();
+            unsafe {
+                ShellExecuteW(null_mut(), null(), wide.as_ptr(), null(), null(), 1) as isize > 32
+            }
+        };
+        #[cfg(not(windows))]
+        let opened = std::process::Command::new("xdg-open")
+            .arg(url)
+            .status()
+            .is_ok_and(|s| s.success());
+        if !opened {
+            MessageDialog::new()
+                .set_title("Could not open browser")
+                .set_description(url)
+                .show();
+        }
+    });
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args_os().skip(1).peekable();
     // Windows batch files forward %* unchanged even after SHIFT.
@@ -1091,18 +1149,19 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
     let exe = std::env::current_exe()?;
-    #[cfg(target_os = "macos")]
-    let skin = if exe
-        .parent()
-        .is_some_and(|dir| dir.ends_with("Contents/MacOS"))
+    // The AppImage mount is temporary and read-only. Portable data belongs beside the image.
+    #[cfg(target_os = "linux")]
+    let exe = if let (Some(dir), Some(image)) =
+        (std::env::var_os("APPDIR"), std::env::var_os("APPIMAGE"))
+        && exe.starts_with(&dir)
+        && std::path::Path::new(&image).is_absolute()
     {
-        skin::load(&exe.with_file_name("../Resources/base-2.91.wsz"))
+        PathBuf::from(image)
     } else {
-        skin::load(std::path::Path::new("resources/base-2.91.wsz"))
+        exe
     };
-    #[cfg(not(target_os = "macos"))]
-    let skin = skin::load_wsz(include_bytes!("../../../resources/base-2.91.wsz"));
-    let skin = skin.ok_or("Missing classic skin")?;
+    let skin = skin::load_wsz(include_bytes!("../../../resources/Afterglow.wsz"))
+        .ok_or("Invalid built-in Afterglow skin")?;
     let smoke = args.next_if(|arg| arg == "--smoke-test").is_some();
     #[cfg(target_os = "macos")]
     let probe = (smoke && args.next_if(|arg| arg == "--video-sync").is_some())
@@ -1139,6 +1198,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         displays: [None, None, None],
         cursors: Default::default(),
         canvas: Canvas::new(skin),
+        apply_classic: None,
         view: View {
             visible: [true, smoke, smoke],
             restore_session: true,
@@ -1162,6 +1222,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             let profile = profile::Profile::open(&exe, true)?;
             std::fs::write(profile.dir.join("session.json"), b"{")?;
             std::fs::write(profile.dir.join("settings.toml"), b"[broken")?;
+        } else if std::env::var_os("YARIXAMP_TEST_UPGRADE").is_some() {
+            let profile = profile::Profile::open(&exe, true)?;
+            std::fs::write(
+                profile.dir.join("settings.toml"),
+                include_str!("../tests/settings-v1.toml"),
+            )?;
         }
         app.restore(&exe, true)?;
         #[cfg(target_os = "macos")]
@@ -1181,8 +1247,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     #[cfg(feature = "benchmark")]
     if let Ok(scale) = std::env::var("YARIXAMP_BENCH_SCALE") {
-        if std::env::var_os("YARIXAMP_BENCH_AFTERGLOW").is_some() {
-            assert!(app.canvas.select(Some(AFTERGLOW.as_ref())));
+        if let Some(path) = std::env::var_os("YARIXAMP_BENCH_SKIN") {
+            assert!(app.canvas.select(Some(path.as_ref())));
         }
         app.scale = scale.parse()?;
         assert!((1..=4).contains(&app.scale));

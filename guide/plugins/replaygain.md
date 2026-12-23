@@ -1,6 +1,6 @@
 # ReplayGain (gen_replaygain)
 
-**Version 1.1** · General Purpose plug-in · needs YarixAmp 0.14 · no network ·
+**Version 1.1** · General Purpose plug-in · no network ·
 [source](../../plugins/gen_replaygain/)
 
 Plays every track at the same loudness, so a quiet 70s record and a loud modern master sit together without touching
@@ -24,8 +24,6 @@ Positive adjustments are capped at the measured peak or the matching peak
 tag. A tag without a peak never boosts the signal.
 
 ## Settings
-
-<img src="../images/replaygain-configure.png" width="400" alt="ReplayGain Configure window: mode and files without tags">
 
 | Setting | Choices | What it does |
 |---|---|---|

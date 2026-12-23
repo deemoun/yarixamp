@@ -26,11 +26,17 @@ int main(void) {
         assert([lastAction isEqual:@"repeat"]);
         NSMenu *skins = [[[NSApp.mainMenu itemWithTitle:@"File"] submenu] itemWithTitle:@"Skins"].submenu;
         assert([[[skins itemWithTitle:@"Load Skin…"] keyEquivalent] isEqual:@"k"]);
-        assert([[[skins itemWithTitle:@"Classic"] representedObject] isEqual:@"skin-classic"]);
+        assert([[[skins itemWithTitle:@"Get Classic from Skin Museum"] representedObject] isEqual:@"skin-classic"]);
         [skins performActionForItemAtIndex:[skins indexOfItemWithTitle:@"Afterglow"]];
         assert([lastAction isEqual:@"skin-afterglow"]);
         NSMenu *app = [NSApp.mainMenu itemAtIndex:0].submenu;
         NSMenu *windows = [NSApp.mainMenu itemWithTitle:@"Window"].submenu;
+        [app performActionForItemAtIndex:[app indexOfItemWithTitle:@"About YarixAmp"]];
+        assert([lastAction isEqual:@"about"]);
+        NSString *repo = @"https://github.com/deemoun/yarixamp";
+        NSAttributedString *credits = aboutCredits(repo);
+        NSURL *link = [credits attribute:NSLinkAttributeName atIndex:credits.length - 1 effectiveRange:NULL];
+        assert([link.absoluteString isEqual:repo]);
         NSMenuItem *settings = [app itemWithTitle:@"Settings…"];
         NSMenuItem *audio = [windows itemWithTitle:@"Audio Settings…"];
         assert([settings.keyEquivalent isEqual:@","]);

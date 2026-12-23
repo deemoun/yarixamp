@@ -13,7 +13,7 @@ for current commands. The last comparison source is revision `d175926`.
 - [ ] Audit bundled assets, fonts, presets, plug-ins and dependencies. Record license,
       source, modifications and distribution requirements in third-party notices.
       Check projectM and GOOM source and relinking requirements, AVS notices and
-      rights to both copies of base-2.91.wsz. Replace uncleared artwork before release.
+      the remaining document icons. Replace uncleared artwork before release.
 - [x] Include the original MIT license in app resources and verify the Debug copy.
 - [ ] Ship notices and required sources with each distribution. Verify the packaged files.
 - [x] Rename the Xcode project, app, UI, built-in skin titles, Finder services
