@@ -361,7 +361,9 @@ impl Paint<'_> {
     ) {
         let clip = self.px(clip.start)..self.px(clip.end).min(self.pixels.len() / self.width);
         let font = self.font.as_scaled(size * self.dpi);
-        let mut pos = point(self.px(x) as f32, self.px(y + 4) as f32 + font.ascent());
+        // Apply the row offset after rasterization so scrolling preserves fractional glyph coverage.
+        let top = self.px(y + 4) as i32;
+        let mut pos = point(self.px(x) as f32, font.ascent());
         let right = self.px(x + w) as f32;
         for ch in s.chars().filter(|c| !c.is_control()) {
             let mut g = font.scaled_glyph(ch);
@@ -375,7 +377,7 @@ impl Paint<'_> {
                 outline.draw(|dx, dy, a| {
                     let (x, y) = (
                         (min.x as i32 + dx as i32) as usize,
-                        (min.y as i32 + dy as i32) as usize,
+                        (top + min.y as i32 + dy as i32) as usize,
                     );
                     if x >= self.width || !clip.contains(&y) {
                         return;
