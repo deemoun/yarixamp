@@ -1,5 +1,9 @@
 # Visualizers
 
+For the default macOS player see [Rust Studio controls](../README.md#visualizers-on-macos). The following guide covers the Swift fallback.
+
+## Classic Studio
+
 Besides the spectrum analyzer and oscilloscope in the main window, YarixAmp has the
 **Visualizer Studio**: one window with four groups of visualizations. It docks to the player windows like Winamp's AVS
 window and opens again where it was left.

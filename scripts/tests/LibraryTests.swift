@@ -133,7 +133,7 @@ func libraryTests() {
         item.length = 65
         assertEqual(LibraryActions.summary([item, item]), "2 items [2:10]", "Status line: m:ss")
         assertEqual(LibraryActions.summary([]), "0 items [0:00]", "Status line: empty")
-        var endless = MediaLibraryItem(url: URL(string: "upnp://h/1")!, title: "x")
+        var endless = MediaLibraryItem(url: URL(string: "plugin://h/1")!, title: "x")
         endless.length = .infinity
         assertEqual(endless.length, 0, "A length no clock can show counts as unknown")
         endless.length = 1e300
@@ -147,8 +147,6 @@ func libraryTests() {
         assertEqual(stations.first?.streamURL?.host, "stream.radioparadise.com", "Station stream URL")
         assertTrue(RadioDirectory.Bandwidth.broadband.minBitrate == 128 && RadioDirectory.Bandwidth.low.maxBitrate == 63, "Bandwidth bounds")
         assertTrue(RadioDirectory.Bandwidth.any.minBitrate == nil && RadioDirectory.Bandwidth.any.maxBitrate == nil, "Bandwidth Any: no filter")
-        // Preferences ▸ Options ▸ Media Library, Window menu, ⌥L, size behaviour
-        assertEqual(PrefTreeItem.library.parent, .options, "Media Library page under Options")
         assertTrue(WindowID.library.keepsOwnSize, "Library keeps its size at 2x")
         let state = AppState()
         assertEqual(state.libraryMaxStreams, 500, "Radio: 500 stations by default")
@@ -261,127 +259,22 @@ func libraryTests() {
                    "Length from the library reader (\(light.techInfo.duration) s)")
     }
 
-    testGroup("Subsonic: token, responses, subsonic:// tracks") {
-        let previousNetwork = PersistenceManager.shared.state.networkOfflineStorage
-        PersistenceManager.shared.state.networkOffline = false
-        defer { PersistenceManager.shared.state.networkOfflineStorage = previousNetwork }
-        // Token example from the Subsonic API docs
-        assertEqual(Subsonic.token(password: "sesame", salt: "c19b2d"), "26719a1196d2a940705a59634eb18eab", "md5(password + salt)")
-        let url = Subsonic.requestURL("ping", server: "http://music.local:4533", user: "admin", password: "sesame", salt: "c19b2d")!.absoluteString
-        assertTrue(url.hasPrefix("http://music.local:4533/rest/ping.view?") && url.contains("t=26719a1196d2a940705a59634eb18eab") && url.contains("s=c19b2d"),
-                   "Request carries user, token and salt (\(url))")
-        assertTrue(!url.contains("sesame") && !url.contains("p="), "The password itself is never in the URL")
-        assertEqual(Subsonic.normalized(" music.local:4533/ "), "http://music.local:4533", "Server address: scheme added, slash dropped")
-        assertEqual(Subsonic.normalized("https://nd.example.org"), "https://nd.example.org", "https kept")
-        assertEqual(Subsonic.normalized("http://demo.subsonic.org/login.view?user=guest&password=guest"), "http://demo.subsonic.org", "A web page of the server: its root")
-        assertEqual(Subsonic.normalized("https://demo.navidrome.org/app/#/login"), "https://demo.navidrome.org", "Navidrome's web app address: its root")
-        assertEqual(Subsonic.normalized("https://host.example/music/rest/"), "https://host.example/music", "A path prefix stays, /rest goes")
-        assertTrue(Subsonic.credentials(in: "http://demo.subsonic.org/login.view?user=guest&password=secret")! == ("guest", "secret"), "User and password from a pasted link")
-        assertTrue(Subsonic.savePassword("sesame", server: "http://music.local:4533/", user: " admin"), "Password saved")
-        assertEqual(Subsonic.savedPassword(server: "http://music.local:4533", user: "admin"), "sesame", "Read back for the same server and user")
-        let stored = UserDefaults.standard.data(forKey: Subsonic.passwordDefaultsPrefix + "admin@http://music.local:4533") ?? Data()
-        assertTrue(!stored.isEmpty && stored.range(of: Data("sesame".utf8)) == nil, "Stored encrypted, not as plain text")
-        Subsonic.savePassword("", server: "http://music.local:4533", user: "admin")
-        assertTrue(Subsonic.savedPassword(server: "http://music.local:4533", user: "admin") == nil, "An empty password removes it")
-        assertTrue(Subsonic.credentials(in: "http://h/rest/ping.view?u=bob&p=enc:736563726574")! == ("bob", "secret"), "u= / p=enc: hex")
-        assertTrue(Subsonic.credentials(in: "http://music.local:4533") == nil, "A plain address has none")
-
-        // Saved server answers (OpenSubsonic examples; Cyrillic; empty results come without the array)
-        let artists = Data("""
-        {"subsonic-response":{"status":"ok","version":"1.16.1","artists":{"ignoredArticles":"The","index":[
-          {"name":"A","artist":[{"id":"5","name":"Antígona","albumCount":1}]},
-          {"name":"К","artist":[{"id":"9","name":"Кино","albumCount":3}]}]}}}
-        """.utf8)
-        assertEqual(try Subsonic.parseArtists(Subsonic.payload(artists, key: "artists")).map(\.name), ["Antígona", "Кино"], "getArtists: every index flattened")
-        let empty = Data(#"{"subsonic-response":{"status":"ok","version":"1.16.1","artists":{"ignoredArticles":"The"}}}"#.utf8)
-        assertEqual(try Subsonic.parseArtists(Subsonic.payload(empty, key: "artists")).count, 0, "Empty collection")
-        let album = Data("""
-        {"subsonic-response":{"status":"ok","version":"1.16.1","album":{"id":"6","name":"Группа крови","song":[
-          {"id":"79","title":"Закрой за мной дверь","artist":"Кино","album":"Группа крови","track":2,"discNumber":1,"duration":254,"suffix":"flac"},
-          {"id":"78","title":"Группа крови","artist":"Кино","album":"Группа крови","track":1,"discNumber":1,"duration":286,"suffix":"mp3","year":1988}]}}}
-        """.utf8)
-        let songs = try Subsonic.parseAlbum(Subsonic.payload(album, key: "album"))
-        assertEqual(songs.map(\.title), ["Группа крови", "Закрой за мной дверь"], "getAlbum: tracks in album order")
-        assertEqual(songs[0].trackItem.duration, 286, "Length straight from the server")
-        assertEqual(songs[0].trackItem.artist, "Кино", "Artist straight from the server")
-        assertEqual(songs[0].libraryItem.year, "1988", "Year for the list")
-        let none = Data(#"{"subsonic-response":{"status":"ok","version":"1.16.1","searchResult3":{}}}"#.utf8)
-        assertEqual(try Subsonic.parseSearch(Subsonic.payload(none, key: "searchResult3")).count, 0, "search3 with nothing found")
-        let lists = Data("""
-        {"subsonic-response":{"status":"ok","version":"1.16.1","playlists":{"playlist":[
-          {"id":"800000003","name":"Дорога","owner":"admin","public":true,"songCount":2,"duration":540},{"id":"800000004","name":"Run"}]}}}
-        """.utf8)
-        assertEqual(try Subsonic.parsePlaylists(Subsonic.payload(lists, key: "playlists")).map(\.name), ["Дорога", "Run"], "getPlaylists")
-        let noLists = Data(#"{"subsonic-response":{"status":"ok","version":"1.16.1","playlists":{}}}"#.utf8)
-        assertEqual(try Subsonic.parsePlaylists(Subsonic.payload(noLists, key: "playlists")).count, 0, "No playlists on the server")
-        let list = Data("""
-        {"subsonic-response":{"status":"ok","version":"1.16.1","playlist":{"id":"800000003","name":"Дорога","entry":[
-          {"id":"79","title":"Закрой за мной дверь","artist":"Кино","track":2,"duration":254,"suffix":"flac"},
-          {"id":"78","title":"Группа крови","artist":"Кино","track":1,"duration":286,"suffix":"mp3"}]}}}
-        """.utf8)
-        assertEqual(try Subsonic.parsePlaylist(Subsonic.payload(list, key: "playlist")).map(\.id), ["79", "78"], "getPlaylist: the playlist's order, not track numbers")
-        let emptyList = Data(#"{"subsonic-response":{"status":"ok","version":"1.16.1","playlist":{"id":"1","name":"New"}}}"#.utf8)
-        assertEqual(try Subsonic.parsePlaylist(Subsonic.payload(emptyList, key: "playlist")).count, 0, "An empty playlist has no entry array")
-        let failed = Data(#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":40,"message":"Wrong username or password"}}}"#.utf8)
-        do {
-            _ = try Subsonic.payload(failed, key: "artists")
-            assertTrue(false, "A failed answer throws")
-        } catch let error as SubsonicError {
-            assertEqual(error, SubsonicError(code: 40, message: "Wrong username or password"), "Failed status (HTTP 200) becomes the server's error")
-        }
-        assertTrue((try? Subsonic.payload(Data("<html>".utf8), key: nil)) == nil, "Not a Subsonic server")
-        let scalar = Data(#"{"subsonic-response":{"status":"ok","artists":"x"}}"#.utf8)
-        assertTrue((try? Subsonic.payload(scalar, key: "artists")) == nil, "A string where a list should be: an error, not a crash")
-
-        // Playlist entries: subsonic://song/<id>.<suffix>, nothing secret, saved and read back
-        let track = songs[1].trackItem
-        assertEqual(track.url.absoluteString, "subsonic://song/79.flac", "Track URL has only the song id and type")
-        assertEqual(Subsonic.songID(track.url), "79", "Song id read back")
-        let saved = String(data: try JSONEncoder().encode([track]), encoding: .utf8)!
-        assertTrue(!saved.contains("t=") && !saved.contains("music.local"), "playlist.json holds no server or token")
-        assertEqual(try JSONDecoder().decode([TrackItem].self, from: Data(saved.utf8)).first?.url, track.url, "Entry read back from playlist.json")
-        assertEqual(TrackItem.entry(url: track.url).artist, "", "A Subsonic entry isn't an Internet Stream")
-        assertEqual(PlaylistIO.resolveEntry("subsonic://song/79.flac", baseURL: URL(fileURLWithPath: "/tmp/")), track.url, "And comes back from an M3U line")
-
-        // Download through a local server: stream with format=raw, an error answer, then the cache
-        let wav = try Data(contentsOf: try makeTestWAV(named: "subsonic-src.wav", seconds: 0.5))
-        let server = try TestHTTPServer { path in
-            if path.contains("/rest/stream.view") && path.contains("id=78") && path.contains("format=raw") { return ("audio/wav", wav) }
-            return ("application/json", Data(#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":70,"message":"Song not found"}}}"#.utf8))
-        }
-        defer { server.stop() }
-        let base = "http://127.0.0.1:\(server.port)"
-        let cache = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests/subsonic", isDirectory: true)
+    testGroup("Plug-in cache eviction and active files") {
+        let wav = try Data(contentsOf: try makeTestWAV(named: "cache-src.wav", seconds: 0.5))
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests/cache", isDirectory: true)
         try? FileManager.default.removeItem(at: cache)
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
-        let got = awaitValue { try? await Subsonic.download(id: "78", to: cache.appendingPathComponent("78.wav"), server: base, user: "u", password: "p") }
-        assertEqual(got.flatMap { try? Data(contentsOf: $0) }, wav, "stream: the original file downloaded")
-        let missing = awaitValue { () -> String in
-            do { _ = try await Subsonic.download(id: "1", to: cache.appendingPathComponent("1.mp3"), server: base, user: "u", password: "p"); return "" }
-            catch { return error.localizedDescription }
-        }
-        assertEqual(missing, "Song not found", "An error body instead of audio is reported, not saved")
-        assertTrue(!FileManager.default.fileExists(atPath: cache.appendingPathComponent("1.mp3").path), "Nothing cached for it")
-        let cached = Subsonic.cacheFolder.appendingPathComponent("cached1.wav")
-        try FileManager.default.createDirectory(at: Subsonic.cacheFolder, withIntermediateDirectories: true)
-        try wav.write(to: cached)
-        let local = awaitValue { try? await Subsonic.localFile(for: Subsonic.trackURL(id: "cached1", suffix: "wav")) }
-        assertEqual(local?.standardizedFileURL, cached.standardizedFileURL, "A cached track plays without the network")
         let engine = AudioEngine.shared
-        assertTrue(abs((try loadSync(engine, Subsonic.trackURL(id: "cached1", suffix: "wav"))).duration - 0.5) < 0.05, "The engine plays a subsonic:// track as a file (seekable, with length)")
-        engine.stop()
-        try? FileManager.default.removeItem(at: cached)
-
-        // Shared cache (Converted + Subsonic): newest files across both folders stay within limit,
+        // Shared cache (converted and plug-in files): newest files across both folders stay within limit,
         // the playing file stays even above the limit, .partial. files are untouched, and clear leaves only the playing file
         let pruneConv = cache.appendingPathComponent("prune-converted", isDirectory: true)
-        let pruneSub = cache.appendingPathComponent("prune-subsonic", isDirectory: true)
+        let prunePlugin = cache.appendingPathComponent("prune-plugin", isDirectory: true)
         try FileManager.default.createDirectory(at: pruneConv, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: pruneSub, withIntermediateDirectories: true)
-        let folders = [pruneConv, pruneSub]
-        let c0 = pruneSub.appendingPathComponent("c0.bin") // oldest (playing)
+        try FileManager.default.createDirectory(at: prunePlugin, withIntermediateDirectories: true)
+        let folders = [pruneConv, prunePlugin]
+        let c0 = prunePlugin.appendingPathComponent("c0.bin") // oldest (playing)
         let c1 = pruneConv.appendingPathComponent("c1.bin") // middle (converted)
-        let c2 = pruneSub.appendingPathComponent("c2.bin") // newest (subsonic)
+        let c2 = prunePlugin.appendingPathComponent("c2.bin") // newest
         let partial = pruneConv.appendingPathComponent("work.partial.flac")
         for (f, age) in [(c0, 300.0), (c1, 200.0), (c2, 100.0), (partial, 400.0)] {
             try Data(count: 1000).write(to: f)
@@ -401,8 +294,9 @@ func libraryTests() {
 
         // Active playing file (CacheStore.activeFile()) is protected even when oldest and without passing keeping:,
         // and playing from cache updates modification date so eviction follows last playback (LRU)
-        let activeOld = Subsonic.cacheFolder.appendingPathComponent("lru-active-old.wav")
-        let secondNew = Subsonic.cacheFolder.appendingPathComponent("lru-second-new.wav")
+        try FileManager.default.createDirectory(at: PluginConversion.cacheFolder, withIntermediateDirectories: true)
+        let activeOld = PluginConversion.cacheFolder.appendingPathComponent("lru-active-old.wav")
+        let secondNew = PluginConversion.cacheFolder.appendingPathComponent("lru-second-new.wav")
         defer {
             engine.stop()
             try? FileManager.default.removeItem(at: activeOld)
@@ -414,7 +308,7 @@ func libraryTests() {
         engine.preparePaused(at: 0)
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -300)], ofItemAtPath: activeOld.path)
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -100)], ofItemAtPath: secondNew.path)
-        CacheStore.trim(limit: Int64(wav.count / 2), folders: [Subsonic.cacheFolder])
+        CacheStore.trim(limit: Int64(wav.count / 2), folders: [PluginConversion.cacheFolder])
         assertTrue(FileManager.default.fileExists(atPath: activeOld.path), "Oldest active playing file survives trim without keeping:")
         assertTrue(!FileManager.default.fileExists(atPath: secondNew.path), "Newer non-active file over limit is evicted")
 
@@ -426,182 +320,9 @@ func libraryTests() {
         let activeMtime = (try? FileManager.default.attributesOfItem(atPath: activeOld.path)[.modificationDate] as? Date) ?? .distantPast
         let secondMtime = (try? FileManager.default.attributesOfItem(atPath: secondNew.path)[.modificationDate] as? Date) ?? .distantFuture
         assertTrue(activeMtime > secondMtime, "Playing a cached file refreshes its modification date for LRU eviction")
-        CacheStore.trim(limit: Int64(wav.count + wav.count / 2), folders: [Subsonic.cacheFolder])
+        CacheStore.trim(limit: Int64(wav.count + wav.count / 2), folders: [PluginConversion.cacheFolder])
         assertTrue(FileManager.default.fileExists(atPath: activeOld.path) && !FileManager.default.fileExists(atPath: secondNew.path),
                    "Recently played cached file stays while less recently played file is evicted")
-    }
-
-    testGroup("Media servers (UPnP / DLNA): SSDP, description, Browse, upnp:// tracks") {
-        let previousNetwork = PersistenceManager.shared.state.networkOfflineStorage
-        PersistenceManager.shared.state.networkOffline = false
-        defer { PersistenceManager.shared.state.networkOfflineStorage = previousNetwork }
-        assertEqual(UPnP.location(in: "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nLocation: http://192.168.1.10:8200/rootDesc.xml\r\nST: urn:schemas-upnp-org:device:MediaServer:1\r\n\r\n"),
-                    URL(string: "http://192.168.1.10:8200/rootDesc.xml"), "SSDP answer: LOCATION in any case")
-        assertTrue(UPnP.location(in: "HTTP/1.1 200 OK\r\nST: x\r\n\r\n") == nil, "No LOCATION: ignored")
-        assertTrue(UPnP.location(in: "HTTP/1.1 200 OK\r\nLOCATION: file:///etc/hosts\r\n\r\n") == nil, "LOCATION of a file on this Mac: ignored")
-        assertTrue(!UPnP.multicastInterfaces().isEmpty && !UPnP.multicastInterfaces().contains { $0.s_addr == inet_addr("127.0.0.1") },
-                   "M-SEARCH goes out on every network but loopback")
-        assertEqual(UPnP.seconds("0:04:14.000"), 254, "DIDL duration H:MM:SS.mmm")
-        assertEqual(UPnP.seconds("1:00:01"), 3601, "Hours count")
-
-        // Device description: relative controlURL, the root device's name, ContentDirectory among other services
-        let description = Data("""
-        <?xml version="1.0"?><root xmlns="urn:schemas-upnp-org:device-1-0"><device>
-          <deviceType>urn:schemas-upnp-org:device:MediaServer:1</deviceType><friendlyName>DiskStation</friendlyName>
-          <UDN>uuid:4d696e69-444c-164e-9d41-001132abcdef</UDN><serviceList>
-          <service><serviceType>urn:schemas-upnp-org:service:ConnectionManager:1</serviceType><controlURL>/ctl/ConnectionMgr</controlURL></service>
-          <service><serviceType>urn:schemas-upnp-org:service:ContentDirectory:1</serviceType><controlURL>/ctl/ContentDir</controlURL></service>
-          </serviceList></device></root>
-        """.utf8)
-        let desc = UPnP.parseDescription(description, location: URL(string: "http://192.168.1.10:8200/rootDesc.xml")!)
-        let fileBase = Data(String(decoding: description, as: UTF8.self).replacingOccurrences(of: "<device>", with: "<URLBase>file:///etc/</URLBase><device>", options: [], range: nil).utf8)
-        assertTrue(UPnP.parseDescription(fileBase, location: URL(string: "http://192.168.1.10:8200/rootDesc.xml")!) == nil, "Control URL on this Mac: not a server")
-        assertEqual(desc?.name, "DiskStation", "Server name")
-        assertEqual(desc?.id, "uuid:4d696e69-444c-164e-9d41-001132abcdef", "UDN is the id")
-        assertEqual(desc?.control.absoluteString, "http://192.168.1.10:8200/ctl/ContentDir", "ContentDirectory control URL resolved against LOCATION")
-        assertEqual(desc?.serviceType, "urn:schemas-upnp-org:service:ContentDirectory:1", "Exact service type for SOAPACTION")
-        let renderer = Data("<root><device><friendlyName>TV</friendlyName><serviceList><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><controlURL>/a</controlURL></service></serviceList></device></root>".utf8)
-        assertTrue(UPnP.parseDescription(renderer, location: URL(string: "http://h/")!) == nil, "A device without ContentDirectory isn't a server")
-
-        // BrowseResponse: escaped DIDL-Lite; folders, audio tracks, a photo and an rtsp-only item skipped
-        let didl = """
-        <DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">
-        <container id="64$1" parentID="64" childCount="12"><dc:title>Кино &amp; Аквариум</dc:title><upnp:class>object.container.storageFolder</upnp:class></container>
-        <item id="64$2" parentID="64"><dc:title>Группа крови</dc:title><upnp:artist>Кино</upnp:artist><upnp:album>Группа крови</upnp:album>
-          <upnp:originalTrackNumber>1</upnp:originalTrackNumber><dc:date>1988-01-01</dc:date><upnp:class>object.item.audioItem.musicTrack</upnp:class>
-          <res protocolInfo="http-get:*:audio/flac:*" duration="0:04:46.000">http://192.168.1.10:8200/MediaItems/22</res></item>
-        <item id="64$3" parentID="64"><dc:title>Song</dc:title><dc:creator>Band</dc:creator><upnp:class>object.item.audioItem.musicTrack</upnp:class>
-          <res protocolInfo="http-get:*:audio/mpeg:DLNA.ORG_PN=MP3" duration="0:03:00">http://192.168.1.10:8200/MediaItems/23.mp3</res></item>
-        <item id="64$4" parentID="64"><dc:title>cover</dc:title><upnp:class>object.item.imageItem.photo</upnp:class>
-          <res protocolInfo="http-get:*:image/jpeg:*">http://192.168.1.10:8200/AlbumArt/1.jpg</res></item>
-        <item id="64$5" parentID="64"><dc:title>rtsp</dc:title><upnp:class>object.item.audioItem</upnp:class>
-          <res protocolInfo="rtsp-rtp-udp:*:audio/mpeg:*">rtsp://192.168.1.10/x</res></item>
-        </DIDL-Lite>
-        """
-        func browseAnswer(_ didl: String, returned: Int, total: Int, cdata: Bool = false) -> Data {
-            let result = cdata ? "<![CDATA[\(didl)]]>" : UPnP.escaped(didl)
-            return Data("""
-            <?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>\
-            <u:BrowseResponse xmlns:u="urn:schemas-upnp-org:service:ContentDirectory:1"><Result>\(result)</Result>\
-            <NumberReturned>\(returned)</NumberReturned><TotalMatches>\(total)</TotalMatches><UpdateID>1</UpdateID></u:BrowseResponse></s:Body></s:Envelope>
-            """.utf8)
-        }
-        let page = try UPnP.parseBrowse(browseAnswer(didl, returned: 5, total: 5))
-        assertEqual(page.entries.map(\.title), ["Кино & Аквариум", "Группа крови", "Song"], "Folders and audio tracks, photo and rtsp skipped")
-        assertTrue(page.entries[0].isFolder && !page.entries[1].isFolder, "A container is a folder")
-        let blood = page.entries[1]
-        assertEqual(blood.url?.absoluteString, "upnp://192.168.1.10:8200/MediaItems/22#flac", "Track: upnp:// with the type from protocolInfo")
-        assertEqual(blood.duration, 286, "Length from res@duration")
-        let local = didl.replacingOccurrences(of: "http://192.168.1.10:8200/MediaItems/23.mp3", with: "file:///etc/hosts")
-            .replacingOccurrences(of: "<upnp:originalTrackNumber>", with: "<upnp:albumArtURI>file:///etc/a.jpg</upnp:albumArtURI><upnp:originalTrackNumber>")
-        let localPage = try UPnP.parseBrowse(browseAnswer(local, returned: 5, total: 5)).entries
-        assertTrue(localPage.map(\.title) == ["Кино & Аквариум", "Группа крови"] && localPage[1].albumArt == nil, "Tracks and covers on this Mac skipped")
-        assertEqual(blood.artist, "Кино", "upnp:artist")
-        assertEqual(blood.year, "1988", "Year from dc:date")
-        assertEqual(blood.trackNumber, 1, "Track number")
-        assertEqual(page.entries[2].artist, "Band", "dc:creator when there's no upnp:artist")
-        assertEqual(page.entries[2].url?.absoluteString, "upnp://192.168.1.10:8200/MediaItems/23.mp3", "No fragment when the path has a type")
-        assertEqual(try UPnP.parseBrowse(browseAnswer(didl, returned: 5, total: 5, cdata: true)).entries.count, 3, "DIDL in CDATA")
-        let latin1 = didl.replacingOccurrences(of: "Кино &amp; Аквариум", with: "Ñâîáîäà îò èçâåñòíîãî").replacingOccurrences(of: "<dc:creator>Band", with: "<dc:creator>Björk").replacingOccurrences(of: "<upnp:artist>Кино", with: "<upnp:artist>Êèíî")
-        let repaired = try UPnP.parseBrowse(browseAnswer(latin1, returned: 5, total: 5)).entries
-        assertEqual(repaired[0].title, "Свобода от известного", "CP1251 tag passed on as Latin-1 (Synology) is repaired")
-        assertEqual(repaired[2].artist, "Björk", "Real Latin-1 names stay")
-        assertEqual(repaired[1].artist, "Кино", "Artist repaired too")
-        let fault = Data("""
-        <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring>
-        <detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>701</errorCode><errorDescription>No such object</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>
-        """.utf8)
-        do { _ = try UPnP.parseBrowse(fault); assertTrue(false, "A SOAP fault throws") }
-        catch { assertEqual(error.localizedDescription, "No such object", "SOAP fault: the UPnP error's description") }
-
-        // Playlist entries and the cache
-        assertEqual(UPnP.httpURL(blood.url!)?.absoluteString, "http://192.168.1.10:8200/MediaItems/22", "upnp:// → http for the download")
-        assertEqual(UPnP.cacheFile(for: blood.url!)?.pathExtension, "flac", "Cached file gets the type")
-        // A fragment that isn't a type (a playlist's or a server's "../..") never leaves the cache folder
-        for odd in ["upnp://h/x#../../../../Library/LaunchAgents/a.plist", "upnp://h/x#..%2F..%2Fa", "upnp://h/x#a/b"] {
-            let file = UPnP.cacheFile(for: URL(string: odd)!)!
-            assertEqual(file.standardizedFileURL.deletingLastPathComponent().path, UPnP.cacheFolder.standardizedFileURL.path, "Cache file stays in the cache: \(odd)")
-            assertEqual(file.pathExtension, "mp3", "An odd fragment is no type")
-        }
-        // The server's counts drive the paging loop; durations no clock can show are unknown
-        let huge = try UPnP.parseBrowse(browseAnswer(didl, returned: Int.max, total: -1))
-        assertTrue(huge.returned == UPnP.maxEntries && huge.total == 0, "Page counts kept within a folder's size")
-        assertEqual(UPnP.seconds("inf"), 0, "Infinite res@duration")
-        assertEqual(UPnP.seconds("1e300:00:00"), 0, "Huge res@duration")
-        assertEqual(TrackItem.entry(url: blood.url!).artist, "", "A media server entry isn't an Internet Stream")
-        assertEqual(PlaylistIO.resolveEntry(blood.url!.absoluteString, baseURL: URL(fileURLWithPath: "/tmp/")), blood.url!, "Comes back from an M3U line")
-        assertTrue(UPnP.trackURL(res: URL(string: "https://h/a.mp3")!, mime: "audio/mpeg") == nil, "Only plain http resources")
-
-        // Through a local server: description, two Browse pages, then the track downloaded and played as a file
-        let wav = try Data(contentsOf: try makeTestWAV(named: "upnp-src.wav", seconds: 0.5))
-        var browses = 0
-        var port: UInt16 = 0
-        let server = try TestHTTPServer { path in
-            switch path {
-            case "/desc.xml": return ("text/xml", description)
-            case "/ctl/ContentDir":
-                browses += 1
-                let item = { (n: Int) in "<item id=\"\(n)\"><dc:title>T\(n)</dc:title><upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo=\"http-get:*:audio/wav:*\">http://127.0.0.1:\(port)/song\(n).wav</res></item>" }
-                let open = "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">"
-                return ("text/xml", browses == 1 ? browseAnswer(open + item(1) + item(2) + "</DIDL-Lite>", returned: 2, total: 3)
-                                                 : browseAnswer(open + item(3) + "</DIDL-Lite>", returned: 1, total: 3))
-            default: return ("audio/wav", wav)
-            }
-        }
-        defer { server.stop() }
-        port = server.port
-        let found = awaitValue { try? await UPnP.server(at: URL(string: "http://127.0.0.1:\(port)/desc.xml")!) }
-        assertEqual(found?.control.absoluteString, "http://127.0.0.1:\(port)/ctl/ContentDir", "Server read from its description")
-        let tracks = awaitValue { (try? await UPnP.browse(found!, folder: "64$1")) ?? [] }
-        assertEqual(tracks.map(\.title), ["T1", "T2", "T3"], "Browse pages until TotalMatches")
-        let soap = server.requests.first { $0.hasPrefix("POST") } ?? ""
-        assertTrue(soap.contains("<ObjectID>64$1</ObjectID>") && soap.lowercased().contains("soapaction: \"urn:schemas-upnp-org:service:contentdirectory:1#browse\""),
-                   "Browse: SOAPACTION and the folder id")
-        let track = tracks[0].url!
-        if let file = UPnP.cacheFile(for: track) { try? FileManager.default.removeItem(at: file) }
-        let engine = AudioEngine.shared
-        assertTrue(abs((try loadSync(engine, track)).duration - 0.5) < 0.05, "The engine plays a upnp:// track with its length")
-        engine.stop()
-        assertTrue(!FileManager.default.fileExists(atPath: UPnP.cacheFile(for: track)!.path), "Read over the network, nothing in the cache")
-
-        // Where a track came from rides in the user part: the server's UDN and the item id; the request stays plain http
-        assertEqual(UPnP.origin(track)?.server, found!.id, "The track knows its server")
-        assertEqual(UPnP.origin(track)?.object, "1", "…and its item id")
-        assertEqual(UPnP.httpURL(track)?.absoluteString, "http://127.0.0.1:\(port)/song1.wav", "No user part in the request")
-        assertTrue(UPnP.origin(URL(string: "upnp://192.168.1.10:8200/MediaItems/22")!) == nil, "Older entries: no origin, played as they are")
-        // The router gave the NAS a new address: a track saved with the old one plays from where the server is now
-        let old = URL(string: track.absoluteString.replacingOccurrences(of: "@127.0.0.1:", with: "@127.0.0.2:"))!
-        awaitValue { await UPnP.known.remember([found!]) }
-        assertEqual(awaitValue { await UPnP.moved(old, search: false) }?.host, "127.0.0.1", "Found by its UDN at the new address")
-        assertTrue(abs((try loadSync(engine, old)).duration - 0.5) < 0.05, "Plays from the new address")
-        engine.stop()
-        assertTrue(awaitValue { await UPnP.moved(track, search: false) } == nil, "Still where it was: nothing to change")
-        assertTrue(UPnP.unreachable(URLError(.cannotConnectToHost)) && UPnP.unreachable(RemoteReadError.timedOut)
-                   && !UPnP.unreachable(URLError(.badServerResponse)) && !UPnP.unreachable(RemoteReadError.noRanges),
-                   "Only \"nobody answers\" sends it looking for the server")
-
-        // The cover the server offers (upnp:albumArtURI), asked for by the item's id
-        let cover = Data([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3])
-        var artPort: UInt16 = 0
-        let artServer = try TestHTTPServer { path in
-            if path == "/art.jpg" { return ("image/jpeg", cover) }
-            return ("text/xml", browseAnswer("""
-            <DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" \
-            xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns:dlna="urn:schemas-dlna-org:metadata-1-0/">\
-            <item id="7"><dc:title>T</dc:title><upnp:albumArtURI dlna:profileID="JPEG_TN">http://127.0.0.1:\(artPort)/art.jpg</upnp:albumArtURI>\
-            <res protocolInfo="http-get:*:audio/wav:*">http://127.0.0.1:\(artPort)/a.wav</res></item></DIDL-Lite>
-            """, returned: 1, total: 1))
-        }
-        defer { artServer.stop() }
-        artPort = artServer.port
-        let artHost = UPnPServer(id: "uuid:art", name: "Art", control: URL(string: "http://127.0.0.1:\(artPort)/ctl")!, serviceType: found!.serviceType)
-        awaitValue { await UPnP.known.remember([artHost]) }
-        let artTrack = UPnP.withOrigin(URL(string: "upnp://127.0.0.1:\(artPort)/a.wav")!, server: "uuid:art", object: "7")
-        assertEqual(awaitValue { await AlbumArt.imageData(for: artTrack) ?? Data() }, cover, "Album Art: the server's cover")
-        let metadata = artServer.requests.first { $0.hasPrefix("POST") } ?? ""
-        assertTrue(metadata.contains("<BrowseFlag>BrowseMetadata</BrowseFlag>") && metadata.contains("<ObjectID>7</ObjectID>"), "Asked for the item itself")
-        assertEqual(AppState().upnpEnabled, false, "Off by default: no multicast until turned on")
-        assertEqual(awaitValue { try? await UPnP.discover().count }, 0, "No discovery when online with UPnP disabled")
     }
 
     testGroup("Local secrets stay readable on this Mac") {
@@ -661,7 +382,7 @@ func libraryTests() {
         let bounded = awaitValue { (try? await YarixAmpNetwork.data(for: URLRequest(url: endless), limit: YarixAmpNetwork.maxPlaylistBytes)) == nil }
         assertTrue(bounded, "A playlist address serving endless audio stops at the limit")
         let huge = URLRequest(url: URL(string: oddBase + "/huge.xml")!)
-        assertTrue(awaitValue { (try? await UPnP.fetch(huge)) == nil }, "A service answer bigger than its limit is refused before it is read")
+        assertTrue(awaitValue { (try? await YarixAmpNetwork.data(for: huge, limit: YarixAmpNetwork.maxReplyBytes)) == nil }, "Oversized service reply refused")
         assertEqual(awaitValue { await ICYStreamSession.resolveStreamURL(from: endless) }, endless, "...and is played as the stream itself")
         assertEqual(awaitValue { await PlaylistIO.loadEntries(from: list).count }, 1, "A small list without a length reads whole")
         do {
@@ -743,8 +464,14 @@ func libraryTests() {
         defer { engine.onPlaybackFinished = previousFinished; engine.stop() }
         var finished = false
         engine.onPlaybackFinished = { finished = true }
-        let track = URL(string: "upnp://127.0.0.1:\(server.port)/song.wav")!
-        if let cached = UPnP.cacheFile(for: track) { try? FileManager.default.removeItem(at: cached) }
+        let previousResolver = engine.resolveEntry
+        defer { engine.resolveEntry = previousResolver }
+        engine.resolveEntry = { url in
+            var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+            parts.scheme = "http"
+            return parts.url!
+        }
+        let track = URL(string: "plugin://127.0.0.1:\(server.port)/song.wav")!
         let meta = try loadSync(engine, track)
         assertTrue(abs(meta.duration - 3) < 0.05, "Length from the file's header, over the network (\(meta.duration))")
         assertTrue(engine.audioFile is RemoteAudioFile, "Read as it plays, not downloaded")
@@ -753,9 +480,8 @@ func libraryTests() {
         engine.seek(to: 2.4)
         assertTrue(spinRunLoop(until: { engine.currentTime >= 2.4 }, timeout: 5), "Seek lands where asked (\(engine.currentTime))")
         assertTrue(spinRunLoop(until: { finished }, timeout: 5), "The track ends and the next one is asked for")
-        assertTrue(!FileManager.default.fileExists(atPath: UPnP.cacheFile(for: track)!.path), "Nothing written to disk")
 
-        let aac = URL(string: "upnp://127.0.0.1:\(server.port)/song.m4a")!
+        let aac = URL(string: "plugin://127.0.0.1:\(server.port)/song.m4a")!
         let aacMeta = try loadSync(engine, aac)
         assertTrue(abs(aacMeta.duration - 3) < 0.1, "AAC length over the network (\(aacMeta.duration))")
         engine.play()
@@ -768,34 +494,6 @@ func libraryTests() {
                    "Pause / resume go on from the same place")
         engine.stop()
 
-        // Subsonic: the same reading, through stream.view with the original file; the token stays in memory
-        let persistence = PersistenceManager.shared
-        let savedServer = (persistence.state.subsonicServer, persistence.state.subsonicUser)
-        persistence.state.subsonicServer = base
-        persistence.state.subsonicUser = "u"
-        Subsonic.savePassword("p", server: base, user: "u")
-        defer {
-            Subsonic.savePassword("", server: base, user: "u")
-            (persistence.state.subsonicServer, persistence.state.subsonicUser) = savedServer
-        }
-        let song = Subsonic.trackURL(id: "42", suffix: "wav")
-        if let cached = Subsonic.cacheFile(for: song) { try? FileManager.default.removeItem(at: cached) }
-        assertTrue(abs((try loadSync(engine, song)).duration - 3) < 0.05, "A Subsonic track is read over the network too")
-        assertTrue(engine.audioFile is RemoteAudioFile && !FileManager.default.fileExists(atPath: Subsonic.cacheFile(for: song)!.path),
-                   "Subsonic: nothing on disk")
-        assertTrue(server.requests.contains { $0.contains("/rest/stream.view?") && $0.contains("id=42") && $0.contains("format=raw") },
-                   "Subsonic: stream.view, the original file")
-        engine.stop()
-
-        // A server without Range requests: the track still plays, from a downloaded copy
-        let whole = URL(string: "upnp://127.0.0.1:\(plain.port)/whole.wav")!
-        let wholeCache = UPnP.cacheFile(for: whole)!
-        try? FileManager.default.removeItem(at: wholeCache)
-        assertTrue(abs((try loadSync(engine, whole)).duration - 3) < 0.05, "No ranges: plays from the cache")
-        assertTrue(engine.audioFile is AVAudioFile && FileManager.default.fileExists(atPath: wholeCache.path), "Downloaded as before")
-        engine.stop()
-        try? FileManager.default.removeItem(at: wholeCache)
-        assertEqual(RemoteTrack.type(of: URL(string: "upnp://h/MediaItems/22#flac")!), "flac", "Type from the fragment")
         assertTrue(RemoteAudioFile.streamableTypes["ogg"] == nil, "Ogg goes to the plug-in (downloaded)")
 
         // A network slower than playback: the first blocks come at once, the rest late. The node pauses with
@@ -808,7 +506,7 @@ func libraryTests() {
         defer { engine.onStreamEvent = previousEvent }
         var events: [String] = []
         engine.onStreamEvent = { events.append($0) }
-        _ = try loadSync(engine, URL(string: "upnp://127.0.0.1:\(slow.port)/slow.wav")!)
+        _ = try loadSync(engine, URL(string: "plugin://127.0.0.1:\(slow.port)/slow.wav")!)
         engine.play()
         assertTrue(spinRunLoop(until: { events.contains(AppConstants.Audio.bufferingMessage) }, timeout: 8), "Buffering... when the data is late (\(events))")
         let stalled = engine.currentTime

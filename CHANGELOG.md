@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- Add a Rust Studio window on macOS for AVS, MilkDrop and GOOM, with
+  stereo input and local presets. Share frame processing with the fallback.
+- Reuse the running app on plain macOS launches. Back up malformed settings
+  and sessions separately so a failed restore no longer disables saving.
+
+- Add Library, Interface, Bookmarks and Radio filters pages on macOS.
+  Support adjustable columns, optional local search history, playlist and
+  query playback from a selected track, and multi-select bookmark actions.
+  Add Dock, menu bar, login, title font and skin options. Remove the
+  corresponding Swift settings pages and automatic radio refresh.
+
+- Add macOS File Types settings, default player selection and restoration,
+  Finder Play and Enqueue services, and classic audio and playlist icon choices.
+  Replace the Swift association and icon managers and icon generator.
+
+- Browse and play Subsonic and UPnP / DLNA libraries on the Rust Mac desktop.
+  Keep accounts and server queues in memory and require an explicit connection
+  or discovery request. Remove the Swift server clients.
+
+- Play, enqueue and rip Audio CDs on the Mac desktop. Add optional autoplay,
+  manual MusicBrainz lookup, tagging, library import and relative playlists.
+  Retire the Swift CD player, ripper and Disk Writer adapter.
+
 - Add Disk Writer to the Mac desktop with seven offline output formats,
   cancellable batches and collision-safe names. Keep MP3 and Ogg Vorbis in
   the offline plug-in host. End CUE ranges on whole audio frames.

@@ -1,9 +1,13 @@
 use super::*;
-use render::{FOOT, ROW, SIDE, TOP, columns};
+use render::{FOOT, SIDE, TOP};
 use winit::event::Ime;
 impl Browser {
     pub fn side_len(&self) -> usize {
-        self.data.folders.len() + self.data.views.len() + 3
+        self.data.folders.len()
+            + self.data.views.len()
+            + 3
+            + self.data.playlists.len()
+            + usize::from(!self.data.playlists.is_empty())
     }
     fn select(&mut self, n: usize, toggle: bool, extend: bool, rows: usize) {
         if n >= self.hits.len() {
@@ -69,6 +73,7 @@ impl App {
         let d = Display::new(el, attrs);
         d.window.set_ime_allowed(true);
         self.library.display = Some(d);
+        self.library.compact = self.setup.library.compact;
         if self.smoke && self.files.len() == 1 && self.files[0].is_dir() {
             let folder = std::path::absolute(self.files.pop().unwrap()).unwrap();
             self.library_job(Job::Scan(vec![folder]));
@@ -77,13 +82,16 @@ impl App {
         }
     }
     pub(super) fn library_play(&mut self, replace: bool, all: bool) {
+        self.play_from_library(replace, all, None)
+    }
+    pub(super) fn play_from_library(&mut self, replace: bool, all: bool, start: Option<usize>) {
         if self.view.editor.busy {
             profile::warn("Wait for the playlist import to finish.");
             return;
         }
         let tracks = self.library.tracks(all);
         if !tracks.is_empty() {
-            self.imported(Ok(tracks), replace);
+            self.insert_tracks(tracks, replace, start);
         }
     }
     fn forget(&mut self) {
@@ -94,6 +102,11 @@ impl App {
                 format!(
                     "Remove {f} from the library? Audio files and the playback queue will stay unchanged."
                 ),
+            )
+        } else if let Some(id) = &b.filter.playlist {
+            (
+                Job::DeletePlaylist(id.clone()),
+                "Remove this library playlist? Audio files will stay unchanged.".into(),
             )
         } else if let Some(v) = b.data.views.iter().find(|v| v.query == b.filter.search) {
             (
@@ -115,16 +128,15 @@ impl App {
     }
 
     fn library_click(&mut self, x: usize, y: usize, w: usize, h: usize, rows: usize) {
+        #[cfg(target_os = "macos")]
+        if (8..32).contains(&y) && (w - 213..w - 133).contains(&x) {
+            return self.open_servers();
+        }
         let b = &mut self.library;
         b.select_text = false;
         if (8..32).contains(&y) {
             if (7..95).contains(&x) && b.job.is_none() {
-                if let Some(path) = rfd::FileDialog::new()
-                    .set_title("Add music folder")
-                    .pick_folders()
-                {
-                    self.library_job(Job::Scan(path))
-                }
+                self.scan_library(true)
             } else if (99..171).contains(&x) {
                 if let Some(cancel) = &b.job {
                     cancel.store(true, Ordering::Relaxed);
@@ -143,6 +155,10 @@ impl App {
                 b.select_text = true
             }
         } else if (h - FOOT + 6..h - FOOT + 30).contains(&y) {
+            #[cfg(target_os = "macos")]
+            if w >= 700 && (w - 109..w - 9).contains(&x) {
+                return macos::dispatch(Message::Mac("library-settings".into(), 0.));
+            }
             if x < SIDE && b.job.is_none() {
                 self.forget()
             } else if (SIDE..SIDE + 408).contains(&x) {
@@ -150,29 +166,44 @@ impl App {
                 self.library_play(i.is_multiple_of(2), i >= 2);
             }
         } else if (42..h - FOOT).contains(&y) && x < SIDE {
-            let i = b.sidebar + (y - 42) / ROW;
+            let i = b.sidebar + (y - 42) / b.row_height();
             let n = b.data.folders.len();
+            let end = n + 3 + b.data.views.len();
+            let mut playlist = None;
             if i == 0 {
                 b.filter.folder = None;
                 b.filter.search.clear();
             } else if (2..n + 2).contains(&i) {
                 b.filter.folder = Some(b.data.folders[i - 2].clone());
                 b.filter.search.clear();
-            } else if i >= n + 3 && i < b.side_len() {
+            } else if i >= n + 3 && i < end {
                 b.filter.search = b.data.views[i - n - 3].query.clone();
                 b.filter.folder = None;
+            } else if i > end && i < b.side_len() {
+                playlist = Some(b.data.playlists[i - end - 1].id.clone());
+                b.filter.folder = None;
+                b.filter.search.clear();
             } else {
                 return;
             }
+            b.filter.playlist = playlist;
             if b.job.is_none() {
                 b.status = b.filter.folder.clone().unwrap_or_default();
             }
             self.search()
         } else if (42..TOP).contains(&y)
-            && let Some(i) = columns(w)
+            && let Some(i) = b
+                .columns(w)
                 .windows(2)
                 .position(|v| (v[0]..v[1]).contains(&x))
         {
+            let edges = b.columns(w);
+            if cfg!(target_os = "macos")
+                && let Some(edge) = (1..6).find(|&k| edges[k].abs_diff(x) <= 5)
+            {
+                b.resize = Some((edge, edges));
+                return;
+            }
             b.filter.reverse = b.filter.column == i && !b.filter.reverse;
             b.filter.column = i;
             self.search()
@@ -182,7 +213,7 @@ impl App {
                 b.scroll = (y - TOP) * b.hits.len().saturating_sub(rows) / (h - FOOT - TOP - 1);
                 return;
             }
-            let n = b.scroll + (y - TOP) / ROW;
+            let n = b.scroll + (y - TOP) / b.row_height();
             if n >= b.hits.len() || n >= b.scroll + rows {
                 return;
             }
@@ -198,18 +229,19 @@ impl App {
             b.last = Some((n, std::time::Instant::now()));
             if double {
                 b.last = None;
-                self.library_play(true, false)
+                self.activate_library(false)
             }
         }
     }
 
     pub fn library_event(&mut self, event: WindowEvent) {
         let b = &mut self.library;
+        let row_height = b.row_height();
         let d = b.display.as_mut().unwrap();
         let dpi = d.window.scale_factor();
         let size = d.window.inner_size().to_logical::<u32>(dpi);
         let (w, h) = (size.width.max(640) as usize, size.height.max(200) as usize);
-        let rows = (h - TOP - FOOT) / ROW;
+        let rows = (h - TOP - FOOT) / row_height;
         let pos = d.cursor.to_logical::<f64>(dpi);
         let (x, y) = (pos.x as usize, pos.y as usize);
         let ctrl = b.mods.control_key() || b.mods.super_key();
@@ -224,14 +256,33 @@ impl App {
                 b.scroll = b.scroll.min(b.hits.len().saturating_sub(rows));
                 b.sidebar = b.sidebar.min(b.side_len().saturating_sub(rows + 1));
             }
-            WindowEvent::CloseRequested => b.display = None,
+            WindowEvent::CloseRequested => {
+                b.display = None;
+                b.mods = Default::default();
+                b.last = None;
+                b.resize = None;
+                b.drag_scroll = false;
+                if !self.setup.library.remember {
+                    b.filter = Filter::default();
+                }
+            }
             WindowEvent::Focused(false) => {
+                b.resize = None;
                 b.mods = Default::default();
                 b.drag_scroll = false;
             }
             WindowEvent::ModifiersChanged(m) => b.mods = m.state(),
             WindowEvent::CursorMoved { position, .. } => {
                 d.cursor = position;
+                if let Some((edge, cols)) = b.resize {
+                    b.resize_column(
+                        edge,
+                        cols,
+                        position.to_logical::<f64>(dpi).x as usize,
+                        self.setup.library.resize,
+                    );
+                    return b.redraw();
+                }
                 if !b.drag_scroll {
                     return;
                 }
@@ -269,7 +320,10 @@ impl App {
                 state: ElementState::Released,
                 button: MouseButton::Left,
                 ..
-            } => b.drag_scroll = false,
+            } => {
+                b.drag_scroll = false;
+                b.resize = None
+            }
             WindowEvent::DroppedFile(path) => b.dropped.push(path),
             WindowEvent::Ime(Ime::Commit(text)) => {
                 b.edit(&text);
@@ -279,7 +333,9 @@ impl App {
                 use NamedKey::*;
                 let last = b.hits.len().saturating_sub(1);
                 match event.logical_key.as_ref() {
-                    Key::Named(Escape) if b.filter.search.is_empty() => b.display = None,
+                    Key::Named(Escape) if b.filter.search.is_empty() => {
+                        return self.library_event(WindowEvent::CloseRequested);
+                    }
                     Key::Named(Escape | Backspace | Delete) => {
                         if b.select_text || event.logical_key != Key::Named(Backspace) {
                             b.filter.search.clear();
@@ -289,10 +345,7 @@ impl App {
                         b.edit("");
                         self.search()
                     }
-                    Key::Named(Enter) if !event.repeat => {
-                        let replace = !b.mods.shift_key();
-                        self.library_play(replace, ctrl)
-                    }
+                    Key::Named(Enter) if !event.repeat => self.activate_library(ctrl),
                     #[cfg(target_os = "macos")]
                     Key::Named(F2) if !event.repeat => self.library_info(),
                     Key::Named(F5) if !event.repeat => self.library_job(Job::Scan(vec![])),
@@ -311,7 +364,9 @@ impl App {
                         b.selected.extend(0..b.hits.len());
                     }
                     Key::Character("f" | "F") if ctrl => b.select_text = true,
-                    Key::Character("w" | "W") if ctrl => b.display = None,
+                    Key::Character("w" | "W") if ctrl => {
+                        return self.library_event(WindowEvent::CloseRequested);
+                    }
                     Key::Character(s) if !ctrl => {
                         b.edit(s);
                         self.search()

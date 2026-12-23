@@ -45,7 +45,6 @@ extension PlaylistWindowView {
         dropInsertionIndex = nil
         needsDisplay = true
         if let tracks = libraryTracks(sender) {
-            guard !LibraryActions.refusesRipping(tracks) else { return false }
             PlayerCoordinator.shared.handleTracksDroppedInPlaylist(tracks, at: index)
             return true
         }

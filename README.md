@@ -9,7 +9,7 @@ release mode, including local edits. It never pulls changes from Git.
 
 | Platform | Command | Requirements |
 | --- | --- | --- |
-| macOS Rust desktop (default) | `./run.sh song.flac` | Apple command line developer tools |
+| macOS Rust desktop (default) | `./run.sh song.flac` | Xcode, CMake 3.21+ and macOS 14+ for visualizers |
 | macOS Swift fallback | `./run.sh --swift` | See Swift build below |
 | Linux Rust desktop preview | `./run.sh --gui song.flac` | Linux CLI dependencies, X11 or Wayland, libxkbcommon and DejaVu Sans |
 | Windows Rust desktop preview | `run.bat --gui "C:\Music\song.mp3"` | Same build tools as the Windows CLI |
@@ -40,13 +40,26 @@ logical size when the display scale changes. If a monitor disappears,
 the player tries to bring unreachable title bars back onto a visible screen.
 
 On macOS `./run.sh` and `make run` start the Rust player. `--gui` remains an alias.
-Use `./run.sh --swift` for encrypted HLS, fragmented HLS, general and DSP plug-ins and advanced
-visualizers. The two players use separate profiles. Switching launchers does
+Use `./run.sh --swift` for encrypted HLS, fragmented HLS, general and DSP plug-ins, the AVS editor and the GOOM cube. The two players use separate profiles. Switching launchers does
 not import or overwrite Swift settings, presets, sessions or library data.
 Both launchers build
 for the current Mac architecture. The Rust preview still supports an explicit
 `./scripts/build_desktop.sh --universal` with both Darwin Rust targets installed.
 See the [macOS performance comparison](PERFORMANCE.md) for measurements and reproduction steps.
+
+### Visualizers on macOS
+
+Open **Visualizers → AVS** (⌘4), **MilkDrop** (⌘6) or **GOOM** (⌘7).
+In the Studio window, use **1/2/3** to switch engines, **←/→** to change
+presets or effects, **Space** to toggle automatic rotation, **F** for
+fullscreen and **Esc** to close. Rotation uses playback time, 30 seconds
+for MilkDrop and 10 seconds for AVS and GOOM. Pause freezes the animation.
+
+AVS ships with 35 presets. Put trusted local `.avs` and `.milk` files in
+the desktop profile's `AVS/` and `MilkDrop/` folders and reopen the engine
+to reload the list. With no files, projectM displays its idle preset.
+The first source build downloads the pinned projectM archive if missing.
+Playback and preset discovery do not need network access.
 
 ### Local audio on macOS
 
@@ -61,8 +74,27 @@ See the [Mac inventory](ROADMAP.md#macos-migration-inventory) for remaining work
 
 Use Finder's **Open With → YarixAmp Desktop** for MP3, MP2, M4A, AIF, AIFF, WAV, FLAC, OGG, OGA, OPUS, AAC, AU, SND, MID, MIDI, RMI, KAR, MP4, M4V, MOV, MKV, AVI,
 M3U, M3U8, PLS, XSPF, CUE, WSZ and MSZ files. Opening media or playlists
-replaces the queue and starts playback. Opening a skin keeps the queue.
-The app registers as an alternate viewer and leaves your defaults alone.
+replaces the queue and starts playback by default. Opening a skin keeps the queue.
+Finder Services also offers **Play in YarixAmp** and **Enqueue in YarixAmp**.
+
+On macOS 12 or later, open **YarixAmp → File Types…** or **Settings → General →
+File types and document icons** in the packaged app. It registers as an alternate
+viewer. Check the formats you want or click **All audio**, then **Apply**.
+macOS can ask for confirmation per type. Extensions with the same system type
+share one checkbox. Uncheck a type to restore its previous installed handler.
+If it is unavailable, use Finder → Get Info → Open with → Change All.
+A canceled request stops the batch and keeps earlier successful changes.
+
+**Enqueue Finder files** appends to a nonempty playlist. **Reapply selected
+defaults at launch** is off by default and unavailable in portable mode.
+The desktop profile stores these choices and previous application paths in
+`file-types.json`, outside exported playback settings.
+
+Local ad-hoc builds offer ten classic icons for audio and playlists.
+Applying icons requires write access to the app's parent directory and
+space for a temporary copy. Finder may cache icons until the next login.
+Local rebuilds keep the chosen icons. A freshly installed copy uses the
+bundled artwork. Media files are never rewritten.
 
 | Shortcut | Action |
 | --- | --- |
@@ -173,8 +205,14 @@ a row, **Right** to enter a submenu, **Enter** to choose and **Left/Esc**
 to go back or close. A right-click on a playlist row opens its edit menu.
 
 Press **N** for Bookmarks. Add the current track or the playlist selection.
-On macOS use **⌘B**, **⇧⌘B** and **⌘N** for those two actions and the list.
-Select a bookmark to play, enqueue, rename or remove it. Play reuses a
+On macOS use **⌘B** and **⇧⌘B** to add bookmarks. **⌘N** or **Settings →
+Bookmarks** opens the manager. Use Command or Shift to select multiple
+local files. **Open** replaces the queue, **Enqueue** appends and **Remove**
+asks before deleting bookmarks. **Edit** changes the title and location
+of one entry. Use a local path or a file URL with a CUE range. Open radio
+stations individually with the connection prompt.
+
+In the classic menu, select a bookmark to play, enqueue, rename or remove it. Play reuses a
 matching queue entry or appends one. Enqueue always appends. Removing a
 bookmark leaves the media file and playlist alone. Bookmarks are saved
 immediately in the desktop profile's `bookmarks.json`, independently of
@@ -239,6 +277,24 @@ Relative playlist export uses paths inside the destination folder where possible
 Segments and ambiguous paths retain their file URLs. **F8** opens Playback
 for shuffle, repeat, manual advance, EQ and genre presets. Manual advance
 stops at the end of the current item and disables automatic transitions.
+Playback also controls equalizer scaling and playlist button behavior on
+macOS. Turn off single-click menus to press, drag to an item and release.
+
+Additional macOS pages are available from the sidebar.
+
+| Key | Page | Options |
+| --- | --- | --- |
+| F9 | Library | Playback action, query and playlist behavior, search history, column resizing, folder scans and lightning bolt action |
+| F10 | Interface | Dock, menu bar, snap distance, tooltips, clutter bar, title scrolling and font, clock, playlist extensions, volume wheel direction and random skins |
+| F11 | Bookmarks | Manage saved entries, bookmark the current track or add a selection |
+| F12 | Radio filters | Sources, comma-separated languages and a 10–10000 station limit per manual download |
+
+Random skin selection uses the current local skin's folder. Hiding the Dock
+icon keeps the menu bar controls available. **General → Open at login**
+requires macOS 13 or newer and explicit confirmation. Login status comes
+from macOS. Settings imports leave login, Dock, menu bar, random skins
+and automatic rescanning unchanged.
+
 Use **Tab** to move between options and **Enter** to change a general setting.
 **General** includes session restore, resume on Play, clock mode, pinning,
 size, skins and TOML import and export. Exports
@@ -265,8 +321,11 @@ For portable use run `./run.sh --gui --portable` or `run.bat --gui --portable` e
 `.app` bundle in its parent folder. Use a writable folder. Move the marker,
 profile, application, music and skins together. Paths under that folder
 are relative and other paths stay absolute. Profiles are independent.
-If a profile is locked, unreadable or invalid, the preview warns and
-disables saving for that run.
+On macOS, launching `./run.sh` again without arguments brings the running
+app forward. Quit normally to save. A damaged settings or session file
+is backed up beside the original as `<name>.<id>.bak` before replacement.
+The other file stays usable. If the profile is locked, inaccessible or
+cannot be backed up, the app warns and disables saving for that run.
 
 ### Rust media library
 
@@ -289,14 +348,23 @@ and closes the window when the search is empty.
 
 Click a column heading to sort or reverse the order. Use Shift for ranges,
 Cmd/Ctrl for separate rows and Cmd/Ctrl+A for all results. Double-click a
-track or press **Enter** to replace the queue and play the selection.
-**Shift+Enter** appends without starting playback. **Play all** and
+track or press **Enter** to play it by default. **Shift+Enter** reverses
+the configured action. On macOS, **Library → Settings** can make Enqueue
+the default. For a single selection, play can load the entire playlist
+(on by default) or all query results (off by default) starting at that track.
+Drag column boundaries to resize. Adjacent mode adjusts the next column,
+Selected moves following columns and Proportional shares the remaining space.
+When resizing the window, Selected gives extra width to the sorted column.
+**Play all** and
 **Enqueue all** use every matching track in the displayed order.
 
 The desktop profile holds a separate `library.sqlite` with local paths,
 tags, folder roots and saved searches. It follows portable mode. Opening
-the library reads its index. Scans run only on request. Library data stays
-out of settings exports and survives disabling session restore.
+the library reads its index. Startup scanning requires an explicit opt-in.
+Column widths live in `library-view.json`. Remember search and sort also
+saves the current filter, folder or playlist and sort order there. Turning
+it off clears the stored filter on clean exit. Library data stays out of
+settings exports and survives disabling session restore.
 
 ### Rust playlist editor
 
@@ -319,6 +387,43 @@ The **ADD**, **REM**, **SEL**, **MISC** and **LIST OPTS** buttons open editing m
 Ctrl also works in place of Cmd. Removing a row leaves the file on disk.
 Removing the current track stops playback. Save to M3U, M3U8 or PLS to
 keep the displayed names and segment boundaries.
+
+### Media servers on macOS
+
+Open **File → Media Servers…** or **Servers…** in the library. Opening
+either window stays offline.
+
+- For Subsonic (including Navidrome), enter the server base URL, username
+  and password, then click **Connect**. Prefer HTTPS. Browse artists,
+  albums and playlists, or search for songs.
+- For UPnP / DLNA, click **Discover**, then open a local server by IP
+  address and browse its folders. macOS may ask for local network access.
+  Discovery supports IPv4 servers advertising their own IP address.
+
+Select tracks and choose **Play** or **Enqueue**. File Info shows available
+artwork and read-only details. Servers supporting byte ranges allow
+progressive playback and seeking. Otherwise playback waits for a temporary
+download of up to 512 MiB.
+
+Closing the window leaves playback active. **Disconnect**, connecting again
+or starting discovery removes previous server tracks from the queue. Server
+credentials and tracks are never restored on launch or exported in playlists.
+
+### Audio CDs on macOS
+
+Insert a disc and choose **File → Audio CD…** after Finder mounts it.
+Select the tracks and choose **Play**, **Enqueue**, **Rip…** or **Eject**.
+**File → Play Inserted Audio CDs** enables autoplay while the app runs.
+It starts off. Only **Look Up** sends a disc ID and offsets to MusicBrainz.
+Playing and ripping work without a network connection.
+
+Ripping defaults to FLAC. The other six Disk Writer formats are available
+below. Use `<Artist>`, `<Album>`, `<Year>`, `<#>` and `<Title>` in names,
+with `/` for subfolders. Select **Write tags** to embed the disc metadata.
+**Add to library** indexes only the files saved by this job. A complete rip
+can also create a library playlist and relative M3U or PLS files. Stop or
+Cancel keeps finished tracks. A failed track is reported and the next one
+is attempted. Existing files get numbered alternatives.
 
 ### Disk Writer on macOS
 
@@ -482,8 +587,7 @@ default file handlers affect those files and macOS, respectively. Use the
 Keychain services. Third-party executables control their own storage.
 
 **YarixAmp starts offline.** Enable Internet access in Preferences ▸ Setup to
-use streams or servers. Press Refresh to load radio stations. Automatic refresh,
-UPnP discovery and MusicBrainz CD lookup are separate opt-ins. See the
+use streams. Press Refresh to load radio stations manually. See the
 [network audit](NETWORK.md) for destinations, plug-ins and stored URLs.
 
 Plug-ins run in an [App Sandbox prototype](NETWORK.md#app-sandbox-prototype).
@@ -504,9 +608,7 @@ Converters always run offline. Direct access to custom file locations may fail.
 - **10-band equalizer** with preamp, presets and auto-load by genre; DSP effects (pitch/tempo, reverb).
 - **Playlists:** M3U/M3U8, PLS, XSPF and CUE sheets, authentic shuffle/repeat, sort, Jump to File/Time, bookmarks.
 - **Internet radio:** SHOUTcast and Icecast streams with live titles.
-- **Audio CD:** play and rip to FLAC, ALAC, AAC, WAV or AIFF (Ogg Vorbis and MP3 with the FFmpeg plug-in),
-  with M3U/PLS playlists of the rip.
-- **Media Library** with local media, playlists, Internet Radio, your Subsonic server (Navidrome, Gonic, Airsonic) and UPnP / DLNA media servers such as a NAS. Movies open in the Rust desktop.
+- **Media Library** with local media, playlists and Internet Radio. Media servers and movies open in the Rust desktop.
 - **Visualizer:** spectrum and oscilloscope in the main window, full-screen Visualizer Studio, MilkDrop through projectM, What A Goom! 1.99.4, and Advanced Visualization Studio 2.81d with its editor.
 - **Track Info** with ID3 tag editing, Winamp-style Preferences, About, context menus and the 2.95 hotkeys
   (on any keyboard layout), global hotkeys and media keys.

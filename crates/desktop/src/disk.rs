@@ -1,5 +1,6 @@
 //! Explicit, local-only exports. Snapshot the queue before starting the worker.
 use super::*;
+pub mod cd;
 use std::{
     ffi::{CString, c_char},
     fs::File,
@@ -22,6 +23,7 @@ unsafe extern "C" {
         scope: &mut usize,
         codec: &mut usize,
         kbps: &mut u32,
+        rip: *mut std::ffi::c_void,
     ) -> bool;
     fn desktop_export_status(text: *const c_char);
 }
@@ -80,6 +82,15 @@ fn publish(
 
 impl Output {
     fn write(&self, track: &Track, cancel: &AtomicBool, host: &Path) -> Result<PathBuf> {
+        self.convert(track, cancel, host, None)
+    }
+    fn convert(
+        &self,
+        track: &Track,
+        cancel: &AtomicBool,
+        host: &Path,
+        rip: Option<(&str, u64, Option<yarixamp_core::tag_edit::Fields>)>,
+    ) -> Result<PathBuf> {
         check(cancel)?;
         if list::movie(&track.path) || !track.path.is_file() {
             return Err("Choose a local audio file".into());
@@ -108,11 +119,25 @@ impl Output {
             self.kbps,
             cancel,
         )?;
+        if let Some((_, expected, _)) = &rip
+            && (rate.get() != 44100 || channels.get() != 2 || frames != *expected)
+        {
+            return Err(format!("CD read error: {frames} of {expected} stereo frames").into());
+        }
         if plugin {
             offline::encode_audio(host, &pcm, &path, ext, self.kbps, cancel)
                 .map_err(|e| e.to_string())?;
         }
         check(cancel)?;
+        let mut name = None;
+        if let Some((title, _, fields)) = rip {
+            name = Some(title);
+            if let Some(values) = fields {
+                let mut edit = yarixamp_core::tag_edit::Edit::open(&path)?;
+                edit.values = values;
+                edit.save(|_| check(cancel))?;
+            }
+        }
         let file = File::open(&path)?;
         file.sync_all()?;
         if plugin {
@@ -156,7 +181,9 @@ impl Output {
         if n == 0 || !n.is_multiple_of(stride) || (n / stride).abs_diff(frames) > tolerance {
             return Err(format!("Incomplete output: {} of {frames} frames", n / stride).into());
         }
-        let title = if track.title.is_empty() {
+        let title = if let Some(title) = name {
+            title.into()
+        } else if track.title.is_empty() {
             track
                 .path
                 .file_stem()
@@ -176,6 +203,7 @@ pub enum Update {
 }
 #[derive(Default)]
 pub struct Writer {
+    pub autoplay: bool,
     armed: Option<Output>,
     running: Option<(Arc<AtomicBool>, thread::JoinHandle<()>)>,
 }
@@ -250,7 +278,14 @@ impl App {
         let selected = list.selected.iter().filter(|s| **s != 0).count();
         let (mut scope, mut codec, mut kbps) = (0, 0, 0);
         if !unsafe {
-            desktop_export_options(list.rows.len(), selected, &mut scope, &mut codec, &mut kbps)
+            desktop_export_options(
+                list.rows.len(),
+                selected,
+                &mut scope,
+                &mut codec,
+                &mut kbps,
+                std::ptr::null_mut(),
+            )
         } {
             return;
         }
@@ -317,58 +352,68 @@ impl App {
         self.export_audio(output, rows, vec![]);
     }
     fn export_audio(&mut self, output: Output, rows: Vec<Arc<list::Row>>, files: Vec<PathBuf>) {
+        self.start_writer(move |stop, proxy| {
+            let send = |event| {
+                let _ = proxy.send_event(Message::Writer(event));
+            };
+            let host = offline::helper();
+            let rows = if files.is_empty() {
+                rows
+            } else {
+                list::load(files)?
+            };
+            if rows.is_empty() {
+                return Err("No audio files selected".into());
+            }
+            let mut done = 0;
+            let mut failure = None;
+            for (n, row) in rows.iter().enumerate() {
+                if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                send(Update::Progress(format!(
+                    "Writing {}/{} — {}",
+                    n + 1,
+                    rows.len(),
+                    row.label()
+                )));
+                match output.write(&row.track, stop, &host) {
+                    Ok(_) => done += 1,
+                    Err(e) => {
+                        failure.get_or_insert_with(|| format!("{}: {e}", row.label()));
+                    }
+                }
+            }
+            let summary = format!(
+                "Saved {done} of {} files in {}",
+                rows.len(),
+                output.folder.display()
+            );
+            Ok(if stop.load(Ordering::Relaxed) {
+                format!("Canceled. {summary}")
+            } else if let Some(e) = failure {
+                format!("{summary}\nFirst error: {e}")
+            } else {
+                summary
+            })
+        });
+    }
+    fn start_writer(
+        &mut self,
+        job: impl FnOnce(&AtomicBool, &winit::event_loop::EventLoopProxy<Message>) -> Result<String>
+        + Send
+        + 'static,
+    ) {
         self.send(Command::Stop);
         let proxy = self.proxy.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         status("Preparing audio…");
         let worker = thread::spawn(move || {
-            let send = |event| {
-                let _ = proxy.send_event(Message::Writer(event));
-            };
-            let result = (|| -> Result<String> {
-                let host = offline::helper();
-                let rows = if files.is_empty() {
-                    rows
-                } else {
-                    list::load(files)?
-                };
-                if rows.is_empty() {
-                    return Err("No audio files selected".into());
-                }
-                let mut done = 0;
-                let mut failure = None;
-                for (n, row) in rows.iter().enumerate() {
-                    if stop.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    send(Update::Progress(format!(
-                        "Writing {}/{} — {}",
-                        n + 1,
-                        rows.len(),
-                        row.label()
-                    )));
-                    match output.write(&row.track, &stop, &host) {
-                        Ok(_) => done += 1,
-                        Err(e) => {
-                            failure.get_or_insert_with(|| format!("{}: {e}", row.label()));
-                        }
-                    }
-                }
-                let summary = format!(
-                    "Saved {done} of {} files in {}",
-                    rows.len(),
-                    output.folder.display()
-                );
-                Ok(if stop.load(Ordering::Relaxed) {
-                    format!("Canceled. {summary}")
-                } else if let Some(e) = failure {
-                    format!("{summary}\nFirst error: {e}")
-                } else {
-                    summary
-                })
-            })();
-            send(Update::Finished(result.unwrap_or_else(|e| e.to_string())));
+            let result = job(&stop, &proxy);
+            let _ = proxy.send_event(Message::Writer(Update::Finished(
+                result.unwrap_or_else(|e| e.to_string()),
+            )));
         });
         self.writer.running = Some((cancel, worker));
     }
@@ -379,7 +424,7 @@ mod tests {
     use super::*;
     use std::fs;
 
-    fn fixture(folder: &Path) -> Track {
+    pub(super) fn fixture(folder: &Path) -> Track {
         let path = folder.join("Song.wav");
         let samples: Vec<_> = (0..44100)
             .flat_map(|i| {

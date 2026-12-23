@@ -14,7 +14,7 @@ final class PluginLibrary: ObservableObject {
     @Published var sources: [Source] = []
     /// Counts each plug-in's `library_changed`: its page loads again
     @Published var generations: [String: Int] = [:]
-    /// Each section's top folders, the tree's branches under it (as Subsonic's playlists)
+    /// Each section's top folders, the tree's branches under it
     @Published private(set) var folders: [String: [PluginLibraryFolder]] = [:]
 
     /// The tree asks while the Library is open, and again on `library_changed`; an error (signed out) clears them

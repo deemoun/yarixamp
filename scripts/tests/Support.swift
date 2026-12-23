@@ -179,33 +179,10 @@ func makeTestADTS(seconds: Double) throws -> Data {
     return try Data(contentsOf: url)
 }
 
-// 21. File types: associations, Info.plist, Finder integration
-final class FakeLaunchServices: DefaultAppProvider {
-    var defaults: [String: URL] = [:]
-    var installed: [URL] = []
-    var setCalls: [(String, URL)] = []
-    func defaultApplication(for type: UTType) -> URL? { defaults[type.identifier] }
-    func applications(for type: UTType) -> [URL] { installed }
-    func setDefaultApplication(_ app: URL, for type: UTType) async throws {
-        setCalls.append((type.identifier, app))
-        defaults[type.identifier] = app
-    }
-}
-
 func runMain(_ work: @escaping @MainActor () async -> Void) {
     var done = false
     Task { @MainActor in await work(); done = true }
     _ = spinRunLoop(until: { done }, timeout: 10)
-}
-
-// 22. Document icon chooser, Setup page settings
-final class RecordingInstaller: BundleIconInstaller {
-    let real = SystemBundleIconInstaller()
-    var registered: [URL] = []
-    func install(icon: URL, as target: URL) throws { try real.install(icon: icon, as: target) }
-    func resign(bundle: URL) throws { try real.resign(bundle: bundle) }
-    func register(bundle: URL) { registered.append(bundle) } // never touch Launch Services in tests
-    func verify(bundle: URL) -> Bool { real.verify(bundle: bundle) }
 }
 
 // 23. Playlists from other players, drag & drop into the playlist

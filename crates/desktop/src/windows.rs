@@ -175,7 +175,12 @@ impl App {
     }
     pub fn size(&self, p: Panel) -> LogicalSize<f64> {
         let (w, h) = self.view.size(p);
-        LogicalSize::new((w * self.scale) as f64, (h * self.scale) as f64)
+        let scale = if p == Panel::Eq && !self.view.display.eq_linked {
+            1
+        } else {
+            self.scale
+        };
+        LogicalSize::new((w * scale) as f64, (h * scale) as f64)
     }
     pub fn win(&self, p: Panel) -> &Window {
         &self.displays[p as usize].as_ref().unwrap().window
@@ -378,7 +383,9 @@ impl App {
             i,
             delta,
             if self.view.display.snap {
-                (10. * win.scale_factor() / units(win.scale_factor()) * self.scale as f64) as i32
+                (f64::from(self.view.display.snap_distance) * win.scale_factor()
+                    / units(win.scale_factor())
+                    * self.scale as f64) as i32
             } else {
                 0
             },

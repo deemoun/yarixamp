@@ -2,8 +2,8 @@ import Foundation
 import CryptoKit
 import IOKit
 
-/// Small secrets (such as the Subsonic password) in the app's defaults, encrypted for this Mac.
-/// Not the Keychain: an ad-hoc signed app changes its signature after every update or document icon change, and the
+/// Plug-in secrets in the app's defaults, encrypted for this Mac.
+/// Not the Keychain: an ad-hoc signed app changes its signature after every update, and the
 /// Keychain then asks the user again. shortcut: the key is this Mac's hardware UUID, so a stored value is useless
 /// elsewhere but readable by anything running as this user; upgrade if YarixAmp ever ships cert-signed.
 enum LocalSecret {

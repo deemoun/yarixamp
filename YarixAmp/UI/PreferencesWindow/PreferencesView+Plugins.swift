@@ -55,7 +55,7 @@ extension PreferencesView {
     }
 
     /// What a plug-in's Configure window shows: the settings group of that plug-in
-    enum PluginConfig { case coreAudio, diskWriter, studio, goom, avs, dsp, hotkeys, albumArt, general(String) }
+    enum PluginConfig { case coreAudio, studio, goom, avs, dsp, hotkeys, albumArt, general(String) }
 
     func showConfigure(_ config: PluginConfig, title: String) { Self.showConfigure(config, title: title, viewModel: viewModel) }
 
@@ -86,7 +86,6 @@ extension PreferencesView {
         VStack(alignment: .leading, spacing: 6) {
             switch config {
             case .coreAudio: outputConfigTabs
-            case .diskWriter: diskWriterSection
             case .studio: milkdropSection
             case .goom: goomSection
             case .avs:
@@ -109,28 +108,16 @@ extension PreferencesView {
     }
 
     var outputPluginSection: some View {
-        let state = PersistenceManager.shared.state
-        let rows = ["YarixAmp Core Audio output \(AppConstants.App.version) [out_coreaudio]", "YarixAmp Disk Writer \(AppConstants.App.version) [out_disk]"]
-        let current = state.diskWriterEnabled ? 1 : 0
+        let rows = ["YarixAmp Core Audio output \(AppConstants.App.version) [out_coreaudio]"]
         return Win32GroupBox("Output plug-ins (current plug-in is selected)") {
             VStack(alignment: .leading, spacing: 4) {
-                PluginListBox(rows: rows,
-                              selection: Binding(
-                                get: { current },
-                                set: { index in
-                                    viewModel.objectWillChange.send()
-                                    PersistenceManager.shared.state.diskWriterEnabled = index == 1
-                                    PersistenceManager.shared.scheduleSave()
-                                }), height: nil)
+                PluginListBox(rows: rows, selection: .constant(0), height: nil)
                 pluginButtons {
                     Win32Button("Configure") {
-                        showConfigure(current == 1 ? .diskWriter : .coreAudio,
-                                      title: current == 1 ? "Disk Writer Configuration" : "Core Audio output settings")
+                        showConfigure(.coreAudio, title: "Core Audio output settings")
                     }
                     Win32Button("About") {
-                        showAbout(rows[current], current == 1
-                            ? "Play writes the playlist, from the selected track to the end, into audio files (WAV, AIFF, FLAC, ALAC, AAC; Ogg Vorbis and MP3 with the FFmpeg plug-in) instead of playing it."
-                            : "Sound through Core Audio: the device chosen in Configure, or the one macOS uses.")
+                        showAbout(rows[0], "Sound through Core Audio: the device chosen in Configure, or the one macOS uses.")
                     }
                 }
             }
@@ -138,52 +125,6 @@ extension PreferencesView {
         }
     }
 
-    private var diskWriterSection: some View {
-        let state = PersistenceManager.shared.state
-        return Win32GroupBox("Disk Writer") {
-            VStack(alignment: .leading, spacing: 5) {
-                note("Play writes the playlist, from the selected track to the end, into audio files instead of playing it. Stop cancels.")
-                HStack(spacing: 6) {
-                    Text("Folder:").font(.system(size: 11)).foregroundColor(Win32Colors.text)
-                    Text(state.diskWriterFolder.path)
-                        .font(.system(size: 11))
-                        .foregroundColor(Win32Colors.text)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .padding(.horizontal, 4)
-                        .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
-                        .background(Color.white)
-                        .win32Sunken()
-                    Win32Button("Browse...", width: 76) { chooseDiskWriterFolder() }
-                }
-                HStack(spacing: 6) {
-                    Text("Format:").font(.system(size: 11)).foregroundColor(Win32Colors.text)
-                    Win32ComboBox(selection: Binding(
-                        get: { PersistenceManager.shared.state.diskWriterFormat },
-                        set: { format in
-                            viewModel.objectWillChange.send()
-                            PersistenceManager.shared.state.diskWriterFormat = format
-                            PersistenceManager.shared.scheduleSave()
-                        }), options: DiskWriterFormat.available.map { (value: $0, title: $0.title) }, width: 190)
-                    Spacer()
-                }
-            }
-        }
-    }
-
-    private func chooseDiskWriterFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        panel.directoryURL = PersistenceManager.shared.state.diskWriterFolder
-        if panel.runModal() == .OK, let url = panel.url {
-            viewModel.objectWillChange.send()
-            PersistenceManager.shared.state.diskWriterFolder = url
-            PersistenceManager.shared.scheduleSave()
-        }
-    }
-    
     var visPluginSection: some View {
         let goom = setting(\.goomPluginSelected)
         let avs = setting(\.avsPluginSelected)

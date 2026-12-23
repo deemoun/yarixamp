@@ -13,17 +13,13 @@
 		04D57F1A59D648DABA20C2A1 /* StagedFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCB95E420575482B8C525BE7 /* StagedFile.swift */; };
 		5759A2D28D830FC80ADBC870 /* PlayerCoordinator+Media.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E4C8D11110792F911B5870 /* PlayerCoordinator+Media.swift */; };
 		0A95E5E3343867DF03113F54 /* SkinnedListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FE4CCFB6D8A72B35AC6F0D6 /* SkinnedListView.swift */; };
-		93B151E549AB69036626DF44 /* AudioCD.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3E642F5EEE3E4B391510A2D /* AudioCD.swift */; };
 		37E6D26634B873276D07D113 /* PlayerCoordinator+Library.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8357566370DCD4D3E989A3F /* PlayerCoordinator+Library.swift */; };
 		E2F2BF9AEAE3C3E8DDDEF41F /* PlayerCoordinator+AlbumArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 106F2C4F7072FBC87E9E972E /* PlayerCoordinator+AlbumArt.swift */; };
 		552E19FD11BDBACD059B3A69 /* LocalSecret.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9E94C953B8C59E7B65DBC44 /* LocalSecret.swift */; };
 		E9577154D6A98C0A09366630 /* LibraryActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1394E2EECCD621B6CA00DB /* LibraryActions.swift */; };
 		7F51C5A6CBDFDF9512950278 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 266B8A7B453A7B846E354765 /* LibraryView.swift */; };
-		DF935539E00C472D89631D2A /* LibraryView+Subsonic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 796821A77B634A0C8984603D /* LibraryView+Subsonic.swift */; };
 		A19C5E7D20F34B6E8D1C7B62 /* LibraryView+Plugins.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19C5E7D20F34B6E8D1C7B63 /* LibraryView+Plugins.swift */; };
 		77DAB62E991CD11B351E5D79 /* RadioDirectory.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB387DBB64F2911A11E8442C /* RadioDirectory.swift */; };
-		7EBB10B66FED334F6CEBB3E2 /* SubsonicClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F0BC0DBC4EADFBD83A60D12 /* SubsonicClient.swift */; };
-		E80BA68ADF61B04B38323A82 /* UPnPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF0E91D8D7B0981F7DE91010 /* UPnPClient.swift */; };
 		620EB2BA15D10C3E2F781292 /* GenexTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98FFA2CF3CC88421071BA174 /* GenexTheme.swift */; };
 		AA66A61DF043AA5F7F89A4D4 /* YarixAmpApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA69FDE20A9A6E5FEABD7AC7 /* YarixAmpApp.swift */; };
 		AA9DAD216D7E3F566897F67A /* MainWindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAB520C6C4119B5F82B65A00 /* MainWindowView.swift */; };
@@ -81,7 +77,6 @@
 		AA2BBF0F6C992A5E46B7A987 /* PlayerCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAC2BB3C6AE0885E199BF702 /* PlayerCoordinator.swift */; };
 		AAE0CA665F5ECB5A40A155FB /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA5EF6CB8C8A2B5ED39134E5 /* AppState.swift */; };
 		AA23E98EB7712053029F4B2D /* AudioDeviceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0D4B086012575E24AB9073 /* AudioDeviceManager.swift */; };
-		AA3AF846DE5D12CDC2CD418A /* DiskWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABF846DE5D12CDC2CD418AB6 /* DiskWriter.swift */; };
 		AA6CEB4C05DBFB5A7397E865 /* AudioEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA6886CEEE22F05C6A878759 /* AudioEngine.swift */; };
 		AA00DEAB8724A25242A42B3C /* AudioMetadataService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AADF92433DF4605233A653D6 /* AudioMetadataService.swift */; };
 		AA1DD7DC105F775895AD4CD4 /* EqualizerPresets.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA05E180143679538AA8E2C1 /* EqualizerPresets.swift */; };
@@ -96,7 +91,6 @@
 		AA1439011306C7704675E1C9 /* WinampPlaylist.icns in Resources */ = {isa = PBXBuildFile; fileRef = AA82159D5E1FC971DD090475 /* WinampPlaylist.icns */; };
 		AA19012C99F123220CCB3149 /* WinampSkin.icns in Resources */ = {isa = PBXBuildFile; fileRef = AADC824D32AEE8B01AAC3A5C /* WinampSkin.icns */; };
 		AA19012C99F123220CCB3150 /* WinampSkinHD.icns in Resources */ = {isa = PBXBuildFile; fileRef = AADC824D32AEE8B01AAC3A60 /* WinampSkinHD.icns */; };
-		AADC170587A89F4091446E8E /* DocumentIconChoices in Resources */ = {isa = PBXBuildFile; fileRef = AA7724DF12051809CF150D4D /* DocumentIconChoices */; };
 		AA98185A44D3AF19B02A40C1 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = AA98185A44D3AF19B02A40C2 /* LICENSE */; };
 		AAA142DA03338E56678187BE /* base-2.91.wsz in Resources */ = {isa = PBXBuildFile; fileRef = AAD8DBF0CFBC66555CB1BA72 /* base-2.91.wsz */; };
 		BAA8B35F1A5F1F9B28F7FB2E /* base-2.91-hd.msz in Resources */ = {isa = PBXBuildFile; fileRef = CF654586ADDEE4B0B7DA4F47 /* base-2.91-hd.msz */; };
@@ -106,8 +100,6 @@
 		AAEE792FED080B14A71932A6 /* TextEncoding.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAEF3EA851E4615920CAD18C /* TextEncoding.swift */; };
 		AA44A560CFB8767ABE74192C /* StreamDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAF62A9AAAA8BC001D825328 /* StreamDecoder.swift */; };
 		AA3120102721273206913D7D /* Win32Dialog.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAA6B540ED59888531424241 /* Win32Dialog.swift */; };
-		AADB0851B80A783027FF2DFB /* FileAssociationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA3D82961B6FAC94F43B75D1 /* FileAssociationManager.swift */; };
-		AA3C91FDED6774422B41A404 /* DocumentIconManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA466F9A66ACD7BC92C4FDD0 /* DocumentIconManager.swift */; };
 		AAE3548D0386B294262440E0 /* YarixAmpNetwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA6F767C53DC44A8F4F93E11 /* YarixAmpNetwork.swift */; };
 		AA0D5C1E00000000000000A2 /* MilkdropView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0D5C1E00000000000000A1 /* MilkdropView.swift */; };
 		AA0D5C1E00000000000000A4 /* libprojectM-4.4.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = AA0D5C1E00000000000000A3 /* libprojectM-4.4.dylib */; };
@@ -139,7 +131,6 @@
 		AAD4686994F9D4157CA426A1 /* PreferencesViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2165BAD52EEFCFDD479F6D /* PreferencesViewModel.swift */; };
 		AA0DEAD1644D945E54308FFB /* PreferencesView+Setup.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAC87B8D81F0F1D18F8850B2 /* PreferencesView+Setup.swift */; };
 		AA63EE8C7AD738ADDB47D011 /* PreferencesView+Options.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAE0A6808693E8DAA73DB53C /* PreferencesView+Options.swift */; };
-		AA623A80F060B4177A521C23 /* PreferencesView+Library.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA49AD5B4D684094A2739B49 /* PreferencesView+Library.swift */; };
 		AACAE7414CB1090A184804C7 /* PreferencesView+Plugins.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAB8321CF9A4A80D82EBAA2F /* PreferencesView+Plugins.swift */; };
 		AABC4A0D0EC8E471272B6F59 /* PreferencesView+Skins.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAE0CEA419C02855C77C3D6C /* PreferencesView+Skins.swift */; };
 		AA085A30B04BB53E3A126182 /* SkinnedPopupMenuView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA685924C076A07C01D20F28 /* SkinnedPopupMenuView.swift */; };
@@ -186,17 +177,13 @@
 		BCB95E420575482B8C525BE7 /* StagedFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StagedFile.swift; sourceTree = "<group>"; };
 		D0E4C8D11110792F911B5870 /* PlayerCoordinator+Media.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlayerCoordinator+Media.swift"; sourceTree = "<group>"; };
 		4FE4CCFB6D8A72B35AC6F0D6 /* SkinnedListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkinnedListView.swift; sourceTree = "<group>"; };
-		D3E642F5EEE3E4B391510A2D /* AudioCD.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioCD.swift; sourceTree = "<group>"; };
 		E8357566370DCD4D3E989A3F /* PlayerCoordinator+Library.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlayerCoordinator+Library.swift"; sourceTree = "<group>"; };
 		106F2C4F7072FBC87E9E972E /* PlayerCoordinator+AlbumArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlayerCoordinator+AlbumArt.swift"; sourceTree = "<group>"; };
 		C9E94C953B8C59E7B65DBC44 /* LocalSecret.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalSecret.swift; sourceTree = "<group>"; };
 		AA1394E2EECCD621B6CA00DB /* LibraryActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryActions.swift; sourceTree = "<group>"; };
 		266B8A7B453A7B846E354765 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
-		796821A77B634A0C8984603D /* LibraryView+Subsonic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LibraryView+Subsonic.swift"; sourceTree = "<group>"; };
 		A19C5E7D20F34B6E8D1C7B63 /* LibraryView+Plugins.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LibraryView+Plugins.swift"; sourceTree = "<group>"; };
 		EB387DBB64F2911A11E8442C /* RadioDirectory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadioDirectory.swift; sourceTree = "<group>"; };
-		7F0BC0DBC4EADFBD83A60D12 /* SubsonicClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubsonicClient.swift; sourceTree = "<group>"; };
-		EF0E91D8D7B0981F7DE91010 /* UPnPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UPnPClient.swift; sourceTree = "<group>"; };
 		98FFA2CF3CC88421071BA174 /* GenexTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenexTheme.swift; sourceTree = "<group>"; };
 		AA69FDE20A9A6E5FEABD7AC7 /* YarixAmpApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "YarixAmpApp.swift"; sourceTree = "<group>"; };
 		AAB520C6C4119B5F82B65A00 /* MainWindowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainWindowView.swift"; sourceTree = "<group>"; };
@@ -254,7 +241,6 @@
 		AAC2BB3C6AE0885E199BF702 /* PlayerCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlayerCoordinator.swift"; sourceTree = "<group>"; };
 		AA5EF6CB8C8A2B5ED39134E5 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppState.swift"; sourceTree = "<group>"; };
 		AA0D4B086012575E24AB9073 /* AudioDeviceManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AudioDeviceManager.swift"; sourceTree = "<group>"; };
-		ABF846DE5D12CDC2CD418AB6 /* DiskWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DiskWriter.swift"; sourceTree = "<group>"; };
 		AA6886CEEE22F05C6A878759 /* AudioEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AudioEngine.swift"; sourceTree = "<group>"; };
 		D5B1A2C3E4F5061728394A5C /* YarixAmpDSPUnit.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "ObjCBridge/YarixAmpDSPUnit.m"; sourceTree = "<group>"; };
 		D5B1A2C3E4F5061728394A5D /* YarixAmpDSPUnit.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "ObjCBridge/YarixAmpDSPUnit.h"; sourceTree = "<group>"; };
@@ -272,7 +258,6 @@
 		AA82159D5E1FC971DD090475 /* WinampPlaylist.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = "Resources/DocumentIcons/WinampPlaylist.icns"; sourceTree = "<group>"; };
 		AADC824D32AEE8B01AAC3A5C /* WinampSkin.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = "Resources/DocumentIcons/WinampSkin.icns"; sourceTree = "<group>"; };
 		AADC824D32AEE8B01AAC3A60 /* WinampSkinHD.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = "Resources/DocumentIcons/WinampSkinHD.icns"; sourceTree = "<group>"; };
-		AA7724DF12051809CF150D4D /* DocumentIconChoices */ = {isa = PBXFileReference; lastKnownFileType = folder; name = DocumentIconChoices; path = Resources/DocumentIcons/Choices; sourceTree = "<group>"; };
 		AA98185A44D3AF19B02A40C2 /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = SOURCE_ROOT; };
 		AAD8DBF0CFBC66555CB1BA72 /* base-2.91.wsz */ = {isa = PBXFileReference; lastKnownFileType = file; path = "base-2.91.wsz"; sourceTree = "<group>"; };
 		CF654586ADDEE4B0B7DA4F47 /* base-2.91-hd.msz */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Resources/base-2.91-hd.msz"; sourceTree = "<group>"; };
@@ -284,8 +269,6 @@
 		AAEF3EA851E4615920CAD18C /* TextEncoding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextEncoding.swift; sourceTree = "<group>"; };
 		AAF62A9AAAA8BC001D825328 /* StreamDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamDecoder.swift; sourceTree = "<group>"; };
 		AAA6B540ED59888531424241 /* Win32Dialog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Win32Dialog.swift; sourceTree = "<group>"; };
-		AA3D82961B6FAC94F43B75D1 /* FileAssociationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileAssociationManager.swift; sourceTree = "<group>"; };
-		AA466F9A66ACD7BC92C4FDD0 /* DocumentIconManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentIconManager.swift; sourceTree = "<group>"; };
 		AA6F767C53DC44A8F4F93E11 /* YarixAmpNetwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YarixAmpNetwork.swift; sourceTree = "<group>"; };
 		AA0D5C1E00000000000000A1 /* MilkdropView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MilkdropView.swift"; sourceTree = "<group>"; };
 		AA0D5C1E00000000000000A3 /* libprojectM-4.4.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = "libprojectM-4.4.dylib"; path = "build/projectm/install/lib/libprojectM-4.4.dylib"; sourceTree = SOURCE_ROOT; };
@@ -314,7 +297,6 @@
 		AA2165BAD52EEFCFDD479F6D /* PreferencesViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesViewModel.swift; sourceTree = "<group>"; };
 		AAC87B8D81F0F1D18F8850B2 /* PreferencesView+Setup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PreferencesView+Setup.swift"; sourceTree = "<group>"; };
 		AAE0A6808693E8DAA73DB53C /* PreferencesView+Options.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PreferencesView+Options.swift"; sourceTree = "<group>"; };
-		AA49AD5B4D684094A2739B49 /* PreferencesView+Library.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PreferencesView+Library.swift"; sourceTree = "<group>"; };
 		AAB8321CF9A4A80D82EBAA2F /* PreferencesView+Plugins.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PreferencesView+Plugins.swift"; sourceTree = "<group>"; };
 		AAE0CEA419C02855C77C3D6C /* PreferencesView+Skins.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PreferencesView+Skins.swift"; sourceTree = "<group>"; };
 		AA685924C076A07C01D20F28 /* SkinnedPopupMenuView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkinnedPopupMenuView.swift; sourceTree = "<group>"; };
@@ -392,7 +374,6 @@
 				4FE4CCFB6D8A72B35AC6F0D6 /* SkinnedListView.swift */,
 				AA1394E2EECCD621B6CA00DB /* LibraryActions.swift */,
 				266B8A7B453A7B846E354765 /* LibraryView.swift */,
-				796821A77B634A0C8984603D /* LibraryView+Subsonic.swift */,
 				A19C5E7D20F34B6E8D1C7B63 /* LibraryView+Plugins.swift */,
 			);
 			path = LibraryWindow;
@@ -430,7 +411,6 @@
 				AAD8DBF0CFBC66555CB1BA72 /* base-2.91.wsz */,
 				CF654586ADDEE4B0B7DA4F47 /* base-2.91-hd.msz */,
 				AAD8DBF0CFBC66555CB1BA74 /* demo.mp3 */,
-				AA7724DF12051809CF150D4D /* DocumentIconChoices */,
 				AA0D5C1E00000000000000C5 /* AVS */,
 				AA0D5C1E00000000000000C4 /* AVS-LICENSES.txt */,
 				AA04AC56F1DC09A5377AC512 /* WinampAudioFile.icns */,
@@ -475,8 +455,6 @@
 				ABD78B4DF5800452C57EBCDF /* PlayerCoordinator+Keyboard.swift */,
 				AB495BB47DCD91F455078986 /* PlayerCoordinator+Files.swift */,
 							AAEF3EA851E4615920CAD18C /* TextEncoding.swift */,
-				AA3D82961B6FAC94F43B75D1 /* FileAssociationManager.swift */,
-				AA466F9A66ACD7BC92C4FDD0 /* DocumentIconManager.swift */,
 				AA6F767C53DC44A8F4F93E11 /* YarixAmpNetwork.swift */,
 				AAAC65677184AEF235A2CFE8 /* Plugins+Kinds.swift */,
 				AA65CA015E67732BAE472FAB /* GeneralPlugins.swift */,
@@ -516,13 +494,11 @@
 		AA29AE56B9FB965242B544E6 /* Audio */ = {
 			isa = PBXGroup;
 			children = (
-				D3E642F5EEE3E4B391510A2D /* AudioCD.swift */,
 				AA0D4B086012575E24AB9073 /* AudioDeviceManager.swift */,
 				AA6886CEEE22F05C6A878759 /* AudioEngine.swift */,
 				AA6886CEEE22F05C6A87875A /* ObjCExceptionCatcher.m */,
 				D5B1A2C3E4F5061728394A5C /* YarixAmpDSPUnit.m */,
 				D5B1A2C3E4F5061728394A5D /* YarixAmpDSPUnit.h */,
-				ABF846DE5D12CDC2CD418AB6 /* DiskWriter.swift */,
 				AADF92433DF4605233A653D6 /* AudioMetadataService.swift */,
 				AA05E180143679538AA8E2C1 /* EqualizerPresets.swift */,
 				AA962E83A0FAE25570805F4F /* FFTAnalyzer.swift */,
@@ -553,8 +529,6 @@
 				EB387DBB64F2911A11E8442C /* RadioDirectory.swift */,
 				AB15AF020495F376B2250C23 /* RadioProviders.swift */,
 				AB15DB010495F376B2250C23 /* LibraryDatabase.swift */,
-				7F0BC0DBC4EADFBD83A60D12 /* SubsonicClient.swift */,
-				EF0E91D8D7B0981F7DE91010 /* UPnPClient.swift */,
 				ABE8B60495F376B2250C231C /* MediaLibrary.swift */,
 				AB4F7C6EA4349278B0D175CD /* LibraryQuery.swift */,
 			);
@@ -680,7 +654,6 @@
 							AA2165BAD52EEFCFDD479F6D /* PreferencesViewModel.swift */,
 				AAC87B8D81F0F1D18F8850B2 /* PreferencesView+Setup.swift */,
 				AAE0A6808693E8DAA73DB53C /* PreferencesView+Options.swift */,
-				AA49AD5B4D684094A2739B49 /* PreferencesView+Library.swift */,
 				AAB8321CF9A4A80D82EBAA2F /* PreferencesView+Plugins.swift */,
 				AAE0CEA419C02855C77C3D6C /* PreferencesView+Skins.swift */,
 				AA6607FB4EFB133C473C62E7 /* PreferencesView+GeneralPlugins.swift */,
@@ -810,7 +783,6 @@
 				AA0D5C1E00000000000000BB /* GOOM-source.zip in Resources */,
 				AA0D5C1E00000000000000CA /* AVS-LICENSES.txt in Resources */,
 				AA0D5C1E00000000000000CB /* AVS in Resources */,
-				AADC170587A89F4091446E8E /* DocumentIconChoices in Resources */,
 				AAB30301AFC2DAF68138D1B9 /* WinampAudioFile.icns in Resources */,
 				AA1439011306C7704675E1C9 /* WinampPlaylist.icns in Resources */,
 				AA19012C99F123220CCB3149 /* WinampSkin.icns in Resources */,
@@ -907,6 +879,7 @@
 				"$(SRCROOT)/crates/core/src/tag_edit.rs",
 				"$(SRCROOT)/crates/core/src/audio/mod.rs",
 				"$(SRCROOT)/crates/core/src/audio/analyzer.rs",
+				"$(SRCROOT)/crates/core/src/studio.rs",
 				"$(SRCROOT)/crates/core/src/audio/device.rs",
 				"$(SRCROOT)/crates/core/src/audio/mixer.rs",
 				"$(SRCROOT)/crates/core/src/audio/graph.rs",
@@ -917,7 +890,6 @@
 				"$(SRCROOT)/crates/core/src/audio/presets.rs",
 				"$(SRCROOT)/crates/core/src/metadata.rs",
 				"$(SRCROOT)/crates/core/src/audio/midi.rs",
-				"$(SRCROOT)/crates/core/src/audio/disk.rs",
 				"$(SRCROOT)/crates/core/src/bookmarks.rs",
 				"$(SRCROOT)/crates/core/src/vorbis.rs",
 				"$(SRCROOT)/crates/core/src/library/mod.rs",
@@ -971,17 +943,13 @@
 				04D57F1A59D648DABA20C2A1 /* StagedFile.swift in Sources */,
 				5759A2D28D830FC80ADBC870 /* PlayerCoordinator+Media.swift in Sources */,
 				0A95E5E3343867DF03113F54 /* SkinnedListView.swift in Sources */,
-				93B151E549AB69036626DF44 /* AudioCD.swift in Sources */,
 				37E6D26634B873276D07D113 /* PlayerCoordinator+Library.swift in Sources */,
 				E2F2BF9AEAE3C3E8DDDEF41F /* PlayerCoordinator+AlbumArt.swift in Sources */,
 				552E19FD11BDBACD059B3A69 /* LocalSecret.swift in Sources */,
 				E9577154D6A98C0A09366630 /* LibraryActions.swift in Sources */,
 				7F51C5A6CBDFDF9512950278 /* LibraryView.swift in Sources */,
-				DF935539E00C472D89631D2A /* LibraryView+Subsonic.swift in Sources */,
 				A19C5E7D20F34B6E8D1C7B62 /* LibraryView+Plugins.swift in Sources */,
 				77DAB62E991CD11B351E5D79 /* RadioDirectory.swift in Sources */,
-				7EBB10B66FED334F6CEBB3E2 /* SubsonicClient.swift in Sources */,
-				E80BA68ADF61B04B38323A82 /* UPnPClient.swift in Sources */,
 				620EB2BA15D10C3E2F781292 /* GenexTheme.swift in Sources */,
 				AA66A61DF043AA5F7F89A4D4 /* YarixAmpApp.swift in Sources */,
 				AA9DAD216D7E3F566897F67A /* MainWindowView.swift in Sources */,
@@ -1048,7 +1016,6 @@
 				AA6CEB4C05DBFB5A7397E865 /* AudioEngine.swift in Sources */,
 				AA6CEB4C05DBFB5A7397E866 /* ObjCExceptionCatcher.m in Sources */,
 				D5B1A2C3E4F5061728394A5B /* YarixAmpDSPUnit.m in Sources */,
-				AA3AF846DE5D12CDC2CD418A /* DiskWriter.swift in Sources */,
 				AA00DEAB8724A25242A42B3C /* AudioMetadataService.swift in Sources */,
 				AA1DD7DC105F775895AD4CD4 /* EqualizerPresets.swift in Sources */,
 				AA3C615651677658C9AE8BC3 /* FFTAnalyzer.swift in Sources */,
@@ -1061,8 +1028,6 @@
 							AAEE792FED080B14A71932A6 /* TextEncoding.swift in Sources */,
 				AA44A560CFB8767ABE74192C /* StreamDecoder.swift in Sources */,
 				AA3120102721273206913D7D /* Win32Dialog.swift in Sources */,
-				AADB0851B80A783027FF2DFB /* FileAssociationManager.swift in Sources */,
-				AA3C91FDED6774422B41A404 /* DocumentIconManager.swift in Sources */,
 				AAE3548D0386B294262440E0 /* YarixAmpNetwork.swift in Sources */,
 				AA73EACC2BB954C5CAB4D7B9 /* TrackMetadata.swift in Sources */,
 				AAAA95776730F60F65B4C873 /* AudioEngine+Visualizer.swift in Sources */,
@@ -1076,7 +1041,6 @@
 				AAD4686994F9D4157CA426A1 /* PreferencesViewModel.swift in Sources */,
 				AA0DEAD1644D945E54308FFB /* PreferencesView+Setup.swift in Sources */,
 				AA63EE8C7AD738ADDB47D011 /* PreferencesView+Options.swift in Sources */,
-				AA623A80F060B4177A521C23 /* PreferencesView+Library.swift in Sources */,
 				AACAE7414CB1090A184804C7 /* PreferencesView+Plugins.swift in Sources */,
 				AABC4A0D0EC8E471272B6F59 /* PreferencesView+Skins.swift in Sources */,
 				AA085A30B04BB53E3A126182 /* SkinnedPopupMenuView.swift in Sources */,

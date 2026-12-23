@@ -32,14 +32,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             PlayerCoordinator.shared.handleDroppedFiles([file])
         }
         #endif
-        // Finder ▸ Services ▸ "Play in YarixAmp" / "Enqueue in YarixAmp"
-        NSApp.servicesProvider = FinderServicesProvider.shared
-        NSUpdateDynamicServices()
-        Task { @MainActor in
-            await FileAssociationManager.shared.reapplyOnLaunchIfNeeded()
-            // A rebuild restores the default document icons; put the chosen ones back
-            await DocumentIconManager.shared.reapplyOnLaunchIfNeeded()
-        }
         NSApp.activate(ignoringOtherApps: true)
         
         DispatchQueue.main.async {
@@ -87,7 +79,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         let files = urls.filter(\.isFileURL).map(\.path)
         guard !files.isEmpty else { return }
-        // Play (or enqueue, per Preferences ▸ Setup ▸ File types)
         PlayerCoordinator.shared.openFromFinder(files)
     }
     
@@ -162,25 +153,5 @@ enum YarixAmpApp {
     static func main() {
         NSApplication.shared.delegate = delegate
         NSApplication.shared.run()
-    }
-}
-
-/// Handles the NSServices declared in Info.plist (Winamp's "Play in Winamp" / "Enqueue in Winamp").
-@MainActor
-final class FinderServicesProvider: NSObject {
-    static let shared = FinderServicesProvider()
-
-    @objc func playFiles(_ pboard: NSPasteboard, userData: String, error: AutoreleasingUnsafeMutablePointer<NSString>) {
-        open(pboard, enqueue: false)
-    }
-
-    @objc func enqueueFiles(_ pboard: NSPasteboard, userData: String, error: AutoreleasingUnsafeMutablePointer<NSString>) {
-        open(pboard, enqueue: true)
-    }
-
-    private func open(_ pboard: NSPasteboard, enqueue: Bool) {
-        let urls = (pboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
-        guard !urls.isEmpty else { return }
-        PlayerCoordinator.shared.openFromFinder(urls.map(\.path), enqueue: enqueue)
     }
 }

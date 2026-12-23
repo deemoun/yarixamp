@@ -77,6 +77,23 @@ fn cover(path: &Path, embedded: Vec<u8>) -> Vec<u8> {
 
 impl Dialog {
     fn open(path: PathBuf, row: Option<Arc<list::Row>>) -> Self {
+        if let Some(row) = &row
+            && let Some(media) = &row.remote
+        {
+            let mut values = Fields::default();
+            values[0] = row.track.title.clone();
+            values[1] = row.track.artist.clone();
+            values[2] = media.album.clone();
+            return Self {
+                path: "Media Server".into(),
+                id: Some(row.id),
+                edit: None,
+                values,
+                details: "Media server · read only".into(),
+                cover: media.cover().unwrap_or_default(),
+                embedded: false,
+            };
+        }
         let path = std::path::absolute(&path).unwrap_or(path);
         let m = read(&path);
         let editable = !list::movie(&path)
@@ -165,7 +182,7 @@ impl Dialog {
         } else if self.cover.is_empty() {
             "No album art"
         } else {
-            "Folder artwork"
+            "External artwork"
         };
         let input = serde_json::json!({"file":self.path.to_string_lossy(),"names":NAMES,"values":self.values,
             "details":format!("{}\n{source}",self.details),"embedded":self.embedded,
@@ -288,6 +305,10 @@ impl App {
                 .iter()
                 .find(|r| r.id == self.state.current)
         {
+            if let Some(media) = r.remote.clone() {
+                self.info_work(move || Update::Art(generation, media.cover().unwrap_or_default()));
+                return;
+            }
             let path = r.track.path.clone();
             self.info_work(move || Update::Art(generation, cover(&path, read(&path).cover)));
         }

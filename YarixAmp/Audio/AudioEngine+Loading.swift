@@ -30,24 +30,14 @@ extension AudioEngine {
                 return meta
             }
         }
-        // A Subsonic / media server track is read over the network as it plays; a type only a plug-in decodes, or a server
-        // without Range requests, plays from a downloaded copy. The old track keeps playing while it opens.
-        var url = url
         var remote: RemoteAudioFile?
         var stream = url // what plays as radio when there is no file to read
         if url.isPluginEntry, let resolveEntry {
             guard !YarixAmpNetwork.isOffline else { throw YarixAmpNetwork.offlineError }
             stream = try await resolveEntry(url)
             guard loadToken == loadGeneration else { throw CancellationError() }
-            remote = try await RemoteTrack.open(web: stream)
+            remote = try await RemoteAudioFile.openPluginStream(stream)
             guard loadToken == loadGeneration else { throw CancellationError() }
-        } else if RemoteTrack.isTrack(url) {
-            remote = try await RemoteTrack.open(url)
-            guard loadToken == loadGeneration else { throw CancellationError() }
-            if remote == nil {
-                url = try await RemoteTrack.localFile(for: url)
-                guard loadToken == loadGeneration else { throw CancellationError() }
-            }
         }
 
         // A new track while one plays starts as a track change (no "first start" fade)

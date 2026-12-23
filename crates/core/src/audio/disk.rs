@@ -2,10 +2,7 @@
 use objc2::{AnyThread, rc::autoreleasepool, runtime::AnyObject};
 use objc2_avf_audio::*;
 use objc2_foundation::{NSDictionary, NSNumber, NSURL};
-use std::{
-    ffi::{CStr, c_char},
-    path::Path,
-};
+use std::path::Path;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const BLOCK: u32 = 16384;
@@ -88,7 +85,6 @@ fn write(
     })
 }
 
-#[cfg(feature = "local-playback")]
 pub fn encode(
     mut source: impl rodio::Source,
     path: &Path,
@@ -133,68 +129,4 @@ pub fn encode(
         }
         Ok(BLOCK)
     })
-}
-
-// The CD host also supplies Core Audio file types outside the desktop decoder list.
-#[unsafe(no_mangle)]
-unsafe extern "C" fn yarixamp_convert_audio(
-    input: *const c_char,
-    output: *const c_char,
-    codec: *const c_char,
-    kbps: u32,
-    start: f64,
-    end: f64,
-    cancel: extern "C" fn() -> bool,
-) -> bool {
-    if input.is_null()
-        || output.is_null()
-        || codec.is_null()
-        || !start.is_finite()
-        || start < 0.
-        || !end.is_finite()
-        || (end != -1. && end <= start)
-    {
-        return false;
-    }
-    std::panic::catch_unwind(|| {
-        autoreleasepool(|_| unsafe {
-            let input = NSURL::from_file_path(CStr::from_ptr(input).to_str().ok()?)?;
-            let source = AVAudioFile::initForReading_error(AVAudioFile::alloc(), &input).ok()?;
-            let format = source.processingFormat();
-            let rate = format.sampleRate();
-            let first = (start * rate) as i64;
-            let last = if end < 0. {
-                source.length()
-            } else {
-                source.length().min((end * rate) as i64)
-            };
-            if first >= last {
-                return None;
-            }
-            source.setFramePosition(first);
-            write(
-                Path::new(CStr::from_ptr(output).to_str().ok()?),
-                CStr::from_ptr(codec).to_str().ok()?,
-                kbps,
-                &format,
-                |buffer| {
-                    if cancel() {
-                        return Err("Canceled".into());
-                    }
-                    let n = (last - source.framePosition()).clamp(0, BLOCK as i64) as u32;
-                    if n == 0 {
-                        return Ok(0);
-                    }
-                    source
-                        .readIntoBuffer_frameCount_error(buffer, n)
-                        .map_err(|e| e.to_string())?;
-                    Ok(buffer.frameLength())
-                },
-            )
-            .ok()
-        })
-    })
-    .ok()
-    .flatten()
-    .is_some()
 }

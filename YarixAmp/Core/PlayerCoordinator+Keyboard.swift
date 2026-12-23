@@ -83,7 +83,6 @@ extension PlayerCoordinator {
         case ([.option], "o"): handleVisualizationOptions(); return true
         case ([.option], "k"): handleConfigureVisPlugin(); return true
         case ([.option], "i"): handleAddBookmark(); return true
-        case ([.control, .option], "i"): handleEditBookmarks(); return true
         case ([.option], "m"): minimizeAll(); return true
         // ⇧
         case ([.shift], "l"): openDirectoryDialog(); return true

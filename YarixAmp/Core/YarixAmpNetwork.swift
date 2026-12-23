@@ -6,7 +6,7 @@ public enum YarixAmpNetwork {
     /// "No Internet connection available": don't open network streams at all
     public static var isOffline: Bool { PersistenceManager.shared.state.networkOffline }
 
-    /// An http(s) address: what lists from the web may name (not local files, subsonic:// or upnp://)
+    /// An http(s) address: what lists from the web may name (web URLs only)
     public static func isWeb(_ url: URL) -> Bool { ["http", "https"].contains(url.scheme?.lowercased() ?? "") }
 
     /// Parses Winamp's "Server:Port" proxy field; nil for blank or malformed input.
@@ -68,7 +68,7 @@ public enum YarixAmpNetwork {
 
     /// A remote playlist is text: anything bigger is an audio stream behind a playlist address, or junk
     static let maxPlaylistBytes = 1 << 20
-    /// A service's JSON or XML answer (Subsonic, radio directories, UPnP, MusicBrainz): a big library's
+    /// A service's JSON or XML answer (radio directories): a big library's
     /// index is a few MB; past this the server is broken or hostile
     static let maxReplyBytes = 32 << 20
     /// A cover picture

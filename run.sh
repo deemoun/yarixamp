@@ -14,8 +14,15 @@ if [[ "$(uname -s)" == Darwin ]]; then
     fi
     if [[ "${1:-}" != --cli ]]; then
         if [[ "${1:-}" == --gui ]]; then shift; fi
+        app="$root/build/YarixAmp Desktop.app"
+        # Do not overwrite a running app's memory-mapped engines.
+        if [[ $# == 0 && -d "$app" ]] && ps -axww -o comm= | grep -Fx "$app/Contents/MacOS/yarixamp-desktop" >/dev/null; then
+            exec open "$app"
+        fi
         "$root/scripts/build_desktop.sh"
-        exec "$root/build/YarixAmp Desktop.app/Contents/MacOS/yarixamp-desktop" "$@"
+        # Let Launch Services reactivate the profile owner on repeated launches.
+        if [[ $# == 0 ]]; then exec open -W "$app"; fi
+        exec "$app/Contents/MacOS/yarixamp-desktop" "$@"
     fi
 fi
 if [[ "${1:-}" == --gui ]]; then

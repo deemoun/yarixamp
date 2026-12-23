@@ -105,6 +105,14 @@ impl Canvas {
             if v.display.spaces {
                 label = label.replace("%20", " ");
             }
+            if v.display.extensions
+                && let Some(ext) = item.track.path.extension().and_then(|e| e.to_str())
+                && !label
+                    .to_lowercase()
+                    .ends_with(&format!(".{}", ext.to_lowercase()))
+            {
+                label.push_str(&format!(" [{ext}]"));
+            }
             if v.display.numbers {
                 label = format!("{}. {label}", row + 1);
             }

@@ -5,7 +5,7 @@ Keep the classic skinned player fast, usable offline and free of telemetry.
 Rust is the default macOS launcher. Keep the Swift client as a fallback for
 features still being ported and remove duplicate code one feature at a time.
 
-**Current phase 6 — macOS desktop parity.** Local playback, artwork, tag editing and offline audio export (6.1–6.3) are complete. Next up is 6.4, audio CDs and ripping. Resume Linux and Windows hardware work later.
+**Current phase 7 — visualizers and plug-ins on macOS.** The first Rust Studio host runs AVS, MilkDrop and GOOM. Steps 6.1–6.7 are implemented. Physical CD drive, real server and live Finder validation are pending. Resume Linux and Windows hardware work later.
 Phase 5.7 still needs measurements on a physical Intel Mac.
 Keep layout and input portable across macOS, Linux and Windows. Phase 4 still tracks Mac backend and hardware parity.
 
@@ -18,11 +18,11 @@ and never reads its profile. Keep platform migration out of the player UI.
 | Area | Rust desktop today | Remaining Mac work |
 | --- | --- | --- |
 | Playback | Player, queue, seeking, fades, gapless, output selection, EQ, DSP, Ogg Opus, AU, MIDI and ADTS AAC-LC | HE-AAC, multichannel Opus, remaining system decoders, silence removal and hardware checks |
-| Library | Local SQLite, scans, search, playlists, bookmarks, local album art and File Info | Separate ID3v1 controls, bookmark and library preferences, smart views, Subsonic and UPnP |
+| Library | Local SQLite, scans, search, playlists, bookmarks, local album art, File Info, Subsonic, UPnP, library preferences and bookmark management | Separate ID3v1 controls and smart views |
 | Radio and video | ICY, station catalog, basic HLS, native video, offline FFmpeg | Encrypted HLS, fMP4, byte ranges, long playback and physical latency |
-| Mac integration | Menus, shortcuts, Finder document types and media keys | Default-app management, document icons, accessibility and device changes |
-| Disc and export | Playlist export, Disk Writer and local audio conversion | Audio CD playback and ripping |
-| Visualization and extensions | Spectrum, waveform, offline movie converter | AVS editor, MilkDrop, GOOM, external decoders, general and DSP plug-ins, installation and permissions |
+| Mac integration | Menus, shortcuts, media keys, Finder services, default applications, document icons, menu bar and login settings | Live Finder and login item validation, accessibility and device changes |
+| Disc and export | Playlist export, Disk Writer, Audio CD playback and ripping | Physical drive tests |
+| Visualization and extensions | Spectrum, waveform, AVS, MilkDrop, GOOM, offline movie converter | AVS editor, advanced Studio controls, external decoders, general and DSP plug-ins, installation and permissions |
 
 Keep the Swift app in `YarixAmp/` until these paths have replacements.
 Phase 7 covers visualizers and plug-ins. Phase 8 separately tracks the
@@ -336,11 +336,38 @@ ships the required notices and calls the portable core on both Mac architectures
 - [x] **6.3 — Disk Writer and offline conversion.** Export local files and
       playlist ranges to WAV, AIFF, FLAC, ALAC or AAC. Keep MP3 and Ogg Vorbis
       in the offline helper. Verify decoded frames, cancellation, CUE boundaries
-      and collision handling. Share the Rust encoder with the fallback app.
-- [ ] **6.4 — Audio CDs and ripping.** Port disc playback and ripping, then
-      retire the remaining Swift Disk Writer controls and CD adapter.
-- [ ] Port Subsonic and UPnP browsing with explicit network access.
-- [ ] Port default-app management and document icons.
+      and collision handling.
+- [x] **6.4 — Audio CDs and ripping.** Read mounted CD sessions, play or
+      enqueue selected tracks, support opt-in autoplay and explicit MusicBrainz
+      lookup. Rip to seven formats with tags, naming templates, relative playlists
+      and optional SQLite import. Retire Swift CD and Disk Writer code and ABI.
+- [x] Test synthetic two-track discs, enhanced sessions, disc ID, loopback
+      lookup, damaged tracks, cancellation, safe names and lossless PCM.
+- [ ] Validate insertion, drive changes, playback, seeking, extraction and
+      ejection with a physical drive. Check scratched and enhanced discs.
+- [x] **6.5 — Subsonic and UPnP.** Add session-only server browsing,
+      Subsonic search and playlists, manual SSDP discovery, paged SOAP
+      browsing, queue playback, seeking and artwork. Retire Swift clients.
+- [ ] Verify real Navidrome and DLNA devices, macOS local network permission,
+      slow links and disconnect during playback.
+- [x] **6.6 — Default applications.** Group extensions by system type,
+      remember previous handlers, add explicit reapplication and Finder Play
+      and Enqueue services. Move icon generation and local icon installation
+      to Rust. Retire the Swift managers, controls and generator.
+- [x] Check aliases, cancellation, handler restoration with fake changes,
+      live read-only type resolution and icon changes on disposable signed apps.
+- [ ] Confirm system prompts, restoration, Finder Services and icon refresh
+      in a disposable macOS account with real default-app changes.
+- [x] **6.7 — Library, bookmark and interface settings.** Add per-action
+      queue behavior, optional filter restoration, adjustable columns,
+      manual radio filters and opt-in startup rescanning. Support batch
+      bookmark actions and validated location edits. Add title, playlist,
+      window, menu bar, Dock and login controls. Retire corresponding Swift
+      preference pages and automatic radio refresh.
+- [x] Test portable filter storage and clearing, column limits, bookmark
+      identity, invalid settings, panel rendering and packaged playback.
+- [ ] Verify login authorization, menu bar and Dock switching in an interactive
+      account. Review keyboard navigation and VoiceOver in the desktop.
 
 - [x] Default macOS launch and Make build/run targets to Rust. Keep the Swift
       client accessible through `./run.sh --swift` with its own profile.
@@ -387,8 +414,7 @@ ships the required notices and calls the portable core on both Mac architectures
 - [x] Start MKV and AVI from a bounded window of four-second MP4 fragments.
       Use read-only descriptor input with FFmpeg 1.3. Check forward, backward
       and paused seeks through the offline helper in a packaged app.
-- [ ] Complete preferences for library, file associations, bookmarks, advanced
-      visualization, DSP, plug-ins and CD ripping as those features reach parity.
+- [ ] Complete preferences for advanced visualization, DSP and plug-ins as those features reach parity.
 - [ ] Cover encrypted HLS, fMP4 and byte ranges before retiring Swift AVPlayer transport.
       Keep Swift transport, language detection and UI adapters for the fallback.
 
@@ -397,10 +423,40 @@ ships the required notices and calls the portable core on both Mac architectures
 
 ## Phase 7 — Visualizers and plug-ins
 
-- [ ] Verify AVS, MilkDrop and GOOM presets. Benchmark GPU rendering and
-      stop rendering when hidden.
-- [ ] Verify plug-in compatibility, process isolation, permissions and offline
-      behavior on each OS before enabling third-party execution.
+### 7.1 — Rust Studio on macOS
+
+- [x] Feed stereo PCM to the bundled AVS, projectM and GOOM engines. Render
+      in a separate window with fullscreen, preset navigation and automatic
+      rotation. Stop periodic rendering when paused, hidden or minimized.
+- [x] Verify 35 bundled AVS files, two synthetic MilkDrop presets and GOOM
+      output in a disposable profile. Test engine teardown and reopening.
+      libavs reports an unknown FunkyFX FyrewurX component in some presets.
+- [ ] Check third-party packs and textures, cross-dissolves, shuffle, favorites,
+      saved selections, per-engine options, Studio docking, the GOOM cube and
+      AVS editor. Keep the fallback UI for these until verified.
+- [ ] Compare GPU time, idle CPU, energy, latency and dropped frames across
+      Retina and external displays. Exercise long-running and malformed presets.
+
+### 7.2 — Plug-in compatibility and recovery
+
+- [ ] Port external decoder, DSP, general and visualization plug-in management.
+      Retain the existing plug-in format and permission checks.
+- [ ] Test helper crashes and hangs, bounded restart, disabling a failed
+      plug-in and actionable missing-dependency diagnostics. Verify network
+      denial separately from crash isolation before enabling external code.
+- [ ] Evaluate optional classic input, output, DSP, visualization and general
+      DLL compatibility in an isolated helper. Wine on macOS is an experiment,
+      never a requirement for normal playback. Defer other OS work.
+
+### Product ideas from [Ferramp](https://github.com/404-persona/ferramp)
+
+- [ ] Before release, ship original YarixAmp Classic artwork and verify that
+      users can still load their own classic skins locally.
+- [ ] Evaluate a Skin Museum browser with explicit online consent, bounded
+      previews, validated downloads and local installation. No startup requests.
+- [ ] Add per-track EQ overrides ahead of genre matching, headless PNG window
+      renders for regression tests and optional HTML playlist export.
+- [ ] Revisit Linux packages and checksummed release archives after Mac parity.
 
 ## Phase 8 — Retire the macOS fallback
 

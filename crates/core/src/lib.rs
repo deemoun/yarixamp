@@ -15,6 +15,7 @@ pub mod hls;
 pub mod library;
 pub mod metadata;
 pub mod skin;
+pub mod studio;
 pub mod vorbis;
 
 #[cfg(feature = "playback")]

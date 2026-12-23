@@ -15,8 +15,6 @@ enum PluginManager {
         let videoExtensions: Set<String>
         /// A plug-in's own tool instead of ffmpeg: prints "progress=<0...1>" lines, writes a WAV
         var renderer: URL?
-        /// Formats its ffmpeg can write (MacAmpPluginEncoders: "ogg", "mp3"), for CD Ripping and Disk Writer
-        var encoders: Set<String> = []
         /// Formats holding several songs (MacAmpPluginTrackExtensions: NSF, GBS...), listed as one entry per song
         var trackExtensions: Set<String> = []
         var ffmpeg: URL { bundle.appendingPathComponent("Contents/MacOS/ffmpeg") }
@@ -34,7 +32,7 @@ enum PluginManager {
     /// Game console music the Chiptune plug-in (in_gme, Game_Music_Emu) adds
     static let chiptuneFormats: Set<String> = ["nsf", "nsfe", "spc", "gbs", "vgm", "vgz", "gym", "hes", "kss", "ay", "sap"]
 
-    /// Plug-in formats YarixAmp's Info.plist claims (Alternate): offered in File types while their plug-in is installed
+    /// Plug-in formats declared as alternate handlers in Info.plist
     static var declaredFormats: Set<String> { ffmpegFormats.union(moduleFormats).union(chiptuneFormats) }
 
     /// The plug-in a format needs, for "install the ... plug-in" when it's missing
@@ -94,7 +92,6 @@ enum PluginManager {
                                   audioExtensions: Set((info["MacAmpPluginAudioExtensions"] as? [String] ?? []).map { $0.lowercased() }),
                                   videoExtensions: Set((info["MacAmpPluginVideoExtensions"] as? [String] ?? []).map { $0.lowercased() }),
                                   renderer: renderer,
-                                  encoders: Set((info["MacAmpPluginEncoders"] as? [String] ?? []).map { $0.lowercased() }),
                                   trackExtensions: Set((info["MacAmpPluginTrackExtensions"] as? [String] ?? []).map { $0.lowercased() }))
         let tools = renderer.map { [$0] } ?? [converter.ffmpeg, converter.ffprobe]
         guard tools.allSatisfy({ FileManager.default.isExecutableFile(atPath: $0.path) }) else { return nil }
@@ -178,11 +175,6 @@ enum PluginManager {
     /// Installed plug-ins that run their own ffmpeg (FFmpeg); Modules and Chiptune render with a tool of their own
     static var ffmpegConverters: [Converter] { converters.filter { $0.renderer == nil } }
 
-    /// The installed plug-in whose ffmpeg writes this format ("ogg", "mp3")
-    static func encoder(for ext: String) -> Converter? {
-        ffmpegConverters.first { $0.encoders.contains(ext) }
-    }
-
     static func converter(for url: URL) -> Converter? {
         guard url.isFileURL else { return nil }
         let ext = url.pathExtension.lowercased()
@@ -236,7 +228,7 @@ enum PluginManager {
     }
 }
 
-/// Shared cache across plug-in conversions, downloaded Subsonic / media server tracks and General Purpose plug-in caches.
+/// Shared cache across plug-in conversions and General Purpose plug-ins.
 enum CacheStore {
     static let defaultLimit: Int64 = 1 << 30
     static let limits: [(bytes: Int64, title: String)] = [
@@ -246,7 +238,7 @@ enum CacheStore {
         (2 << 30, "2 GB"),
         (4 << 30, "4 GB"),
     ]
-    static var folders: [URL] { [PluginConversion.cacheFolder, Subsonic.cacheFolder, UPnP.cacheFolder, GeneralPluginHost.cacheRoot] }
+    static var folders: [URL] { [PluginConversion.cacheFolder, GeneralPluginHost.cacheRoot] }
 
     private static func isTemporary(_ url: URL) -> Bool {
         url.lastPathComponent.contains(".partial.")
@@ -309,22 +301,8 @@ enum CacheStore {
 
     @MainActor static func activeFile() -> URL? {
         guard AudioEngine.shared.status != .stopped, let url = AudioEngine.shared.currentMetadata?.url else { return nil }
-        if RemoteTrack.isTrack(url) { return RemoteTrack.cacheFile(for: url) }
         let local = url.withoutPlaybackRange
         return PluginConversion.needsConversion(local) ? PluginConversion.cachedOutput(for: local) : local
-    }
-
-    /// Downloads into a cache file, then trims the cache to its limit; `check` sees the answer and the downloaded file before it's kept
-    static func download(_ request: URLRequest, to file: URL, check: (URLResponse, URL) throws -> Void) async throws -> URL {
-        let (temp, response) = try await YarixAmpNetwork.onlineSession().download(for: request)
-        defer { try? FileManager.default.removeItem(at: temp) }
-        try check(response, temp)
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? FileManager.default.removeItem(at: file)
-        try FileManager.default.moveItem(at: temp, to: file)
-        let (limit, active) = await MainActor.run { (PersistenceManager.shared.state.cacheLimitBytes, activeFile()) }
-        trim(limit: limit, keeping: file, active: active)
-        return file
     }
 
     static func formattedSize(_ bytes: Int64) -> String {
@@ -422,32 +400,6 @@ enum PluginConversion {
         let (limit, active) = await MainActor.run { (PersistenceManager.shared.state.cacheLimitBytes, CacheStore.activeFile()) }
         CacheStore.trim(limit: limit, keeping: output, active: active)
         return output
-    }
-
-    /// Only the player can write into the chosen destination directory.
-    private static func export(_ input: URL, to output: URL, with encoder: PluginManager.Converter, options: [String]) async throws {
-        let fm = FileManager.default
-        try fm.createDirectory(at: cacheFolder, withIntermediateDirectories: true)
-        let result = try StagedFile(for: cacheFolder.appendingPathComponent("export." + output.pathExtension))
-        defer { result.discard() }
-        _ = try await run(encoder.ffmpeg, ["-nostdin", "-y", "-v", "error", "-i", input.path] + options + [result.url.path], input: input)
-        try fm.moveItem(at: result.url, to: output)
-        guard try fm.attributesOfItem(atPath: output.path)[.type] as? FileAttributeType == .typeRegular else {
-            throw CocoaError(.fileWriteUnknown)
-        }
-    }
-
-    static func encode(_ wav: URL, to output: URL, codec: String, kbps: Int, with encoder: PluginManager.Converter) async throws {
-        try await export(wav, to: output, with: encoder, options: ["-c:a", codec, "-b:a", "\(kbps)k"])
-    }
-
-    /// Tags into an Ogg / MP3 file with the plug-in's ffmpeg: the audio is copied, not encoded again
-    static func retag(_ url: URL, tags: [String: String], with encoder: PluginManager.Converter) async throws {
-        let staged = try StagedFile(for: url)
-        defer { staged.discard() }
-        let metadata = tags.sorted { $0.key < $1.key }.flatMap { ["-metadata", "\($0.key)=\($0.value)"] }
-        try await export(url, to: staged.url, with: encoder, options: ["-map", "0", "-c", "copy"] + metadata)
-        try staged.install(at: url)
     }
 
     /// Length and tags of a file only a plug-in reads, without converting it: for the playlist before it plays

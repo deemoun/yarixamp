@@ -168,21 +168,6 @@ extension PlayerCoordinator {
         for (view, tip) in tips { view?.toolTip = on ? tip : nil }
     }
 
-    /// Skins ▸ "Random skin on play": a different installed skin each time playback is started.
-    func applyRandomSkinIfNeeded() {
-        guard persistence.state.randomSkinOnPlay else { return }
-        let current = skinManager.isBaseSkinActive ? nil : skinManager.currentSkinURL
-        let choices: [URL?] = ([nil] + skinManager.installedSkins().map { Optional($0) }).filter { $0?.path != current?.path }
-        guard let pick = choices.randomElement() else { return }
-        if let pick {
-            if skinManager.loadSkin(from: pick) { persistence.state.activeSkinPath = pick.path }
-        } else {
-            skinManager.resetToBaseSkin()
-            persistence.state.activeSkinPath = nil
-        }
-        persistence.scheduleSave()
-    }
-
     // MARK: Menu helpers
 
     private func menu(_ items: [NSMenuItem]) -> NSMenu {
@@ -202,42 +187,5 @@ extension PlayerCoordinator {
         item.attributedTitle = NSAttributedString(string: "\(title)\t(\(hint))",
                                                   attributes: [.paragraphStyle: style, .font: font])
         return item
-    }
-
-    // MARK: - Disk Writer (out_disk)
-
-    /// With the Disk Writer as output, Play writes the playlist from `track` to the end into files
-    /// (in playlist order); Stop cancels. Progress shows in the song title.
-    func startDiskWriter(from track: TrackItem) {
-        diskWriterTask?.cancel()
-        guard let start = playlist.tracks.firstIndex(where: { $0.id == track.id }) else { return }
-        audioEngine.stop()
-        let tracks = Array(playlist.tracks[start...])
-        let folder = persistence.state.diskWriterFolder
-        let format = persistence.state.diskWriterFormat
-        diskWriterTask = Task { @MainActor in
-            var written = 0
-            for (offset, item) in tracks.enumerated() {
-                guard !Task.isCancelled else { break }
-                playlist.currentIndex = start + offset
-                plView.needsDisplay = true
-                mainView.marquee.text = "Writing \(offset + 1)/\(tracks.count): \(item.displayName)"
-                do {
-                    _ = try await DiskWriter.write(item, to: folder, format: format)
-                    written += 1
-                } catch is CancellationError {
-                    break
-                } catch {
-                    mainView.marquee.showTemporaryMessage("Disk Writer: can't write \(item.displayName)")
-                }
-            }
-            mainView.marquee.text = "Disk Writer: \(written) file(s) in \(folder.lastPathComponent)"
-            diskWriterTask = nil
-        }
-    }
-
-    func stopDiskWriter() {
-        diskWriterTask?.cancel()
-        diskWriterTask = nil
     }
 }

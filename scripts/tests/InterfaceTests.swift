@@ -245,8 +245,6 @@ func interfaceTests() {
         let itemMenu = pl.menu(for: click)!
         assertEqual(titles(itemMenu), ["Play item(s)", "-", "Remove item(s)", "Crop files", "-", "File info", "Playlist entry", "Bookmark item(s)"],
                     "Playlist item menu order")
-        assertEqual(PlayerCoordinator.mountedAudioCDs().filter { !FileManager.default.fileExists(atPath: $0.appendingPathComponent(".TOC.plist").path) }, [],
-                    "Only volumes with a CD table of contents count as audio CDs")
     }
 
     testGroup("Track Info: Winamp 2.95 Single Screen") {
@@ -337,9 +335,7 @@ func interfaceTests() {
     }
 
     testGroup("Preferences Tree as in Winamp 2.95") {
-        assertEqual(PrefTreeItem.topLevel.map(\.title), ["Setup", "Options", "Plug-ins", "Skins", "Bookmarks"], "Top-level nodes, each a page")
-        assertEqual(PrefTreeItem.setup.children.map(\.title), ["File types", "Agent"], "Setup children")
-        assertEqual(PrefTreeItem.options.children.map(\.title), ["Display", "Visualization", "Shuffle", "Library", "CD Ripping"], "Options children, as in 2.95")
+        assertEqual(PrefTreeItem.topLevel.map(\.title), ["Setup", "Visualization", "Shuffle", "Plug-ins", "Skins"], "Top-level nodes, each a page")
         assertEqual(PrefTreeItem.plugins.children.map(\.title), ["Input", "Output", "Visualization", "DSP/Effect", "General Purpose"], "Plug-ins children")
         // Every page renders
         let vm = PreferencesViewModel()
@@ -351,22 +347,8 @@ func interfaceTests() {
             assertTrue(host.fittingSize.width > 0, "\(item.title) page renders")
         }
 
-        // Display page fits without scrolling in both bitmap and desktop title font modes, so "Interface scale" is never cut off
-        let savedFontMode = PersistenceManager.shared.state.marqueeFontMode
-        defer { PersistenceManager.shared.state.marqueeFontMode = savedFontMode }
-        for mode in [MarqueeFontMode.bitmap, .desktop] {
-            PersistenceManager.shared.state.marqueeFontMode = mode
-            let prefsController = PreferencesWindowController(initialTreeItem: .display)
-            if let contentView = prefsController.window?.contentView {
-                assertEqual(contentView.appearance?.name, .aqua, "Win32 dialogs stay in light (.aqua) appearance even in macOS Dark Mode")
-                contentView.layoutSubtreeIfNeeded()
-                func findScrollViews(_ v: NSView) -> [NSScrollView] { (v as? NSScrollView).map { [$0] } ?? v.subviews.flatMap(findScrollViews) }
-                if let rightScroll = findScrollViews(contentView).last, let doc = rightScroll.documentView {
-                    assertTrue(doc.frame.height <= rightScroll.frame.height + 1,
-                               "Display page in \(mode) mode (\(doc.frame.height) pt) fits in Preferences (\(rightScroll.frame.height) pt) without scrolling")
-                }
-            }
-        }
+        let prefsController = PreferencesWindowController(initialTreeItem: .setup)
+        assertEqual(prefsController.window?.contentView?.appearance?.name, .aqua, "Classic dialogs use light appearance")
 
         // Options ▸ Convert %20 / underscore (titles that are file names)
         let state = PersistenceManager.shared.state
@@ -718,27 +700,6 @@ func interfaceTests() {
         prefs.sendEvent(click())
         assertTrue(probe.clicked, "Clicks reach Preferences again")
         probe.removeFromSuperview()
-
-        // A list row takes the first click though Preferences isn't the active window (a tap gesture lost it)
-        if PlayerCoordinator.shared.mainView == nil { PlayerCoordinator.shared.start() }
-        let diskWriter = PersistenceManager.shared.state.diskWriterEnabled
-        defer { PersistenceManager.shared.state.diskWriterEnabled = diskWriter }
-        @MainActor func clickRow(_ row: Int) {
-            let y = prefs.contentView!.frame.height - (41 + 15 * CGFloat(row)) // the list's first row is 41 pt down
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                prefs.sendEvent(NSEvent.mouseEvent(with: type, location: NSPoint(x: 250, y: y), modifierFlags: [],
-                                                   timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: prefs.windowNumber,
-                                                   context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
-            }
-            _ = spinRunLoop(until: { false }, timeout: 0.3)
-        }
-        prefs.orderFront(nil)
-        _ = spinRunLoop(until: { false }, timeout: 0.8) // drawn, so SwiftUI has its buttons in place
-        assertTrue(!prefs.isKeyWindow, "Preferences inactive, as after a click on the player")
-        clickRow(1)
-        assertTrue(PersistenceManager.shared.state.diskWriterEnabled, "First click on Disk Writer selects it")
-        clickRow(0)
-        assertTrue(!PersistenceManager.shared.state.diskWriterEnabled, "And Core Audio back")
     }
 
     testGroup("Preferences ▸ Skins follows the skins folder while open") {
@@ -763,20 +724,8 @@ func interfaceTests() {
         assertTrue(!all.contains { $0.keys.contains("Ctrl") || $0.keys.contains("Alt+") }, "Mac notation only")
     }
 
-    testGroup("YarixAmp page links, CD Ripping AAC bitrate") {
+    testGroup("YarixAmp page links") {
         assertEqual(AppConstants.App.pluginsPage.absoluteString, "https://github.com/deemoun/yarixamp/tree/main/plugins", "Get plug-ins goes to the YarixAmp page")
-
-        // CD Ripping ▸ AAC bitrate: a lower bitrate gives a smaller file
-        let wav = try makeTestWAV(named: "aac-src.wav", seconds: 3.0)
-        let folder = wav.deletingLastPathComponent().appendingPathComponent("aac-quality", isDirectory: true)
-        try? FileManager.default.removeItem(at: folder)
-        @MainActor func size(_ kbps: Int) -> Int {
-            let out = awaitValue { try? await DiskWriter.write(TrackItem(url: wav, title: "Q"), to: folder, name: "q\(kbps)", format: .aac, aacKbps: kbps) }
-            return (out.flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize }) ?? 0
-        }
-        let low = size(128), high = size(320)
-        assertTrue(low > 0 && high > low, "AAC 320 kbps file bigger than 128 kbps (\(high) > \(low))")
-        assertEqual(PersistenceManager.shared.state.cdRipAACKbps, 256, "AAC default stays 256 kbps")
     }
 
     testGroup("Options and Display leftovers of 2.95: sort on load, Clutterbar, playlist font size") {

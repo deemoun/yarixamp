@@ -42,15 +42,13 @@ public class PlayerCoordinator: NSObject, NSWindowDelegate {
     public internal(set) var stopAfterCurrent = false
     /// Finder opens that arrive before the windows exist (launch by double-clicking a file)
     var isStarted = false
-    var pendingFinderOpens: [(paths: [String], enqueue: Bool)] = []
+    var pendingFinderOpens: [String] = []
     var preMuteVolume: Double = 0.5
     /// Preferences ▸ Visualization ▸ Refresh rate
     var visualizerThrottle = VisualizerThrottle()
     /// The Visualizer Studio's own reading of the analysis (spectrum with falloff, and the waveform), so it works
     /// whatever the main window's visualizer shows (spectrum, oscilloscope or off)
     let studioFeed: VisualizerView = { let v = VisualizerView(); v.mode = .spectrum; return v }()
-    /// Disk Writer run in progress (Play with the Disk Writer output)
-    var diskWriterTask: Task<Void, Never>?
     
     private override init() {
         super.init()
@@ -78,13 +76,11 @@ public class PlayerCoordinator: NSObject, NSWindowDelegate {
         showWindows()
         if persistence.state.isLibraryVisible { showLibraryWindow(); mainWindow.makeKeyAndOrderFront(nil) }
         if persistence.state.albumArtEnabled && persistence.state.isAlbumArtVisible { showAlbumArtWindow(); mainWindow.makeKeyAndOrderFront(nil) }
-        watchForAudioCDs()
         PluginConversion.onProgress = { [weak self] _, fraction in
             let text = "Converting for playback: \(Int(fraction * 100))%"
             self?.mainView.marquee.showTemporaryMessage(text, duration: 1)
         }
         if persistence.state.isStudioVisible { startVisualizerStudio(); mainWindow.makeKeyAndOrderFront(nil) }
-        if persistence.state.libraryRescanOnStart { Task { await MediaLibrary.shared.rescan() } }
         isStarted = true
         // First start: Winamp's installer launched it with demo.mp3, the llama intro, which then stayed in the playlist
         // as an ordinary entry. Copied out of the bundle, whose path changes when the app is moved or translocated.
@@ -332,9 +328,8 @@ public class PlayerCoordinator: NSObject, NSWindowDelegate {
             return self.advancesAtTrackEnd && self.playlist.hasNext && self.playlist.currentTrack?.url.playbackRange == nil
         }
         audioEngine.gaplessNextURL = { [weak self] in
-            guard let self, self.advancesAtTrackEnd, !self.persistence.state.diskWriterEnabled,
-                  let url = self.playlist.peekNext?.url, !AudioCD.isRipping(url) else { return nil }
-            return url
+            guard let self, self.advancesAtTrackEnd else { return nil }
+            return self.playlist.peekNext?.url
         }
         
         // 2. Transport actions

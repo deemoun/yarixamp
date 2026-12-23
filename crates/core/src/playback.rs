@@ -238,7 +238,7 @@ pub struct Effects {
     offset: usize,
     frames: u64,
     clock: Arc<SourceClock>,
-    mono: f32,
+    left: f32,
     envelope: Option<Envelope>,
     scope: Option<Arc<Scope>>,
     cancelled: Option<Arc<AtomicBool>>,
@@ -298,7 +298,7 @@ impl Effects {
             offset: 0,
             frames: 0,
             clock: Default::default(),
-            mono: 0.,
+            left: 0.,
             envelope: None,
             scope: None,
             cancelled: None,
@@ -342,12 +342,13 @@ impl Iterator for Effects {
                     Ordering::Relaxed,
                 );
             }
-            self.mono = 0.;
         }
         if let Some(scope) = &self.scope {
-            self.mono += value;
-            if (self.offset + 1).is_multiple_of(channels) {
-                scope.push(self.mono / channels as f32);
+            if self.offset.is_multiple_of(channels) {
+                self.left = value;
+            }
+            if channels == 1 || self.offset % channels == 1 {
+                scope.push(self.left, value);
             }
         }
         self.offset = (self.offset + 1) % (128 * channels);
@@ -441,7 +442,7 @@ mod aiff;
 #[cfg(target_os = "macos")]
 mod formats;
 mod scope;
-use scope::Scope;
+pub use scope::Scope;
 
 impl Session {
     pub fn player(&self) -> &Player {

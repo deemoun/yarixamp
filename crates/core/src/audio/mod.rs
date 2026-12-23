@@ -139,5 +139,5 @@ pub mod stream;
 #[cfg(target_os = "macos")]
 pub(crate) mod midi;
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "local-playback"))]
 pub mod disk;

@@ -20,6 +20,9 @@ pub fn columns(w: usize) -> [usize; 7] {
 }
 
 impl Browser {
+    pub(super) fn row_height(&self) -> usize {
+        if self.compact { 18 } else { ROW }
+    }
     pub fn draw(&mut self, canvas: &Canvas) -> Result<()> {
         let mut d = self.display.take().unwrap();
         let result = self.paint(&mut d, canvas);
@@ -58,7 +61,8 @@ impl Browser {
         let fg = color("NORMAL", 0x00ff00);
         let sel = color("SELECTEDBG", 0x0000c6);
         let active = color("CURRENT", WHITE);
-        let rows = (h - TOP - FOOT) / ROW;
+        let row_height = self.row_height();
+        let rows = (h - TOP - FOOT) / row_height;
         p.pixels.fill(FACE);
         p.button(7, 8, 88, "Add folder");
         p.button(
@@ -73,7 +77,7 @@ impl Browser {
         );
         p.label(SIDE, 9, 52, "Search", INK);
         let left = SIDE + 58;
-        let width = w - left - 132;
+        let width = w - left - if cfg!(target_os = "macos") { 217 } else { 132 };
         p.rect(left, 8, width, 24, 0x555555);
         p.rect(
             left + 1,
@@ -111,16 +115,18 @@ impl Browser {
                 INK
             },
         );
+        #[cfg(target_os = "macos")]
+        p.button(w - 213, 8, 80, "Servers…");
         p.button(w - 128, 8, 56, "Clear");
         p.button(w - 68, 8, 61, "Save");
         p.rect(7, 42, SIDE - 13, h - 42 - FOOT, WHITE);
         for (r, i) in (self.sidebar..self.side_len()).take(rows + 1).enumerate() {
-            let y = 42 + r * ROW;
+            let y = 42 + r * row_height;
             let n = self.data.folders.len();
             let (label, chosen, group) = match i {
                 0 => (
                     "All music",
-                    self.filter.folder.is_none() && q.is_empty(),
+                    self.filter.folder.is_none() && self.filter.playlist.is_none() && q.is_empty(),
                     false,
                 ),
                 1 => ("Folders", false, true),
@@ -136,17 +142,34 @@ impl Browser {
                     )
                 }
                 i if i == n + 2 => ("Saved searches", false, true),
+                i if i == n + 3 + self.data.views.len() => ("Playlists", false, true),
+                i if i > n + 3 + self.data.views.len() => {
+                    let p = &self.data.playlists[i - n - 4 - self.data.views.len()];
+                    (
+                        p.name.as_str(),
+                        self.filter.playlist.as_ref() == Some(&p.id),
+                        false,
+                    )
+                }
                 _ => {
                     let v = &self.data.views[i - n - 3];
                     (
                         v.name.as_str(),
-                        q == &v.query && self.filter.folder.is_none(),
+                        q == &v.query
+                            && self.filter.folder.is_none()
+                            && self.filter.playlist.is_none(),
                         false,
                     )
                 }
             };
             if group || chosen {
-                p.rect(7, y, SIDE - 13, ROW, if group { 0xe8e8e8 } else { BLUE });
+                p.rect(
+                    7,
+                    y,
+                    SIDE - 13,
+                    row_height,
+                    if group { 0xe8e8e8 } else { BLUE },
+                );
             }
             let x = if group || i == 0 { 13 } else { 23 };
             p.label(
@@ -163,7 +186,7 @@ impl Browser {
                 },
             );
         }
-        let cols = columns(w);
+        let cols = self.columns(w);
         for (i, name) in HEADERS.iter().enumerate() {
             p.button(cols[i], 42, cols[i + 1] - cols[i], name);
             if i == self.filter.column {
@@ -185,11 +208,11 @@ impl Browser {
             p.label(SIDE + 12, TOP + 11, w - SIDE - 26, hint, fg);
         }
         for (r, &idx) in self.hits.iter().skip(self.scroll).take(rows).enumerate() {
-            let y = TOP + r * ROW;
+            let y = TOP + r * row_height;
             let i = &self.data.items[idx];
             let chosen = self.selected.contains(&(self.scroll + r));
             if chosen {
-                p.rect(SIDE, y, w - SIDE - 12, ROW, sel);
+                p.rect(SIDE, y, w - SIDE - 12, row_height, sel);
             }
             let s = i.length as u64;
             let duration = format!("{}:{:02}", s / 60, s % 60);
@@ -197,7 +220,8 @@ impl Browser {
                 .into_iter()
                 .enumerate()
             {
-                p.label(
+                p.sized_label(
+                    if self.compact { 11. } else { 14. },
                     cols[j] + 6,
                     y,
                     cols[j + 1] - cols[j] - 9,
@@ -223,6 +247,10 @@ impl Browser {
             p.button(7, y, 164, "Forget folder");
         } else if self.data.views.iter().any(|v| v.query == *q) {
             p.button(7, y, 164, "Remove saved search");
+        }
+        #[cfg(target_os = "macos")]
+        if w >= 700 {
+            p.button(w - 109, y, 100, "Settings…")
         }
         for (i, s) in ["Play", "Enqueue", "Play all", "Enqueue all"]
             .iter()

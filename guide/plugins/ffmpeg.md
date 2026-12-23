@@ -38,8 +38,9 @@ An invalid explicit path fails closed. No converter is downloaded at runtime.
 
 ## Swift fallback
 
-The Swift app forwards movies to YarixAmp Desktop. Its audio converter,
-CD ripper and Disk Writer still use the installed plug-in. Unzip and open
+Use **File → Audio CD… → Rip…** in YarixAmp Desktop for tagged MP3 or Ogg output.
+The Swift app forwards movies to Desktop and uses the installed plug-in for
+extra audio input formats. Unzip and open
 `YarixAmp FFmpeg.macampplugin` in the Swift app to install it, or copy the
 bundle to the installed location above. Audio conversions use the Swift cache
 under **Preferences ▸ Setup**.

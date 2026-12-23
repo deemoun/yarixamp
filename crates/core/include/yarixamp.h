@@ -56,8 +56,6 @@ YarixAmpBuffer yarixamp_unique(const uint8_t *data, size_t len);
 YarixAmpBuffer yarixamp_metadata(int fd, YarixAmpBuffer *cover);
 YarixAmpBuffer yarixamp_folder_art(const char *path);
 YarixAmpBuffer yarixamp_save_mp3(const char *path, const uint8_t *json, size_t len, const uint8_t *art, size_t size);
-// Output is a fresh path in the caller's private staging folder. The callback is synchronous.
-bool yarixamp_convert_audio(const char *input, const char *output, const char *codec, uint32_t kbps, double start, double end, bool (*cancel)(void));
 bool yarixamp_render_midi(int input_fd, int output_fd);
 YarixAmpBuffer yarixamp_id3v2_file(int fd);
 #endif
@@ -118,6 +116,20 @@ void yarixamp_processor_free(YarixAmpProcessor *processor);
 void yarixamp_process(YarixAmpProcessor *processor, const YarixAmpControls *controls, float **planes, uint32_t channels, uint32_t frames, bool reset);
 
 typedef struct YarixAmpAnalyzer YarixAmpAnalyzer;
+typedef struct YarixAmpVis YarixAmpVis;
+YarixAmpVis *yarixamp_vis_new(void);
+void yarixamp_vis_free(YarixAmpVis *);
+void yarixamp_vis_append(YarixAmpVis *, const float *, size_t frames);
+bool yarixamp_vis_analyze(YarixAmpVis *, char bytes[2304]);
+void yarixamp_vis_blend(const uint32_t *,const uint32_t *,uint32_t *,size_t count,uint32_t mix);
+typedef struct YarixAmpFrame YarixAmpFrame;
+YarixAmpFrame *yarixamp_frame_new(void);
+void yarixamp_frame_free(YarixAmpFrame *);
+void yarixamp_frame_copy(YarixAmpFrame *,const float *,size_t frames);
+typedef const uint32_t *(*YarixAmpGoomRender)(const float *,uint32_t,int32_t,float,const char *,const char *);
+const uint32_t *yarixamp_frame_goom(const YarixAmpFrame *,YarixAmpGoomRender,int32_t effect);
+typedef void (*YarixAmpMilkInput)(void *,const float *,uint32_t,int32_t);
+void yarixamp_frame_milk(YarixAmpFrame *,void *,YarixAmpMilkInput,uint32_t max,void (*draw)(void *));
 YarixAmpAnalyzer *yarixamp_fft_new(size_t n);
 void yarixamp_fft_free(YarixAmpAnalyzer *);
 bool yarixamp_fft(YarixAmpAnalyzer *, const void *planes, size_t channels, size_t start, size_t frames, float gain, float *bars, size_t b, float *wave, size_t w, size_t step);

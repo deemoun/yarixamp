@@ -6,66 +6,9 @@ import AppKit
 public class PreferencesViewModel: ObservableObject {
     @Published public var selectedTreeItem: PrefTreeItem = .setup
     
-    // Window & Display State
-    @Published var interfaceScale: InterfaceScale {
-        didSet { PlayerCoordinator.shared.setInterfaceScale(interfaceScale) }
-    }
-    
-    // Titles & Display State
-    @Published public var marqueeFontMode: MarqueeFontMode {
-        didSet {
-            PersistenceManager.shared.state.marqueeFontMode = marqueeFontMode
-            PersistenceManager.shared.saveSession()
-            PlayerCoordinator.shared.mainView?.marquee.needsDisplay = true
-            PlayerCoordinator.shared.mainView?.marquee.fontSettingsChanged()
-        }
-    }
-    
-    @Published public var desktopFontFamily: String {
-        didSet {
-            PersistenceManager.shared.state.desktopFontFamily = desktopFontFamily
-            PersistenceManager.shared.saveSession()
-            PlayerCoordinator.shared.mainView?.marquee.needsDisplay = true
-            PlayerCoordinator.shared.mainView?.marquee.fontSettingsChanged()
-        }
-    }
-    
-    @Published public var desktopFontSize: Double {
-        didSet {
-            PersistenceManager.shared.state.desktopFontSize = desktopFontSize
-            PersistenceManager.shared.saveSession()
-            PlayerCoordinator.shared.mainView?.marquee.needsDisplay = true
-            PlayerCoordinator.shared.mainView?.marquee.fontSettingsChanged()
-        }
-    }
-    
     // Skins List
     @Published public var installedSkins: [URL] = []
     @Published public var selectedSkinURL: URL?
-    
-    // Playlist State
-    @Published public var windowSnapDistance: Int {
-        didSet {
-            PersistenceManager.shared.state.windowSnapDistance = windowSnapDistance
-            PersistenceManager.shared.saveSession()
-            WindowLayoutManager.shared.snapThreshold = CGFloat(windowSnapDistance)
-        }
-    }
-    
-    @Published public var showNumbersInPlaylist: Bool {
-        didSet {
-            PersistenceManager.shared.state.showNumbersInPlaylist = showNumbersInPlaylist
-            PersistenceManager.shared.saveSession()
-            PlayerCoordinator.shared.plView?.needsDisplay = true
-        }
-    }
-    
-    @Published public var savePlaylistRelativePaths: Bool {
-        didSet {
-            PersistenceManager.shared.state.savePlaylistRelativePaths = savePlaylistRelativePaths
-            PersistenceManager.shared.saveSession()
-        }
-    }
     
     @Published public var authenticShuffle: Bool {
         didSet {
@@ -80,15 +23,6 @@ public class PreferencesViewModel: ObservableObject {
             PersistenceManager.shared.state.crossfadeSeconds = crossfadeSeconds
             PersistenceManager.shared.scheduleSave()
             AudioEngine.shared.crossfadeDuration = crossfadeSeconds
-        }
-    }
-    
-    @Published public var autoGenreEQ: Bool {
-        didSet {
-            PersistenceManager.shared.state.autoGenreEQ = autoGenreEQ
-            PersistenceManager.shared.state.isEqAuto = autoGenreEQ
-            PersistenceManager.shared.saveSession()
-            PlayerCoordinator.shared.eqView?.autoToggle?.isOn = autoGenreEQ
         }
     }
     
@@ -108,14 +42,6 @@ public class PreferencesViewModel: ObservableObject {
             PersistenceManager.shared.state.visualizerShowPeaks = visualizerShowPeaks
             PersistenceManager.shared.saveSession()
             PlayerCoordinator.shared.mainView?.visualizer.showPeaks = visualizerShowPeaks
-        }
-    }
-    
-    @Published public var manualPlaylistAdvance: Bool {
-        didSet {
-            PersistenceManager.shared.state.manualPlaylistAdvance = manualPlaylistAdvance
-            PersistenceManager.shared.saveSession()
-            MainMenuManager.shared.updateStates()
         }
     }
     
@@ -181,16 +107,8 @@ public class PreferencesViewModel: ObservableObject {
     
     public init() {
         let state = PersistenceManager.shared.state
-        self.interfaceScale = state.interfaceScale
-        self.marqueeFontMode = state.marqueeFontMode
-        self.desktopFontFamily = state.desktopFontFamily
-        self.desktopFontSize = state.desktopFontSize
-        self.windowSnapDistance = state.windowSnapDistance
-        self.showNumbersInPlaylist = state.showNumbersInPlaylist
-        self.savePlaylistRelativePaths = state.savePlaylistRelativePaths
         self.authenticShuffle = state.authenticShuffle
         self.crossfadeSeconds = state.crossfadeSeconds
-        self.autoGenreEQ = state.autoGenreEQ
         self.isGlobalHotkeysEnabled = state.isGlobalHotkeysEnabled
         self.isDspEnabled = state.isDspEnabled
         self.dspPitchSemitones = state.dspPitchSemitones
@@ -200,7 +118,6 @@ public class PreferencesViewModel: ObservableObject {
         self.visualizerMode = state.visualizerMode
         self.visualizerShowPeaks = state.visualizerShowPeaks
         self.visualizerOptions = state.visualizerOptions
-        self.manualPlaylistAdvance = state.manualPlaylistAdvance
         
         self.availableOutputDevices = AudioDeviceManager.shared.availableDevices
         self.selectedAudioOutputDeviceUID = AudioDeviceManager.shared.selectedDeviceUID

@@ -25,6 +25,9 @@ image = { version = "0.25", default-features = false, features = ["png", "ico"] 
 
 [target.'cfg(target_os = "macos")'.dependencies]
 yarixamp-core = { path = "../core", features = ["playback"] }
+libloading = "0.8"
+ureq = { version = "3.6", default-features = false, features = ["rustls"] }
+roxmltree = "0.21"
 rodio = { version = "0.22", default-features = false, features = ["mp4", "symphonia-alac", "symphonia-aiff", "symphonia-mp2"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSView", "objc2-quartz-core"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGPath", "CGAffineTransform"] }

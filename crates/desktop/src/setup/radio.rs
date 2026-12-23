@@ -157,6 +157,21 @@ impl App {
             return;
         };
         let path = profile.dir.join("library.sqlite");
+        let options = &self.setup.library;
+        if options.disabled_sources.get(r.provider) == Some(&true) {
+            r.rows.clear();
+            r.filter();
+            r.error = Some("Source disabled in Radio filters.".into());
+            return;
+        }
+        let languages = options
+            .languages
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_lowercase)
+            .collect();
+        let limit = options.limit();
         let provider = SOURCES[r.provider].0;
         let proxy = self.proxy.clone();
         r.busy = true;
@@ -164,7 +179,7 @@ impl App {
             let load = || -> Result<Vec<Station>, Box<dyn Error>> {
                 let mut db = Library::open(&path)?;
                 if let Some(url) = download {
-                    let rows = yarixamp_core::live::fetch_directory(provider, &url, 5000)?;
+                    let rows = yarixamp_core::live::fetch_directory(provider, &url, limit)?;
                     let now = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)?
                         .as_secs_f64();
@@ -172,6 +187,7 @@ impl App {
                 }
                 Ok(db.stations(Filter {
                     providers: vec![provider.into()],
+                    languages,
                     ..Default::default()
                 })?)
             };
@@ -192,6 +208,9 @@ impl App {
     fn download(&mut self) {
         let r = &self.setup.radio;
         if r.busy {
+            return;
+        }
+        if self.setup.library.disabled_sources.get(r.provider) == Some(&true) {
             return;
         }
         let (id, name) = SOURCES[r.provider];

@@ -3,7 +3,7 @@ import Cocoa
 extension PlayerCoordinator {
     // MARK: - Bookmarks (Winamp 2.6+)
 
-    /// Winamp's Bookmarks submenu: add / edit, then the bookmarks themselves.
+    /// Winamp's Bookmarks submenu: add, then the bookmarks themselves.
     public func buildBookmarksMenu() -> NSMenu {
         let menu = NSMenu(title: "Bookmarks")
         fillBookmarksMenu(menu)
@@ -17,10 +17,6 @@ extension PlayerCoordinator {
         add.target = self
         add.isEnabled = playlist.currentTrack != nil
         menu.addItem(add)
-        let edit = NSMenuItem(title: "Edit bookmarks...", action: #selector(handleEditBookmarks), keyEquivalent: "i")
-        edit.keyEquivalentModifierMask = [.control, .option]
-        edit.target = self
-        menu.addItem(edit)
         menu.addItem(NSMenuItem.separator())
 
         let bookmarks = BookmarkStore.shared.items
@@ -42,10 +38,6 @@ extension PlayerCoordinator {
         guard let track = playlist.currentTrack else { return }
         BookmarkStore.shared.add([track])
         mainView.marquee.showTemporaryMessage("Bookmarked: \(track.displayName)")
-    }
-
-    @objc func handleEditBookmarks() {
-        PreferencesWindow.show(treeItem: .bookmarks)
     }
 
     @objc func handleBookmarkSelected(_ sender: NSMenuItem) {

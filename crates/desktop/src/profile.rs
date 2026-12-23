@@ -59,6 +59,19 @@ impl VideoOptions {
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DisplayOptions {
+    pub eq_linked: bool,
+    pub single_click: bool,
+    pub snap_distance: u8,
+    pub clutter: bool,
+    pub tips: bool,
+    pub marquee: bool,
+    pub zero: bool,
+    pub extensions: bool,
+    pub font: u8,
+    pub font_size: u8,
+    pub menu_bar: bool,
+    pub hide_dock: bool,
+    pub random_skin: bool,
     pub sort: bool,
     pub relative: bool,
     pub numbers: bool,
@@ -67,12 +80,26 @@ pub struct DisplayOptions {
     pub cursors: bool,
     pub snap: bool,
     pub reverse_scroll: bool,
+    pub reverse_volume: bool,
     pub underscores: bool,
     pub spaces: bool,
 }
 impl Default for DisplayOptions {
     fn default() -> Self {
         Self {
+            eq_linked: true,
+            single_click: true,
+            snap_distance: 10,
+            clutter: true,
+            tips: true,
+            marquee: true,
+            zero: true,
+            extensions: false,
+            font: 0,
+            font_size: 9,
+            menu_bar: false,
+            hide_dock: false,
+            random_skin: false,
             sort: false,
             relative: false,
             numbers: true,
@@ -81,6 +108,7 @@ impl Default for DisplayOptions {
             cursors: true,
             snap: true,
             reverse_scroll: false,
+            reverse_volume: false,
             underscores: false,
             spaces: false,
         }
@@ -98,7 +126,8 @@ impl DisplayOptions {
             6 => &mut self.underscores,
             7 => &mut self.spaces,
             8 => &mut self.sort,
-            _ => &mut self.relative,
+            9 => &mut self.relative,
+            _ => &mut self.reverse_volume,
         }
     }
 }
@@ -119,6 +148,8 @@ pub struct Settings {
     #[serde(default)]
     display: DisplayOptions,
     #[serde(default)]
+    library: crate::library::Options,
+    #[serde(default)]
     pub manual: bool,
     version: u32,
     restore_session: bool,
@@ -127,6 +158,8 @@ pub struct Settings {
     pinned: bool,
     #[serde(default)]
     global_shortcuts: bool,
+    #[serde(default)]
+    play_inserted_cds: bool,
     remaining: bool,
     skin: Option<PathBuf>,
     pub volume: f32,
@@ -200,7 +233,7 @@ pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 impl Profile {
-    fn open(exe: &Path, portable: bool) -> Result<Self> {
+    pub(crate) fn open(exe: &Path, portable: bool) -> Result<Self> {
         let mut base = exe.parent().ok_or("Missing application directory")?;
         if base.ends_with("Contents/MacOS") {
             base = exe.ancestors().nth(4).ok_or("Missing bundle directory")?;
@@ -235,6 +268,34 @@ impl Profile {
             None
         }
     }
+    // Preserve unreadable data before allowing a clean exit to replace it.
+    fn recover<T>(&self, name: &str, load: impl FnOnce(&Path) -> Result<T>) -> Result<Option<T>> {
+        let path = self.dir.join(name);
+        if !path.try_exists()? {
+            return Ok(None);
+        }
+        match load(&path) {
+            Ok(value) => Ok(Some(value)),
+            Err(e) => {
+                let backup = self
+                    .dir
+                    .join(format!("{name}.{}.bak", uuid::Uuid::new_v4()));
+                if !path.symlink_metadata()?.is_file() {
+                    return Err(e);
+                }
+                let mut copy = tempfile::NamedTempFile::new_in(&self.dir)?;
+                std::io::copy(&mut fs::File::open(&path)?, &mut copy)?;
+                copy.as_file().sync_all()?;
+                copy.persist_noclobber(&backup)?;
+                eprintln!(
+                    "Could not restore {name}: {e}. Preserved at {}",
+                    backup.display()
+                );
+                Ok(None)
+            }
+        }
+    }
+
     fn load_session(&self) -> Result<Session> {
         let mut s: Session = serde_json::from_slice(&fs::read(self.dir.join("session.json"))?)?;
         let (w, h) = s.extra;
@@ -300,6 +361,10 @@ impl Settings {
             || !(1..=4).contains(&s.scale)
             || !(0.0..=1.).contains(&s.volume)
             || !(-1.0..=1.).contains(&s.balance)
+            || !s.library.valid()
+            || !(1..=32).contains(&s.display.snap_distance)
+            || !(8..=11).contains(&s.display.font_size)
+            || s.display.font > 3
             || !s.sound.valid()
             || s.output
                 .as_ref()
@@ -324,7 +389,16 @@ impl App {
         Ok(Settings {
             video: self.view.video,
             languages: self.view.languages.clone(),
-            display: self.view.display,
+            display: DisplayOptions {
+                random_skin: false,
+                menu_bar: false,
+                hide_dock: false,
+                ..self.view.display
+            },
+            library: crate::library::Options {
+                rescan: false,
+                ..self.setup.library.clone()
+            },
             manual: state.manual,
             version: 1,
             restore_session: self.view.restore_session,
@@ -332,6 +406,7 @@ impl App {
             scale: self.scale,
             pinned: self.view.pinned,
             global_shortcuts: false,
+            play_inserted_cds: false,
             remaining: self.view.remaining,
             skin: self
                 .skin_path
@@ -353,6 +428,10 @@ impl App {
     fn apply_settings(&mut self, s: Settings, startup: bool) -> Result<()> {
         if startup {
             self.view.global_shortcuts = s.global_shortcuts;
+            #[cfg(target_os = "macos")]
+            {
+                self.writer.autoplay = s.play_inserted_cds;
+            }
             if self.canvas.select(s.skin.as_deref()) {
                 self.skin_path = s.skin.clone();
             } else {
@@ -372,7 +451,26 @@ impl App {
                 self.refresh_movie_options(7);
             }
         }
-        self.view.display = s.display;
+        let mut display = s.display;
+        if !startup {
+            display.random_skin = self.view.display.random_skin;
+            display.menu_bar = self.view.display.menu_bar;
+            display.hide_dock = self.view.display.hide_dock;
+        }
+        self.canvas.load_title_font(display.font);
+        self.view.display = display;
+        let rescan = if startup {
+            s.library.rescan
+        } else {
+            self.setup.library.rescan
+        };
+        self.library.column_mode = s.library.resize;
+        self.library.compact = s.library.compact;
+        self.library.redraw();
+        self.setup.library = crate::library::Options {
+            rescan,
+            ..s.library.clone()
+        };
         self.reset_cursors();
         self.view.restore_session = s.restore_session;
         self.view.resume_position = s.resume_position;
@@ -399,12 +497,14 @@ impl App {
             Ok(list) => self.set_presets(list),
             Err(e) => warn(format!("Cannot load equalizer presets: {e}")),
         }
-        let path = profile.dir.join("settings.toml");
-        if path.try_exists()? {
-            self.apply_settings(Settings::read(&path, profile.base())?, true)?;
+        if let Some(settings) =
+            profile.recover("settings.toml", |path| Settings::read(path, profile.base()))?
+        {
+            self.apply_settings(settings, true)?;
         }
-        if self.view.restore_session && profile.dir.join("session.json").try_exists()? {
-            let s = profile.load_session()?;
+        if self.view.restore_session
+            && let Some(s) = profile.recover("session.json", |_| profile.load_session())?
+        {
             self.origins = s.origins;
             self.view.visible = s.visible;
             self.view.shade = s.shade;
@@ -430,6 +530,12 @@ impl App {
             Ok(items) => self.view.bookmarks = items,
             Err(e) => warn(format!("Cannot read bookmarks: {e}")),
         }
+        if let Err(e) = self
+            .library
+            .load_layout(&profile, self.setup.library.remember)
+        {
+            warn(e)
+        }
         self.profile = Some(profile);
         Ok(())
     }
@@ -438,10 +544,11 @@ impl App {
         // The audio worker also releases any movie conversion on shutdown.
         let (tx, rx) = mpsc::channel();
         self.send(Command::Snapshot(tx));
-        let (state, order) = rx.recv_timeout(Duration::from_secs(2))?;
+        let snapshot = rx.recv_timeout(Duration::from_secs(2));
         let Some(profile) = &self.profile else {
             return Ok(());
         };
+        let state = snapshot.as_ref().map_or(&self.state, |(state, _)| state);
         if self.smoke {
             println!(
                 "Snapshot {:?} at {:.3} s, error {:?}",
@@ -449,26 +556,48 @@ impl App {
             );
         }
         let base = profile.base();
-        let mut settings = self.settings(&state, base)?;
+        let mut settings = self.settings(state, base)?;
+        settings.display = self.view.display;
         settings.output = state.output.clone();
+        settings.library.rescan = self.setup.library.rescan;
+        if let Err(e) = self.library.save_layout(profile, settings.library.remember) {
+            warn(e)
+        }
         settings.global_shortcuts = self.view.global_shortcuts;
+        #[cfg(target_os = "macos")]
+        {
+            settings.play_inserted_cds = self.writer.autoplay;
+        }
+        write(
+            &profile.dir.join("settings.toml"),
+            toml::to_string_pretty(&settings)?.as_bytes(),
+        )?;
         let session = profile.dir.join("session.json");
         if settings.restore_session {
+            let (_, order) = snapshot
+                .as_ref()
+                .map_err(|e| format!("Settings saved, previous session retained: {e}"))?;
             let list = &self.view.editor.list;
             let mut rows = Vec::with_capacity(list.rows.len());
-            for row in list.rows.iter() {
+            for row in list.rows.iter().filter(|r| r.local()) {
                 let mut row = (**row).clone();
                 row.track.path = stored(&row.track.path, base)?;
                 rows.push(row);
             }
+            let current = rows.iter().position(|r| r.id == state.current);
+            let order = if rows.len() == list.rows.len() {
+                order.clone()
+            } else {
+                vec![]
+            };
             let s = Session {
                 version: 1,
                 visible: self.view.visible,
                 shade: self.view.shade,
                 origins: self.frames().map(|f| f.map(|r| (r.x, r.y))),
                 extra: self.view.extra,
-                current: rows.iter().position(|r| r.id == state.current).unwrap_or(0),
-                position: if settings.resume_position {
+                current: current.unwrap_or(0),
+                position: if current.is_some() && settings.resume_position {
                     state.position
                 } else {
                     0.
@@ -480,16 +609,24 @@ impl App {
         } else if session.try_exists()? {
             fs::remove_file(session)?;
         }
-        write(
-            &profile.dir.join("settings.toml"),
-            toml::to_string_pretty(&settings)?.as_bytes(),
-        )
+        Ok(())
     }
 
     pub fn verify_saved(&self, exe: &Path) -> Result<()> {
         let profile = Profile::open(exe, true)?;
         let settings = Settings::read(&profile.dir.join("settings.toml"), profile.base())?;
         let session = profile.load_session()?;
+        if std::env::var_os("YARIXAMP_TEST_RECOVERY").is_some() {
+            assert_eq!(
+                fs::read_dir(&profile.dir)?
+                    .flatten()
+                    .filter(|e| e.path().extension().is_some_and(|x| x == "bak"))
+                    .count(),
+                2
+            );
+            assert!(settings.display.reverse_volume);
+            println!("Profile recovery passed");
+        }
         #[cfg(target_os = "macos")]
         assert!(settings.repeat, "The Playback menu action was lost");
         assert_eq!(settings.scale, self.scale);
@@ -537,6 +674,31 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn broken_session_keeps_profile_writable_and_preserves_original() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let exe = temp.path().join("player");
+        let profile = Profile::open(&exe, true)?;
+        let path = profile.dir.join("session.json");
+        write(&path, b"broken")?;
+        assert!(
+            profile
+                .recover("session.json", |_| profile.load_session())?
+                .is_none()
+        );
+        write(&path, b"new")?;
+        let backup = fs::read_dir(&profile.dir)?
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| p.extension().is_some_and(|e| e == "bak"))
+            .unwrap();
+        assert_eq!(fs::read(backup)?, b"broken");
+        assert!(Profile::open(&exe, true).is_err());
+        drop(profile);
+        assert!(Profile::open(&exe, true).is_ok());
+        Ok(())
+    }
 
     #[test]
     fn portable_folder_can_move_and_preserves_segments() -> Result<()> {
@@ -597,6 +759,7 @@ mod tests {
             video: Default::default(),
             languages: Default::default(),
             display: Default::default(),
+            library: Default::default(),
             manual: false,
             version: 1,
             restore_session: true,
@@ -604,6 +767,7 @@ mod tests {
             scale: 3,
             pinned: true,
             global_shortcuts: false,
+            play_inserted_cds: false,
             remaining: true,
             skin: Some("custom.wsz".into()),
             volume: 0.5,
@@ -625,6 +789,23 @@ mod tests {
         fs::write(&path, legacy.split("[sound]").next().unwrap())?;
         assert!(!read()?.auto_eq);
         assert_eq!(read()?.sound, crate::audio::Sound::default());
+        settings.display.snap_distance = 0;
+        assert!(settings.validate().is_err());
+        settings.display.snap_distance = 19;
+        settings.library.resize = 3;
+        assert!(settings.validate().is_err());
+        settings.library.resize = 2;
+        settings.library.station_limit = Some(10001);
+        assert!(settings.validate().is_err());
+        settings.library.station_limit = Some(750);
+        settings.library.remember = true;
+        settings.library.languages = "English, Russian".into();
+        save(&settings)?;
+        let restored = read()?;
+        assert_eq!(restored.display.snap_distance, 19);
+        assert_eq!(restored.library.limit(), 750);
+        assert!(restored.library.remember);
+        assert!(!restored.library.rescan);
         settings.languages.audio = "en-GB".into();
         settings.languages.subtitles = "rus".into();
         save(&settings)?;

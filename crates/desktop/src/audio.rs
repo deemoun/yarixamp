@@ -39,6 +39,8 @@ pub enum Command {
     Play,
     Pause,
     Stop,
+    #[cfg(target_os = "macos")]
+    ReleaseDisc(mpsc::Sender<()>),
     Step(bool),
     Select(usize),
     Seek(f64),
@@ -56,6 +58,8 @@ pub enum Command {
 
 #[derive(Clone)]
 pub struct State {
+    #[cfg(target_os = "macos")]
+    pub scope: Option<Arc<yarixamp_core::playback::Scope>>,
     #[cfg(target_os = "macos")]
     pub clip: Option<Arc<crate::video::Clip>>,
     pub current: u64,
@@ -85,6 +89,8 @@ pub struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            #[cfg(target_os = "macos")]
+            scope: None,
             #[cfg(target_os = "macos")]
             clip: None,
             current: 0,
@@ -132,6 +138,12 @@ struct Audio {
     audio_language: String,
     #[cfg(target_os = "macos")]
     conversion: Option<crate::video::convert::Job>,
+    #[cfg(target_os = "macos")]
+    server: Option<crate::remote::stream::Pending>,
+    #[cfg(target_os = "macos")]
+    buffering: Option<Arc<crate::remote::stream::Buffer>>,
+    #[cfg(target_os = "macos")]
+    auto_resume: bool,
 }
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -160,6 +172,26 @@ impl Audio {
         {
             self.close_radio();
             let row = &self.tracks[i];
+            self.server = None;
+            self.buffering = None;
+            self.auto_resume = false;
+            if let Some(media) = row.remote.clone() {
+                if !media.connected() {
+                    return Err("Disconnected".into());
+                }
+                self.conversion = None;
+                self.session.player().stop();
+                self.session.tick(0.);
+                self.ui.current = row.id;
+                self.ui.clip = None;
+                self.ui.title = format!("Buffering - {}", row.label());
+                self.ui.rate = 0;
+                self.ui.channels = 0;
+                self.ui.bitrate = 0;
+                self.genre.clear();
+                self.server = Some(crate::remote::stream::Pending::start(media, row.duration));
+                return Ok(());
+            }
             let track = &row.track;
             if !crate::list::needs_converter(&track.path) {
                 self.conversion = None;
@@ -263,6 +295,21 @@ impl Audio {
         use Command::*;
         self.ui.error = None;
         let p = self.session.player();
+        #[cfg(target_os = "macos")]
+        if matches!(&command, Stop | Tune(_) | Snapshot(_)) {
+            if self.server.take().is_some()
+                && let Some(i) = self.queue.current()
+            {
+                self.ui.title = self.tracks[i].label();
+            }
+            self.buffering = None;
+            self.auto_resume = false;
+        }
+        #[cfg(target_os = "macos")]
+        if self.auto_resume && matches!(&command, Pause | Toggle | RemotePause) {
+            self.auto_resume = false;
+            return Ok(());
+        }
         #[cfg(target_os = "macos")]
         if let Some(job) = &mut self.conversion
             && job.pending.is_some()
@@ -395,6 +442,9 @@ impl Audio {
                     #[cfg(target_os = "macos")]
                     {
                         self.close_radio();
+                        self.server = None;
+                        self.auto_resume = false;
+                        self.buffering = None;
                         self.conversion = None;
                     }
                     self.resume = None;
@@ -470,6 +520,12 @@ impl Audio {
                 p.play();
             }
             Pause => {}
+            #[cfg(target_os = "macos")]
+            ReleaseDisc(done) => {
+                self.handle(Stop)?;
+                self.session.tick(0.);
+                let _ = done.send(());
+            }
             Stop => {
                 #[cfg(target_os = "macos")]
                 if self.conversion.take().is_some()
@@ -551,6 +607,49 @@ impl Audio {
 
     fn tick(&mut self) -> Result<()> {
         #[cfg(target_os = "macos")]
+        if let Some(job) = &mut self.server {
+            use rodio::Source;
+            let Some(stream) = job.poll()? else {
+                return Ok(());
+            };
+            self.server = None;
+            self.ensure_output()?;
+            let i = self.queue.current().ok_or("Missing server track")?;
+            self.buffering = Some(stream.buffering.clone());
+            self.ui.rate = stream.sample_rate().get() / 1000;
+            self.ui.channels = stream.channels().get() as u8;
+            self.ui.title = format!("{}. {}", i + 1, self.tracks[i].label());
+            self.session.load(
+                self.output.as_ref().unwrap().mixer(),
+                Box::new(stream),
+                false,
+                0.,
+            )?;
+            if let Some(pos) = self.resume.take()
+                && pos > 0.
+                && pos < self.session.player().duration()
+            {
+                self.session.seek(pos)?
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(buffer) = &self.buffering
+            && let Some(i) = self.queue.current()
+        {
+            let player = self.session.player();
+            if buffer.stalled() && player.status() == Status::Playing {
+                self.auto_resume = true;
+                player.pause();
+                self.ui.title = format!("Buffering - {}", self.tracks[i].label());
+            } else if !buffer.stalled() && self.auto_resume {
+                self.auto_resume = false;
+                if player.status() == Status::Paused {
+                    player.play();
+                }
+                self.ui.title = format!("{}. {}", i + 1, self.tracks[i].label());
+            }
+        }
+        #[cfg(target_os = "macos")]
         if let Some(job) = &mut self.conversion {
             job.check()?;
             let i = self.queue.current().ok_or("Missing movie row")?;
@@ -616,6 +715,7 @@ impl Audio {
             && self.ui.sound.crossfade == 0.
             && let Some(i) = self.queue.peek()
             && self.session.player().status() == Status::Playing
+            && self.tracks[i].local()
             && !crate::list::movie(&self.tracks[i].track.path)
             && let Err(error) = self.session.prepare_next(&self.tracks[i].track)
         {
@@ -633,10 +733,11 @@ pub fn spawn(proxy: EventLoopProxy<Message>) -> mpsc::Sender<Command> {
         a.session.player().set_volume(a.ui.volume);
         loop {
             #[cfg(target_os = "macos")]
-            let converting = a
-                .conversion
-                .as_ref()
-                .is_some_and(|j| j.initial || j.pending.is_some());
+            let converting = a.auto_resume
+                || a.server.is_some()
+                || a.conversion
+                    .as_ref()
+                    .is_some_and(|j| j.initial || j.pending.is_some());
             #[cfg(not(target_os = "macos"))]
             let converting = false;
             let cmd = if converting
@@ -659,6 +760,9 @@ pub fn spawn(proxy: EventLoopProxy<Message>) -> mpsc::Sender<Command> {
                 #[cfg(target_os = "macos")]
                 {
                     a.close_radio();
+                    a.server = None;
+                    a.buffering = None;
+                    a.auto_resume = false;
                     a.conversion = None;
                 }
                 a.ui.error = Some(err.to_string());
@@ -689,6 +793,10 @@ pub fn spawn(proxy: EventLoopProxy<Message>) -> mpsc::Sender<Command> {
                     a.ui.duration = job.window.duration();
                     a.ui.position = a.resume.unwrap_or_default();
                 }
+            }
+            #[cfg(target_os = "macos")]
+            {
+                a.ui.scope = a.session.scope();
             }
             a.visualize();
             if a.ui.status == Status::Stopped {
@@ -862,4 +970,32 @@ fn auto_eq_uses_track_tags_and_leaves_unknown_genres_alone() {
     audio.genre = "Rock".into();
     audio.apply_auto_eq().unwrap();
     assert_eq!(audio.ui.gains, expected);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "Requires a local audio device"]
+fn server_queue_on_device() -> Result<()> {
+    let (_server, row) = crate::remote::tests::playback_fixture();
+    let mut a = Audio::default();
+    a.handle(Command::Volume(0.))?;
+    a.handle(Command::List(vec![row].into(), true))?;
+    for _ in 0..300 {
+        a.tick()?;
+        if a.session.position() > 0.05 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(a.session.player().status(), Status::Playing);
+    assert!(a.session.position() > 0.);
+    a.ui.duration = a.session.player().duration();
+    a.handle(Command::Seek(0.75))?;
+    a.tick()?;
+    assert!((8.9..9.5).contains(&a.session.position()));
+    a.handle(Command::List(vec![].into(), false))?;
+    a.tick()?;
+    assert_eq!(a.session.player().status(), Status::Stopped);
+    assert!(a.server.is_none() && a.buffering.is_none());
+    Ok(())
 }

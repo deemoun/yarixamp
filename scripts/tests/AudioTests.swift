@@ -1591,74 +1591,15 @@ func audioTests() {
                    "Restoring EQ does not clear the saved PL toggle")
     }
 
-    testGroup("Disk Writer (out_disk)") {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests/diskwriter", isDirectory: true)
-        try? FileManager.default.removeItem(at: folder)
+    testGroup("Duplicate track timing and playback cancellation") {
         let wav = try makeTestWAV(named: "dw-source.wav", seconds: 2.0)
-        func length(_ url: URL) throws -> Double {
-            let f = try AVAudioFile(forReading: url)
-            return Double(f.length) / f.processingFormat.sampleRate
-        }
-        // macOS's own encoders; Ogg Vorbis / MP3 need the FFmpeg plug-in (PluginTests)
-        for format in DiskWriterFormat.allCases where !format.needsEncoderPlugin {
-            let out = awaitValue { try? await DiskWriter.write(TrackItem(url: wav, title: "Song", artist: "Band"), to: folder, format: format) }
-            assertTrue(out?.lastPathComponent.hasPrefix("Band - Song") == true, "\(format): named Artist - Title (\(out?.lastPathComponent ?? "-"))")
-            assertEqual(out?.pathExtension, format.fileExtension, "\(format): extension")
-            let seconds = out.flatMap { try? length($0) } ?? 0
-            assertTrue(abs(seconds - 2.0) < 0.1, "\(format): readable, 2 s long (\(seconds))")
-        }
-        let names = (try FileManager.default.contentsOfDirectory(atPath: folder.path)).sorted()
-        assertTrue(names.contains("Band - Song (2).m4a"), "Never overwrites: second .m4a gets (2) (\(names))")
-        assertTrue(!names.contains { $0.contains("partial") }, "No partial files left")
-
-        let neighbor = folder.appendingPathComponent("Song.partial.wav")
-        let original = Data("already here".utf8)
-        try original.write(to: neighbor)
-        let outputs = awaitValue {
-            let song = TrackItem(url: wav, title: "Song")
-            async let first = try? DiskWriter.write(song, to: folder, format: .wav)
-            async let second = try? DiskWriter.write(song, to: folder, format: .wav)
-            return await [first, second].compactMap { $0?.lastPathComponent }
-        }
-        assertEqual(Set(outputs), ["Song.wav", "Song (2).wav"], "Concurrent exports keep both files")
-        assertEqual(try Data(contentsOf: neighbor), original, "An existing file named like an intermediate survives export")
-
-        let dangling = folder.appendingPathComponent("Old.wav")
-        try FileManager.default.createSymbolicLink(atPath: dangling.path, withDestinationPath: "missing.wav")
-        let nextName = awaitValue { try? await DiskWriter.write(TrackItem(url: wav, title: "Old"), to: folder, format: .wav) }
-        assertEqual(nextName?.lastPathComponent, "Old (2).wav", "Even a dangling link reserves its filename")
-
-        // A CUE track writes only its range; MIDI writes the rendered music
-        let cueTrack = TrackItem(url: wav.withPlaybackRange(start: 0.5, end: 1.5), title: "Middle")
-        let cueOut = awaitValue { try? await DiskWriter.write(cueTrack, to: folder, format: .wav) }
-        assertTrue(abs(((try? length(cueOut!)) ?? 0) - 1.0) < 0.02, "CUE track: just its 1 s range")
-        let midOut = awaitValue { try? await DiskWriter.write(TrackItem(url: fixtures.appendingPathComponent("tune.mid"), title: "Tune"), to: folder, format: .flac) }
-        assertTrue(abs(((try? length(midOut!)) ?? 0) - 3.5) < 0.1, "MIDI written from its rendering")
-
-        // Play with the Disk Writer as output writes the playlist from the selected track on, no sound
         let c = PlayerCoordinator.shared
         if c.mainView == nil { c.start() }
-        let state = PersistenceManager.shared.state
         let saved = c.playlist.tracks
         defer {
-            PersistenceManager.shared.state.diskWriterEnabled = state.diskWriterEnabled
-            PersistenceManager.shared.state.diskWriterFolderStorage = state.diskWriterFolderStorage
             c.playlist.clear(); c.playlist.add(tracks: saved)
         }
-        let runFolder = folder.appendingPathComponent("run")
-        PersistenceManager.shared.state.diskWriterEnabled = true
-        PersistenceManager.shared.state.diskWriterFolder = runFolder
-        PersistenceManager.shared.state.diskWriterFormat = .wav
-        c.playlist.clear()
-        c.playlist.add(tracks: ["One", "Two", "Three"].map { TrackItem(url: wav, title: $0) })
-        c.loadAndPlay(track: c.playlist.tracks[1])
-        assertTrue(spinRunLoop(until: { c.diskWriterTask == nil && (try? FileManager.default.contentsOfDirectory(atPath: runFolder.path).count) == 2 }, timeout: 10),
-                   "Play wrote Two and Three (from the selected track to the end)")
-        assertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: runFolder.path)), ["Two.wav", "Three.wav"], "Files named after the tracks")
-        assertEqual(c.audioEngine.status, .stopped, "Nothing played through the speakers")
-
         // The same file twice in the playlist: playing the second copy gives the second its length, not the first
-        PersistenceManager.shared.state.diskWriterEnabled = false
         c.playlist.clear()
         // A length the playlist file gave (so the background reader skips them); the load replaces it with the real one
         c.playlist.add(tracks: [TrackItem(url: wav, title: "First copy", duration: 99), TrackItem(url: wav, title: "Second copy", duration: 99)])
@@ -1684,101 +1625,7 @@ func audioTests() {
         assertEqual(String(String(format: "%3d", 96).prefix(3)), " 96", "Short rates right-aligned")
     }
 
-    testGroup("Audio CD: Disc ID, MusicBrainz, Ripping") {
-        // Real MusicBrainz disc (Air - Moon Safari)
-        let offsets = [150, 32344, 54804, 75002, 91984, 111389, 123113, 141227, 157807, 183275]
-        assertEqual(AudioCD.discID(first: 1, last: 10, leadout: 197363, offsets: offsets), "0x8vKwUf5D5BZmJpUrvw.hB02js-", "MusicBrainz Disc ID")
-
-        // .TOC.plist: LBA starts (track 1 at 0) get the 150-sector lead-in; the data track of an enhanced CD is left out
-        let plist: [String: Any] = ["Sessions": [
-            ["Session Number": 1, "First Track": 1, "Last Track": 2, "Leadout Block": 30000,
-             "Track Array": [["Point": 1, "Start Block": 0, "Data": false], ["Point": 2, "Start Block": 15000, "Data": false]]],
-            ["Session Number": 2, "First Track": 3, "Last Track": 3, "Leadout Block": 90000,
-             "Track Array": [["Point": 3, "Start Block": 41400, "Data": true]]]]]
-        let toc = AudioCD.parseTOC(plist)
-        assertEqual(toc?.offsets ?? [], [150, 15150], "Offsets with lead-in")
-        assertEqual(toc?.leadout ?? 0, 30150, "Lead-out of the audio session")
-        assertEqual(toc?.last ?? 0, 2, "Data track left out")
-        // Numbers no disc has (the plist can sit next to any .aiff files): sums of them trapped
-        assertTrue(AudioCD.parseTOC(["Sessions": [["Leadout Block": Int.max, "Track Array": [["Point": 1, "Start Block": 0]]]]]) == nil, "Lead-out past any disc")
-        assertTrue(AudioCD.parseTOC(["Sessions": [["Leadout Block": 30000, "Track Array": [["Point": Int.max, "Start Block": 0]]]]]) == nil, "Track number past 99")
-
-        // A fake disc folder: two tracks plus the TOC
-        let disc = FileManager.default.temporaryDirectory.appendingPathComponent("yarixamp-tests/FakeCD", isDirectory: true)
-        try? FileManager.default.removeItem(at: disc)
-        try FileManager.default.createDirectory(at: disc, withIntermediateDirectories: true)
-        let src = try makeTestWAV(named: "cd-src.wav", seconds: 1.0)
-        for n in 1...2 { try FileManager.default.copyItem(at: src, to: disc.appendingPathComponent("\(n) Audio Track.wav")) }
-        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: disc.appendingPathComponent(".TOC.plist"))
-        guard var cd = AudioCD(volume: disc) else { assertTrue(false, "Fake CD readable"); return }
-        assertEqual(cd.tracks.map(\.title), ["Track 1", "Track 2"], "Untitled tracks")
-        assertEqual(cd.tracks.first?.length ?? 0, 200, "Track length from the TOC (15000 / 75)")
-
-        // MusicBrainz answer (trimmed): the medium with this disc's ID, track artists with join phrases
-        let mb = """
-        {"releases":[{"title":"Moon Safari","date":"1998-01-19","artist-credit":[{"name":"Air","joinphrase":""}],
-          "media":[{"discs":[{"id":"\(cd.discID)"}],"tracks":[
-            {"position":1,"title":"La Femme d’argent","artist-credit":[{"name":"Air","joinphrase":""}]},
-            {"position":2,"title":"All I Need","artist-credit":[{"name":"Air","joinphrase":" feat. "},{"name":"Beth Hirsch","joinphrase":""}]}]}]}]}
-        """
-        cd = cd.applying(musicBrainz: Data(mb.utf8))
-        assertEqual([cd.artist, cd.album, cd.year], ["Air", "Moon Safari", "1998"], "Album from MusicBrainz")
-        assertEqual(cd.tracks.map(\.title), ["La Femme d’argent", "All I Need"], "Track names")
-        assertEqual(cd.tracks.last?.artist, "Air feat. Beth Hirsch", "Track artist with join phrase")
-        assertEqual(cd.applying(musicBrainz: Data("{}".utf8)).album, "Moon Safari", "Unknown answer keeps what we have")
-
-        // Naming template
-        assertEqual(cd.ripName(for: cd.tracks[0], template: "<Artist> - <Album>/<#> - <Title>"), "Air - Moon Safari/01 - La Femme d’argent", "Default template")
-        var odd = cd; odd.album = "AC/DC: Live"
-        assertEqual(odd.ripName(for: cd.tracks[0], template: "<album>/<#>"), "AC-DC- Live/01", "Slashes and colons in names never make folders")
-        odd.album = ".."
-        assertEqual(odd.ripName(for: cd.tracks[0], template: "<Album>/<#>"), "Audio CD/01", "A name of dots never leaves the rip folder")
-
-        // Rip to FLAC and Apple Lossless, with tags read back
-        let out = disc.deletingLastPathComponent().appendingPathComponent("Ripped", isDirectory: true)
-        try? FileManager.default.removeItem(at: out)
-        for format in [DiskWriterFormat.flac, .alac] {
-            let files = awaitValue { (try? await cd.rip([1, 2], to: out, template: "<Artist> - <Album>/<#> - <Title>", format: format, writeTags: true) { _, _ in })?.written ?? [] }
-            assertEqual(files.map(\.lastPathComponent), ["01 - La Femme d’argent", "02 - All I Need"].map { $0 + "." + format.fileExtension }, "\(format) files")
-            assertEqual(files.first?.deletingLastPathComponent().lastPathComponent, "Air - Moon Safari", "\(format) album folder")
-            guard let file = files.last else { continue }
-            assertTrue((try? AVAudioFile(forReading: file).length) ?? 0 > 40000, "\(format) still decodes after tagging")
-            let meta = awaitValue { await AudioMetadataService.shared.readMetadata(from: file) }
-            assertEqual([meta.id3v2.artist, meta.id3v2.title, meta.id3v2.album], ["Air feat. Beth Hirsch", "All I Need", "Moon Safari"], "\(format) tags")
-            if format == .flac { assertEqual([meta.id3v2.year, meta.id3v2.trackNumber], ["1998", "2/2"], "FLAC year and track number read back") }
-        }
-        assertEqual(PrefTreeItem.cdRipping.parent, .options, "CD Ripping page under Options")
-
-        // CD Ripping ▸ Playlist: M3U / PLS of the whole CD next to the album, relative paths, name from the template
-        let flacs = ["01 - La Femme d’argent", "02 - All I Need"].map { out.appendingPathComponent("Air - Moon Safari/\($0).flac") }
-        let lists = (try? cd.writeRipPlaylists(flacs, to: out, template: "<Artist> - <Album>/<Artist> - <Album>", m3u: true, extended: true, pls: true)) ?? []
-        assertEqual(lists.map(\.lastPathComponent), ["Air - Moon Safari.m3u", "Air - Moon Safari.pls"], "M3U and PLS named by the template")
-        let m3u = (try? String(contentsOf: lists[0], encoding: .utf8)) ?? ""
-        assertTrue(m3u.hasPrefix("#EXTM3U\n#EXTINF:200,Air - La Femme d’argent\n01 - La Femme d’argent.flac\n"), "Extended M3U with relative paths")
-        let reread = awaitValue { await PlaylistIO.loadPlaylist(from: lists[1]) }
-        assertEqual(reread.map(\.url.lastPathComponent), flacs.map(\.lastPathComponent), "PLS reads back to the ripped files")
-        _ = try? cd.writeRipPlaylists(flacs, to: out, template: "<Artist> - <Album>/<Artist> - <Album>", m3u: true, extended: false, pls: false)
-        assertEqual((try? String(contentsOf: lists[0], encoding: .utf8)) ?? "", "01 - La Femme d’argent.flac\n02 - All I Need.flac\n", "Plain M3U: paths only")
-        assertEqual((try? cd.writeRipPlaylists(Array(flacs.prefix(1)), to: out, template: "x", m3u: true, extended: true, pls: true))?.count ?? -1, 0, "No playlist for part of a CD")
-        assertEqual(cd.ripItems(flacs).map(\.artist), ["Air", "Air feat. Beth Hirsch"], "Library playlist entries keep the disc's names")
-
-        // A track that can't be read is skipped, the rest of the disc is ripped
-        var damaged = cd
-        damaged.tracks[0] = AudioCD.Track(number: 1, url: disc.appendingPathComponent("missing.aiff"), title: "Gone", artist: "Air", length: 200)
-        let partial = awaitValue { try? await damaged.rip([1, 2], to: out, template: "x/<#>", format: .wav, writeTags: false) { _, _ in } }
-        assertEqual(partial?.written.map(\.lastPathComponent) ?? [], ["02.wav"], "Readable tracks still ripped")
-        assertEqual(partial?.failed ?? [], [1], "Unreadable track reported")
-        // Ripping the same track again replaces the file instead of adding "(2)" copies
-        let again = awaitValue { try? await damaged.rip([2], to: out, template: "x/<#>", format: .wav, writeTags: false) { _, _ in } }
-        assertEqual(again?.written.map(\.lastPathComponent) ?? [], ["02.wav"], "Re-rip keeps the name")
-        let ripped = (try? FileManager.default.contentsOfDirectory(atPath: out.appendingPathComponent("x").path)) ?? []
-        assertEqual(ripped.sorted(), ["02.wav"], "No duplicate or partial files left")
-        // While a disc is ripped, its tracks don't play
-        AudioCD.ripping.insert(disc.standardizedFileURL.path)
-        assertTrue(AudioCD.isRipping(cd.tracks[0].url), "Disc marked as ripping")
-        AudioCD.ripping.removeAll()
-        assertTrue(!AudioCD.isRipping(cd.tracks[0].url), "Disc free again")
-
+    testGroup("Playlist title fallback for untagged tracks") {
         // Playing an untagged CD track keeps its MusicBrainz name; tagged files still show their tags
         let cdURL = URL(fileURLWithPath: "/Volumes/Moon Safari/1 Audio Track.aiff")
         let entry = TrackItem(url: cdURL, title: "La Femme d’argent", artist: "Air", duration: 200)

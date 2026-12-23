@@ -52,6 +52,7 @@ pub struct View {
     pub pressed: Option<usize>,
     pub remaining: bool,
     pub pinned: bool,
+    pub hover_clutter: bool,
     pub global_shortcuts: bool,
     pub menu: Option<Panel>,
     pub menu_kind: Menu,
@@ -90,6 +91,7 @@ pub struct Canvas {
     custom: Option<Skin>,
     sprites: HashMap<String, sprites::Sprite>,
     font: Font,
+    title_font: Option<ab_glyph::FontVec>,
     stride: usize,
     density: usize,
 }
@@ -104,8 +106,24 @@ impl Canvas {
                 .map(|s| (s.name.clone(), s))
                 .collect(),
             font: font::bitmap_font(),
+            title_font: None,
             stride: 0,
             density: 1,
+        }
+    }
+    pub fn load_title_font(&mut self, index: u8) {
+        self.title_font = match index {
+            0 => None,
+            #[cfg(target_os = "macos")]
+            2 | 3 => std::fs::read(if index == 2 {
+                "/System/Library/Fonts/Menlo.ttc"
+            } else {
+                "/System/Library/Fonts/Times.ttc"
+            })
+            .ok()
+            .and_then(|bytes| ab_glyph::FontVec::try_from_vec(bytes).ok())
+            .or_else(crate::controls::font),
+            _ => crate::controls::font(),
         }
     }
     pub fn skin(&self) -> &Skin {
@@ -328,7 +346,11 @@ impl Canvas {
         } else {
             s.position
         } as usize;
-        let scroll = (s.position * 4.) as usize;
+        let scroll = if v.display.marquee {
+            (s.position * 4.) as usize
+        } else {
+            0
+        };
         let clock = format!("{:02}:{:02}", seconds / 60, seconds % 60);
         if h == 14 {
             match p {
@@ -470,7 +492,9 @@ impl Canvas {
             0,
         );
         self.caption("YARIXAMP", 0);
-        self.sprite("CLUTTER_BG", 10, 22);
+        if v.display.clutter || v.hover_clutter {
+            self.sprite("CLUTTER_BG", 10, 22);
+        }
         for (name, x) in [
             ("OPTIONS", 6),
             ("MINIMIZE", 244),
@@ -532,9 +556,34 @@ impl Canvas {
             (78, seconds % 60 / 10),
             (90, seconds),
         ] {
-            self.sprite(&format!("DIGIT_{}", n % 10), x, 26);
+            if x != 48 || n > 0 || v.display.zero {
+                self.sprite(&format!("DIGIT_{}", n % 10), x, 26);
+            }
         }
-        self.text(s.error.as_ref().unwrap_or(&s.title), 112, 27, 30, scroll);
+        let title = s.error.as_ref().unwrap_or(&s.title);
+        if let Some(font) = &self.title_font {
+            let mut paint = crate::controls::Paint {
+                font,
+                pixels: &mut self.pixels,
+                width: self.stride,
+                dpi: self.density as f32,
+            };
+            let skip = if title.chars().count() > 26 {
+                scroll % (title.chars().count() + 5)
+            } else {
+                0
+            };
+            let visible: String = title
+                .chars()
+                .chain("     ".chars())
+                .cycle()
+                .skip(skip)
+                .take(50.min(title.chars().count() + 5))
+                .collect();
+            paint.sized_label(v.display.font_size as f32, 112, 21, 150, &visible, 0x00ff00);
+        } else {
+            self.text(title, 112, 27, 30, scroll);
+        }
         if s.bitrate > 0 {
             self.text(&format!("{:3}", s.bitrate.min(999)), 111, 43, 3, 0);
         }

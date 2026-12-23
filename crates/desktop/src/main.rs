@@ -8,6 +8,8 @@ mod disk;
 mod editor;
 #[cfg(target_os = "macos")]
 mod file_info;
+#[cfg(target_os = "macos")]
+mod file_types;
 mod layout;
 mod library;
 mod list;
@@ -17,8 +19,12 @@ mod macos;
 mod offline;
 mod presets;
 mod profile;
+#[cfg(target_os = "macos")]
+mod remote;
 mod setup;
 mod shape;
+#[cfg(target_os = "macos")]
+mod studio;
 #[cfg(target_os = "macos")]
 mod video;
 mod view;
@@ -50,6 +56,16 @@ enum Drag {
 }
 enum Message {
     #[cfg(target_os = "macos")]
+    ServerAction(remote::Action),
+    #[cfg(target_os = "macos")]
+    ServerUpdate(remote::Update),
+    #[cfg(target_os = "macos")]
+    Mounted(PathBuf),
+    #[cfg(target_os = "macos")]
+    Disc(Box<disk::cd::Disc>, Option<String>),
+    #[cfg(target_os = "macos")]
+    Ripped(Vec<PathBuf>, Option<String>),
+    #[cfg(target_os = "macos")]
     Writer(disk::Update),
     #[cfg(target_os = "macos")]
     WriteFrom(usize),
@@ -58,7 +74,9 @@ enum Message {
     #[cfg(target_os = "macos")]
     Mac(String, f64),
     #[cfg(target_os = "macos")]
-    Finder(PathBuf),
+    Finder(PathBuf, Option<bool>),
+    #[cfg(target_os = "macos")]
+    TypesChanged(String),
     #[cfg(target_os = "macos")]
     Stations(Result<Vec<yarixamp_core::library::Station>, String>),
     Outputs(Result<Vec<(String, String)>, String>),
@@ -67,6 +85,10 @@ enum Message {
     Loaded(Result<Vec<std::sync::Arc<list::Row>>, String>, bool),
 }
 struct App {
+    #[cfg(target_os = "macos")]
+    studio: Option<studio::Studio>,
+    #[cfg(target_os = "macos")]
+    servers: remote::Browser,
     #[cfg(target_os = "macos")]
     writer: disk::Writer,
     #[cfg(target_os = "macos")]
@@ -77,6 +99,8 @@ struct App {
     probe: Option<video::probe::Probe>,
     setup: setup::Setup,
     library: library::Browser,
+    #[cfg(target_os = "macos")]
+    finder_enqueue: bool,
     profile: Option<profile::Profile>,
     origins: [Option<(i32, i32)>; 3],
     skin_path: Option<PathBuf>,
@@ -125,6 +149,9 @@ impl App {
             #[cfg(target_os = "macos")]
             self.canvas.movie_skin();
             self.skin_path = path.map(PathBuf::from);
+            if path.is_none() {
+                self.view.display.random_skin = false
+            }
         } else {
             assert!(!self.smoke, "Failed to load test skin");
             rfd::MessageDialog::new()
@@ -268,6 +295,14 @@ impl App {
         } else {
             match p {
                 Panel::Main => match (x, y) {
+                    #[cfg(target_os = "macos")]
+                    (253..=265, 91..=105) => {
+                        if self.setup.library.bolt_about {
+                            macos::about()
+                        } else {
+                            self.open_library(el)
+                        }
+                    }
                     (24..=99, 43..=58) => self.send(Command::CycleVisual),
                     (10..=18, 47..=54) => self.zoom(),
                     (39..=99, 26..=39) => self.view.remaining = !self.view.remaining,
@@ -430,7 +465,13 @@ fn button(x: i32, y: i32) -> Option<usize> {
 impl ApplicationHandler<Message> for App {
     fn exiting(&mut self, _: &ActiveEventLoop) {
         #[cfg(target_os = "macos")]
+        self.servers.disconnect();
+        #[cfg(target_os = "macos")]
         self.writer.shutdown();
+        #[cfg(target_os = "macos")]
+        {
+            self.studio = None;
+        }
         if let Err(e) = self.save_profile() {
             assert!(!self.smoke, "Could not save test profile: {e}");
             profile::warn(format!("Could not save desktop profile: {e}"));
@@ -448,13 +489,23 @@ impl ApplicationHandler<Message> for App {
     fn user_event(&mut self, _el: &ActiveEventLoop, message: Message) {
         let state = match message {
             #[cfg(target_os = "macos")]
+            Message::ServerAction(action) => return self.server_action(action),
+            #[cfg(target_os = "macos")]
+            Message::ServerUpdate(update) => return self.servers.update(update),
+            #[cfg(target_os = "macos")]
             Message::Mac(name, value) => return self.mac_action(&name, value, _el),
             #[cfg(target_os = "macos")]
-            Message::Finder(path) => {
+            Message::TypesChanged(status) => {
+                profile::warn(status);
+                return;
+            }
+            #[cfg(target_os = "macos")]
+            Message::Finder(path, enqueue) => {
                 self.check_audio |= self.smoke && !is_skin(&path);
                 self.mac_action("front", 0., _el);
                 self.files.push(path);
-                self.view.editor.append_drop = false;
+                self.view.editor.append_drop = enqueue.unwrap_or(self.finder_enqueue)
+                    && !self.view.editor.list.rows.is_empty();
                 return;
             }
             #[cfg(target_os = "macos")]
@@ -473,6 +524,17 @@ impl ApplicationHandler<Message> for App {
                 self.library_update(update);
                 return;
             }
+            #[cfg(target_os = "macos")]
+            Message::Mounted(path) => return self.open_cd(Some(path)),
+            #[cfg(target_os = "macos")]
+            Message::Disc(cd, error) => {
+                if let Some(e) = error {
+                    profile::warn(e);
+                }
+                return self.show_cd(*cd);
+            }
+            #[cfg(target_os = "macos")]
+            Message::Ripped(files, name) => return self.add_ripped(files, name),
             #[cfg(target_os = "macos")]
             Message::Writer(update) => return self.writer.update(update),
             #[cfg(target_os = "macos")]
@@ -545,6 +607,43 @@ impl ApplicationHandler<Message> for App {
         macos::now_playing(&self.state, &state);
         #[cfg(target_os = "macos")]
         let art_changed = changed || self.state.station.is_some() != state.station.is_some();
+        #[cfg(target_os = "macos")]
+        if self.view.display.random_skin
+            && state.status == Status::Playing
+            && state.station.is_none()
+            && (changed || self.state.status == Status::Stopped)
+            && let Some(current) = &self.skin_path
+            && let Some(dir) = current.parent()
+            && let Ok(files) = std::fs::read_dir(dir)
+        {
+            let candidates: Vec<_> = files
+                .flatten()
+                .filter(|f| {
+                    is_skin(&f.path())
+                        && f.path() != *current
+                        && f.file_type().is_ok_and(|t| t.is_file())
+                })
+                .take(4096)
+                .collect();
+            if !candidates.is_empty() {
+                let i = uuid::Uuid::new_v4().as_u128() as usize % candidates.len();
+                let path = candidates[i].path();
+                if self.canvas.select(Some(&path)) {
+                    self.skin_path = Some(path);
+                    self.canvas.movie_skin();
+                    self.reset_cursors();
+                    self.library.redraw();
+                    self.redraw();
+                }
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(s) = &mut self.studio
+            && let Err(e) = s.tick(&state)
+        {
+            self.studio = None;
+            profile::warn(e);
+        }
         self.state = state;
         #[cfg(target_os = "macos")]
         if art_changed {
@@ -613,6 +712,9 @@ impl ApplicationHandler<Message> for App {
                     println!("Video frame ready at {:.3} s", self.state.position);
                 }
                 self.verify_window_moves();
+                if std::env::var_os("YARIXAMP_TEST_STUDIO").is_some() {
+                    self.verify_studio();
+                }
             }
             if self.check_audio && self.state.position > 0. && self.view.bookmarks.is_empty() {
                 self.open_context(Panel::Main, true);
@@ -714,6 +816,7 @@ impl ApplicationHandler<Message> for App {
                 self.redraw();
             }
             WindowEvent::Focused(false) => {
+                self.view.editor.track_menu = false;
                 self.view.editor.mods = Default::default();
                 if self.source == p {
                     self.finish_drag();
@@ -730,9 +833,19 @@ impl ApplicationHandler<Message> for App {
                 self.view.editor.append_drop = p == Panel::Playlist;
                 self.files.push(path);
             }
-            WindowEvent::CursorLeft { .. } => self.cursors.leave(p),
+            WindowEvent::CursorLeft { .. } => {
+                #[cfg(target_os = "macos")]
+                if p == Panel::Main {
+                    self.main_hover(false)
+                }
+                self.cursors.leave(p)
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 self.displays[i].as_mut().unwrap().cursor = position;
+                #[cfg(target_os = "macos")]
+                if p == Panel::Main {
+                    self.main_hover(true)
+                }
                 if self.view.menu == Some(p) && self.view.menu_kind == Menu::Main {
                     return self.context_mouse(p, false, el);
                 }
@@ -760,6 +873,9 @@ impl ApplicationHandler<Message> for App {
                 state: ElementState::Released,
                 ..
             } => {
+                if std::mem::take(&mut self.view.editor.track_menu) && p == Panel::Playlist {
+                    self.finish_playlist_menu();
+                }
                 if self.drag.is_some() && self.source == p {
                     self.slide(p, true);
                 }
@@ -784,6 +900,11 @@ impl ApplicationHandler<Message> for App {
                         -dy.signum() as isize
                     });
                 } else {
+                    let dy = if self.view.display.reverse_volume {
+                        -dy
+                    } else {
+                        dy
+                    };
                     self.send(Command::Volume(self.state.volume + dy * 0.04));
                 }
             }
@@ -868,6 +989,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     macos::install(el.create_proxy());
     let mut app = App {
         #[cfg(target_os = "macos")]
+        studio: None,
+        #[cfg(target_os = "macos")]
         video: Default::default(),
         #[cfg(target_os = "macos")]
         probe,
@@ -875,8 +998,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         #[cfg(target_os = "macos")]
         art_generation: 0,
         #[cfg(target_os = "macos")]
+        servers: Default::default(),
+        #[cfg(target_os = "macos")]
         writer: Default::default(),
         library: Default::default(),
+        #[cfg(target_os = "macos")]
+        finder_enqueue: false,
         profile: None,
         origins: [None; 3],
         skin_path: None,
@@ -903,7 +1030,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let scratch = smoke.then(tempfile::tempdir).transpose()?;
     if let Some(dir) = &scratch {
-        app.restore(&dir.path().join("player"), true)?;
+        let exe = dir.path().join("player");
+        let recovery = std::env::var_os("YARIXAMP_TEST_RECOVERY").is_some();
+        if recovery {
+            let profile = profile::Profile::open(&exe, true)?;
+            std::fs::write(profile.dir.join("session.json"), b"{")?;
+            std::fs::write(profile.dir.join("settings.toml"), b"[broken")?;
+        }
+        app.restore(&exe, true)?;
+        if recovery {
+            app.view.display.reverse_volume = true;
+        }
     } else if let Err(e) = app.restore(&exe, portable) {
         profile::warn(format!(
             "Profile unavailable. Changes will not be saved.\n{e}"
@@ -914,6 +1051,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         app.scale = scale.parse()?;
         assert!((1..=4).contains(&app.scale));
         app.send(Command::Volume(0.));
+    }
+    #[cfg(target_os = "macos")]
+    if !smoke {
+        app.load_file_types();
+        app.startup_scan();
     }
     el.run_app(&mut app)?;
     if let Some(dir) = scratch {

@@ -49,7 +49,10 @@ impl Paint<'_> {
         }
     }
     pub fn label(&mut self, x: usize, y: usize, w: usize, s: &str, color: u32) {
-        let font = self.font.as_scaled(14. * self.dpi);
+        self.sized_label(14., x, y, w, s, color)
+    }
+    pub fn sized_label(&mut self, size: f32, x: usize, y: usize, w: usize, s: &str, color: u32) {
+        let font = self.font.as_scaled(size * self.dpi);
         let mut pos = point(self.px(x) as f32, self.px(y + 4) as f32 + font.ascent());
         let right = self.px(x + w) as f32;
         for ch in s.chars().filter(|c| !c.is_control()) {

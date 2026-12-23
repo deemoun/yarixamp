@@ -1,16 +1,15 @@
 import AppKit
 import CGoom
+import YarixAmpCore
 import SceneKit
 import os
 
 final class GoomView: NSView {
     private static let log = Logger(subsystem: "com.deemoun.YarixAmp", category: "GOOM")
-    private static let pcmFrames = 512
     static let cubeTextureSize = 256
     private static let colorSpace = CGColorSpaceCreateDeviceRGB()
 
-    private var samples = [Float](repeating: 0, count: pcmFrames * 2)
-    private var sampleCount = 0
+    private let pcm = yarixamp_frame_new()!
     private var dimensions: (width: Int, height: Int, cinemascope: Bool)?
     private var effect: Int32 = 0
     private(set) var lastForcedEffect: Int?
@@ -39,6 +38,7 @@ final class GoomView: NSView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     deinit {
+        yarixamp_frame_free(pcm)
         if let displayActivity { ProcessInfo.processInfo.endActivity(displayActivity) }
         if dimensions != nil { macamp_goom_stop() }
     }
@@ -54,7 +54,7 @@ final class GoomView: NSView {
         } else if !visible, let displayActivity {
             ProcessInfo.processInfo.endActivity(displayActivity)
             self.displayActivity = nil
-            sampleCount = 0
+            yarixamp_frame_copy(pcm, nil, 0)
         }
     }
 
@@ -110,18 +110,11 @@ final class GoomView: NSView {
         }
 
         if playing {
-            VisualizerPCMFeed.consume { source, count in
-                sampleCount = min(count, Self.pcmFrames)
-                samples.withUnsafeMutableBufferPointer {
-                    $0.baseAddress?.update(from: source.advanced(by: (count - sampleCount) * 2), count: sampleCount * 2)
-                }
-            }
+            VisualizerPCMFeed.consume { yarixamp_frame_copy(pcm, $0, $1) }
         } else {
-            sampleCount = 0
+            yarixamp_frame_copy(pcm, nil, 0)
         }
-        let pixels = samples.withUnsafeBufferPointer {
-            macamp_goom_render($0.baseAddress, UInt32(sampleCount), effect, -1, nil, nil)
-        }
+        let pixels = yarixamp_frame_goom(pcm, macamp_goom_render, effect)
         effect = 0
         if let pixels {
             let bytes = Data(bytes: pixels, count: width * height * 4)

@@ -3,42 +3,31 @@ import CGoom
 import AppKit
 
 // MARK: - Preferences tree (Winamp 2.95: docs/UI-screens/pref-*.png)
-/// Every node is a page, top-level ones included (Setup, Options, Plug-ins, Skins, Bookmarks), as in 2.95.
-/// Library and CD Ripping join Options when those features exist.
 public enum PrefTreeItem: String, CaseIterable, Identifiable {
-    case setup, fileTypes, agent
-    case options, display, visualization, shuffle, library, cdRipping
+    case setup
+    case visualization, shuffle
     case plugins, input, output, visPlugin, dsp, general
-    case skins, bookmarks
+    case skins
     
     public var id: String { rawValue }
     
     public var title: String {
         switch self {
         case .setup: return "Setup"
-        case .fileTypes: return "File types"
-        case .agent: return "Agent"
-        case .options: return "Options"
-        case .display: return "Display"
         case .visualization, .visPlugin: return "Visualization"
         case .shuffle: return "Shuffle"
-        case .library: return "Library"
-        case .cdRipping: return "CD Ripping"
         case .plugins: return "Plug-ins"
         case .input: return "Input"
         case .output: return "Output"
         case .dsp: return "DSP/Effect"
         case .general: return "General Purpose"
         case .skins: return "Skins"
-        case .bookmarks: return "Bookmarks"
         }
     }
     
     /// The node this page hangs under; nil for top-level nodes.
     public var parent: PrefTreeItem? {
         switch self {
-        case .fileTypes, .agent: return .setup
-        case .display, .visualization, .shuffle, .library, .cdRipping: return .options
         case .input, .output, .visPlugin, .dsp, .general: return .plugins
         default: return nil
         }
@@ -87,11 +76,9 @@ public struct PreferencesView: View {
     /// Set: this view is a plug-in's Configure window, not the Preferences page tree
     private var configuring: PluginConfig?
 
-    let availableFonts = ["Monaco", "Menlo", "Geneva", "SF Pro Display", "Courier New", "Helvetica"]
     
     @State var selectedInput = 0
     @State var skinDescription = ""
-    @State var libraryTab = LibraryPrefsTab.general
     @State var generalPlugin = 0
     @State var outputTab = OutputConfigTab.device
     @State var fadeEvent = 0
@@ -153,14 +140,8 @@ public struct PreferencesView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         switch viewModel.selectedTreeItem {
                         case .setup: SetupSection()
-                        case .fileTypes: FileTypesSection()
-                        case .agent: AgentSection()
-                        case .options: optionsSection
-                        case .display: displaySection
                         case .visualization: visualizationSection
                         case .shuffle: shuffleSection
-                        case .library: librarySection
-                        case .cdRipping: cdRippingSection
                         case .plugins: pluginsSection
                         case .input: inputSection
                         case .output: outputPluginSection
@@ -168,7 +149,6 @@ public struct PreferencesView: View {
                         case .dsp: dspPluginSection
                         case .general: generalSection
                         case .skins: skinsSection
-                        case .bookmarks: BookmarksSection()
                         }
                     }
                     .padding(.trailing, 6)

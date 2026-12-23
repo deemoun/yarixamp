@@ -1,4 +1,6 @@
 //! Local catalog operations run outside the event loop and playback worker.
+mod options;
+pub use options::Options;
 mod render;
 mod ui;
 use super::*;
@@ -23,6 +25,9 @@ enum Job {
     Scan(Vec<PathBuf>),
     #[cfg(target_os = "macos")]
     Refresh(Vec<PathBuf>),
+    #[cfg(target_os = "macos")]
+    Ripped(Vec<PathBuf>, Option<String>),
+    DeletePlaylist(String),
     Forget(String),
     Save(String),
     Delete(String),
@@ -73,6 +78,11 @@ fn resolve_paths(data: &mut Snapshot, base: Option<&Path>) -> Result<()> {
         .folders
         .iter_mut()
         .chain(data.items.iter_mut().map(|i| &mut i.url))
+        .chain(
+            data.playlists
+                .iter_mut()
+                .flat_map(|p| p.tracks.iter_mut().map(|t| &mut t.url)),
+        )
     {
         *path = text(&profile::resolve(Path::new(path), base)?)?;
     }
@@ -93,20 +103,49 @@ fn update(
     if !matches!(job, Job::Open) && db.read_only {
         return Err("Library requires a newer version".into());
     }
+    #[cfg(target_os = "macos")]
+    let ripped = matches!(job, Job::Ripped(..));
     match job {
         Job::Open => return Ok((Arc::new(data), status)),
         #[cfg(target_os = "macos")]
-        Job::Refresh(paths) => {
+        Job::Ripped(ref paths, _) | Job::Refresh(ref paths) => {
+            let mut tracks = vec![];
             for path in paths {
-                if let Some(item) = data.items.iter_mut().find(|i| Path::new(&i.url) == path) {
-                    *item = read_item(&scan::File {
-                        path: text(&path)?,
+                let current = data.items.iter_mut().find(|i| Path::new(&i.url) == path);
+                if ripped || current.is_some() {
+                    let item = read_item(&scan::File {
+                        path: text(path)?,
                         modified: scan::modified(&path.metadata()?),
                         changed: true,
                     })
-                    .ok_or("Tags saved but library refresh failed")?;
-                    status = "Tags updated".into();
+                    .ok_or("Could not read library metadata")?;
+                    if ripped {
+                        tracks.push(yarixamp_core::library::Track {
+                            url: item.url.clone(),
+                            title: item.title.clone(),
+                            artist: item.artist.clone(),
+                            duration: item.length,
+                        });
+                    }
+                    if let Some(slot) = current {
+                        *slot = item
+                    } else {
+                        data.items.push(item)
+                    }
+                    status = if ripped {
+                        "Imported CD tracks"
+                    } else {
+                        "Tags updated"
+                    }
+                    .into();
                 }
+            }
+            if let Job::Ripped(_, Some(name)) = job {
+                data.playlists.push(yarixamp_core::library::Playlist {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    name,
+                    tracks,
+                });
             }
             if status.is_empty() {
                 return Ok((Arc::new(data), status));
@@ -123,13 +162,16 @@ fn update(
                 });
             }
         }
+        Job::DeletePlaylist(id) => data.playlists.retain(|p| p.id != id),
         Job::Delete(id) => data.views.retain(|v| v.id != id),
         Job::Forget(folder) => {
             data.folders.retain(|p| p != &folder);
             data.items.retain(|i| {
-                data.folders
-                    .iter()
-                    .any(|f| Path::new(&i.url).starts_with(f))
+                !Path::new(&i.url).starts_with(&folder)
+                    || data
+                        .folders
+                        .iter()
+                        .any(|f| Path::new(&i.url).starts_with(f))
             });
         }
         Job::Scan(add) => {
@@ -205,6 +247,9 @@ fn update(
     for folder in &mut data.folders {
         *folder = text(&profile::stored(Path::new(folder), base)?)?;
     }
+    for t in data.playlists.iter_mut().flat_map(|p| &mut p.tracks) {
+        t.url = text(&profile::stored(Path::new(&t.url), base)?)?;
+    }
     for item in &mut data.items {
         item.url = text(&profile::stored(Path::new(&item.url), base)?)?;
         item.id = item.url.clone();
@@ -224,10 +269,11 @@ fn query(s: &str) -> std::result::Result<Query, String> {
     }
 }
 
-#[derive(Default, Clone)]
+#[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
 struct Filter {
     search: String,
     folder: Option<String>,
+    playlist: Option<String>,
     column: usize,
     reverse: bool,
 }
@@ -246,6 +292,17 @@ impl Filter {
             })
             .map(|(n, _)| n)
             .collect();
+        if let Some(id) = &self.playlist
+            && let Some(p) = data.playlists.iter().find(|p| &p.id == id)
+        {
+            let by_path: std::collections::HashMap<_, _> =
+                hits.into_iter().map(|i| (&data.items[i].url, i)).collect();
+            return Ok(p
+                .tracks
+                .iter()
+                .filter_map(|t| by_path.get(&t.url).copied())
+                .collect());
+        }
         hits.sort_by_cached_key(|&n| {
             let i = &data.items[n];
             let key = match self.column {
@@ -285,6 +342,8 @@ pub struct Browser {
     dropped: Vec<PathBuf>,
     #[cfg(target_os = "macos")]
     refresh: Vec<PathBuf>,
+    #[cfg(target_os = "macos")]
+    ripped: std::collections::VecDeque<(Vec<PathBuf>, Option<String>)>,
     status: String,
     filter: Filter,
     generation: usize,
@@ -299,9 +358,17 @@ pub struct Browser {
     last: Option<(usize, std::time::Instant)>,
     select_text: bool,
     drag_scroll: bool,
+    pub(crate) compact: bool,
+    pub(crate) column_mode: u8,
+    widths: [usize; 6],
+    resize: Option<(usize, [usize; 7])>,
 }
 
 impl Browser {
+    #[cfg(target_os = "macos")]
+    pub fn scanning(&self) -> bool {
+        self.job.is_some()
+    }
     pub fn ready(&self) -> bool {
         self.display.as_ref().is_some_and(|d| d.painted) && self.job.is_none() && !self.searching
     }
@@ -321,6 +388,8 @@ impl Browser {
             .map(|(_, &n)| {
                 let i = &self.data.items[n];
                 Arc::new(list::Row {
+                    #[cfg(target_os = "macos")]
+                    remote: None,
                     id: list::next_id(),
                     duration: i.length,
                     track: Track {
@@ -350,7 +419,18 @@ impl App {
             self.library.refresh.push(path);
         }
     }
+    #[cfg(target_os = "macos")]
+    pub fn add_ripped(&mut self, files: Vec<PathBuf>, name: Option<String>) {
+        self.library.ripped.push_back((files, name));
+        self.scan_dropped_folders();
+    }
     pub fn scan_dropped_folders(&mut self) {
+        #[cfg(target_os = "macos")]
+        if self.library.job.is_none()
+            && let Some((files, name)) = self.library.ripped.pop_front()
+        {
+            self.library_job(Job::Ripped(files, name));
+        }
         #[cfg(target_os = "macos")]
         if self.library.job.is_none() && !self.library.refresh.is_empty() {
             let paths = std::mem::take(&mut self.library.refresh);
@@ -419,6 +499,13 @@ impl App {
                 match result {
                     Ok((data, status)) => {
                         b.data = data;
+                        if b.filter
+                            .playlist
+                            .as_ref()
+                            .is_some_and(|id| !b.data.playlists.iter().any(|p| &p.id == id))
+                        {
+                            b.filter.playlist = None;
+                        }
                         b.sidebar = b.sidebar.min(b.side_len().saturating_sub(1));
                         b.status = status;
                         if b.filter

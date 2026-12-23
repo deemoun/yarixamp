@@ -9,11 +9,17 @@ static EVENTS: OnceLock<EventLoopProxy<Message>> = OnceLock::new();
 
 unsafe extern "C" {
     fn desktop_install();
+    fn desktop_cd_auto(enabled: bool);
     fn desktop_menu(smoke: bool);
     fn desktop_shortcuts(enabled: bool) -> u32;
     fn desktop_playing(title: *const c_char, duration: f64, position: f64, rate: f64);
 }
 
+pub(crate) fn dispatch(message: Message) {
+    if let Some(proxy) = EVENTS.get() {
+        let _ = proxy.send_event(message);
+    }
+}
 pub fn install(proxy: EventLoopProxy<Message>) {
     assert!(EVENTS.set(proxy).is_ok());
     unsafe { desktop_install() };
@@ -27,6 +33,13 @@ unsafe extern "C" fn desktop_action(name: *const c_char, value: f64) {
     let _ = EVENTS.get().unwrap().send_event(Message::Mac(name, value));
 }
 
+#[unsafe(no_mangle)]
+unsafe extern "C" fn desktop_cd_mount(path: *const c_char) {
+    if let Ok(s) = unsafe { CStr::from_ptr(path) }.to_str() {
+        let _ = EVENTS.get().unwrap().send_event(Message::Mounted(s.into()));
+    }
+}
+
 fn finder_path(url: &str) -> Option<PathBuf> {
     if !url.starts_with("file:///") || url.starts_with("file:////") {
         return None;
@@ -36,12 +49,15 @@ fn finder_path(url: &str) -> Option<PathBuf> {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn desktop_file(url: *const c_char) {
+unsafe extern "C" fn desktop_file(url: *const c_char, mode: i32) {
     if !url.is_null()
         && let Ok(url) = unsafe { CStr::from_ptr(url) }.to_str()
         && let Some(path) = finder_path(url)
     {
-        let _ = EVENTS.get().unwrap().send_event(Message::Finder(path));
+        let _ = EVENTS
+            .get()
+            .unwrap()
+            .send_event(Message::Finder(path, (mode >= 0).then_some(mode == 1)));
     }
 }
 
@@ -150,7 +166,9 @@ impl App {
 
     pub fn mac_menu(&self) {
         unsafe { desktop_menu(self.smoke) };
+        unsafe { desktop_cd_auto(self.writer.autoplay && !self.smoke) };
         self.register_shortcuts();
+        self.shell_visibility();
     }
 
     pub fn register_shortcuts(&self) {
@@ -169,6 +187,9 @@ impl App {
                 .is_some_and(|d| d.window.has_focus())
         });
         match name {
+            "avs" | "milk" | "goom" | "studio-next" | "studio-prev" | "studio-auto"
+            | "studio-closed" => self.studio_action(name),
+            "close" if self.studio_key() => self.studio_action(name),
             "video-close" if el.exiting() => {}
             key if key.starts_with("video-") => self.video_action(key),
             "close" if self.close_movie() => {}
@@ -191,6 +212,13 @@ impl App {
                 {
                     self.setup_event(WindowEvent::CloseRequested);
                 }
+            }
+            "types" => self.file_types(),
+            "servers" => self.open_servers(),
+            "cd" => self.open_cd(None),
+            "cd-auto" => {
+                self.writer.autoplay ^= true;
+                unsafe { desktop_cd_auto(self.writer.autoplay) };
             }
             "writer" => self.disk_writer(),
             "writer-cancel" => self.cancel_writer(),
@@ -238,7 +266,7 @@ impl App {
                 self.win(Panel::Main).set_minimized(false);
                 self.win(Panel::Main).focus_window();
                 if name == "bookmarks" {
-                    self.open_context(Panel::Main, true);
+                    self.manage_bookmarks();
                 } else {
                     self.open_settings(el, 0);
                 }
@@ -246,6 +274,7 @@ impl App {
             "eq" => self.toggle(Panel::Eq),
             "playlist" => self.toggle(Panel::Playlist),
             "audio" => self.open_setup(el),
+            "library-settings" => self.open_settings(el, 6),
             "library" => self.open_library(el),
             "scale" => self.zoom(),
             "pin" => self.pin(),
@@ -349,6 +378,96 @@ impl App {
             Err(e) => {
                 profile::warn(e);
                 None
+            }
+        }
+    }
+}
+
+pub fn about() {
+    unsafe extern "C" {
+        fn desktop_about();
+    }
+    unsafe { desktop_about() }
+}
+
+pub fn prompt<T: serde::de::DeserializeOwned>(
+    input: &str,
+    dialog: unsafe extern "C" fn(*const c_char) -> *mut c_char,
+) -> Result<Option<T>, Box<dyn std::error::Error>> {
+    unsafe extern "C" {
+        fn desktop_types_free(ptr: *mut c_char);
+    }
+    let ptr = unsafe { dialog(CString::new(input)?.as_ptr()) };
+    if ptr.is_null() {
+        return Ok(None);
+    }
+    let result = serde_json::from_slice(unsafe { CStr::from_ptr(ptr) }.to_bytes());
+    unsafe { desktop_types_free(ptr) };
+    Ok(Some(result?))
+}
+
+impl App {
+    pub fn shell_visibility(&self) {
+        unsafe extern "C" {
+            fn desktop_visibility(menu: bool, hide: bool);
+        }
+        if !self.smoke {
+            unsafe { desktop_visibility(self.view.display.menu_bar, self.view.display.hide_dock) }
+        }
+    }
+    pub fn main_hover(&mut self, inside: bool) {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        unsafe extern "C" {
+            fn desktop_tip(view: *mut std::ffi::c_void, text: *const c_char);
+        }
+        let (x, y) = self.point(Panel::Main);
+        let active = inside && !self.view.shade[0] && self.view.menu.is_none();
+        let hover = active && (7..=21).contains(&x) && (20..=65).contains(&y);
+        if self.view.hover_clutter != hover {
+            self.view.hover_clutter = hover;
+            if !self.view.display.clutter {
+                self.win(Panel::Main).request_redraw()
+            }
+        }
+        let tip = if active && self.view.display.tips {
+            match (x, y) {
+                (24..=99, 43..=58) => "Change visualization",
+                (10..=18, 47..=54) => "Change player size",
+                (39..=99, 26..=39) => "Elapsed or remaining time",
+                (107..=174, 57..=69) => "Volume",
+                (177..=214, 57..=69) => "Balance",
+                (16..=263, 72..=81) => "Seek",
+                (219..=241, 58..=69) => "Equalizer",
+                (242..=264, 58..=69) => "Playlist",
+                (164..=209, 89..=103) => "Shuffle",
+                (210..=237, 89..=103) => "Repeat",
+                (253..=265, 91..=105) => {
+                    if self.setup.library.bolt_about {
+                        "About"
+                    } else {
+                        "Media Library"
+                    }
+                }
+                _ => button(x, y).map_or("", |i| {
+                    ["Previous", "Play", "Pause", "Stop", "Next", "Open files"][i]
+                }),
+            }
+        } else {
+            ""
+        };
+        if let Ok(handle) = self.win(Panel::Main).window_handle()
+            && let RawWindowHandle::AppKit(raw) = handle.as_raw()
+        {
+            let text = CString::new(tip).unwrap();
+            unsafe {
+                desktop_tip(
+                    raw.ns_view.as_ptr(),
+                    if tip.is_empty() {
+                        std::ptr::null()
+                    } else {
+                        text.as_ptr()
+                    },
+                )
             }
         }
     }

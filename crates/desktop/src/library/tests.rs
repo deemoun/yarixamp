@@ -182,3 +182,36 @@ fn tag_refresh_updates_only_indexed_file_and_search() -> Result<()> {
     );
     Ok(())
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn cd_playlist_keeps_disc_order_and_only_imports_ripped_tracks() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let db = root.path().join("library.sqlite");
+    let apply =
+        |job| update(&db, Some(root.path()), job, &AtomicBool::new(false), |_| {}).map(|(d, _)| d);
+    let track = |name: &str| root.path().join(name);
+    for name in ["B.wav", "A.wav", "unrelated.wav"] {
+        wave(&track(name))?
+    }
+    apply(Job::Ripped(
+        vec![track("B.wav"), track("A.wav")],
+        Some("Audio CD".into()),
+    ))?;
+    let data = apply(Job::Open)?;
+    assert_eq!(data.items.len(), 2);
+    assert!(data.folders.is_empty());
+    let id = data.playlists[0].id.clone();
+    let filter = Filter {
+        playlist: Some(id.clone()),
+        ..Default::default()
+    };
+    let rows = filter.results(&data)?;
+    assert_eq!(rows.len(), 2);
+    assert!(data.items[rows[0]].url.ends_with("B.wav"));
+    let data = apply(Job::DeletePlaylist(id))?;
+    assert!(data.playlists.is_empty());
+    assert_eq!(data.items.len(), 2);
+    assert!(track("A.wav").exists());
+    Ok(())
+}

@@ -27,10 +27,8 @@ extension GeneralPluginHost {
     }
 
     convenience init(coordinator: PlayerCoordinator) {
-        /// The local file a track plays from: a CUE track's whole file, a Subsonic / media server track's cached copy, none for streams
         func localFile(_ url: URL) -> URL? {
-            if url.isFileURL { return url.withoutPlaybackRange }
-            return RemoteTrack.cacheFile(for: url).flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+            return url.isFileURL ? url.withoutPlaybackRange : nil
         }
         /// A playlist entry as plug-ins see it; `index` counts from 1
         func entry(_ track: TrackItem, index: Int) -> Track {

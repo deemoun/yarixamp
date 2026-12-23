@@ -10,11 +10,13 @@
     <key>CFBundleShortVersionString</key><string>1.0.0</string>
     <key>CFBundleVersion</key><string>10000</string>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSLocalNetworkUsageDescription</key><string>Find and play music from media servers when you choose Discover or Connect.</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
             <key>CFBundleTypeName</key><string>Audio</string>
+            <key>CFBundleTypeIconFile</key><string>WinampAudioFile</string>
             <key>CFBundleTypeRole</key><string>Viewer</string>
             <key>LSHandlerRank</key><string>Alternate</string>
             <key>CFBundleTypeExtensions</key>
@@ -29,6 +31,7 @@
         </dict>
         <dict>
             <key>CFBundleTypeName</key><string>Playlist</string>
+            <key>CFBundleTypeIconFile</key><string>WinampPlaylist</string>
             <key>CFBundleTypeRole</key><string>Viewer</string>
             <key>LSHandlerRank</key><string>Alternate</string>
             <key>CFBundleTypeExtensions</key>
@@ -36,10 +39,161 @@
         </dict>
         <dict>
             <key>CFBundleTypeName</key><string>Classic Skin</string>
+            <key>CFBundleTypeIconFile</key><string>WinampSkin</string>
             <key>CFBundleTypeRole</key><string>Viewer</string>
             <key>LSHandlerRank</key><string>Alternate</string>
             <key>CFBundleTypeExtensions</key>
-            <array><string>wsz</string><string>msz</string></array>
+            <array><string>wsz</string></array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>HD Skin</string>
+            <key>CFBundleTypeIconFile</key><string>WinampSkinHD</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>CFBundleTypeExtensions</key>
+            <array><string>msz</string></array>
+        </dict>
+    </array>
+    <key>NSServices</key>
+    <array>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>Play in YarixAmp</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>playFiles</string>
+            <key>NSPortName</key>
+            <string>YarixAmp Desktop</string>
+            <key>NSRequiredContext</key>
+            <dict/>
+            <key>NSSendFileTypes</key>
+            <array>
+                <string>public.audio</string>
+                <string>public.folder</string>
+                <string>public.m3u-playlist</string>
+                <string>public.pls-playlist</string>
+                <string>public.movie</string>
+                <string>org.xspf.playlist</string>
+                <string>com.goldenhawk.cdrwin-cuesheet</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>Enqueue in YarixAmp</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>enqueueFiles</string>
+            <key>NSPortName</key>
+            <string>YarixAmp Desktop</string>
+            <key>NSRequiredContext</key>
+            <dict/>
+            <key>NSSendFileTypes</key>
+            <array>
+                <string>public.audio</string>
+                <string>public.folder</string>
+                <string>public.m3u-playlist</string>
+                <string>public.pls-playlist</string>
+                <string>public.movie</string>
+                <string>org.xspf.playlist</string>
+                <string>com.goldenhawk.cdrwin-cuesheet</string>
+            </array>
+        </dict>
+    </array>
+    <key>UTImportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.zip-archive</string>
+            </array>
+            <key>UTTypeDescription</key>
+            <string>YarixAmp HD Skin</string>
+            <key>UTTypeIconFile</key>
+            <string>WinampSkinHD</string>
+            <key>UTTypeIdentifier</key>
+            <string>com.macamp.hd-skin</string>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <string>msz</string>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.zip-archive</string>
+            </array>
+            <key>UTTypeDescription</key>
+            <string>Winamp Classic Skin</string>
+            <key>UTTypeIdentifier</key>
+            <string>com.nullsoft.winamp.skin</string>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>wsz</string>
+                </array>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.midi-audio</string>
+            </array>
+            <key>UTTypeDescription</key>
+            <string>RIFF MIDI music</string>
+            <key>UTTypeIdentifier</key>
+            <string>org.videolan.rmi</string>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>rmi</string>
+                </array>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.plain-text</string>
+            </array>
+            <key>UTTypeDescription</key>
+            <string>CUE Sheet</string>
+            <key>UTTypeIdentifier</key>
+            <string>com.goldenhawk.cdrwin-cuesheet</string>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>cue</string>
+                </array>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.xml</string>
+                <string>public.playlist</string>
+            </array>
+            <key>UTTypeDescription</key>
+            <string>XSPF Playlist</string>
+            <key>UTTypeIdentifier</key>
+            <string>org.xspf.playlist</string>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>xspf</string>
+                </array>
+                <key>public.mime-type</key>
+                <array>
+                    <string>application/xspf+xml</string>
+                </array>
+            </dict>
         </dict>
     </array>
 </dict>

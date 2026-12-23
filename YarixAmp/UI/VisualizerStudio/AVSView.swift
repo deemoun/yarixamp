@@ -4,81 +4,17 @@ import CAVS
 import os
 import UniformTypeIdentifiers
 
-/// What Winamp handed a vis plug-in each frame: 576 spectrum values and 576 waveform samples per channel,
-/// and AVS 2.81d's beat detector over the waveform (main.cpp, "Standard" beat detection).
 final class AVSVisData {
-    static let length = 576
-    private static let fftSize = 1024
-    /// Spectrum range: -60 dB ... 0 dB maps to 0 ... 255, as the main window's analyzer
-    private static let floorDecibels: Float = -60
-    /// AVS: a beat needs the waveform sum above 34/32 of the running peak and above 576 * 16
-    private static let beatThreshold = length * 16
+    private let state = yarixamp_vis_new()!
+    private(set) var bytes = [CChar](repeating: 0, count: 2304)
 
-    /// `char[2][2][576]`: [0] spectrum (0...255), [1] waveform (signed); [n][0] left, [n][1] right
-    private(set) var bytes = [CChar](repeating: 0, count: 2 * 2 * length)
-    private var history = [Float](repeating: 0, count: fftSize * 2) // interleaved stereo, newest last
-    private let analyzer = yarixamp_fft_new(fftSize)!
-    private var bins = [Float](repeating: 0, count: fftSize / 2)
-    private var beatPeak1 = 0, beatPeak2 = 0, beatCount = 0, beatPeak1Peak = 0
+    deinit { yarixamp_vis_free(state) }
 
-    deinit { yarixamp_fft_free(analyzer) }
-
-    /// Appends interleaved stereo frames (the newest ones are kept).
     func append(_ samples: UnsafePointer<Float>, frames: Int) {
-        let kept = min(frames, Self.fftSize)
-        let shift = kept * 2
-        history.withUnsafeMutableBufferPointer { h in
-            let base = h.baseAddress!
-            base.update(from: base + shift, count: h.count - shift)
-            (base + h.count - shift).update(from: samples + (frames - kept) * 2, count: shift)
-        }
+        yarixamp_vis_append(state, samples, frames)
     }
 
-    /// Fills `bytes` from the history and returns whether this frame is a beat.
-    func analyze() -> Bool {
-        let n = Self.length, size = Self.fftSize
-        var sums = [0, 0]
-        for ch in 0..<2 {
-            for i in 0..<n {
-                let sample = Int(max(-127, min(127, history[(size - n + i) * 2 + ch] * 127)))
-                bytes[(2 + ch) * n + i] = CChar(sample)
-                sums[ch] += abs(sample)
-            }
-            spectrum(channel: ch)
-        }
-        return detectBeat(level: max(sums[0], sums[1]))
-    }
-
-    private func spectrum(channel ch: Int) {
-        history.withUnsafeBufferPointer {
-            yarixamp_bins(analyzer, $0.baseAddress! + ch, 2, &bins)
-        }
-        for k in 0..<Self.length {
-            let decibels = bins[k * bins.count / Self.length]
-            let level = max(0, min(255, (decibels - Self.floorDecibels) / -Self.floorDecibels * 255))
-            bytes[ch * Self.length + k] = CChar(bitPattern: UInt8(level))
-        }
-    }
-
-    /// AVS 2.81d main.cpp render(): the waveform's loudness against a running peak.
-    private func detectBeat(level: Int) -> Bool {
-        var beat = false
-        beatPeak1 = (beatPeak1 * 125 + beatPeak2 * 3) / 128
-        beatCount += 1
-        if level >= beatPeak1 * 34 / 32 && level > Self.beatThreshold {
-            if beatCount > 0 {
-                beatCount = 0
-                beat = true
-            }
-            beatPeak1 = (level + beatPeak1Peak) / 2
-            beatPeak1Peak = level
-        } else if level > beatPeak2 {
-            beatPeak2 = level
-        } else {
-            beatPeak2 = beatPeak2 * 14 / 16
-        }
-        return beat
-    }
+    func analyze() -> Bool { yarixamp_vis_analyze(state, &bytes) }
 }
 
 /// The AVS presets folder, as Winamp's `Plugins\avs`: the bundled presets are copied there once.
@@ -345,14 +281,8 @@ final class AVSView: NSView {
         _ = old.pixels.withUnsafeMutableBytes {
             avs_render_frame(old.handle, $0.baseAddress, size.width, size.height, Self.realTime, beat, AVS_PIXEL_RGB0_8)
         }
-        let mix = UInt32(progress * 256)
         if blended.count != pixels.count { blended = pixels }
-        for i in pixels.indices {
-            let a = old.pixels[i], b = pixels[i]
-            let rb = (((a & 0xFF00FF) * (256 - mix) + (b & 0xFF00FF) * mix) >> 8) & 0xFF00FF
-            let g = (((a & 0x00FF00) * (256 - mix) + (b & 0x00FF00) * mix) >> 8) & 0x00FF00
-            blended[i] = rb | g
-        }
+        yarixamp_vis_blend(old.pixels, pixels, &blended, pixels.count, UInt32(progress * 256))
         outgoing = old
         return true
     }

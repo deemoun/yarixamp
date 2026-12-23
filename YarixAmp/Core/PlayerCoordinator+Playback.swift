@@ -51,14 +51,6 @@ extension PlayerCoordinator {
     
     public func loadAndPlay(track: TrackItem) {
         if PluginManager.isVideo(track.url) { return openMovie(track.url.withoutPlaybackRange) }
-        if AudioCD.isRipping(track.url) {
-            mainView.marquee.showTemporaryMessage(AudioCD.busyMessage, duration: AppConstants.Marquee.noticeDuration)
-            return
-        }
-        if persistence.state.diskWriterEnabled {
-            startDiskWriter(from: track)
-            return
-        }
         if !track.url.isFileURL {
             mainView.marquee.text = AppConstants.Marquee.connectingTitle(track.title)
             mainView.marquee.resetScroll()
@@ -104,11 +96,9 @@ extension PlayerCoordinator {
                 print("Failed to load track (code \((error as NSError).code))")
                 let offline = (error as? URLError)?.code == .notConnectedToInternet && YarixAmpNetwork.isOffline
                 let message = offline ? AppConstants.Marquee.internetDisabledMessage
-                    : error is SubsonicError ? "Subsonic: \(error.localizedDescription)"
-                    : error is UPnPError ? "Media server: \(error.localizedDescription)"
                     : error is PluginResolveError ? "Plug-in: \(error.localizedDescription)"
                     : track.url.isFileURL ? AppConstants.Marquee.cannotOpenFileMessage : AppConstants.Marquee.streamErrorMessage
-                let notice = error is SubsonicError || error is UPnPError || error is PluginResolveError
+                let notice = error is PluginResolveError
                 self.mainView.marquee.showTemporaryMessage(message, duration: notice ? AppConstants.Marquee.noticeDuration : MarqueeView.flashDuration)
             }
         }

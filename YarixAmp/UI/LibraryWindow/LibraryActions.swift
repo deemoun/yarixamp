@@ -10,16 +10,9 @@ enum LibraryActions {
     /// On the drag pasteboard of a Library list, so the Playlist takes rows that aren't files
     static let dragType = NSPasteboard.PasteboardType("com.yarixamp.library-tracks")
 
-    /// A disc being ripped can't play: refused before the playlist is touched, the marquee says why
-    static func refusesRipping(_ tracks: [TrackItem]) -> Bool {
-        guard tracks.contains(where: { AudioCD.isRipping($0.url) }) else { return false }
-        coordinator.mainView?.marquee.showTemporaryMessage(AudioCD.busyMessage, duration: AppConstants.Marquee.noticeDuration)
-        return true
-    }
-
     /// Winamp's Play replaces the playlist and starts the first track; Enqueue appends.
     static func play(_ tracks: [TrackItem], enqueue: Bool, startAt start: Int = 0) {
-        guard !tracks.isEmpty, !refusesRipping(tracks) else { return }
+        guard !tracks.isEmpty else { return }
         let c = coordinator
         if enqueue {
             c.playlist.add(tracks: tracks)
@@ -101,7 +94,6 @@ enum LibraryActions {
         menu.addItem(.separator())
         add("Add directory to library...", addDirectory)
         add("Rescan library folders") { Task { await MediaLibrary.shared.rescan() } }
-        add("Library preferences...") { PreferencesWindow.show(treeItem: .library) }
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
 
@@ -152,61 +144,4 @@ enum LibraryActions {
         guard !tracks.isEmpty else { return }
         MediaLibrary.shared.createPlaylist(named: "Playlist \(MediaLibrary.shared.playlists.count + 1)", tracks: tracks)
     }
-
-    /// Plays CD tracks at once; MusicBrainz names replace "Track N" in the playlist when they arrive.
-    static func playCD(_ cd: AudioCD, tracks: [TrackItem], enqueue: Bool) {
-        play(tracks, enqueue: enqueue)
-        guard cd.album.isEmpty else { return }
-        Task { @MainActor in
-            guard let named = await AudioCD.named(volume: cd.volume) else { return }
-            for track in named.tracks { coordinator.playlist.updateTrack(url: track.url, artist: track.artist, title: track.title) }
-            coordinator.plView?.needsDisplay = true
-        }
-    }
-
-    /// Devices ▸ CD ▸ Extract, with Preferences ▸ Options ▸ CD Ripping.
-    static func rip(_ cd: AudioCD, tracks: [Int]) {
-        let state = PersistenceManager.shared.state
-        let volume = cd.volume.standardizedFileURL.path
-        let progress = RipProgress.shared
-        guard !AudioCD.ripping.contains(volume) else { return }
-        AudioCD.ripping.insert(volume)
-        progress.status[volume] = "Extracting..."
-        // The drive can't play and rip at once: stop playback from this disc
-        if let current = coordinator.playlist.currentTrack, AudioCD.isRipping(current.url), coordinator.audioEngine.status != .stopped {
-            coordinator.handleStop()
-        }
-        Task { @MainActor in
-            defer { AudioCD.ripping.remove(volume); progress.objectWillChange.send() }
-            do {
-                let (files, failed) = try await cd.rip(tracks, to: state.cdRipFolder, template: state.cdRipTemplate, format: state.cdRipFormat, aacKbps: state.cdRipAACKbps,
-                                                       writeTags: state.cdRipWriteTags) { i, n in progress.status[volume] = "Extracting track \(i) of \(n)..." }
-                if state.cdRipAddToLibrary, !files.isEmpty { MediaLibrary.shared.add(await MediaLibrary.readItems(files)) }
-                var playlistError = ""
-                if files.count == cd.tracks.count { // 2.95: playlists only for an entire CD
-                    do {
-                        try cd.writeRipPlaylists(files, to: state.cdRipFolder, template: state.cdRipPlaylistTemplate,
-                                                 m3u: state.cdRipM3U, extended: state.cdRipExtendedM3U, pls: state.cdRipPLS)
-                    } catch {
-                        playlistError = "; couldn't write the playlist: \(error.localizedDescription)"
-                    }
-                    if state.cdRipLibraryPlaylist {
-                        MediaLibrary.shared.createPlaylist(named: cd.album.isEmpty ? "Audio CD" : "\(cd.artist) - \(cd.album)",
-                                                           tracks: cd.ripItems(files))
-                    }
-                }
-                let skipped = failed.isEmpty ? "" : "; couldn't read track(s) \(failed.map(String.init).joined(separator: ", "))"
-                progress.status[volume] = "Extracted \(files.count) track(s) to \(files.first?.deletingLastPathComponent().lastPathComponent ?? state.cdRipFolder.lastPathComponent)\(skipped)\(playlistError)"
-            } catch {
-                progress.status[volume] = "[Error] \(error.localizedDescription)"
-            }
-        }
-    }
-}
-
-/// Extract progress per disc (volume path), kept outside the CD page so switching pages doesn't hide a running rip.
-@MainActor
-final class RipProgress: ObservableObject {
-    static let shared = RipProgress()
-    @Published var status: [String: String] = [:]
 }

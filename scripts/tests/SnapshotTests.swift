@@ -39,8 +39,6 @@ func snapshotTests() {
         CacheStore.clear(keeping: nil)
 
         var cleanState = AppState()
-        cleanState.cdRipFolder = URL(fileURLWithPath: "/Users/test/Music")
-        cleanState.diskWriterFolder = URL(fileURLWithPath: "/Users/test/Music")
         cleanState.skinsDirectoryPath = outDir.appendingPathComponent(".empty-skins").path
         try FileManager.default.createDirectory(atPath: cleanState.skinsDirectoryPath!, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(atPath: cleanState.skinsDirectoryPath!) }
@@ -93,14 +91,8 @@ func snapshotTests() {
         // 1. All 18 Preferences pages (1x and 2x) + scroll fit check
         let prefNames: [(PrefTreeItem, String)] = [
             (.setup, "prefs-setup"),
-            (.fileTypes, "prefs-file-types"),
-            (.agent, "prefs-agent"),
-            (.options, "prefs-options"),
-            (.display, "prefs-display"),
             (.visualization, "prefs-visualization"),
             (.shuffle, "prefs-shuffle"),
-            (.library, "prefs-library"),
-            (.cdRipping, "prefs-cd-ripping"),
             (.plugins, "prefs-plugins"),
             (.input, "prefs-plugins-input"),
             (.output, "prefs-plugins-output"),
@@ -108,7 +100,6 @@ func snapshotTests() {
             (.dsp, "prefs-plugins-dsp"),
             (.general, "prefs-plugins-general"),
             (.skins, "prefs-skins"),
-            (.bookmarks, "prefs-bookmarks")
         ]
         assertEqual(prefNames.count, PrefTreeItem.allCases.count, "Every Preferences tree item covered")
 
@@ -127,7 +118,7 @@ func snapshotTests() {
                 win.makeFirstResponder(nil)
                 guard let contentView = win.contentView else { continue }
                 contentView.layoutSubtreeIfNeeded()
-                let settle = (item == .skins || item == .fileTypes) ? 0.15 : 0.04
+                let settle = item == .skins ? 0.15 : 0.04
                 RunLoop.main.run(until: Date().addingTimeInterval(settle))
                 win.makeFirstResponder(nil)
                 contentView.layoutSubtreeIfNeeded()

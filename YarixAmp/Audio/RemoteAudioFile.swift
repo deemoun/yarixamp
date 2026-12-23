@@ -448,3 +448,20 @@ final class RemoteAudioFile: PlaybackSource {
         return feed
     }
 }
+
+extension RemoteAudioFile {
+    /// Unsupported plug-in URLs continue through the live stream player.
+    static func openPluginStream(_ url: URL) async throws -> RemoteAudioFile? {
+        let type = url.pathExtension.lowercased()
+        guard type.isEmpty || streamableTypes[type] != nil else { return nil }
+        var request = URLRequest(url: url)
+        request.setValue(AppConstants.App.apiUserAgent, forHTTPHeaderField: "User-Agent")
+        do {
+            return try await open(request, type: type)
+        } catch RemoteReadError.noRanges {
+            return nil
+        } catch RemoteReadError.unreadable {
+            return nil
+        }
+    }
+}

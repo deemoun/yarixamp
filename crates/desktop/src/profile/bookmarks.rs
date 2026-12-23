@@ -58,6 +58,8 @@ fn bookmark_row(b: &Bookmark) -> Result<Arc<Row>> {
     };
     let duration = end.map_or(0., |to| to - start);
     Ok(Arc::new(Row {
+        #[cfg(target_os = "macos")]
+        remote: None,
         id: list::next_id(),
         track: playback::Track {
             path,
@@ -349,4 +351,149 @@ fn station_bookmarks_stay_offline() -> Result<()> {
         std::io::ErrorKind::WouldBlock
     );
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[derive(serde::Deserialize)]
+struct Choice {
+    action: u8,
+    indices: Vec<usize>,
+    title: Option<String>,
+    url: Option<String>,
+}
+
+#[cfg(target_os = "macos")]
+fn updated(items: &[Bookmark], index: usize, title: &str, location: &str) -> Result<Bookmark> {
+    let mut b = items[index].clone();
+    let location = location.trim();
+    if title.trim().is_empty()
+        || title.len() > 4096
+        || title.contains(char::is_control)
+        || location.contains(char::is_control)
+    {
+        return Err("Enter a title and a valid location.".into());
+    }
+    b.title = title.trim().into();
+    b.url = if location.starts_with('/') {
+        Url::from_file_path(playback::local_path(location)?)
+            .map_err(|_| "Invalid file path")?
+            .into()
+    } else {
+        Url::parse(location)?.into()
+    };
+    validate_mark(&b)?;
+    if items.iter().any(|x| x.id != b.id && x.url == b.url) {
+        return Err("Already bookmarked.".into());
+    }
+    Ok(b)
+}
+
+#[cfg(target_os = "macos")]
+impl App {
+    pub fn manage_bookmarks(&mut self) {
+        self.view.menu = None;
+        if let Err(e) = self.choose_marks() {
+            warn(e)
+        }
+        self.redraw();
+    }
+    fn choose_marks(&mut self) -> Result<()> {
+        unsafe extern "C" {
+            fn desktop_marks(input: *const std::ffi::c_char) -> *mut std::ffi::c_char;
+        }
+        let items = &self.view.bookmarks;
+        if items.is_empty() {
+            return Err("No bookmarks yet. Use Command-B to bookmark the current track.".into());
+        }
+        let Some(choice): Option<Choice> =
+            crate::macos::prompt(&serde_json::to_string(items)?, desktop_marks)?
+        else {
+            return Ok(());
+        };
+        let selected = choice
+            .indices
+            .iter()
+            .map(|&i| items.get(i).ok_or("Unknown bookmark"))
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let Some(first) = selected.first() else {
+            return Ok(());
+        };
+        match choice.action {
+            0 | 1 => {
+                if self.view.editor.busy {
+                    return Err("Wait for the current import.".into());
+                }
+                if selected.iter().any(|b| !b.url.starts_with("file:")) {
+                    if selected.len() != 1 || choice.action != 0 {
+                        return Err(
+                            "Open one radio station at a time. Stations cannot be queued.".into(),
+                        );
+                    }
+                    self.open_radio(&first.url);
+                    return Ok(());
+                }
+                let rows = selected
+                    .into_iter()
+                    .map(|b| {
+                        let row = bookmark_row(b)?;
+                        if !row.track.path.is_file() {
+                            return Err(format!("Unavailable: {}", b.title).into());
+                        }
+                        Ok(row)
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                self.imported(Ok(rows), choice.action == 0)
+            }
+            2 if selected.len() == 1 => {
+                let b = updated(
+                    items,
+                    choice.indices[0],
+                    &choice.title.ok_or("Missing title")?,
+                    &choice.url.ok_or("Missing location")?,
+                )?;
+                self.edit_marks(Edit::Update(b))?
+            }
+            3 if confirm(format!(
+                "Remove {} bookmark(s)? Media files will be kept.",
+                selected.len()
+            )) =>
+            {
+                self.edit_marks(Edit::Remove(
+                    selected.into_iter().map(|b| b.id.clone()).collect(),
+                ))?
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn edit_location_keeps_identity_and_rejects_private_urls() {
+    let items = [
+        Bookmark {
+            id: "a".into(),
+            url: "file:///a.wav".into(),
+            title: "A".into(),
+        },
+        Bookmark {
+            id: "b".into(),
+            url: "file:///b.wav".into(),
+            title: "B".into(),
+        },
+    ];
+    let b = updated(&items, 0, " New ", "/tmp/音 #1.wav").unwrap();
+    assert_eq!(b.id, "a");
+    assert_eq!(b.title, "New");
+    assert!(b.url.contains("%23"));
+    for bad in [
+        "/b.wav",
+        "https://user:secret@example.org/",
+        "https://example.org/?token=s",
+        "file://other/a.wav",
+        "/tmp/no.txt",
+    ] {
+        assert!(updated(&items, 0, "New", bad).is_err(), "{bad}");
+    }
 }

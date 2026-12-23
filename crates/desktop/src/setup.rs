@@ -36,7 +36,10 @@ const RIGHT: usize = 372;
 
 #[derive(Default)]
 pub struct Setup {
+    pub library: library::Options,
     pub(crate) display: Option<Display>,
+    #[cfg(target_os = "macos")]
+    login: i32,
     page: usize,
     option: usize,
     #[cfg(target_os = "macos")]
@@ -391,6 +394,14 @@ impl App {
                     Key::Named(F7) => self.select_page(pages::DISPLAY),
                     Key::Named(F8) => self.select_page(pages::PLAYBACK),
                     #[cfg(target_os = "macos")]
+                    Key::Named(F9) => self.select_page(6),
+                    #[cfg(target_os = "macos")]
+                    Key::Named(F10) => self.select_page(7),
+                    #[cfg(target_os = "macos")]
+                    Key::Named(F11) => self.select_page(8),
+                    #[cfg(target_os = "macos")]
+                    Key::Named(F12) => self.select_page(9),
+                    #[cfg(target_os = "macos")]
                     key if self.setup.page == 2 => self.radio_key(key, event.repeat),
                     key if self.setup.page != 1 => self.option_key(key, event.repeat),
                     Key::Named(Enter) if self.setup.focus == 0 && !event.repeat => {
@@ -456,6 +467,14 @@ fn controls_and_preview() {
         "video",
         "display",
         "playback",
+        #[cfg(target_os = "macos")]
+        "library-options",
+        #[cfg(target_os = "macos")]
+        "interface",
+        #[cfg(target_os = "macos")]
+        "bookmarks",
+        #[cfg(target_os = "macos")]
+        "radio-filters",
     ]
     .iter()
     .enumerate()

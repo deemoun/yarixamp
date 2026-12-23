@@ -56,24 +56,27 @@ unsafe extern "C" {
     ) -> bool;
 }
 
+pub(crate) fn plugin_path(helper: &Path) -> Option<PathBuf> {
+    env::var_os("YARIXAMP_FFMPEG_PLUGIN")
+        .map(PathBuf::from)
+        .or_else(|| {
+            let bundled = helper.with_file_name("../Resources/YarixAmp FFmpeg.macampplugin");
+            if bundled.is_dir() {
+                Some(bundled)
+            } else {
+                Some(env::home_dir()?.join(
+                    "Library/Application Support/YarixAmp/Plug-ins/YarixAmp FFmpeg.macampplugin",
+                ))
+            }
+        })
+}
+
 pub(crate) fn stage_tools(
     helper: &Path,
     ext: &std::ffi::OsStr,
     audio: bool,
 ) -> Result<(TempDir, bool)> {
-    let home = env::home_dir().ok_or("No home directory")?;
-    let plugin = env::var_os("YARIXAMP_FFMPEG_PLUGIN")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            let bundled = helper.with_file_name("../Resources/YarixAmp FFmpeg.macampplugin");
-            if bundled.is_dir() {
-                bundled
-            } else {
-                home.join(
-                    "Library/Application Support/YarixAmp/Plug-ins/YarixAmp FFmpeg.macampplugin",
-                )
-            }
-        });
+    let plugin = plugin_path(helper).ok_or("No home directory")?;
     let bundle = CString::new(plugin.as_os_str().as_encoded_bytes())?;
     let format = CString::new(ext.as_encoded_bytes())?;
     let mut descriptor = false;

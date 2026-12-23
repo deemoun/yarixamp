@@ -99,12 +99,11 @@ public class TrackInfoWindowController: NSWindowController, NSWindowDelegate {
         metadata.id3v2.title = track.title
         metadata.id3v2.artist = track.artist
         metadata.techInfo.duration = track.duration
-        metadata.techInfo.formatDescription = RemoteTrack.isTrack(track.url) ? RemoteTrack.type(of: track.url).uppercased() : ""
+        metadata.techInfo.formatDescription = ""
         metadata.techInfo.sampleRate = 0
         return metadata
     }
     
-    /// shortcut: Subsonic and media server tracks get their cover only; ask their servers for the rest if it's missed
     static func remoteMetadata(_ url: URL, known: AudioFileMetadata) async -> AudioFileMetadata {
         if url.isPluginEntry { return await PlayerCoordinator.shared.generalPlugins.info(url, known: known) }
         var metadata = known

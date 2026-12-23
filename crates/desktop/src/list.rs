@@ -28,6 +28,9 @@ pub fn next_id() -> u64 {
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Row {
+    #[cfg(target_os = "macos")]
+    #[serde(skip)]
+    pub remote: Option<Arc<crate::remote::Media>>,
     #[serde(skip, default = "next_id")]
     pub id: u64,
     pub track: Track,
@@ -55,10 +58,19 @@ impl Row {
         }
         let duration = (track.end.unwrap_or(info.duration) - track.start).max(0.);
         Self {
+            #[cfg(target_os = "macos")]
+            remote: None,
             id: next_id(),
             track,
             duration,
         }
+    }
+    pub fn local(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.remote.is_some() {
+            return false;
+        }
+        true
     }
     pub fn label(&self) -> String {
         self.track.display_name()
@@ -67,6 +79,9 @@ impl Row {
         self.track.start != 0. || self.track.end.is_some()
     }
     pub fn location(&self) -> Result<String> {
+        if !self.local() {
+            return Err("Media server tracks are only available in this session.".into());
+        }
         let path = std::path::absolute(&self.track.path)?;
         let mut url = url::Url::from_file_path(path).map_err(|_| "Invalid file path")?;
         if self.segment() {
@@ -133,6 +148,9 @@ pub fn load(paths: Vec<PathBuf>) -> Result<Vec<Arc<Row>>> {
     Ok(tracks.into_iter().map(|t| Arc::new(Row::new(t))).collect())
 }
 pub fn export(rows: &Rows, path: &Path, relative: bool) -> Result<()> {
+    if rows.iter().any(|r| !r.local()) {
+        return Err("Remove session-only media server tracks before exporting.".into());
+    }
     let parent = std::path::absolute(path.parent().ok_or("Invalid destination")?)?;
 
     let format = path

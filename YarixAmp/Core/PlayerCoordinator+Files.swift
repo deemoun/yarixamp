@@ -291,9 +291,7 @@ extension PlayerCoordinator {
         switch package {
         case .converter(let plugin):
             let formats = Self.manifestText(plugin.extensions.sorted().map { $0.uppercased() }.joined(separator: ", "))
-            let ripping = plugin.encoders.isEmpty ? ""
-                : "\nFor CD ripping and Disk Writer: " + DiskWriterFormat.allCases.filter { plugin.encoders.contains($0.fileExtension) }.map(\.title).joined(separator: ", ") + "."
-            message = "Install \(Self.manifestText(plugin.title))?\n\nIt adds: \(formats).\(ripping)\n\nYarixAmp will run the plug-in's programs to convert these files for playback. \(Self.installPluginTrustNote)"
+            message = "Install \(Self.manifestText(plugin.title))?\n\nIt adds: \(formats).\n\nYarixAmp will run the plug-in's programs to convert these files for playback. \(Self.installPluginTrustNote)"
         case .general(let plugin):
             let network = plugin.usesNetwork ? " Network access requires permission for each session." : " Network access is blocked."
             let compat = plugin.incompatibilityReason.map { "\n\nNeeds a newer YarixAmp: \(Self.manifestText($0))." } ?? ""
@@ -406,20 +404,17 @@ extension PlayerCoordinator {
     // MARK: - Opening from Finder (double-click, Open With, Services)
     
     
-    /// Files opened from Finder. Winamp semantics: play them, or just add them when
-    /// "Enqueue as default action" is on (or the Enqueue service was used).
-    public func openFromFinder(_ paths: [String], enqueue: Bool? = nil) {
-        let shouldEnqueue = enqueue ?? persistence.state.enqueueAsDefaultAction
+    public func openFromFinder(_ paths: [String]) {
         // Launching YarixAmp by double-clicking a file delivers it before the windows exist
         guard isStarted else {
-            pendingFinderOpens.append((paths, shouldEnqueue))
+            pendingFinderOpens.append(contentsOf: paths)
             return
         }
         Task { @MainActor in
             var first = true
             await collectTracks(fromPaths: paths) { batch in
                 if first {
-                    addOpenedTracks(batch, enqueue: shouldEnqueue)
+                    addOpenedTracks(batch)
                 } else {
                     playlist.add(tracks: batch)
                     plView.needsDisplay = true
@@ -429,17 +424,16 @@ extension PlayerCoordinator {
         }
     }
 
-    func addOpenedTracks(_ tracks: [TrackItem], enqueue shouldEnqueue: Bool) {
-        // Winamp: "Play" (no /ADD) replaces the current list with what was opened; "Enqueue" appends to it
-        if !shouldEnqueue {
+    func addOpenedTracks(_ tracks: [TrackItem], enqueue: Bool = false) {
+        if !enqueue {
             audioEngine.stop()
             playlist.clear()
         }
         playlist.add(tracks: tracks)
         plView.needsDisplay = true
-        if !shouldEnqueue || audioEngine.status == .stopped && playlist.tracks.count == tracks.count {
-            loadAndPlay(track: tracks[0])
-            if let idx = playlist.tracks.firstIndex(where: { $0.id == tracks[0].id }) {
+        if let track = tracks.first, !enqueue || audioEngine.status == .stopped && playlist.tracks.count == tracks.count {
+            loadAndPlay(track: track)
+            if let idx = playlist.tracks.firstIndex(where: { $0.id == track.id }) {
                 plView.scrollToTrack(idx, centered: false)
             }
         }
@@ -450,7 +444,6 @@ extension PlayerCoordinator {
         let pending = pendingFinderOpens
         pendingFinderOpens.removeAll()
         // Opens that came in while launching form one set: separate "Play"s would each replace the one before
-        guard let first = pending.first else { return }
-        openFromFinder(pending.flatMap(\.paths), enqueue: first.enqueue)
+        if !pending.isEmpty { openFromFinder(pending) }
     }
 }

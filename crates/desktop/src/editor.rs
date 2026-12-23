@@ -24,6 +24,7 @@ pub struct Editor {
     pub list: List,
     pub dialog: Option<Dialog>,
     pub marker: Option<usize>,
+    pub track_menu: bool,
     pub busy: bool,
     pub append_drop: bool,
     pub mods: ModifiersState,
@@ -132,20 +133,32 @@ impl App {
     pub fn imported(&mut self, result: Result<Vec<Arc<list::Row>>, String>, replace: bool) {
         self.view.editor.busy = false;
         match result {
-            Ok(rows) => {
-                let ed = &mut self.view.editor;
-                ed.dialog = None;
-                ed.marker = None;
-                ed.last = None;
-                self.view.pressed = None;
-                self.drag = None;
-                ed.list.insert(rows, replace);
-                self.changed(replace);
-            }
+            Ok(rows) => self.insert_tracks(rows, replace, None),
             Err(e) if self.smoke => panic!("{e}"),
             Err(e) => alert(e),
         }
         self.redraw();
+    }
+    pub(crate) fn insert_tracks(
+        &mut self,
+        rows: Vec<Arc<list::Row>>,
+        replace: bool,
+        start: Option<usize>,
+    ) {
+        let ed = &mut self.view.editor;
+        ed.dialog = None;
+        ed.marker = None;
+        ed.last = None;
+        self.view.pressed = None;
+        self.drag = None;
+        ed.list.insert(rows, replace);
+        if let Some(index) = start {
+            ed.list.select(index, false, false);
+            self.changed(false);
+            self.send(Command::Select(index));
+        } else {
+            self.changed(replace);
+        }
     }
     pub(crate) fn changed(&mut self, replace: bool) {
         self.send(Command::List(self.view.editor.list.rows.clone(), replace));
@@ -538,6 +551,7 @@ impl App {
                 _ => None,
             };
             if let Some(n) = n {
+                ed.track_menu = !self.view.display.single_click;
                 ed.dialog = Some(Dialog::Menu(n));
                 self.redraw();
                 return true;
@@ -572,6 +586,18 @@ impl App {
             return true;
         }
         false
+    }
+    pub fn finish_playlist_menu(&mut self) {
+        if let Some(Dialog::Menu(n)) = self.view.editor.dialog {
+            let (x, y) = self.point(Panel::Playlist);
+            let (w, h) = self.view.size(Panel::Playlist);
+            let (a, b) = menu_rect(n, w, h);
+            if (a..a + 126).contains(&(x as usize))
+                && (b..b + MENUS[n].len() * 12).contains(&(y as usize))
+            {
+                self.playlist_click(x, y);
+            }
+        }
     }
     pub fn drag_rows(&mut self, i: usize, start: i32, y: i32, release: bool) {
         let h = self.view.size(Panel::Playlist).1 as i32;

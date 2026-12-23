@@ -51,14 +51,14 @@ public struct TrackItem: Codable, Identifiable, Equatable {
                   duration: try c.decode(TimeInterval.self, forKey: .duration))
     }
     
-    /// Radio or another live stream, not a track on a media server; a plug-in's entry is one while it has no length
-    var isRadioStream: Bool { !url.isFileURL && !RemoteTrack.isTrack(url) && !(url.isPluginEntry && duration > 0) }
+    /// Radio and plug-in entries without a known length
+    var isRadioStream: Bool { !url.isFileURL && !(url.isPluginEntry && duration > 0) }
 
     /// Entry for a playlist line before its file is read: the title / duration the playlist file gave.
     public static func entry(url: URL, title: String? = nil, duration: TimeInterval = 0) -> TrackItem {
         guard url.isFileURL else {
             let name = url.lastPathComponent.isEmpty ? (url.host ?? url.absoluteString) : url.lastPathComponent
-            let artist = RemoteTrack.isTrack(url) || url.isPluginEntry ? "" : AppConstants.Audio.radioArtistPlaceholder
+            let artist = url.isPluginEntry ? "" : AppConstants.Audio.radioArtistPlaceholder
             return TrackItem(url: url, title: title ?? name, artist: artist, duration: duration)
         }
         return TrackItem(url: url, title: title ?? url.deletingPathExtension().lastPathComponent, duration: duration)
@@ -179,9 +179,6 @@ public struct TrackItem: Codable, Identifiable, Equatable {
         let artist = meta.id3v2.artist.isEmpty ? meta.id3v1.artist : meta.id3v2.artist
         var title = meta.id3v2.title.isEmpty ? meta.id3v1.title : meta.id3v2.title
         if title.isEmpty || title == meta.url.deletingPathExtension().lastPathComponent { title = fileBaseName }
-        if title == fileBaseName, artist.isEmpty, let named = await AudioCD.name(for: url) {
-            return named // audio CD track: MusicBrainz name
-        }
         if title == fileBaseName {
             // Names extracted from old ZIP/CD rips may themselves be CP1251 mojibake
             title = TextEncoding.repairCyrillic(fileBaseName)

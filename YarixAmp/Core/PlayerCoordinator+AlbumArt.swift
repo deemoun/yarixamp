@@ -68,14 +68,9 @@ extension PlayerCoordinator {
 }
 
 /// Where a track's cover comes from, in this order: the picture in the file's tags, an image file in its folder
-/// (folder.jpg, cover.jpg...); for a Subsonic / media server track a downloaded copy's tags, else the server's cover
 enum AlbumArt {
     /// The picture's bytes (an NSImage is made from them on the main thread)
     static func imageData(for url: URL) async -> Data? {
-        if RemoteTrack.isTrack(url) {
-            if let file = RemoteTrack.cacheFile(for: url), FileManager.default.fileExists(atPath: file.path), let art = await embedded(file) { return art }
-            return UPnP.isTrack(url) ? (try? await UPnP.albumArt(for: url)) ?? nil : (try? await Subsonic.coverArt(for: url)) ?? nil
-        }
         guard url.isFileURL else { return nil } // radio
         let file = url.withoutPlaybackRange
         if let art = await embedded(file) { return art }

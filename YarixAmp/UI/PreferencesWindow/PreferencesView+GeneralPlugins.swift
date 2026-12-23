@@ -87,7 +87,7 @@ extension PreferencesView {
                         viewModel.objectWillChange.send()
                         PlayerCoordinator.shared.setAlbumArtEnabled(enabled)
                     }))
-                note("A window with the playing track's cover, docked like the others: the picture in the file's tags, else folder.jpg / cover.jpg beside it; for Subsonic tracks the server's cover.")
+                note("A window with the playing track's cover, docked like the others: the picture in the file's tags, else folder.jpg / cover.jpg beside it.")
             }
         }
     }

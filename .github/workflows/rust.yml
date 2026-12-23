@@ -75,7 +75,7 @@ jobs:
           ./build.sh release
           desktop="build/YarixAmp Desktop.app"
           swift=DerivedData/Build/Products/Release/YarixAmp.app
-          for bin in dist/yarixamp "$desktop"/Contents/{MacOS,Helpers}/* "$swift"/Contents/{MacOS,Helpers,Frameworks}/*; do
+          for bin in dist/yarixamp "$desktop"/Contents/{MacOS,Helpers,Frameworks}/* "$swift"/Contents/{MacOS,Helpers,Frameworks}/*; do
             test "$(lipo -archs "$bin")" = "$ARCHS"
           done
           ditto -c -k --keepParent "$desktop" "build/YarixAmp-Desktop-macOS-$ARCHS.zip"

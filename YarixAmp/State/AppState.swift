@@ -35,16 +35,9 @@ public struct AppState: Codable {
     public var visualizerMode: VisualizerMode = .spectrum
     public var visualizerShowPeaks: Bool = true
     // Setup (Optional storage so session.json files from older versions still decode)
-    public var documentIconIDsStorage: [String: Int]? = nil
-    public var musicBrainzCDLookup: Bool? = nil
     public var networkOfflineStorage: Bool? = nil
     public var httpProxyStorage: String? = nil
     public var showMenuBarIconStorage: Bool? = nil
-    /// Winamp "File icon" / "Playlist icon" choice: kind -> winamp.exe icon resource ID
-    public var documentIconIDs: [String: Int] {
-        get { documentIconIDsStorage ?? [:] }
-        set { documentIconIDsStorage = newValue }
-    }
     /// Winamp "No Internet connection available": never open network streams
     public var networkOffline: Bool {
         get { networkOfflineStorage ?? true }
@@ -55,7 +48,7 @@ public struct AppState: Codable {
         get { httpProxyStorage ?? "" }
         set { httpProxyStorage = newValue }
     }
-    /// Setup ▸ Cache: shared maximum size for Converted and Subsonic caches (default 1 GB)
+    /// Setup ▸ Cache: shared maximum size for conversion and plug-in caches (default 1 GB)
     public var cacheLimitBytesStorage: Int64? = nil
     public var cacheLimitBytes: Int64 {
         get { cacheLimitBytesStorage ?? CacheStore.defaultLimit }
@@ -67,32 +60,6 @@ public struct AppState: Codable {
     public var showMenuBarIcon: Bool {
         get { showMenuBarIconStorage ?? true }
         set { showMenuBarIconStorage = newValue }
-    }
-    
-    // Setup ▸ File types (Optional storage so session.json files from older versions still decode)
-    public var fileAssociationsStorage: [String]? = nil
-    public var fileAssociationPreviousStorage: [String: String]? = nil
-    public var registerFileTypesOnStartStorage: Bool? = nil
-    public var enqueueAsDefaultActionStorage: Bool? = nil
-    /// Extensions the user wants opened by YarixAmp
-    public var fileAssociations: [String] {
-        get { fileAssociationsStorage ?? [] }
-        set { fileAssociationsStorage = newValue }
-    }
-    /// UTI -> path of the app that was the default before YarixAmp took the type over
-    public var fileAssociationPrevious: [String: String] {
-        get { fileAssociationPreviousStorage ?? [:] }
-        set { fileAssociationPreviousStorage = newValue }
-    }
-    /// Winamp "Register types on Winamp start" (on by default, as in Winamp)
-    public var registerFileTypesOnStart: Bool {
-        get { registerFileTypesOnStartStorage ?? true }
-        set { registerFileTypesOnStartStorage = newValue }
-    }
-    /// Winamp "Enqueue as default action": files opened from Finder are added to the playlist instead of played
-    public var enqueueAsDefaultAction: Bool {
-        get { enqueueAsDefaultActionStorage ?? false }
-        set { enqueueAsDefaultActionStorage = newValue }
     }
     
     /// Winamp Options: titles from file names get %20 / underscores shown as spaces (both on in 2.95)
@@ -245,12 +212,6 @@ public struct AppState: Codable {
         get { shuffleMorphRateStorage ?? 0.9 } // 2.95: "The default is very close to 'Fast'"
         set { shuffleMorphRateStorage = newValue }
     }
-    /// Skins: "Random skin on play"
-    public var randomSkinOnPlayStorage: Bool? = nil
-    public var randomSkinOnPlay: Bool {
-        get { randomSkinOnPlayStorage ?? false }
-        set { randomSkinOnPlayStorage = newValue }
-    }
     
     /// Options ▸ Media Library: double-click / Enter enqueues instead of playing; radio stations to fetch
     public var libraryDoubleClickEnqueuesStorage: Bool? = nil
@@ -302,35 +263,13 @@ public struct AppState: Codable {
     /// Comma-separated preferred languages (e.g. "russian, english"); empty = all languages
     public var radioPreferredLanguagesStorage: String? = nil
     public var radioPreferredLanguages: String { get { radioPreferredLanguagesStorage ?? "" } set { radioPreferredLanguagesStorage = newValue } }
-    /// Media Library ▸ Subsonic: server address and user name (the password is in the app defaults, encrypted)
-    public var subsonicServerStorage: String? = nil
-    public var subsonicServer: String { get { subsonicServerStorage ?? "" } set { subsonicServerStorage = newValue } }
-    public var subsonicUserStorage: String? = nil
-    public var subsonicUser: String { get { subsonicUserStorage ?? "" } set { subsonicUserStorage = newValue } }
-    /// Media Library ▸ Media Servers: look for UPnP / DLNA servers on the local network (off: no multicast at all)
-    public var upnpEnabledStorage: Bool? = nil
-    public var upnpEnabled: Bool { get { upnpEnabledStorage ?? false } set { upnpEnabledStorage = newValue } }
 
-    /// Options ▸ Media Library: rescan the library folders at startup
-    public var libraryRescanOnStartStorage: Bool? = nil
-    public var libraryRescanOnStart: Bool {
-        get { libraryRescanOnStartStorage ?? false }
-        set { libraryRescanOnStartStorage = newValue }
-    }
     var libraryUsesPlaylistFontSizeStorage: Bool?
     var libraryUsesPlaylistFontSize: Bool {
         get { libraryUsesPlaylistFontSizeStorage ?? false }
         set { libraryUsesPlaylistFontSizeStorage = newValue }
     }
     
-    /// File types ▸ "Associate with audio CDs": while YarixAmp runs, an inserted audio CD plays (macOS keeps its own
-    /// system-wide choice of app for CDs; YarixAmp doesn't change it)
-    public var playInsertedAudioCDsStorage: Bool? = nil
-    public var playInsertedAudioCDs: Bool {
-        get { playInsertedAudioCDsStorage ?? false }
-        set { playInsertedAudioCDsStorage = newValue }
-    }
-
     /// Visualization ▸ Refresh rate (10...40 fps; 2.95's default is 35)
     public var visualizerFPSStorage: Double? = nil
     public var visualizerFPS: Double {
@@ -353,66 +292,6 @@ public struct AppState: Codable {
     public var videoDisableScreensaverStorage: Bool? = nil
     public var videoStopOnCloseStorage: Bool? = nil
 
-    /// Options ▸ CD Ripping: where, how named, which encoder, tags, add to the library
-    public var cdRipFolderStorage: String? = nil
-    public var cdRipFolder: URL {
-        get { cdRipFolderStorage.map { URL(fileURLWithPath: $0) } ?? FileManager.default.urls(for: .musicDirectory, in: .userDomainMask)[0] }
-        set { cdRipFolderStorage = newValue.path }
-    }
-    public var cdRipTemplateStorage: String? = nil
-    public var cdRipTemplate: String {
-        get { cdRipTemplateStorage ?? "<Artist> - <Album>/<#> - <Title>" }
-        set { cdRipTemplateStorage = newValue }
-    }
-    public var cdRipFormatStorage: DiskWriterFormat? = nil
-    public var cdRipFormat: DiskWriterFormat {
-        get { cdRipFormatStorage ?? .flac }
-        set { cdRipFormatStorage = newValue }
-    }
-    public var cdRipAACKbpsStorage: Int? = nil
-    public var cdRipAACKbps: Int { get { cdRipAACKbpsStorage ?? 256 } set { cdRipAACKbpsStorage = newValue } }
-    public var cdRipWriteTagsStorage: Bool? = nil
-    public var cdRipWriteTags: Bool {
-        get { cdRipWriteTagsStorage ?? true }
-        set { cdRipWriteTagsStorage = newValue }
-    }
-    public var cdRipAddToLibraryStorage: Bool? = nil
-    public var cdRipAddToLibrary: Bool {
-        get { cdRipAddToLibraryStorage ?? true }
-        set { cdRipAddToLibraryStorage = newValue }
-    }
-    /// CD Ripping ▸ Playlist (2.95): M3U (extended) / PLS of the extracted CD, name from a template like the files'
-    public var cdRipM3UStorage: Bool? = nil
-    public var cdRipM3U: Bool { get { cdRipM3UStorage ?? true } set { cdRipM3UStorage = newValue } }
-    public var cdRipExtendedM3UStorage: Bool? = nil
-    public var cdRipExtendedM3U: Bool { get { cdRipExtendedM3UStorage ?? true } set { cdRipExtendedM3UStorage = newValue } }
-    public var cdRipPLSStorage: Bool? = nil
-    public var cdRipPLS: Bool { get { cdRipPLSStorage ?? false } set { cdRipPLSStorage = newValue } }
-    public var cdRipPlaylistTemplateStorage: String? = nil
-    public var cdRipPlaylistTemplate: String {
-        get { cdRipPlaylistTemplateStorage ?? "<Artist> - <Album>/<Artist> - <Album>" }
-        set { cdRipPlaylistTemplateStorage = newValue }
-    }
-    public var cdRipLibraryPlaylistStorage: Bool? = nil
-    public var cdRipLibraryPlaylist: Bool { get { cdRipLibraryPlaylistStorage ?? true } set { cdRipLibraryPlaylistStorage = newValue } }
-    
-    /// Plug-ins ▸ Output: Disk Writer (out_disk) instead of the speakers, with its folder and format
-    public var diskWriterEnabledStorage: Bool? = nil
-    public var diskWriterFolderStorage: String? = nil
-    public var diskWriterFormatStorage: DiskWriterFormat? = nil
-    public var diskWriterEnabled: Bool {
-        get { diskWriterEnabledStorage ?? false }
-        set { diskWriterEnabledStorage = newValue }
-    }
-    public var diskWriterFolder: URL {
-        get { diskWriterFolderStorage.map { URL(fileURLWithPath: $0) } ?? DiskWriter.defaultFolder }
-        set { diskWriterFolderStorage = newValue.path }
-    }
-    public var diskWriterFormat: DiskWriterFormat {
-        get { diskWriterFormatStorage ?? .wav }
-        set { diskWriterFormatStorage = newValue }
-    }
-    
     /// Winamp EasyMove (on by default in 2.95): drag main / equalizer windows from anywhere, not just the title bar
     public var easyMoveStorage: Bool? = nil
     public var easyMove: Bool {

@@ -5,11 +5,11 @@
 #import <objc/runtime.h>
 
 extern void desktop_action(const char *name, double value);
-extern void desktop_file(const char *url);
+extern void desktop_file(const char *url, int mode);
 
 static void openURLs(id __unused self, SEL __unused cmd, NSApplication *__unused app, NSArray<NSURL *> *urls) {
     for (NSURL *url in urls) {
-        if (url.isFileURL) desktop_file(url.absoluteString.UTF8String);
+        if (url.isFileURL) desktop_file(url.absoluteString.UTF8String, -1);
     }
 }
 
@@ -34,13 +34,28 @@ void desktop_install(void) {
 @interface YarixActions : NSObject
 @end
 @implementation YarixActions
+- (void)readFiles:(NSPasteboard *)board mode:(int)mode {
+    for (NSURL *url in [board readObjectsForClasses:@[NSURL.class] options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}])
+        if (url.isFileURL) desktop_file(url.absoluteString.UTF8String, mode);
+}
+- (void)playFiles:(NSPasteboard *)board userData:(NSString *)data error:(NSString **)error {
+    [self readFiles:board mode:0];
+}
+- (void)enqueueFiles:(NSPasteboard *)board userData:(NSString *)data error:(NSString **)error {
+    [self readFiles:board mode:1];
+}
 - (void)invoke:(NSMenuItem *)sender {
     desktop_action([sender.representedObject UTF8String], 0);
 }
 @end
 
 static YarixActions *actions;
-static NSMenuItem *globalItem;
+static NSMenuItem *globalItem, *cdAuto;
+extern void cd_watch(bool);
+void desktop_cd_auto(bool enabled) {
+    cdAuto.state = enabled;
+    cd_watch(enabled);
+}
 static NSMenu *audioTracks, *subtitles, *videoMenu;
 
 static NSMenu *menu(NSMenu *bar, NSString *title) {
@@ -108,10 +123,13 @@ unsigned desktop_shortcuts(bool enabled) {
 void desktop_menu(bool smoke) {
     if (actions) return;
     actions = [YarixActions new];
+    if (!smoke) NSApp.servicesProvider = actions;
     NSMenu *bar = [NSMenu new];
     NSMenu *app = menu(bar, @"YarixAmp");
     [app addItemWithTitle:@"About YarixAmp" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
     item(app, @"Settings…", @",", @"settings");
+    item(app, @"Library Settings…", @"", @"library-settings");
+    item(app, @"File Types…", @"", @"types");
     [app addItem:NSMenuItem.separatorItem];
     [app addItemWithTitle:@"Hide YarixAmp" action:@selector(hide:) keyEquivalent:@"h"];
     [app addItemWithTitle:@"Hide Others" action:@selector(hideOtherApplications:) keyEquivalent:@"h"]
@@ -122,6 +140,9 @@ void desktop_menu(bool smoke) {
 
     NSMenu *file = menu(bar, @"File");
     item(file, @"Open Audio or Playlist…", @"o", @"open");
+    item(file, @"Media Servers…", @"", @"servers");
+    item(file, @"Audio CD…", @"", @"cd");
+    cdAuto = item(file, @"Play Inserted Audio CDs", @"", @"cd-auto");
     item(file, @"Disk Writer…", @"", @"writer");
     item(file, @"File Info…", @"i", @"info");
     item(file, @"Open Radio Stream…", @"u", @"radio");
@@ -165,6 +186,14 @@ void desktop_menu(bool smoke) {
     item(marks, @"Bookmark Playlist Selection", @"B", @"bookmark-selection");
     item(marks, @"Show Bookmarks", @"n", @"bookmarks");
 
+    NSMenu *studioMenu = menu(bar, @"Visualizers");
+    item(studioMenu, @"AVS", @"4", @"avs");
+    item(studioMenu, @"MilkDrop", @"6", @"milk");
+    item(studioMenu, @"GOOM", @"7", @"goom");
+    [studioMenu addItem:NSMenuItem.separatorItem];
+    item(studioMenu, @"Previous Preset", @"", @"studio-prev");
+    item(studioMenu, @"Next Preset", @"", @"studio-next");
+    item(studioMenu, @"Toggle Automatic Rotation", @"", @"studio-auto");
     NSMenu *window = menu(bar, @"Window");
     item(window, @"Show Player", @"1", @"front");
     item(window, @"Toggle Equalizer", @"g", @"eq");
@@ -272,10 +301,10 @@ static NSTextField *writerLabel;
 @end
 static WriterButtons *writerButtons;
 
-bool desktop_export_options(size_t count, size_t selected, size_t *scope, size_t *codec, uint32_t *kbps) {
+bool desktop_export_options(size_t count, size_t selected, size_t *scope, size_t *codec, uint32_t *kbps, void *rip) {
     if (!writerButtons) writerButtons = [WriterButtons new];
     NSAlert *alert = [NSAlert new];
-    alert.messageText = @"Disk Writer";
+    alert.messageText = rip ? @"Rip Audio CD" : @"Disk Writer";
     alert.informativeText = @"Write local audio without playback. Existing files keep their names. MP3 and Ogg require the offline FFmpeg plug-in.";
     NSView *body = [[NSView alloc] initWithFrame:NSMakeRect(0,0,390,106)];
     alert.accessoryView = body;
@@ -306,9 +335,46 @@ bool desktop_export_options(size_t count, size_t selected, size_t *scope, size_t
     menus[1].target = writerButtons;
     menus[1].action = @selector(format:);
     [writerButtons format:menus[1]];
+    NSTextField *pattern = nil, *playlist = nil;
+    NSMutableArray *checks = [NSMutableArray array];
+    if (rip) {
+        body.subviews.firstObject.hidden = YES;
+        menus[0].hidden = YES;
+        [menus[1] selectItemAtIndex:2];
+        [body setFrameSize:NSMakeSize(445,256)];
+        NSArray *labels = @[@"Track name", @"Playlist"];
+        for (int i=0;i<2;i++) {
+            NSTextField *label = [NSTextField labelWithString:labels[i]];
+            label.frame = NSMakeRect(0,221-i*30,82,23);
+            [body addSubview:label];
+            NSTextField *field = [NSTextField textFieldWithString:i ? @"<Artist> - <Album>" : @"<Artist> - <Album>/<#> - <Title>"];
+            field.accessibilityLabel = labels[i];
+            field.frame = NSMakeRect(84,221-i*30,358,24);
+            [body addSubview:field];
+            if (i) playlist = field; else pattern = field;
+        }
+        NSArray *options = @[@"Write tags", @"Add to library", @"Library playlist", @"M3U", @"Extended M3U", @"PLS"];
+        for (int i=0;i<6;i++) {
+            NSButton *b = [NSButton checkboxWithTitle:options[i] target:nil action:nil];
+            b.state = i!=5;
+            if (i==2 || i==4) [b bind:NSEnabledBinding toObject:checks[i-1] withKeyPath:@"state" options:nil];
+            b.frame = NSMakeRect((i%3)*148, i<3 ? 152 : 122, 148, 24);
+            [checks addObject:b];
+            [body addSubview:b];
+        }
+        alert.informativeText = @"Use <Artist>, <Album>, <Year>, <#>, <Title> and / for folders. Playlists are saved alongside the tracks after a complete rip. MP3 and Ogg require the offline FFmpeg plug-in.";
+    }
     [alert addButtonWithTitle:@"Continue…"];
     [alert addButtonWithTitle:@"Cancel"];
     if ([alert runModal]!=NSAlertFirstButtonReturn) return false;
+    if (rip) {
+        extern void desktop_cd_result(const char *, void *);
+        NSMutableDictionary *fields = [@{@"pattern":pattern.stringValue, @"playlist":playlist.stringValue} mutableCopy];
+        NSArray *keys = @[@"tags", @"library", @"collection", @"m3u", @"extended", @"pls"];
+        for (int i=0;i<6;i++) fields[keys[i]] = @([(NSButton *)checks[i] state] == NSControlStateValueOn);
+        NSData *data = [NSJSONSerialization dataWithJSONObject:fields options:0 error:nil];
+        desktop_cd_result([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String,rip);
+    }
     *scope = menus[0].indexOfSelectedItem;
     *codec = menus[1].indexOfSelectedItem;
     *kbps = menus[2].titleOfSelectedItem.intValue;
@@ -332,4 +398,25 @@ void desktop_export_status(const char *text) {
     }
     writerLabel.stringValue = [NSString stringWithUTF8String:text];
     if (!writerPanel.visible) [writerPanel orderFront:nil];
+}
+
+void desktop_visibility(bool menuBar, bool hideDock) {
+    static NSStatusItem *status;
+    if ((menuBar || hideDock) && !status) {
+        status = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
+        status.button.title = @"♫";
+        status.button.accessibilityLabel = @"YarixAmp";
+        NSMenu *menu = [NSMenu new];
+        item(menu, @"Show Player", @"", @"front");
+        item(menu, @"Play / Pause", @"", @"toggle");
+        item(menu, @"Next Track", @"", @"next");
+        item(menu, @"Settings…", @"", @"settings");
+        item(menu, @"Quit YarixAmp", @"", @"quit");
+        status.menu = menu;
+    } else if (!menuBar && !hideDock && status) {
+        [NSStatusBar.systemStatusBar removeStatusItem:status];
+        status = nil;
+    }
+    NSApplicationActivationPolicy policy = hideDock && status ? NSApplicationActivationPolicyAccessory : NSApplicationActivationPolicyRegular;
+    if (NSApp.activationPolicy != policy) [NSApp setActivationPolicy:policy];
 }

@@ -14,13 +14,7 @@ enum LibraryNode: Hashable {
     case view(UUID)
     case playlists
     case playlist(UUID)
-    case devices
-    case cd(URL)
     case internetRadio
-    case subsonic
-    case subsonicPlaylist(String)
-    case mediaServers
-    case mediaServer(String)
     /// A plug-in's section (`library.source`), by plug-in id
     case pluginSource(String)
     /// One of its top folders, shown under it in the tree
@@ -34,14 +28,11 @@ struct MediaLibraryView: View {
     @ObservedObject private var skinManager = SkinManager.shared
     @ObservedObject var library = MediaLibrary.shared
     @ObservedObject private var navigation = LibraryNavigation.shared
-    @ObservedObject private var subsonic = SubsonicLibrary.shared
-    @ObservedObject private var upnp = UPnPLibrary.shared
     @ObservedObject private var pluginSources = PluginLibrary.shared
     private var node: LibraryNode {
         get { navigation.node }
         nonmutating set { navigation.node = newValue }
     }
-    @State private var discs: [URL] = PlayerCoordinator.mountedAudioCDs()
     @State private var matchedFontSize = AppConstants.Library.matchedFontSize
     @State private var treeWidth = CGFloat(PersistenceManager.shared.state.libraryTreeWidth)
 
@@ -69,15 +60,6 @@ struct MediaLibraryView: View {
         .onReceive(NotificationCenter.default.publisher(for: AppConstants.Library.fontSizeDidChange)) { _ in
             matchedFontSize = AppConstants.Library.matchedFontSize
         }
-        .onAppear {
-            if !YarixAmpNetwork.isOffline { UPnPLibrary.shared.refreshIfNeeded() }
-        }
-        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in
-            discs = PlayerCoordinator.mountedAudioCDs()
-        }
-        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in
-            discs = PlayerCoordinator.mountedAudioCDs()
-        }
     }
 
     // MARK: Tree
@@ -89,17 +71,7 @@ struct MediaLibraryView: View {
                 ForEach(library.views) { view in treeRow(view.name, .view(view.id), indent: 1, last: view.id == library.views.last?.id, theme) }
                 treeRow("Playlists", .playlists, indent: 0, theme)
                 ForEach(library.playlists) { list in treeRow(list.name, .playlist(list.id), indent: 1, last: list.id == library.playlists.last?.id, theme) }
-                treeRow("Devices", .devices, indent: 0, theme)
-                ForEach(discs, id: \.self) { disc in treeRow("CD \(disc.lastPathComponent)", .cd(disc), indent: 1, last: disc == discs.last, theme) }
                 treeRow("Internet Radio", .internetRadio, indent: 0, theme)
-                if subsonic.isConfigured {
-                    treeRow("Subsonic", .subsonic, indent: 0, theme)
-                    ForEach(subsonic.playlists) { list in treeRow(list.name, .subsonicPlaylist(list.id), indent: 1, last: list.id == subsonic.playlists.last?.id, theme) }
-                }
-                if upnp.isEnabled {
-                    treeRow("Media Servers", .mediaServers, indent: 0, theme)
-                    ForEach(upnp.servers) { server in treeRow(server.name, .mediaServer(server.id), indent: 1, last: server.id == upnp.servers.last?.id, theme) }
-                }
                 ForEach(pluginSources.sources) { source in
                     let folders = pluginSources.folders[source.id] ?? []
                     treeRow(source.title, .pluginSource(source.id), indent: 0, theme)
@@ -134,7 +106,6 @@ struct MediaLibraryView: View {
         .contentShape(Rectangle())
         .gesture(TapGesture(count: 2).onEnded {
             if case .playlist(let id) = target { LibraryActions.play(library.playlists.first { $0.id == id }?.tracks ?? [], enqueue: false) }
-            if case .subsonicPlaylist(let id) = target { subsonic.play(playlistID: id, enqueue: false) }
             if case .pluginFolder(let id, let folder) = target { LibraryActions.playPluginFolders(id, [folder.id], enqueue: false) }
         })
         .simultaneousGesture(TapGesture().onEnded { node = target })
@@ -150,9 +121,6 @@ struct MediaLibraryView: View {
             Button("Play") { LibraryActions.play(library.playlists.first { $0.id == id }?.tracks ?? [], enqueue: false) }
             Button("Enqueue") { LibraryActions.play(library.playlists.first { $0.id == id }?.tracks ?? [], enqueue: true) }
             Button("Delete playlist") { library.removePlaylist(id); node = .playlists }
-        case .subsonicPlaylist(let id):
-            Button("Play") { subsonic.play(playlistID: id, enqueue: false) }
-            Button("Enqueue") { subsonic.play(playlistID: id, enqueue: true) }
         case .pluginSource(let id):
             Button("Play") { LibraryActions.playPluginFolders(id, [""], enqueue: false) }
             Button("Enqueue") { LibraryActions.playPluginFolders(id, [""], enqueue: true) }
@@ -187,24 +155,8 @@ struct MediaLibraryView: View {
         case .playlist(let id):
             MediaListPage(items: (library.playlists.first { $0.id == id }?.tracks ?? []).map(MediaLibraryItem.init(track:)),
                           searchable: false)
-        case .devices:
-            InfoPage(text: "This is the list of devices (CD players) currently connected to your Mac.\n\nInsert an audio CD in a CD drive to see it here.", buttons: [])
-        case .cd(let disc):
-            CDPage(disc: disc)
         case .internetRadio:
             RadioPage()
-        case .subsonic:
-            SubsonicPage()
-        case .subsonicPlaylist(let id):
-            SubsonicPlaylistPage(id: id)
-        case .mediaServers:
-            InfoPage(text: upnp.searching ? "Looking for media servers on the local network..."
-                     : upnp.error.map { "[Error] \($0)" }
-                     ?? (upnp.servers.isEmpty ? "No media servers found.\n\nMedia servers (UPnP / DLNA) share music over the local network: a NAS, MiniDLNA, Jellyfin, Plex, Kodi... Turn on the server's DLNA / media server option, then press Refresh."
-                     : "Media servers (UPnP / DLNA) found on the local network.\n\nSelect a server on the left to browse its folders."),
-                     buttons: [("Refresh", { UPnPLibrary.shared.refresh() })])
-        case .mediaServer(let id):
-            if let server = upnp.servers.first(where: { $0.id == id }) { MediaServerPage(server: server).id(id) }
         case .pluginSource(let id), .pluginFolder(let id, _):
             if let source = pluginSources.sources.first(where: { $0.id == id }) {
                 if case .pluginFolder(_, let folder) = node {
@@ -406,70 +358,6 @@ struct InfoPage: View {
     }
 }
 
-// MARK: - Devices ▸ CD
-
-struct CDPage: View {
-    /// Redraws with the new skin's colours: GenexTheme.current is read in body and is not observable by itself
-    @ObservedObject private var skinManager = SkinManager.shared
-    let disc: URL
-    @State private var cd: AudioCD?
-    @State private var selection = Set<String>()
-    @State private var status = ""
-    @ObservedObject private var progress = RipProgress.shared
-
-    var body: some View {
-        let theme = GenexTheme.current
-        let volume = disc.standardizedFileURL.path
-        let ripping = AudioCD.ripping.contains(volume)
-        let tracks = (cd?.tracks ?? []).map { t -> MediaLibraryItem in
-            var item = MediaLibraryItem(url: t.url, title: t.title)
-            item.artist = t.artist
-            item.trackNumber = t.number
-            item.length = t.length
-            return item
-        }
-        let picked = tracks.filter { selection.contains($0.id) }
-        VStack(alignment: .leading, spacing: 3) {
-            Text(cd.map { $0.album.isEmpty ? disc.lastPathComponent : "\($0.artist) - \($0.album)\($0.year.isEmpty ? "" : " (\($0.year))")" } ?? disc.lastPathComponent)
-                .foregroundColor(theme.windowText).lineLimit(1)
-            MediaListView(rows: tracks, columns: [("Track #", 50, .trailing, { String($0.trackNumber) }),
-                                                  ("Artist", 130, .leading, { $0.artist }),
-                                                  ("Title", 220, .leading, { $0.title }),
-                                                  ("Length", 50, .trailing, { PlaylistModel.formatTime($0.length) })],
-                          selection: $selection, autosave: "CD", url: { $0.url }, tracks: { $0.map(\.track) },
-                          menu: { LibraryActions.itemMenu($0, removable: false) }) { rows, shift in
-                play(rows, enqueue: PersistenceManager.shared.state.libraryDoubleClickEnqueues != shift)
-            }
-            HStack(spacing: 3) {
-                GenexButton("Play CD") { play(tracks, enqueue: false) }
-                GenexButton("Enqueue CD") { play(tracks, enqueue: true) }
-                GenexButton("Play selected") { play(picked, enqueue: false) }.disabled(picked.isEmpty)
-                GenexButton("Enqueue selected") { play(picked, enqueue: true) }.disabled(picked.isEmpty)
-                GenexButton("Extract") {
-                    guard let cd else { return }
-                    LibraryActions.rip(cd, tracks: (picked.isEmpty ? tracks : picked).map(\.trackNumber))
-                }.disabled(ripping)
-                GenexButton("Eject CD") { try? NSWorkspace.shared.unmountAndEjectDevice(at: disc) }.disabled(ripping)
-                Text(progress.status[volume] ?? status).font(.system(size: 10)).foregroundColor(theme.windowText).lineLimit(1)
-                Spacer(minLength: 0)
-            }
-        }
-        .task(id: disc) {
-            cd = AudioCD(volume: disc)
-            status = cd == nil ? "Not an audio CD" : "Looking up MusicBrainz..."
-            if cd != nil, let found = await AudioCD.named(volume: disc) {
-                cd = found
-                status = found.album.isEmpty ? "Disc not found on MusicBrainz" : ""
-            }
-        }
-    }
-
-    private func play(_ items: [MediaLibraryItem], enqueue: Bool) {
-        guard let cd else { return }
-        LibraryActions.playCD(cd, tracks: items.map { TrackItem(url: $0.url, title: $0.title, artist: $0.artist, duration: $0.length) }, enqueue: enqueue)
-    }
-}
-
 // MARK: - Internet Radio
 
 struct RadioPage: View {
@@ -510,7 +398,7 @@ struct RadioPage: View {
             HStack(spacing: 3) {
                 GenexButton("Play", width: 46) { LibraryActions.playStations(picked, enqueue: false) }.disabled(picked.isEmpty)
                 GenexButton("Enqueue", width: 56) { LibraryActions.playStations(picked, enqueue: true) }.disabled(picked.isEmpty)
-                GenexButton("Refresh", width: 56) { sync(force: true) }.disabled(syncing)
+                GenexButton("Refresh", width: 56) { sync() }.disabled(syncing)
                 Text(status).font(.system(size: 10)).foregroundColor(theme.windowText).lineLimit(1)
                 Spacer(minLength: 0)
             }
@@ -518,7 +406,6 @@ struct RadioPage: View {
         .onAppear {
             favorites = LibraryDatabase.shared.favoriteKeys()
             reloadLocal()
-            if !YarixAmpNetwork.isOffline && PersistenceManager.shared.state.radioRefreshHours > 0 { sync(force: false) }
         }
         .onChange(of: search) { _, _ in reloadLocal() }
         .onChange(of: genre) { _, _ in reloadLocal() }
@@ -560,15 +447,15 @@ struct RadioPage: View {
         return menu
     }
 
-    /// Fetches the sources whose copy is older than the refresh frequency allows (Refresh: all of them), then filters it
-    private func sync(force: Bool) {
+    /// Refresh enabled sources only when requested.
+    private func sync() {
         let state = PersistenceManager.shared.state
         guard !state.networkOffline else { status = "Offline — enable Internet in Setup"; return }
         syncing = true
-        if force || stations.isEmpty { status = "Loading stations..." }
+        status = "Loading stations..."
         Task { @MainActor in
             let summary = await RadioProviders.sync(providers: RadioProviders.enabledProviders(state: state), customURL: state.radioCustomURL,
-                                                    limit: state.libraryMaxStreams, maxAgeHours: state.radioRefreshHours, force: force)
+                                                    limit: state.libraryMaxStreams, maxAgeHours: 0, force: true)
             syncing = false
             reloadLocal()
             // Offline: the old list stays and the error shows, as 2.95's "[Error] resolving hostname"
@@ -579,70 +466,14 @@ struct RadioPage: View {
     }
 }
 
-// MARK: - Media Servers
-
-/// Library ▸ Media Servers ▸ a server: its folders as the server lays them out, over the tracks of the open folder.
-/// A folder is fetched when opened, never the whole server.
-struct MediaServerPage: View {
-    /// Redraws with the new skin's colours: GenexTheme.current is read in body and is not observable by itself
-    @ObservedObject private var skinManager = SkinManager.shared
-    let server: UPnPServer
-    /// Folders opened from the root: (object id, title)
-    @State private var path: [(id: String, title: String)] = []
-    @State private var entries: [UPnPEntry] = []
-    @State private var selection = Set<String>()
-    @State private var status = ""
-    static let upRow = UPnPEntry(id: "..", title: "..", isFolder: true)
-
-    var body: some View {
-        let theme = GenexTheme.current
-        let folders = (path.isEmpty ? [] : [Self.upRow]) + entries.filter(\.isFolder)
-        let tracks = entries.filter { !$0.isFolder }
-        VStack(spacing: 3) {
-            HStack(spacing: 4) {
-                Text(([server.name] + path.map(\.title)).joined(separator: " / "))
-                    .foregroundColor(theme.windowText).lineLimit(1).truncationMode(.head)
-                Spacer(minLength: 4)
-                Text(status).font(.system(size: 10)).foregroundColor(theme.windowText).lineLimit(1)
-            }
-            if !folders.isEmpty {
-                MediaListView(rows: folders, columns: [("Folder", 300, .leading, { $0.title })], selection: $selection, autosave: "MediaServerFolders", pinsFirstRow: !path.isEmpty, fitsRows: !tracks.isEmpty) { rows, _ in
-                    guard let row = rows.first else { return }
-                    if row.id == Self.upRow.id { _ = path.popLast() } else { path.append((row.id, row.title)) }
-                }
-            }
-            if !tracks.isEmpty { MediaListPage(items: tracks.map(\.libraryItem), searchable: false) }
-            if folders.isEmpty && tracks.isEmpty { Spacer() }
-        }
-        .task(id: path.last?.id ?? "0") { await load() }
-    }
-
-    private func load() async {
-        let folder = path.last?.id ?? "0"
-        entries = []
-        selection = []
-        status = "Loading..."
-        do {
-            let found = try await UPnP.browse(server, folder: folder)
-            guard folder == (path.last?.id ?? "0") else { return }
-            entries = found
-            status = ""
-        } catch is CancellationError {
-        } catch {
-            status = "[Error] \(error.localizedDescription)"
-        }
-    }
-}
-
 /// gen_ml's draggable divider between two panes (skinneddivider.cpp): a thin gap with the resize cursor
-/// How far the Library's pane dividers go (Audio and Subsonic pages)
 private enum PaneLimits {
     static let artistFractions: ClosedRange<CGFloat> = 0.15...0.85
     static let heights: ClosedRange<CGFloat> = 40...400
     static let minArtistWidth: CGFloat = 60
 }
 
-/// 2.95's Audio layout, shared by the Audio and Subsonic pages: Artist | Album panes, both dividers dragged and remembered
+/// 2.95's Audio layout, used by the Audio page: Artist | Album panes, both dividers dragged and remembered
 struct ArtistAlbumPanes<Artists: View, Albums: View>: View {
     @ViewBuilder let artists: Artists
     @ViewBuilder let albums: Albums

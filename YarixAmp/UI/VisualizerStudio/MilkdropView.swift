@@ -1,5 +1,6 @@
 import Cocoa
 import CProjectM
+import YarixAmpCore
 import os
 
 /// Milkdrop presets (.milk) rendered by projectM into an OpenGL 4.1 core context.
@@ -30,6 +31,7 @@ public final class MilkdropView: NSOpenGLView {
     private(set) var initializationFailed = false
     var isOnScreen = false
 
+    private let pcm = yarixamp_frame_new()!
     private var projectM: projectm_handle?
     private(set) var presets: [URL] = []
     private(set) var currentPresetURL: URL?
@@ -68,6 +70,7 @@ public final class MilkdropView: NSOpenGLView {
     public required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     deinit {
+        yarixamp_frame_free(pcm)
         scanTask?.cancel()
         destroyEngine()
     }
@@ -212,11 +215,10 @@ public final class MilkdropView: NSOpenGLView {
             lastPlayingFrame = now
             if presets.count > 1 && presetElapsed >= presetDuration { nextPreset() }
         }
-        VisualizerPCMFeed.consume { samples, count in
-            let frames = min(count, Int(projectm_pcm_get_max_samples()))
-            projectm_pcm_add_float(projectM, samples.advanced(by: (count - frames) * 2), UInt32(frames), PROJECTM_STEREO)
-        }
-        projectm_opengl_render_frame(projectM)
+        VisualizerPCMFeed.consume { yarixamp_frame_copy(pcm, $0, $1) }
+        yarixamp_frame_milk(pcm, UnsafeMutableRawPointer(projectM), { handle, samples, count, _ in
+            projectm_pcm_add_float(OpaquePointer(handle), samples, count, PROJECTM_STEREO)
+        }, projectm_pcm_get_max_samples(), { projectm_opengl_render_frame(OpaquePointer($0)) })
         context.flushBuffer()
         let now = Date()
         lastDraw = now

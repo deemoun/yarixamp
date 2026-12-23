@@ -32,6 +32,19 @@ case "${1:-}" in
     ;;
   *) echo "Usage: $0 [--intel|--universal]" >&2; exit 2 ;;
 esac
+for engine in avs goom projectm; do
+    ARCHS="$helper_archs" "scripts/build_$engine.sh"
+done
+frameworks="$app/Contents/Frameworks"
+mkdir -p "$frameworks"
+for lib in build/avs/libavs.dylib build/goom/libgoom.dylib build/projectm/install/lib/libprojectM-4.4.dylib; do
+    for arch in $helper_archs; do lipo "$lib" -verify_arch "$arch"; done
+    cp -L "$lib" "$frameworks/"
+    codesign --force --sign - "$frameworks/${lib##*/}"
+done
+ditto YarixAmp/Resources/AVS "$resources/AVS"
+cp build/avs/AVS-LICENSES.txt build/goom/{GOOM-LICENSE.txt,GOOM-source.zip} \
+    build/projectm/{projectM-LGPL-2.1.txt,projectM-source.tar.gz} "$resources/"
 helper_tmp=$(mktemp -d)
 trap 'rm -rf "$helper_tmp"' EXIT
 SRCROOT="$PWD" TARGET_BUILD_DIR="$PWD" CONTENTS_FOLDER_PATH="$app/Contents" \
@@ -55,6 +68,21 @@ for image in YarixAmp/Assets.xcassets/AppIcon.appiconset/*.png; do
     cp "$image" "$icons/${name/@1x/}"
 done
 iconutil -c icns "$icons" -o "$resources/AppIcon.icns"
+docs=YarixAmp/Resources/DocumentIcons
+cp "$docs"/WinampSkin*.icns "$resources/"
+# Keep local choices across run.sh builds only when they match a shipped icon.
+for name in WinampAudioFile.icns WinampPlaylist.icns; do
+    source_icon="$docs/$name"
+    for choice in "$docs"/Choices/*.icns; do
+        if cmp -s "$resources/$name" "$choice"; then
+            source_icon="$choice"
+            break
+        fi
+    done
+    cp "$source_icon" "$resources/$name"
+done
+mkdir -p "$resources/DocumentIconChoices"
+cp "$docs"/Choices/*.icns "$resources/DocumentIconChoices/"
 cp crates/desktop/Info.plist "$app/Contents/"
 plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - "$app"

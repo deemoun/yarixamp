@@ -113,7 +113,6 @@ extension PluginManager {
 
         var renderer: URL? { converter?.renderer }
         var extensions: Set<String> { converter?.extensions ?? [] }
-        var encoders: Set<String> { converter?.encoders ?? [] }
     }
 
     static var packages: [Package] {

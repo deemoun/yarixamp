@@ -231,16 +231,6 @@ extension PlayerCoordinator {
         menu.addItem(menuItem("Location...", #selector(handlePlayURL), key: "l", mods: [.control]))
         menu.addItem(menuItem("Directory...", #selector(handlePlayDirectory), key: "l", mods: [.shift]))
         menu.addItem(.separator())
-        let discs = PlayerCoordinator.mountedAudioCDs()
-        if discs.isEmpty {
-            menu.addItem(menuItem("Audio CD", nil, enabled: false))
-        }
-        for disc in discs {
-            let item = menuItem("Audio CD \(disc.lastPathComponent)", #selector(handlePlayAudioCD(_:)))
-            item.representedObject = disc
-            menu.addItem(item)
-        }
-        menu.addItem(.separator())
         let bookmarks = NSMenu(title: "Bookmark")
         menu.addItem(submenuItem("Bookmark", bookmarks))
         for bookmark in BookmarkStore.shared.items {
@@ -489,17 +479,6 @@ extension PlayerCoordinator {
         NSWorkspace.shared.open(URL(string: "https://skins.webamp.org")!)
     }
     
-    @objc public func handlePlayAudioCD(_ sender: NSMenuItem) {
-        guard let disc = sender.representedObject as? URL, let cd = AudioCD(volume: disc) else { return }
-        LibraryActions.playCD(cd, tracks: cd.trackItems, enqueue: false)
-    }
-    
-    /// Audio CDs macOS has mounted: volumes with a .TOC.plist (tracks appear as "1 Audio Track.aiff", ...).
-    static func mountedAudioCDs() -> [URL] {
-        let volumes = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? []
-        return volumes.filter { FileManager.default.fileExists(atPath: $0.appendingPathComponent(".TOC.plist").path) }
-    }
-    
     @objc public func handleToggleAlwaysOnTop() {
         setAlwaysOnTop(!persistence.state.isAlwaysOnTop)
     }
@@ -513,7 +492,6 @@ extension PlayerCoordinator {
     }
     
     @objc public func handlePlay() {
-        applyRandomSkinIfNeeded()
         showCurrentTrackInPlaylist()
         if audioEngine.status == .paused {
             audioEngine.play()
@@ -553,7 +531,6 @@ extension PlayerCoordinator {
     }
     
     @objc public func handleStop() {
-        stopDiskWriter()
         PluginConversion.cancelAll()
         audioEngine.cancelPendingLoad()
         audioEngine.stop()

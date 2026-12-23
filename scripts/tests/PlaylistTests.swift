@@ -603,7 +603,7 @@ func playlistTests() {
         let nothing = FakeDrop(urls: [], location: .zero)
         assertEqual(view.draggingEntered(nothing), [], "Non-file drags are refused")
 
-        // Library rows that aren't files (radio, Subsonic, UPnP, a plug-in's entries) go in with their titles and lengths
+        // Library rows that aren't files (radio, a plug-in's entries) go in with their titles and lengths
         let shared = PlayerCoordinator.shared.playlist
         let saved = shared.tracks
         shared.clear()
@@ -647,17 +647,15 @@ func playlistTests() {
 
         let coordinator = PlayerCoordinator.shared
         let menu = coordinator.buildBookmarksMenu()
-        assertEqual(menu.items.map(\.title), ["Add current as bookmark", "Edit bookmarks...", "", "Кино - Кукушка", "My Radio"], "Bookmarks menu: add, edit, then the list")
+        assertEqual(menu.items.map(\.title), ["Add current as bookmark", "", "Кино - Кукушка", "My Radio"], "Bookmarks menu: add, then the list")
         assertEqual(menu.items[0].keyEquivalent, "i", "Add current as bookmark is ⌥I")
         assertEqual(menu.items[0].keyEquivalentModifierMask, [.option], "Add current as bookmark is ⌥I")
-        assertEqual(menu.items[1].keyEquivalentModifierMask, [.control, .option], "Edit bookmarks is ⌃⌥I")
         store.remove([store.items[0].id])
         assertEqual(store.items.map(\.title), ["My Radio"], "Remove deletes the bookmark")
         store.remove(Set(store.items.map(\.id)))
         let empty = coordinator.buildBookmarksMenu()
         assertEqual(empty.items.last?.title, "(no bookmarks)", "Empty list shows (no bookmarks) like Winamp")
         assertTrue(empty.items.last?.isEnabled == false, "(no bookmarks) is disabled")
-        assertTrue(PrefTreeItem.bookmarks.parent == nil, "Bookmarks is a top-level page, as in 2.95")
     }
 
     testGroup("CUE Sheets") {
@@ -862,7 +860,7 @@ func playlistTests() {
         defer { PersistenceManager.shared.savePlaylist(before) }
         let pl = PlaylistModel()
         pl.autosaves = true
-        let added = [TrackItem(url: URL(string: "subsonic://song/1.mp3")!, title: "One"), TrackItem(url: URL(string: "subsonic://song/2.mp3")!, title: "Two")]
+        let added = [TrackItem(url: URL(string: "plugin://example/1.mp3")!, title: "One"), TrackItem(url: URL(string: "plugin://example/2.mp3")!, title: "Two")]
         pl.add(tracks: added)
         let saved = spinRunLoop(until: { PersistenceManager.shared.loadPlaylist().map(\.id) == added.map(\.id) }, timeout: AppConstants.Playlist.autosaveDelay + 3)
         assertTrue(saved, "Added tracks reach playlist.json without quitting")

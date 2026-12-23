@@ -306,7 +306,7 @@ on disposable files.
 ### Phase 6.3 — Disk Writer
 
 Keep macOS encoder settings and PCM conversion in `crates/core/src/audio/disk.rs`.
-The Swift CD adapter calls `yarixamp_convert_audio`. Keep desktop batch state,
+Keep desktop batch state,
 CUE tests, cancellation and no-clobber publication in `crates/desktop/src/disk.rs`.
 Verify staged output by decoding it before publication. Use `offline.rs` for
 both movie and audio converters. Require PluginHost role 0, fixed codecs and
@@ -315,6 +315,69 @@ Run `cargo test --locked -p yarixamp-desktop disk::tests` on macOS with system
 codecs available. Build the signed desktop and set YARIXAMP_FFMPEG_PLUGIN
 to the absolute plug-in path before running
 `cargo test --locked -p yarixamp-desktop sandboxed_ -- --ignored --test-threads=1`.
+
+### Phase 6.4 — Audio CDs
+
+Keep cddafs discovery, Foundation plist conversion and AppKit controls in
+`crates/desktop/src/cd.m` and `macos.m`. Keep session parsing, track selection,
+disc IDs and explicit MusicBrainz requests in `disk/cd.rs`. Neither mounting
+nor autoplay may contact MusicBrainz. Use only loopback fixtures for lookup.
+Use the existing playback queue and wait for the audio worker to release
+the drive before extraction or eject. In `disk/cd/rip.rs` keep paths below
+the selected folder. Expect 588 stereo frames per sector at 44.1 kHz. Apply
+tags before verifying staged output and publish without replacing files.
+Import only completed files. Create playlists only for a complete disc.
+Run `cargo test --locked -p yarixamp-desktop disk::cd` and the signed helper
+tests above. Test hardware separately with an actual disc.
+
+### Phase 6.5 — Media servers
+
+Keep AppKit controls in `crates/desktop/src/servers.m` and server state in
+`remote.rs`. Only Connect or Discover starts a session. Never persist credentials
+or server rows. Validate UPnP addresses against the SSDP sender. Keep server
+I/O and decoding in `remote/stream.rs` off the audio callback. Use loopback
+fixtures with `cargo test --locked -p yarixamp-desktop remote::tests` on macOS.
+
+### Phase 6.6 — Finder integration
+
+Use `crates/desktop/src/file_types.rs` for handler policy and profile-local
+preferences. Keep `file_types.m` limited to AppKit and Launch Services.
+Group aliases by UTI. Never change real defaults in automated tests.
+Stage icon changes in a sibling copy and verify the app and both helpers
+before swapping. Run `cargo test --locked -p yarixamp-desktop file_types`.
+For signed icon tests set YARIXAMP_TEST_APP to an ad-hoc desktop bundle
+and add `-- --include-ignored`. Only the temporary test copy may be modified.
+
+### Phase 6.7 — Library, bookmarks and interface
+
+Keep library activation and local view state in `library/options.rs`,
+macOS preference controls in `setup/pages.rs` and native dialogs in
+`preferences.m`. Store filter history outside TOML. Use the existing
+profile lock, portable path checks and atomic bookmark edits. Never enable
+startup scans, random skin selection, Dock changes or login items through
+a settings import. Keep radio refresh manual. Use disposable profiles for
+tests. Do not change real login items or system preferences in smoke tests.
+Run `cargo test --locked -p yarixamp-desktop -- controls_and_preview
+actions_and_column_bounds layout_is_portable edit_location`.
+
+### Phase 7 — Visualizers and plug-ins
+
+Keep Studio ownership, preset selection and engine lifetime in
+`crates/desktop/src/studio.rs`. Use `studio.m` for AppKit and the current
+OpenGL context. Load only the packaged libraries in Contents/Frameworks.
+Use `crates/core/src/studio.rs` for AVS analysis and shared frame handling.
+Read the current Scope after session changes. Keep GL, preset I/O, FFT and
+rendering off the audio callback. Skip periodic draws when paused or occluded.
+Use a disposable profile for
+`YARIXAMP_TEST_STUDIO=1 YARIXAMP_TEST_RECOVERY=1 ./run.sh --smoke-test`.
+Preserve projectM and GOOM source archives, AVS notices and library signatures.
+Keep Swift adapters for the editor and other outstanding Studio controls.
+
+Treat Ferramp as a compatibility reference. Keep DLL and Wine experiments
+out of the player process. Require isolated crash and network tests. Keep
+online skin browsing opt-in and verify artwork provenance before packaging.
+Recover damaged settings and sessions independently. Preserve the original
+before replacement and never bypass a profile lock.
 
 ### Audio backends
 
@@ -384,9 +447,10 @@ crates/core/src/tag_edit.rs # macOS staged writes, artwork and legacy ID3 adapte
 crates/core/src/bookmarks.rs # Session-compatible bookmark edits
 crates/core/src/library/   # SQLite, radio, folder scanning, path index and queries
 crates/core/src/skin/      # Archive reader, image decoders, styles, sprite and font tables
+crates/desktop/examples/document_icons.rs # macOS Finder icon generator
 crates/cli/                # Local command-line player for Linux, Windows and macOS
 YarixAmp/
-├── Core/                  # AppConstants, Enums, PlayerCoordinator extensions, Plugins (+Kinds/Capabilities/GeneralPlugins+Process+Log+Player+Playlist+Controls+Resolve+Library+Menu/PluginWindows+Lines+Controls), hotkeys, file types, document icons
+├── Core/                  # AppConstants, Enums, PlayerCoordinator extensions, Plugins (+Kinds/Capabilities/GeneralPlugins+Process+Log+Player+Playlist+Controls+Resolve+Library+Menu/PluginWindows+Lines+Controls), hotkeys
 ├── Skin/                  # Native skin adapters, cursors, cropping and selection
 ├── Audio/                 # AudioEngine (+Rust/Playback/Visualizer/Streaming/Fades/DSP/Output), TrackMetadata, AudioMetadataService (+ID3v1/ID3v2, AudioMetadataTypes), EqualizerPresets, FFTAnalyzer
 ├── Playlist/              # PlaylistModel (selection, authentic shuffle/repeat), PlaylistIO (M3U/PLS/XSPF), CueSheet, Bookmarks
@@ -396,13 +460,13 @@ YarixAmp/
 │   ├── MainWindow/        # MainWindowView (275x116 main player + 275x14 shade mode)
 │   ├── EqualizerWindow/   # EqualizerWindowView (10 band sliders + preamp + curve display + presets menu)
 │   ├── PlaylistWindow/    # PlaylistWindowView (+Drop/Menus/Drawing/Keyboard/Mouse), SkinnedPopupMenuView
-│   ├── PreferencesWindow/ # PreferencesView (+Setup/Options/Library/Plugins/Skins), PreferencesViewModel, PreferencesWindow
+│   ├── PreferencesWindow/ # PreferencesView (+Setup/Options/Plugins/Skins), PreferencesViewModel, PreferencesWindow
 │   └── VisualizerStudio/  # RetroVisualizerView (+Input/Presets/AVS), MilkdropView, GoomView, AVSView, AVSEditor
 ├── State/                 # AppState, PersistenceManager
 ├── Resources/             # Bundled base-2.91.wsz (canonical Winamp skin archive), DocumentIcons
 └── YarixAmpApp.swift        # App entry point (AppDelegate + PlayerCoordinator lifecycle)
 ROADMAP.md                 # Migration phases and release requirements
-scripts/                   # tests/ (all tests by module, run with ./build.sh test), extract_builtin_cursors.py, build_document_icons.swift
+scripts/                   # tests/ (all tests by module, run with ./build.sh test), extract_builtin_cursors.py
 guide/                     # Public user guide: a page per plug-in (guide/plugins/), visualizers.md, images/; update the page with its plug-in
 plugins/                   # Public plug-in Developer Kit (README, SDK, contract.json, tools/plugin-check, template/, gen_sleep/, gen_notify/, gen_replaygain/, gen_lyrics/, gen_remote/)
 ```

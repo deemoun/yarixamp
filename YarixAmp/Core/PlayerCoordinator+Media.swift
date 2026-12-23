@@ -27,17 +27,4 @@ extension PlayerCoordinator {
             if let error { DispatchQueue.main.async { NSApp.presentError(error) } }
         }
     }
-
-    /// File types ▸ "Associate with audio CDs": play a disc when macOS mounts it
-    func watchForAudioCDs() {
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didMountNotification, object: nil, queue: .main) { note in
-            guard let volume = note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
-            MainActor.assumeIsolated { PlayerCoordinator.shared.audioCDMounted(volume) }
-        }
-    }
-
-    func audioCDMounted(_ volume: URL) {
-        guard persistence.state.playInsertedAudioCDs, let cd = AudioCD(volume: volume), !cd.tracks.isEmpty else { return }
-        LibraryActions.playCD(cd, tracks: cd.trackItems, enqueue: false)
-    }
 }

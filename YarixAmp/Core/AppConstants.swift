@@ -13,7 +13,7 @@ public enum AppConstants {
         public static let basedOn = "Winamp 2.95"
         /// What Winamp 2.95's in_mp3 sends to SHOUTcast / Icecast servers
         public static let streamUserAgent = "WinampMPEG/2.9"
-        /// What YarixAmp sends to web APIs (Radio Browser, SomaFM, Subsonic)
+        /// What YarixAmp sends to web APIs (Radio Browser, SomaFM)
         public static let apiUserAgent = "YarixAmp/\(version)"
         /// Project and plug-in links
         public static let website = URL(string: "https://github.com/deemoun/yarixamp")!

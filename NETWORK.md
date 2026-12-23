@@ -18,6 +18,24 @@ automatic directory refresh, artwork lookup, automatic reconnect or URL history.
 Pause can still fill the audio buffer. Stop drops the tuner and blocks
 further reads and redirects. An in-flight operation can finish or time out.
 
+On macOS, opening **Media Servers** or the library sends no requests.
+**Connect** contacts the entered Subsonic server. Authentication uses a
+fresh salt and the Subsonic token derived from the password. Prefer HTTPS
+because HTTP exposes the username, token, searches and media to the network.
+**Discover** sends one SSDP search and listens for three seconds. Only
+private, link-local or loopback IPv4 senders advertising their own address
+are listed. Opening a result fetches its description and browses its root.
+Control, audio and artwork URLs must stay on that IP without HTTPS downgrade.
+
+Server requests bypass proxies and refuse redirects. Catalog and artwork
+responses are limited to 8 MiB each. Playback can fetch additional ranges
+while paused or advance to another queued track. File Info can fetch artwork.
+Closing the panel keeps the session active. Disconnecting, reconnecting or
+starting discovery invalidates the previous session and removes its queued
+tracks. An in-flight request can finish or time out. No credentials, server
+URLs or server queue entries are saved for restoration. No old accounts are
+imported. Servers without range support use a temporary file up to 512 MiB.
+
 Opening **Radio directory**, changing source and searching use only the
 desktop SQLite cache. **Download list** requires confirmation for one update
 from Radio Browser (all, de2 and fi1 mirrors under api.radio-browser.info),
@@ -37,9 +55,19 @@ request or automatic download. Settings
 and sessions reject remote URLs and UNC paths. Startup reads the selected
 skin locally and restores queue metadata without opening audio files.
 The desktop library uses the profile's local SQLite database. Folder scans
-are user-initiated. Search runs against indexed metadata with no online
+run on request or when **Rescan folders at startup** is enabled locally.
+The startup option defaults to off and settings imports cannot enable it.
+Remembered searches stay in the desktop profile. Random skin selection,
+when enabled, reads the selected local skin folder during playback. Search runs against indexed metadata with no online
 lookups or cover downloads. Files on
 mounted network drives can still cause operating system network traffic.
+
+The macOS desktop reads mounted Audio CD tables locally. Autoplay starts
+disabled. Only **File → Audio CD… → Look Up** requests metadata from
+`https://musicbrainz.org/ws/2/discid/`. It sends the disc ID, track offsets,
+lead-out and app version. The request has a 15-second timeout, a 2 MiB
+response limit and no redirects. Mounting, playing, ripping and ejecting
+a disc do not initiate metadata requests. No CD lookup runs on startup.
 
 The Rust macOS desktop passes the playing track label, duration, elapsed
 time and playback rate to the system Now Playing service. macOS may show
@@ -69,10 +97,10 @@ classic skin colors named after the Minibrowser.
 | Feature | Trigger and destination | Data |
 | --- | --- | --- |
 | Streams and playlists | Open or play a URL while online. Playlists, redirects and HLS can select additional hosts. A playing station may reconnect. | URL, request headers, playlist and audio requests, byte ranges |
-| Radio directory | Press Refresh while online, or set a refresh interval and open Internet Radio. Never is the default even with an empty cache. | Directory requests to selected Radio Browser mirrors (all, de2, fi1 under api.radio-browser.info), somafm.com, dir.xiph.org or a custom URL. Search and language filters run locally. |
-| Audio CD metadata | Enable both Internet and **Look up audio CDs on MusicBrainz**. Reading a CD can then contact musicbrainz.org. | Disc ID and table of contents |
-| Subsonic | Configure a server, open its page, browse or play media. | Account authentication, library requests, track and artwork identifiers, ranges |
-| UPnP / DLNA | Enable discovery while online. Enabling, opening the library, refreshing or retrying a moved server can trigger SSDP. Playing a saved server URL can still contact that host online. | UDP multicast to 239.255.255.250 port 1900, device descriptions, SOAP requests, covers and audio |
+| Radio directory | Use Download list in the desktop or Refresh in the online fallback. Opening the directory only reads the local cache. | Directory requests to selected Radio Browser mirrors (all, de2, fi1 under api.radio-browser.info), somafm.com, dir.xiph.org or a custom URL. Search and language filters run locally. |
+| Audio CD metadata | Select **Look Up** in the desktop Audio CD dialog to contact musicbrainz.org once. | Disc ID and table of contents |
+| Subsonic | Connect, browse, search, play or open File Info. | Username, salt, token, search terms, track and artwork identifiers, ranges |
+| UPnP / DLNA | Discover, then explicitly open a result, browse, play or open File Info. | UDP multicast to 239.255.255.250 port 1900, device descriptions, SOAP requests, covers and audio |
 | External links | Click a project, plug-in or skin link. macOS opens the chosen browser independently of the player's offline preference. | The destination URL and the browser's own cookies and headers |
 
 All contacted hosts can see a source IP address. Prefer HTTPS. The configured
@@ -125,6 +153,9 @@ servers to check blocked requests, manual refresh, explicit online playback,
 stream shutdown, Remote access and local playback. Run the individual plug-in
 build scripts for their protocol and fixture checks. Build scripts can download
 dependencies such as projectM and LAME independently of the app's settings.
+The macOS desktop build uses the same SHA-256-pinned projectM source archive
+as the fallback. Studio reads local presets only. The bundled engines run in
+the player process, so install presets only from trusted sources.
 
 ### Packaged app on macOS
 
@@ -148,7 +179,7 @@ PIDs, loopback and physical interfaces, and verify a positive control.
 
 ## Desktop offline conversion
 
-Disk Writer uses system codecs for WAV, AIFF, FLAC, ALAC and AAC. An explicit
+Disk Writer and CD ripping use system codecs for WAV, AIFF, FLAC, ALAC and AAC. An explicit
 MP3 or Ogg Vorbis export checks the installed or bundled FFmpeg encoder manifest
 and runs FFmpeg under the same offline PluginHost (role 0) as movie conversion.
 It inherits a staged WAV on stdin and a new output file on stdout. Only the
@@ -200,8 +231,8 @@ The profiles allow reading Music and the installed plug-ins directory. They
 allow writes to plug-in and conversion caches through temporary exceptions.
 For other decoder inputs, the player copies the selected regular file into
 the helper directory. Large files can require extra disk space and copying
-time. The encoder writes to a staging directory in the conversion cache.
-The player moves the result into the selected export directory.
+time. For desktop audio exports the player owns the staging folder inside
+the selected destination and supplies file descriptors to the encoder.
 
 The two roles have separate container homes. Tools in one role share a
 container. Both roles share the allowed cache directories. This prototype

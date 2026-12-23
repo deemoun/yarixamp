@@ -55,7 +55,6 @@ func pluginTests() {
         // As if downloaded: macOS marks it, YarixAmp clears the mark on install (after the user's yes)
         setxattr(bundle.path, "com.apple.quarantine", "0081;00000000;Safari;", 21, 0, 0)
         assertTrue(!AppConstants.Audio.supportedExtensions.contains("xyz"), "Formats unknown before the install")
-        assertTrue(!DiskWriterFormat.available.contains(.ogg) && !DiskWriterFormat.available.contains(.mp3), "No Ogg / MP3 to rip to without the plug-in")
         let installed = try PluginManager.install(bundle)
         assertEqual(installed.title, "Stub [in_stub]", "Plug-in read")
         let target = PluginManager.folder.appendingPathComponent("Stub.macampplugin")
@@ -82,29 +81,6 @@ func pluginTests() {
             do { _ = try await PluginConversion.convert(bad); return "" } catch { return error.localizedDescription }
         }
         assertEqual(failure, "Invalid data found when processing input", "Plug-in error shown")
-        // CD Ripping / Disk Writer to Ogg and MP3 through the plug-in's ffmpeg: a WAV first, then encoded at the chosen bitrate
-        assertTrue(DiskWriterFormat.available.contains(.ogg) && DiskWriterFormat.available.contains(.mp3), "Ogg Vorbis and MP3 offered with the plug-in")
-        let argsLog = root.appendingPathComponent("yarixamp-stub-ffmpeg-args")
-        try? FileManager.default.removeItem(at: argsLog)
-        let tone = root.appendingPathComponent("tone.wav")
-        try writeTestTone(to: tone, seconds: 0.2)
-        let ripFolder = root.appendingPathComponent("rip")
-        let ogg = awaitValue { try? await DiskWriter.write(TrackItem(url: tone, title: "Tone"), to: ripFolder, name: "Album/01 - Tone", format: .ogg, aacKbps: 192) }
-        assertEqual(ogg?.lastPathComponent, "01 - Tone.ogg", "Ripped under the template's name")
-        let encodeArgs = (try? String(contentsOf: argsLog, encoding: .utf8)) ?? ""
-        assertTrue(encodeArgs.contains("-c:a libvorbis -b:a 192k") && encodeArgs.contains(".wav"), "A WAV encoded by libvorbis at 192 kbps (\(encodeArgs))")
-        let ripped = (try? FileManager.default.contentsOfDirectory(atPath: ripFolder.appendingPathComponent("Album").path)) ?? []
-        assertEqual(ripped, ["01 - Tone.ogg"], "No partial or temporary file next to it")
-        let mp3 = awaitValue { try? await DiskWriter.write(TrackItem(url: tone, title: "Tone"), to: ripFolder, name: "02 - Tone", format: .mp3, aacKbps: 320) }
-        assertTrue(mp3?.pathExtension == "mp3" && ((try? String(contentsOf: argsLog, encoding: .utf8)) ?? "").contains("-c:a libmp3lame -b:a 320k"), "MP3 by LAME at 320 kbps")
-        if let ogg {
-            try? FileManager.default.removeItem(at: argsLog)
-            _ = awaitValue { (try? await AudioTagWriter.write([.artist: "Band", .title: "Song", .track: "1/9"], to: ogg)) != nil }
-            let tagArgs = (try? String(contentsOf: argsLog, encoding: .utf8)) ?? ""
-            assertTrue(tagArgs.contains("-c copy") && tagArgs.contains("-metadata artist=Band") && tagArgs.contains("-metadata track=1/9"),
-                       "Tags written by copying the audio, not encoding it again (\(tagArgs))")
-        }
-
         // Before playing: length and tags from ffprobe, nothing converted
         let fresh = root.appendingPathComponent("fresh.xyz")
         try "new".write(to: fresh, atomically: true, encoding: .utf8)
@@ -149,11 +125,6 @@ func pluginTests() {
         try? FileManager.default.removeItem(at: target)
         PluginManager.reload()
         assertTrue(!AppConstants.Audio.supportedExtensions.contains("xyz"), "Formats gone with the plug-in")
-        let missing = awaitValue { () -> String in
-            do { _ = try await DiskWriter.write(TrackItem(url: tone, title: "Tone"), to: ripFolder, name: "03", format: .ogg); return "" }
-            catch { return error.localizedDescription }
-        }
-        assertEqual(missing, "Ogg Vorbis needs the FFmpeg plug-in (Preferences ▸ Plug-ins ▸ Input)", "Without the plug-in a rip to Ogg says why")
     }
 
     testGroup("Plug-ins: a renderer of its own (in_mod)") {
@@ -339,30 +310,6 @@ func pluginTests() {
             assertTrue(file?.fileFormat.sampleRate == 352_800 && (file.map { Double($0.length) / $0.fileFormat.sampleRate } ?? 0) > 0.2,
                        "\(label) → 352.8 kHz FLAC readable by AVAudioFile")
         }
-        // Ogg Vorbis and MP3 really written by the plug-in's LAME / libvorbis, with tags macOS reads
-        if PluginManager.encoder(for: "ogg") != nil {
-            let folder = scratch.appendingPathComponent("yarixamp-tests/rip-\(UUID().uuidString)")
-            let tone = folder.appendingPathComponent("tone.wav")
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try writeTestTone(to: tone, seconds: 2)
-            for format in [DiskWriterFormat.ogg, .mp3] {
-                let neighbors = ["partial", "tagging"].map {
-                    folder.appendingPathComponent("song.\($0).\(format.fileExtension)")
-                }
-                for neighbor in neighbors { try Data([42]).write(to: neighbor) }
-                let file = awaitValue { try? await DiskWriter.write(TrackItem(url: tone, title: "Tone"), to: folder, name: "song", format: format, aacKbps: 192) }
-                guard let file else { assertTrue(false, "\(format) written"); continue }
-                _ = awaitValue { (try? await AudioTagWriter.write([.artist: "Band", .title: "Song"], to: file)) != nil }
-                for neighbor in neighbors { assertEqual(try Data(contentsOf: neighbor), Data([42]), "Neighbor preserved") }
-                let length = awaitValue { await TrackItem.resolveDuration(from: file) }
-                let tags = awaitValue { await TrackItem.resolveArtistAndTitle(from: file) }
-                assertTrue(abs(length - 2) < 0.1 && tags.artist == "Band" && tags.title == "Song",
-                           "\(format.title): 2 s, tagged Band / Song, read by macOS (\(length), \(tags))")
-            }
-        } else {
-            print("  (Ogg / MP3: skipped, this FFmpeg plug-in build has no encoders yet)")
-        }
-
         for ext in ["mkv", "avi", "mp4"] {
             assertTrue(PluginManager.isVideo(fixtures.appendingPathComponent("plugin-test." + ext)), "Movies go to the Rust desktop")
         }
