@@ -408,7 +408,7 @@ fn library_protocol() -> Result<()> {
         "../../plugins/gen_library_example/build/Library Example.macampplugin",
     )?;
     manager.install(&bundle, |_| true)?;
-    let helpers = PathBuf::from(std::env::var("YARIXAMP_TEST_APP")?).join("Contents/Helpers");
+    let helpers = crate::offline::test_app().join("Contents/Helpers");
     for online in [false, true] {
         let e = &mut manager.entries[0];
         let p = e.package.as_ref().unwrap();

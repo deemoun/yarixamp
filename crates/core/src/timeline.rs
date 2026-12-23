@@ -57,10 +57,6 @@ impl Player {
         t.request
     }
 
-    pub fn load_token(&self) -> usize {
-        self.timeline.lock().unwrap().request
-    }
-
     /// A gapless handoff retains the generation of the already scheduled segment.
     pub fn commit_load(&self, token: usize, duration: f64, live: bool, gapless: bool) -> bool {
         let mut t = self.timeline.lock().unwrap();

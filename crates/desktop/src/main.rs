@@ -179,7 +179,7 @@ impl App {
         } else {
             assert!(!self.smoke, "Failed to load test skin");
             rfd::MessageDialog::new()
-                .set_title("YarixAmp Desktop")
+                .set_title("YarixAmp")
                 .set_description("Invalid skin. Choose a WSZ or MSZ with a complete main bitmap.")
                 .show();
         }
@@ -451,7 +451,7 @@ impl App {
                 ));
             }
             Key::Character(c) => match c.to_ascii_lowercase().as_str() {
-                "," => self.open_settings(el, 0),
+                "," => self.show_settings(el),
                 "f" if p == Panel::Eq => self.open_presets(),
                 "g" if p == Panel::Eq => self.send(Command::AutoEq),
                 "u" => self.open_setup(el),
@@ -1071,7 +1071,10 @@ impl ApplicationHandler<Message> for App {
             }
             WindowEvent::Resized(_) => self.win(p).request_redraw(),
             WindowEvent::RedrawRequested => {
-                self.draw(p).expect("present skin");
+                if let Err(error) = self.draw(p) {
+                    assert!(!self.smoke, "Could not draw player window: {error}");
+                    eprintln!("Could not draw player window: {error}");
+                }
             }
             _ => {}
         }

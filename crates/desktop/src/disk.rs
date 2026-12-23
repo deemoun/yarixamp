@@ -533,8 +533,7 @@ mod tests {
     #[ignore = "Requires the signed desktop bundle and FFmpeg plug-in"]
     fn sandboxed_encoders() -> Result<()> {
         let folder = tempfile::tempdir()?;
-        let helpers = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../build/YarixAmp Desktop.app/Contents/Helpers");
+        let helpers = offline::test_app().join("Contents/Helpers");
         let track = fixture(folder.path());
         let flag = AtomicBool::new(false);
         for codec in ["mp3", "ogg"] {

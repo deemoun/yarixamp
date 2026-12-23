@@ -9,9 +9,8 @@ stays on this Mac; nothing is sent anywhere.
 
 ## Turning it on
 
-Install the plug-in and turn it on in **Preferences ▸ Plug-ins ▸ General Purpose ▸ Configure** (**Enable YarixAmp
-Listening Stats**). From then on every play is counted, with the window open or not. Open the window from the main
-menu, with the other plug-in windows.
+Enable Listening Stats in **YarixAmp → Plug-ins…**. Plays count even
+when the window is closed. Reopen it from the **Plug-ins** menu.
 
 ## The window
 
@@ -37,5 +36,5 @@ menu, with the other plug-in windows.
 ## Where it's kept
 
 `~/Library/Application Support/YarixAmp/Plugins/com.yarixamp.plugin.stats/stats.sqlite`, relative to the helper home directory. This is a SQLite file you can open with
-any SQLite tool. **Clear cache** in Preferences doesn't touch it. To start over, press **Reset statistics...** in the
+any SQLite tool. To start over, press **Reset statistics...** in the
 plug-in's Configure and confirm: every play, song and cover is deleted, and what plays now counts from that moment.

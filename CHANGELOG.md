@@ -2,6 +2,12 @@
 
 ## 1.0.0 — macOS release candidate (unreleased)
 
+- Return to the last Settings page during a session. Switch pages with
+  Ctrl+Tab and Ctrl+Shift+Tab. Use Shift+Tab, Home and End to move between
+  controls. Show Player brings back hidden companion windows.
+- Keep playback running if a player window fails to draw. Verify the
+  extracted app's own helpers for ripping, export and movie playback.
+
 - Build the desktop ZIP in a fresh folder. Include a SHA-256 sidecar,
   a Rust dependency inventory and available package notices. Verify
   signed helper permissions and profile recovery after extraction.

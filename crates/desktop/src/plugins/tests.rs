@@ -60,7 +60,7 @@ fn profile_lifecycle() -> Result<()> {
 fn signed_host() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let bundle = fixture(tmp.path())?;
-    let helpers = PathBuf::from(std::env::var("YARIXAMP_TEST_APP")?).join("Contents/Helpers");
+    let helpers = crate::offline::test_app().join("Contents/Helpers");
     let offline = helpers.join("PluginHost");
     let network = helpers.join("NetworkPluginHost");
     assert!(
@@ -151,8 +151,7 @@ fn signed_host() -> Result<()> {
 #[test]
 #[ignore = "Requires the signed helper and bundled Sleep Timer fixture"]
 fn sleep_timer() -> Result<()> {
-    let helper =
-        PathBuf::from(std::env::var("YARIXAMP_TEST_APP")?).join("Contents/Helpers/PluginHost");
+    let helper = crate::offline::test_app().join("Contents/Helpers/PluginHost");
     let bundle = PathBuf::from(std::env::var("YARIXAMP_TEST_SLEEP")?);
     let p = package::read(&bundle)?;
     assert!(p.reason.is_empty());
@@ -236,8 +235,7 @@ fn managed_converter() -> Result<()> {
 #[ignore = "Signed helpers and installed module and FFmpeg fixtures"]
 fn external_decode() -> Result<()> {
     use std::sync::atomic::AtomicBool;
-    let helper =
-        PathBuf::from(std::env::var("YARIXAMP_TEST_APP")?).join("Contents/Helpers/PluginHost");
+    let helper = crate::offline::test_app().join("Contents/Helpers/PluginHost");
     let plugins = PathBuf::from(std::env::var("YARIXAMP_FFMPEG_PLUGIN")?);
     let tmp = tempfile::tempdir()?;
     let s = State::default();
@@ -276,8 +274,7 @@ fn external_decode() -> Result<()> {
 }
 
 pub(super) fn enhancer() -> Result<(Host, mpsc::Receiver<Event>)> {
-    let helper =
-        PathBuf::from(std::env::var("YARIXAMP_TEST_APP")?).join("Contents/Helpers/PluginHost");
+    let helper = crate::offline::test_app().join("Contents/Helpers/PluginHost");
     let bundle = PathBuf::from(std::env::var("YARIXAMP_FFMPEG_PLUGIN")?)
         .with_file_name("YarixAmp Enhancer.macampplugin");
     let p = package::read(&bundle)?;
@@ -341,8 +338,7 @@ fn enhancer_audio() -> Result<()> {
 #[test]
 #[ignore = "Requires Rust plug-in packages and the signed offline helper"]
 fn signed_track_tools() -> Result<()> {
-    let helper =
-        PathBuf::from(std::env::var("YARIXAMP_TEST_APP")?).join("Contents/Helpers/PluginHost");
+    let helper = crate::offline::test_app().join("Contents/Helpers/PluginHost");
     let base = PathBuf::from(std::env::var("YARIXAMP_FFMPEG_PLUGIN")?);
     let root = std::env::home_dir()
         .unwrap()
@@ -511,8 +507,7 @@ fn remote_pages_and_control() -> Result<()> {
         net::{TcpListener, TcpStream},
         sync::Arc,
     };
-    let helper = PathBuf::from(std::env::var("YARIXAMP_TEST_APP")?)
-        .join("Contents/Helpers/NetworkPluginHost");
+    let helper = crate::offline::test_app().join("Contents/Helpers/NetworkPluginHost");
     let bundle = std::path::absolute("../../build/plugins/YarixAmp Remote.macampplugin")?;
     let p = package::read(&bundle)?;
     let g = p.general.as_ref().unwrap();

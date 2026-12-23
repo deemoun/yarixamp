@@ -4,6 +4,8 @@ use audio::{Sound, Visual};
 use controls::{BLUE, FACE, INK, Paint, WHITE};
 use yarixamp_core::playback;
 
+#[cfg(target_os = "macos")]
+mod advanced;
 mod pages;
 #[cfg(target_os = "macos")]
 mod radio;
@@ -54,7 +56,7 @@ pub struct Setup {
     #[cfg(target_os = "macos")]
     login: i32,
     page: usize,
-    option: usize,
+    mods: winit::keyboard::ModifiersState,
     #[cfg(target_os = "macos")]
     pub radio: radio::Directory,
     font: Option<ab_glyph::FontVec>,
@@ -121,6 +123,12 @@ fn formatted(row: usize, n: i32) -> String {
 }
 
 impl Setup {
+    fn close(&mut self) {
+        self.display = None;
+        self.mods = Default::default();
+        self.dragging = false;
+    }
+
     pub fn owns(&self, id: WindowId) -> bool {
         self.display.as_ref().is_some_and(|d| d.window.id() == id)
     }
@@ -279,18 +287,29 @@ impl Setup {
             p.label(15, 64, 478, &format!("Selected output: {active}"), INK);
         }
         p.rect(10, 430, WIDTH - SIDE - 20, 1, 0x808080);
-        p.label(13, 441, 295, "Tab to select, arrows to adjust.", INK);
+        p.label(
+            13,
+            441,
+            295,
+            "Tab selects, arrows adjust, Enter applies.",
+            INK,
+        );
         p.button(310, 440, 102, "Reset effects");
         p.button(418, 440, 78, "Close");
     }
 }
 
 impl App {
+    pub fn show_settings(&mut self, el: &ActiveEventLoop) {
+        self.open_settings(el, self.setup.page);
+    }
     pub fn open_setup(&mut self, el: &ActiveEventLoop) {
         self.open_settings(el, 1);
     }
     pub fn open_settings(&mut self, el: &ActiveEventLoop, page: usize) {
-        self.select_page(page);
+        if self.setup.display.is_none() || self.setup.page != page {
+            self.select_page(page);
+        }
         if let Some(d) = &self.setup.display {
             d.window.set_minimized(false);
             d.window.focus_window();
@@ -359,9 +378,6 @@ impl App {
                     ..Default::default()
                 }));
             }
-            if (418..496).contains(&x) {
-                self.setup.display = None;
-            }
             return;
         }
         let Some(i) = Y.iter().position(|&top| (top..top + 24).contains(&y)) else {
@@ -418,8 +434,15 @@ impl App {
                 button: MouseButton::Left,
                 state: ElementState::Released,
                 ..
+            } => self.setup.dragging = false,
+            WindowEvent::Focused(false) => {
+                self.setup.dragging = false;
+                self.setup.mods = Default::default();
             }
-            | WindowEvent::Focused(false) => self.setup.dragging = false,
+            WindowEvent::ModifiersChanged(mods) => {
+                self.setup.mods = mods.state();
+                return;
+            }
             #[cfg(target_os = "macos")]
             WindowEvent::MouseWheel { delta, .. } if self.setup.page == 2 => {
                 let dy = match delta {
@@ -428,39 +451,31 @@ impl App {
                 };
                 self.setup.radio.step(-dy.signum() as isize);
             }
-            WindowEvent::CloseRequested => self.setup.display = None,
+            WindowEvent::CloseRequested => self.setup.close(),
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 use NamedKey::*;
-                match event.logical_key.as_ref() {
-                    Key::Named(Escape) => self.setup.display = None,
-                    Key::Named(F1) => self.select_page(0),
-                    Key::Named(F2) => self.select_page(1),
-                    #[cfg(target_os = "macos")]
-                    Key::Named(F4) => self.select_page(2),
-                    #[cfg(target_os = "macos")]
-                    Key::Named(F6) => self.select_page(3),
-                    Key::Named(F7) => self.select_page(pages::DISPLAY),
-                    Key::Named(F8) => self.select_page(pages::PLAYBACK),
-                    #[cfg(target_os = "macos")]
-                    Key::Named(F9) => self.select_page(6),
-                    #[cfg(target_os = "macos")]
-                    Key::Named(F10) => self.select_page(7),
-                    #[cfg(target_os = "macos")]
-                    Key::Named(F11) => self.select_page(8),
-                    #[cfg(target_os = "macos")]
-                    Key::Named(F12) => self.select_page(9),
+                let key = event.logical_key.as_ref();
+                if let Key::Named(k) = key
+                    && let Some(page) = self.setup.page_key(k)
+                {
+                    if !event.repeat {
+                        self.select_page(page);
+                    }
+                    return;
+                }
+                match key {
+                    Key::Named(Escape) => self.setup.close(),
                     #[cfg(target_os = "macos")]
                     key if self.setup.page == 2 => self.radio_key(key, event.repeat),
-                    key if self.setup.page != 1 => self.option_key(key, event.repeat),
-                    Key::Named(Enter) if self.setup.focus == 0 && !event.repeat => {
-                        self.apply_output()
+                    Key::Named(key) if self.setup.move_focus(key) => {}
+                    Key::Named(Enter | Space) if !event.repeat => {
+                        if self.setup.page != 1 {
+                            self.apply_option();
+                        } else if self.setup.focus == 0 {
+                            self.apply_output();
+                        }
                     }
-                    Key::Named(ArrowDown | Tab) => {
-                        self.setup.focus = (self.setup.focus + 1) % Y.len()
-                    }
-                    Key::Named(ArrowUp) => {
-                        self.setup.focus = (self.setup.focus + Y.len() - 1) % Y.len()
-                    }
+                    _ if self.setup.page != 1 => return,
                     Key::Named(ArrowLeft) => self.adjust(-1),
                     Key::Named(ArrowRight) => self.adjust(1),
                     Key::Named(F5) => self.refresh_outputs(),

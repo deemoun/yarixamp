@@ -9,7 +9,7 @@ release mode, including local edits. It never pulls changes from Git.
 
 | Platform | Command | Requirements |
 | --- | --- | --- |
-| macOS Rust desktop (default) | `./run.sh song.flac` | Xcode, CMake 3.21+ and macOS 14+ for visualizers |
+| macOS desktop (default) | `./run.sh song.flac` | Xcode, CMake 3.21+ and macOS 14+ for visualizers |
 | Linux Rust desktop preview | `./run.sh --gui song.flac` | Linux CLI dependencies, X11 or Wayland, libxkbcommon and DejaVu Sans |
 | Windows Rust desktop preview | `run.bat --gui "C:\Music\song.mp3"` | Same build tools as the Windows CLI |
 | Linux CLI | `./run.sh music.m3u` | ALSA development files and pkg-config (`sudo apt install libasound2-dev pkg-config` on Debian or Ubuntu) |
@@ -33,7 +33,7 @@ window, **A** to toggle always on top and **1–4** to select a scale.
 
 Press **K** to choose a local WSZ or MSZ skin, drop one on any window or
 pass it alongside audio files, e.g. `./run.sh --gui resources/base-2.91-hd.msz song.flac`.
-Press **0** to restore the built-in skin. The Mac preview reads shaped
+Press **0** to restore the built-in skin. The Mac player reads shaped
 window regions and static or animated skin cursors. Windows retain their
 logical size when the display scale changes. If a monitor disappears,
 the player tries to bring unreachable title bars back onto a visible screen.
@@ -163,7 +163,7 @@ bundled artwork. Media files are never rewritten.
 | ⌘O / ⇧⌘O / ⌘K | Open media or playlists / folder / skin |
 | ⌘4 | Show the current movie or open a file |
 | ⌘U | Open an HTTP(S) or HLS radio stream |
-| ⌘, / ⌘2 / ⌘3 | Settings / Media Library / Audio Setup |
+| ⌘, / ⌘2 / ⌘3 | Settings / Media Library / Audio Settings |
 | ⌘G / ⌘E | Toggle equalizer / playlist |
 | ⌘M / ⌘1 | Minimize the player group / bring it back |
 | ⇧⌘W / ⇧⌘D / ⇧⌘T | Fold the active panel / cycle scale / pin panels |
@@ -246,7 +246,7 @@ Playlists, sidecar subtitles and saved sessions refer to the original file.
 
 ### Internet radio on macOS
 
-The Rust desktop starts offline. Choose **File → Open Radio Stream…**
+The player starts offline. Choose **File → Open Radio Stream…**
 or **H → Play → Open radio stream…**. Paste an HTTP(S) audio, M3U, PLS or HLS URL
 and click **Connect Once**. Each station needs a new confirmation.
 **Stop** cancels the connection. Pause can continue buffering.
@@ -319,9 +319,9 @@ start. Exact matches ignore case and beat partial matches. For partial
 matches the longest matching text wins. User presets win ties with factory presets.
 If nothing matches, the gains stay unchanged.
 
-### Rust audio setup
+### Audio settings
 
-Press **U** or choose **Audio Setup** from the player menu or **Settings → Audio**.
+Press **U**, choose **Window → Audio Settings…**, or open **Settings → Audio**.
 Use **Tab** or Up/Down to select a control and Left/Right to change it.
 Click or drag a slider for larger changes. **Esc** closes the window.
 
@@ -343,10 +343,13 @@ Click or drag a slider for larger changes. **Esc** closes the window.
   Leave all three at zero for gapless preloading of compatible tracks.
   **Reset effects** resets speed, pitch, reverb and transitions.
 
-### Rust desktop settings and sessions
+### Desktop settings and sessions
 
 Press **comma** or **⌘,** on macOS to open Settings. The classic menu
-also offers **Options → Settings**. Use the sidebar or **F1** for General and **F2** for Audio. On macOS **F4** opens Radio directory
+also offers **Options → Settings**. Reopening Settings returns to the last
+page used during this run. **Ctrl+Tab** cycles through pages and
+**Ctrl+Shift+Tab** goes back. Use the sidebar or press **F1** for General
+and **F2** for Audio. On macOS **F4** opens Radio directory
 and **F6** opens Video. **F7** opens Display, including playlist numbering,
 cursor style, analyzer peaks, window snapping and playlist sorting on open.
 Relative playlist export uses paths inside the destination folder where possible.
@@ -371,21 +374,23 @@ requires macOS 13 or newer and explicit confirmation. Login status comes
 from macOS. Settings imports leave login, Dock, menu bar, random skins
 and automatic rescanning unchanged.
 
-Use **Tab** to move between options and **Enter** to change a general setting.
+Use **Tab** and **Shift+Tab** to move between options. **Home** and **End**
+jump to the first and last controls. Press **Enter** to change an option.
+The radio directory keeps its own search and station navigation keys.
 **General** includes session restore, resume on Play, clock mode, pinning,
 size, skins and TOML import and export. Exports
 include the absolute custom skin path, zoom, pinning, clock mode, audio
 controls and restore preferences. The output device ID stays in the local
 profile. Exports exclude it, the queue and the listening position.
 
-On clean exit the preview saves `settings.toml` and `session.json` locally.
+On clean exit the player saves `settings.toml` and `session.json` locally.
 The session contains file paths, playlist labels, cue ranges, shuffle order,
 current track, position and window layout. Reopening stays silent until
 **Play** or **Space**. Opening media explicitly still starts playback.
 **Stop** clears the resume point. Turning off session restore removes the
 saved session on clean exit. Edit settings while the player is closed.
 
-| Platform | Rust desktop profile |
+| Platform | Desktop profile |
 | --- | --- |
 | macOS | `~/Library/Application Support/YarixAmp Desktop/` |
 | Linux | `$XDG_CONFIG_HOME/yarixamp-desktop/` or `~/.config/yarixamp-desktop/` |
@@ -403,7 +408,7 @@ is backed up beside the original as `<name>.<id>.bak` before replacement.
 The other file stays usable. If the profile is locked, inaccessible or
 cannot be backed up, the app warns and disables saving for that run.
 
-### Rust media library
+### Media library
 
 Press **M** in the player or choose **Media Library** from its menu.
 Use **Add folder** or drop local folders on the library window. Recursive
@@ -450,7 +455,7 @@ saves the current filter, folder or playlist and sort order there. Turning
 it off clears the stored filter on clean exit. Library data stays out of
 settings exports and survives disabling session restore.
 
-### Rust playlist editor
+### Playlist editor
 
 Press **P** to open the playlist. Drop files or folders onto the playlist
 to append them. Dropping them onto the player replaces the list and starts
@@ -554,9 +559,9 @@ compares decoded audio before replacing the original. Large files can take
 time. Successful writes update matching full-track rows and refresh indexed
 library results. A file outside the library stays outside it.
 
-### Rust CLI
+### CLI
 
-The Rust CLI plays local MP3, FLAC, WAV and Ogg Vorbis files, including
+The CLI plays local MP3, FLAC, WAV and Ogg Vorbis files, including
 M3U/M3U8, PLS, XSPF and CUE lists. Pass multiple paths, `--shuffle` or
 `--repeat`. Type a command followed by Enter during playback. Use `p` to
 pause or resume, `n` for next, `b` for previous, `s 30` to seek to 30 seconds

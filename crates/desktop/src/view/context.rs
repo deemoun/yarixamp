@@ -86,7 +86,7 @@ const GROUPS: &[(&str, &[Entry])] = &[
             ("EQ enabled", EqOn),
             ("Auto by genre", Auto),
             ("EQ presets...", Presets),
-            ("Audio setup...        U", Key("u")),
+            ("Audio settings...     U", Key("u")),
         ],
     ),
     (

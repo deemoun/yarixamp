@@ -8,7 +8,7 @@ trigger keys to play it with. It comes with seven presets of its own and loads t
 
 ## Turning it on
 
-Install the plug-in and pick **YarixAmp Signal Processing Studio** in **Preferences ▸ Plug-ins ▸ DSP/Effect**. As in
+Install the plug-in and pick **YarixAmp Signal Processing Studio** in **YarixAmp → Plug-ins…**. As in
 Winamp, one DSP/Effect plug-in works at a time: picking it turns YarixAmp's own DSP Effects (pitch, tempo, reverb) off.
 **Configure** opens its window; it docks to the player's windows like the equalizer, follows Double Size and opens
 again next time if you leave it open.
@@ -27,7 +27,7 @@ again next time if you leave it open.
 | PRESETS | Opens the list of presets: click one to switch to it. **Open Folder** under the list opens the presets folder in Finder (it is made the first time) |
 
 Drag a slider, click its track to jump there, or turn the mouse wheel over it. The preset and its sliders stay as you
-left them next time (**Preferences ▸ Setup ▸ Clear cache** brings back the first preset).
+left them during the current run.
 
 ## Presets
 

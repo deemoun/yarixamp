@@ -430,7 +430,7 @@ mod tests {
     #[ignore = "Requires the signed desktop bundle and an installed FFmpeg converter"]
     fn sandboxed_movies() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let helpers = root.join("build/YarixAmp Desktop.app/Contents/Helpers");
+        let helpers = crate::offline::test_app().join("Contents/Helpers");
         let stop = AtomicBool::new(false);
 
         for ext in ["mkv", "avi"] {

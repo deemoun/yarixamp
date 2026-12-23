@@ -61,19 +61,20 @@ If Command Line Tools are selected, prefix the command with
 Run `cargo test --workspace --locked` for the Rust workspace and
 `./run.sh --cli --check scripts/fixtures/tone.flac` for a local decode.
 
-### Phase 9 — macOS release validation
+### macOS release validation
 
 Run `python3 scripts/package_macos.py` on a logged-in Mac. Use the same
 packager in manual CI. Build the ZIP in fresh staging, validate the extracted
 app, compare both helper entitlements with the checked-in policy and keep
 the SHA-256 file alongside the ZIP. Cross-built Intel archives need a native
 test. Use YARIXAMP_TEST_APP for signed and network tests of extracted copies.
+Use offline::test_app() for every desktop test that needs a bundle path.
 Keep benchmark probes out of distribution. Follow PERFORMANCE.md and report
 failed runs, including gaps between visible playback updates. Never infer
 audible continuity or energy use from frame timing alone. Review artwork
 and missing third-party notices before public distribution.
 
-### Phase 8 — Native desktop
+### Native desktop
 
 Keep the app, CLI, core, tests and packaging independent of Swift.
 Use resources/ for skins, AVS presets and document icons, assets/macos/
@@ -96,7 +97,7 @@ Preserve bundle IDs and API 1 behavior. Only send stationURL with an active
 network grant and radio.record. Keep credential-bearing URLs private.
 Test file writes on disposable copies and servers on loopback only.
 
-### Phase 4.5 — Player API
+### Player API
 
 Use [player::Player](crates/core/src/player.rs) for transport state, volume,
 balance, EQ and DSP. Issue commands from one control thread. Transport methods
@@ -131,9 +132,9 @@ the playing deck. Keep scheduler locks, file opening and event polling off
 the render thread. Run `cargo test --locked --workspace --test player` for
 sample continuity and fade envelopes. Phase 5 needs native device tests.
 
-### Phase 5.2 — Native windows and skins
+### Native windows and skins
 
-Keep `./run.sh --gui` as a macOS alias. The preview in `crates/desktop` uses
+Keep `./run.sh --gui` as a macOS alias. The player in `crates/desktop` uses
 winit for events, softbuffer for pixels and rfd for local file selection.
 Keep hit testing in skin coordinates. Send commands to the audio worker
 and reuse the shared Session, Queue and Player. Keep playback local and
@@ -163,7 +164,7 @@ Set `YARIXAMP_SKIN_TEST_DIR` to a local folder of WSZ and MSZ fixtures to run
 `cargo test --locked -p yarixamp-desktop cursor::skin_archives -- --nocapture`.
 Use a separate output directory for `YARIXAMP_SNAPSHOT_DIR`. Keep third-party
 archives and rendered images under ignored build paths.
-### Phase 5.3 — Playlist editor
+### Playlist editor
 
 Keep desktop row identity, scanning and file operations in `list.rs`, input
 and dialogs in `editor.rs` and playlist drawing in `view/playlist.rs`.
@@ -175,7 +176,11 @@ Unicode and cue segments. Playlist edits must never delete audio files.
 Keep tag writes explicit, confirmed, staged and verified before replacing
 the original. Run tag tests only on disposable copies and compare decoded PCM.
 
-### Phase 5.4 — Desktop settings and sessions
+### Desktop settings and sessions
+
+Keep page labels and shortcuts together in setup/pages.rs. Keep settings
+navigation local to the window and use setup/advanced.rs for macOS actions.
+Opening the directory reads the local cache. Only download on request.
 
 Keep settings, session validation and portable paths in `profile.rs`.
 Keep desktop data separate from legacy profiles. Use the executable or
@@ -188,7 +193,7 @@ input, duplicate tracks, shuffle order and restoration without an audio device.
 For a device check set `YARIXAMP_SILENT_AUDIO` to a silent WAV longer than
 45 seconds and run `cargo test --locked -p yarixamp-desktop resume_on_device -- --ignored`.
 
-### Phase 5.5 — Desktop media library
+### Desktop media library
 
 Use `crates/desktop/src/library.rs` for profile-local SQLite operations,
 incremental scans and coalesced searches. Keep the database and metadata
@@ -202,7 +207,7 @@ tests with disposable databases and set YARIXAMP_SNAPSHOT_DIR for renders.
 Pass one folder of silent WAVs to `./run.sh --gui --smoke-test` to exercise
 the catalog, query results and playback in a disposable profile.
 
-### Phase 5.6 — Desktop audio setup
+### Desktop audio setup
 
 Keep the Settings window and Audio page in `setup.rs`, other pages in `setup/` and share DPI-aware drawing
 with the library via `controls.rs`. Validate sound preferences in
@@ -218,14 +223,14 @@ For hardware tests set `YARIXAMP_SILENT_AUDIO` to a silent WAV longer than
 `./run.sh --cli --devices`. Run
 `cargo test --locked -p yarixamp-desktop -- --ignored --test-threads=1`.
 
-### Phase 5.7 — Desktop performance
+### Desktop performance
 
 Follow [PERFORMANCE.md](PERFORMANCE.md) for isolated macOS Release comparisons.
 Keep frame logging behind the Rust `benchmark` feature. Never package benchmark builds.
 Recheck the Core Animation layer layout after softbuffer upgrades and
 preserve nearest-neighbor CPU scaling for unsupported surfaces.
 
-### Phase 5.8 — Linux and Windows desktop
+### Linux and Windows desktop
 
 Keep the CLI as the default on Linux and Windows. Use `./run.sh --gui` or
 `run.bat --gui` for the desktop. Embed the classic WSZ in both executables
@@ -234,7 +239,7 @@ build run `scripts/package_desktop.py` with Python 3 to verify the extracted
 app outside the checkout. Linux CI uses Xvfb. Test Wayland and physical
 audio outputs separately.
 
-### Phase 6 — macOS desktop
+### macOS desktop
 
 Keep the classic skin menu, hit testing and navigation in
 `crates/desktop/src/view/context.rs`. Use core bookmark edits and media
@@ -288,7 +293,7 @@ See PERFORMANCE.md for the 4K and synchronization checks.
 Keep new settings compatible with older profiles. Cover manual advance, relative playlist export
 and read-only movie tags with disposable fixtures.
 
-### Phase 6 — Mac desktop parity
+### Mac desktop parity
 
 Keep migration status in ROADMAP.md only. Do not expose legacy profile
 imports or migration controls in the desktop. Use `tags.rs` for Cyrillic recovery and ICY title parsing.
@@ -300,7 +305,7 @@ Compare decoded samples before removing the boundary check.
 Keep AU and Ogg Opus sources in `playback/formats.rs`. Use Symphonia for
 ADTS AAC-LC. Render MIDI offline in `audio/midi.rs` and use
 `metadata::read_for_playback` for release timing in both clients.
-### Phase 6.2 — Local artwork and File Info
+### Local artwork and File Info
 
 Keep file I/O and staged writes in `crates/core/src/tag_edit.rs`. Auto-Tag uses
 the same staging and audio validation as File Info.
@@ -313,7 +318,7 @@ through the library worker after success. Keep row IDs and CUE labels intact.
 Run `cargo test --locked -p yarixamp-desktop -- file_info:: tag_refresh tags_on_disposable_audio`
 on disposable files.
 
-### Phase 6.3 — Disk Writer
+### Disk Writer
 
 Keep macOS encoder settings and PCM conversion in `crates/core/src/audio/disk.rs`.
 Keep desktop batch state,
@@ -326,7 +331,7 @@ codecs available. Build the signed desktop and set YARIXAMP_FFMPEG_PLUGIN
 to the absolute plug-in path before running
 `cargo test --locked -p yarixamp-desktop sandboxed_ -- --ignored --test-threads=1`.
 
-### Phase 6.4 — Audio CDs
+### Audio CDs
 
 Keep cddafs discovery, Foundation plist conversion and AppKit controls in
 `crates/desktop/src/cd.m` and `macos.m`. Keep session parsing, track selection,
@@ -340,7 +345,7 @@ Import only completed files. Create playlists only for a complete disc.
 Run `cargo test --locked -p yarixamp-desktop disk::cd` and the signed helper
 tests above. Test hardware separately with an actual disc.
 
-### Phase 6.5 — Media servers
+### Media servers
 
 Keep AppKit controls in `crates/desktop/src/servers.m` and server state in
 `remote.rs`. Only Connect or Discover starts a session. Never persist credentials
@@ -348,7 +353,7 @@ or server rows. Validate UPnP addresses against the SSDP sender. Keep server
 I/O and decoding in `remote/stream.rs` off the audio callback. Use loopback
 fixtures with `cargo test --locked -p yarixamp-desktop remote::tests` on macOS.
 
-### Phase 6.6 — Finder integration
+### Finder integration
 
 Use `crates/desktop/src/file_types.rs` for handler policy and profile-local
 preferences. Keep `file_types.m` limited to AppKit and Launch Services.
@@ -358,7 +363,7 @@ before swapping. Run `cargo test --locked -p yarixamp-desktop file_types`.
 For signed icon tests set YARIXAMP_TEST_APP to an ad-hoc desktop bundle
 and add `-- --include-ignored`. Only the temporary test copy may be modified.
 
-### Phase 6.7 — Library, bookmarks and interface
+### Library, bookmarks and interface
 
 Keep library activation and local view state in `library/options.rs`,
 macOS preference controls in `setup/pages.rs` and native dialogs in
@@ -370,7 +375,7 @@ tests. Do not change real login items or system preferences in smoke tests.
 Run `cargo test --locked -p yarixamp-desktop -- controls_and_preview
 actions_and_column_bounds layout_is_portable edit_location`.
 
-### Phase 7 — Visualizers and plug-ins
+### Visualizers and plug-ins
 
 Keep Studio ownership, preset selection and engine lifetime in
 `crates/desktop/src/studio.rs`. Use `studio.m` for AppKit and the current
@@ -389,10 +394,9 @@ Store Studio choices in the locked desktop profile, separate from TOML
 exports. Set `YARIXAMP_TEST_MILK` to the extracted projectM presets/tests
 folder for extra shader fixtures. Never use a personal profile in a smoke test.
 
-### Phase 7.2 — macOS plug-ins
+### macOS plug-ins
 
-Share manifest rules in `crates/core/src/plugins.rs` through
-`yarixamp_plugin_general`. Keep package copies, permissions, event routing
+Parse manifests with `yarixamp_core::plugins::parse`. Keep package copies, permissions, event routing
 and failure budgets in `crates/desktop/src/plugins.rs` and its submodules.
 Only execute through the signed helper for the selected role. Never persist
 network grants or secret fields. Never pass stream credentials to tools.
@@ -407,7 +411,7 @@ The network fixture only connects to loopback. Place the Modules, Lyrics,
 Notifications, ReplayGain and Enhancer bundles alongside the FFmpeg bundle
 for the signed decoder, track and DSP tests.
 
-### Phase 7.2.3 — External audio and plug-in tools
+### External audio and plug-in tools
 
 Build the Rust examples with their existing `plugins/*/build.sh` scripts.
 Use `plugins/tools/build-rust` and the locked Cargo workspace. Test all
@@ -421,7 +425,7 @@ on preload. The render thread only touches the in-memory ring in
 desktop bridge worker and bypass missing or invalid output. Keep Remote
 access codes and QR links out of the profile.
 
-### Phase 7.2.4 — macOS plug-in extensions
+### macOS plug-in extensions
 
 Validate controls, layout batches and sprite bounds in desktop `plugins/skin.rs`.
 Keep AppKit drawing and input in `plugins/panel.m` and `plugins/skin.inc`.
@@ -436,7 +440,7 @@ Use `--skip keychain_lifecycle` on machines without a writable Keychain. Use the
 `plugin-check` scenarios. Load preset packs as data only. Never load package
 libraries or scripts into the player.
 
-### Phase 7.2.5 — Plug-in windows, paging and Remote
+### Plug-in windows, paging and Remote
 
 Keep per-installation window state in the desktop registry. Use desktop
 points and `plugins/placement.rs` for panel anchors. Never forward positions
@@ -449,16 +453,16 @@ Run the Remote tests on loopback with a fresh code. Preserve the command
 allowlist, Host and Origin checks, private address filter and session lockout.
 Never forward local file paths or resolved server URLs to the browser.
 
-### Phase 7.3 — Plug-in compatibility
+### Plug-in compatibility
 
 Edit `plugins/contract.json` for API 1 capability ownership. The Rust core
-embeds the SDK and exports the table through `yarixamp_plugin_capabilities`.
+embeds the SDK and exposes the table as `plugins::CAPABILITIES`.
 Check both kinds, reserved commands, request
 IDs and recovery with the signed probe. Never use a plug-in file URL to
 open a new path. Bind network rows to the granting process and disconnect
 on revocation. Keep `PluginHost/main.c` for both signed helper roles.
 
-### Phase 7.7 — macOS integration and accessibility
+### macOS integration and accessibility
 
 Keep logical focus rectangles and actions in crates/desktop/src/accessibility.rs.
 Record settings and library controls while drawing. Convert frames to screen
@@ -475,7 +479,7 @@ and builds, signs, extracts and starts the app without Swift sources or an
 Xcode project. Keep the shared resources, vendor sources, PluginHost and
 the remaining video tile interface in independent builds.
 
-### Phase 7.6 — Smart views and metadata
+### Smart views and metadata
 
 Keep default rules in library::View::defaults. Rust desktop expressions
 use a leading question mark. Preserve plain word searches and IDs from
@@ -489,7 +493,7 @@ Keep desktop_info JSON aligned with the Rust editor. Use
 JSON booleans for native checkboxes. Never write when copying between
 drafts. Test changes with the desktop file_info tests on temporary copies.
 
-### Phase 7.5 — Local audio and HLS
+### Local audio and HLS
 
 Keep the macOS file decoder and bounded silence scan in audio/native.rs.
 Use metadata::read_local for desktop files. Keep AAC-LC timing and Opus pre-roll intact. Only trim
@@ -499,7 +503,7 @@ a tone to the center channel only. pack.m4s contains three fragments of tone.aac
 Keep HLS keys in memory, out of serialized playlists and logs. Exercise
 live::segments over loopback and keep all requests behind explicit playback.
 
-### Phase 7.4 — macOS parity
+### macOS parity
 
 Keep renderer staging, bounded --info reads and numbered rendering together
 in `plugins/decoder.rs` in the desktop crate. Store the one-based song on

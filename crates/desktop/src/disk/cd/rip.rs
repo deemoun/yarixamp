@@ -70,11 +70,7 @@ impl Disc {
         cancel: &AtomicBool,
         mut send: impl FnMut(Message),
     ) -> Result<String> {
-        #[cfg(not(test))]
         let host = offline::helper();
-        #[cfg(test)]
-        let host = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../build/YarixAmp Desktop.app/Contents/Helpers/PluginHost");
         let mut files = vec![];
         let mut errors = vec![];
         for (i, song) in self.songs.iter().enumerate() {

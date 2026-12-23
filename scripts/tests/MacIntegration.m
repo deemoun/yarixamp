@@ -24,6 +24,16 @@ int main(void) {
         [NSApp finishLaunching];
         desktop_menu(true);
         assert([lastAction isEqual:@"repeat"]);
+        NSMenu *app = [NSApp.mainMenu itemAtIndex:0].submenu;
+        NSMenu *windows = [NSApp.mainMenu itemWithTitle:@"Window"].submenu;
+        NSMenuItem *settings = [app itemWithTitle:@"Settings…"];
+        NSMenuItem *audio = [windows itemWithTitle:@"Audio Settings…"];
+        assert([settings.keyEquivalent isEqual:@","]);
+        assert([audio.keyEquivalent isEqual:@"3"]);
+        [app performActionForItemAtIndex:[app indexOfItem:settings]];
+        assert([lastAction isEqual:@"settings"]);
+        [windows performActionForItemAtIndex:[windows indexOfItem:audio]];
+        assert([lastAction isEqual:@"audio"]);
         desktop_outputs("[[\"uid\",\"Headphones\"]]", "uid");
         assert([outputs itemAtIndex:1].state == NSControlStateValueOn);
         [outputs performActionForItemAtIndex:1];

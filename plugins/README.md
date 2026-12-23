@@ -75,7 +75,7 @@ Install both with `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
    ```
    (If you keep your copy inside `plugins/`, `../tools/plugin-check` is found automatically.)
 5. **Install in YarixAmp:** double-click the generated `.macampplugin` (or unzip from `build/`), confirm installation,
-   and enable it in **Preferences ▸ Plug-ins ▸ General Purpose ▸ Configure**.
+   and enable it in **YarixAmp → Plug-ins…**.
 
 ## For AI agents
 

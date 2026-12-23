@@ -4,27 +4,25 @@ use super::*;
 unsafe extern "C" {
     fn desktop_login(toggle: bool) -> i32;
     fn desktop_login_settings();
-    fn desktop_snap(input: *const std::ffi::c_char) -> *mut std::ffi::c_char;
-    fn desktop_limit(input: *const std::ffi::c_char) -> *mut std::ffi::c_char;
 }
 const STEP: usize = 30;
-const PAGES: &[&str] = &[
-    "General",
-    "Audio",
+const PAGES: &[(&str, NamedKey)] = &[
+    ("General", NamedKey::F1),
+    ("Audio", NamedKey::F2),
     #[cfg(target_os = "macos")]
-    "Radio directory",
+    ("Radio directory", NamedKey::F4),
     #[cfg(target_os = "macos")]
-    "Video",
-    "Display",
-    "Playback",
+    ("Video", NamedKey::F6),
+    ("Display", NamedKey::F7),
+    ("Playback", NamedKey::F8),
     #[cfg(target_os = "macos")]
-    "Library",
+    ("Library", NamedKey::F9),
     #[cfg(target_os = "macos")]
-    "Interface",
+    ("Interface", NamedKey::F10),
     #[cfg(target_os = "macos")]
-    "Bookmarks",
+    ("Bookmarks", NamedKey::F11),
     #[cfg(target_os = "macos")]
-    "Radio filters",
+    ("Radio filters", NamedKey::F12),
 ];
 pub(super) const DISPLAY: usize = if cfg!(target_os = "macos") { 4 } else { 2 };
 pub(super) const PLAYBACK: usize = DISPLAY + 1;
@@ -82,6 +80,37 @@ const GENERAL: &[&str] = &[
     "Open at login",
 ];
 impl Setup {
+    pub(super) fn page_key(&self, key: NamedKey) -> Option<usize> {
+        if key == NamedKey::Tab && self.mods.control_key() {
+            let count = PAGES.len();
+            let step = if self.mods.shift_key() { count - 1 } else { 1 };
+            return Some((self.page + step) % count);
+        }
+        PAGES.iter().position(|&(_, shortcut)| shortcut == key)
+    }
+
+    pub(super) fn move_focus(&mut self, key: NamedKey) -> bool {
+        use NamedKey::*;
+        let count = if self.page == 1 {
+            Y.len()
+        } else {
+            self.options().len()
+        };
+        if count == 0 {
+            return false;
+        }
+        self.focus = match key {
+            Home => 0,
+            End => count - 1,
+            Tab if self.mods.shift_key() => (self.focus + count - 1) % count,
+            ArrowUp => (self.focus + count - 1) % count,
+            Tab | ArrowDown => (self.focus + 1) % count,
+            _ => return false,
+        };
+        self.dragging = false;
+        true
+    }
+
     fn options(&self) -> &'static [&'static str] {
         match self.page {
             #[cfg(target_os = "macos")]
@@ -137,7 +166,7 @@ impl Setup {
     pub(super) fn render(&self, p: &mut Paint, state: &State, view: &View, scale: usize) {
         p.pixels.fill(FACE);
         p.rect(7, 7, SIDE - 10, HEIGHT - 14, WHITE);
-        for (i, name) in PAGES.iter().enumerate() {
+        for (i, &(name, _)) in PAGES.iter().enumerate() {
             let y = 9 + i * 32;
             #[cfg(target_os = "macos")]
             if let Some(tree) = p.access.as_deref_mut() {
@@ -165,6 +194,7 @@ impl Setup {
             },
             INK,
         );
+        p.label(15, 404, SIDE - 26, "Ctrl+Tab to cycle", INK);
         let offset = (SIDE as f32 * p.dpi).round() as usize;
         let Some(pixels) = p.pixels.get_mut(offset..) else {
             return;
@@ -185,7 +215,7 @@ impl Setup {
             return self.audio(p, state);
         }
         p.rect(9, 7, 488, 22, BLUE);
-        p.label(16, 7, 468, PAGES[self.page], WHITE);
+        p.label(16, 7, 468, PAGES[self.page].0, WHITE);
         p.button(418, 440, 78, "Close");
         #[cfg(target_os = "macos")]
         if self.page == 2 {
@@ -211,7 +241,7 @@ impl Setup {
         );
         for (i, name) in self.options().iter().enumerate() {
             let y = 70 + i * STEP;
-            if self.option == i {
+            if self.focus == i {
                 p.rect(10, y, 3, 24, BLUE);
             }
             p.label(20, y, 310, name, INK);
@@ -346,11 +376,7 @@ impl Setup {
             16,
             441,
             396,
-            if cfg!(target_os = "macos") {
-                "Tab to select, Enter to change, F1–F2, F4, F6–F12."
-            } else {
-                "Tab to select, Enter to change, F1–F2, F7–F8."
-            },
+            "Tab or Shift+Tab to select, Enter to change.",
             INK,
         );
     }
@@ -371,7 +397,7 @@ impl App {
         }
         self.setup.page = page;
         self.setup.dragging = false;
-        self.setup.option = 0;
+        self.setup.focus = 0;
         #[cfg(target_os = "macos")]
         if page == 2 && !self.setup.radio.busy {
             self.load_stations(None);
@@ -387,7 +413,7 @@ impl App {
         }
         let x = x - SIDE;
         if (440..464).contains(&y) && (418..496).contains(&x) {
-            self.setup.display = None;
+            self.setup.close();
             return;
         }
         if self.setup.page == 1 {
@@ -400,26 +426,13 @@ impl App {
         if y >= 70 && (y - 70) % STEP < 24 && (15..490).contains(&x) {
             let i = (y - 70) / STEP;
             if i < self.setup.options().len() {
-                self.setup.option = i;
+                self.setup.focus = i;
                 self.apply_option();
             }
         }
     }
-    pub(super) fn option_key(&mut self, key: Key<&str>, repeat: bool) {
-        use NamedKey::*;
-        let count = self.setup.options().len();
-        if count == 0 {
-            return;
-        }
-        match key {
-            Key::Named(Tab | ArrowDown) => self.setup.option = (self.setup.option + 1) % count,
-            Key::Named(ArrowUp) => self.setup.option = (self.setup.option + count - 1) % count,
-            Key::Named(Enter | Space) if !repeat => self.apply_option(),
-            _ => {}
-        }
-    }
-    fn apply_option(&mut self) {
-        let i = self.setup.option;
+    pub(super) fn apply_option(&mut self) {
+        let i = self.setup.focus;
         match self.setup.page {
             #[cfg(target_os = "macos")]
             6..=9 => return self.advanced_option(i),
@@ -509,144 +522,35 @@ impl App {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn number(
-    initial: usize,
-    range: std::ops::RangeInclusive<usize>,
-    dialog: unsafe extern "C" fn(*const std::ffi::c_char) -> *mut std::ffi::c_char,
-) -> Option<usize> {
-    match crate::macos::prompt::<String>(&initial.to_string(), dialog) {
-        Ok(Some(text)) => match text.trim().parse().ok().filter(|n| range.contains(n)) {
-            Some(n) => Some(n),
-            None => {
-                profile::warn(format!(
-                    "Enter a whole number from {} to {}.",
-                    range.start(),
-                    range.end()
-                ));
-                None
-            }
-        },
-        Ok(None) => None,
-        Err(e) => {
-            profile::warn(e);
-            None
-        }
+#[test]
+fn settings_keyboard_navigation() {
+    use NamedKey::*;
+    use winit::keyboard::ModifiersState;
+    let mut settings = Setup::default();
+    for (i, &(_, key)) in PAGES.iter().enumerate() {
+        assert_eq!(settings.page_key(key), Some(i));
     }
-}
-
-#[cfg(target_os = "macos")]
-impl App {
-    fn advanced_option(&mut self, i: usize) {
-        let l = &mut self.setup.library;
-        let d = &mut self.view.display;
-        match self.setup.page {
-            6 => match i {
-                0 => l.enqueue ^= true,
-                1 => l.whole_query ^= true,
-                2 => l.single_from_playlist ^= true,
-                3 => l.remember ^= true,
-                4 => l.rescan ^= true,
-                5 => l.bolt_about ^= true,
-                6 => {
-                    l.compact ^= true;
-                    self.library.compact = l.compact;
-                    self.library.redraw()
-                }
-                7 => {
-                    l.resize = (l.resize + 1) % 3;
-                    self.library.column_mode = l.resize;
-                    self.library.redraw();
-                }
-                8 => self.library.reset_columns(),
-                9 | 10 => {
-                    self.scan_library(i == 9);
-                    if self.library.scanning() {
-                        macos::dispatch(Message::Mac("library".into(), 0.))
-                    }
-                }
-                _ => {}
-            },
-            7 => match i {
-                0 => {
-                    if let Some(n) = number(d.snap_distance as usize, 1..=32, desktop_snap) {
-                        d.snap_distance = n as u8
-                    }
-                }
-                1 => d.clutter ^= true,
-                2 => {
-                    d.tips ^= true;
-                    self.main_hover(false)
-                }
-                3 => d.marquee ^= true,
-                4 => d.zero ^= true,
-                5 => d.extensions ^= true,
-                6 => {
-                    d.font = (d.font + 1) % 4;
-                    self.canvas.load_title_font(d.font)
-                }
-                7 if d.font == 0 => {
-                    profile::warn("Select a desktop title font to change its size.")
-                }
-                7 => d.font_size = 8 + (d.font_size - 7) % 4,
-                8 => {
-                    d.menu_bar ^= true;
-                    if !d.menu_bar {
-                        d.hide_dock = false
-                    }
-                    self.shell_visibility()
-                }
-                9 => {
-                    d.hide_dock ^= true;
-                    if d.hide_dock {
-                        d.menu_bar = true
-                    }
-                    self.shell_visibility()
-                }
-                10 => {
-                    if self.skin_path.is_none() && !d.random_skin {
-                        profile::warn("Choose a local skin first. Only its folder will be used.")
-                    } else {
-                        d.random_skin ^= true
-                    }
-                }
-                _ => {}
-            },
-            8 => {
-                if i == 0 {
-                    self.manage_bookmarks()
-                } else if let Err(e) = self.bookmark(i == 2) {
-                    profile::warn(e)
-                }
-            }
-            9 => match i {
-                0 => {
-                    if let Some(n) = number(l.limit(), 10..=10000, desktop_limit) {
-                        l.station_limit = Some(n)
-                    }
-                }
-                1 => {
-                    unsafe extern "C" {
-                        fn desktop_languages(
-                            input: *const std::ffi::c_char,
-                        ) -> *mut std::ffi::c_char;
-                    }
-                    match crate::macos::prompt::<String>(&l.languages, desktop_languages) {
-                        Ok(Some(text)) if text.len() <= 512 && !text.contains(char::is_control) => {
-                            l.languages = text.trim().into()
-                        }
-                        Ok(Some(_)) => {
-                            profile::warn("Use up to 512 bytes of comma-separated language names.")
-                        }
-                        Err(e) => profile::warn(e),
-                        _ => {}
-                    }
-                }
-                2..=4 => l.disabled_sources[i - 2] ^= true,
-                _ => {}
-            },
-            _ => {}
-        }
-        self.redraw();
+    assert_eq!(settings.page_key(F5), None);
+    assert_eq!(settings.page_key(Tab), None);
+    settings.mods = ModifiersState::CONTROL | ModifiersState::SHIFT;
+    assert_eq!(settings.page_key(Tab), Some(PAGES.len() - 1));
+    settings.mods = ModifiersState::CONTROL;
+    settings.page = PAGES.len() - 1;
+    assert_eq!(settings.page_key(Tab), Some(0));
+    settings.mods = ModifiersState::SHIFT;
+    for (page, count) in [(0, GENERAL.len()), (1, Y.len()), (DISPLAY, LOOK.len())] {
+        settings.page = page;
+        assert!(settings.move_focus(Tab));
+        assert_eq!(settings.focus, count - 1);
+        assert!(settings.move_focus(ArrowDown));
+        assert_eq!(settings.focus, 0);
+        assert!(settings.move_focus(End));
+        assert_eq!(settings.focus, count - 1);
+        assert!(settings.move_focus(Home));
+        assert_eq!(settings.focus, 0);
     }
+    settings.dragging = true;
+    settings.close();
+    assert!(settings.mods.is_empty() && !settings.dragging);
+    assert_eq!(settings.page, DISPLAY);
 }

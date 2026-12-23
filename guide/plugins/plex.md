@@ -9,11 +9,9 @@ Plays the music on your [Plex Media Server](https://www.plex.tv) from the Media 
 
 ## Turning it on and signing in
 
-1. Open **Preferences → Plug-ins → General Purpose**, select **YarixAmp Plex** and press **Configure**.
-
-   <img src="../images/plex-enable.png" width="480" alt="Preferences, Plug-ins, General Purpose with YarixAmp Plex 1.0 [gen_plex] selected, and the Configure button">
-
-2. Check **Enable YarixAmp Plex** and press **Sign in...**. Plex's page opens in your browser: sign in there and allow YarixAmp.
+1. Open **YarixAmp → Plug-ins…**, select **YarixAmp Plex**, then choose
+   **Enable** and **Allow Network Once…**.
+2. Choose **Configure…** and **Sign in...**. Sign in on the Plex page in your browser and allow YarixAmp.
 3. Configure then shows `Signed in: <your server>`.
 
    <img src="../images/plex-configure.png" width="400" alt="YarixAmp Plex Configuration: enabled, Signed in: Living Room Server, with the Sign in and Sign out buttons">

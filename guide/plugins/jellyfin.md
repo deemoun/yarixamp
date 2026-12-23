@@ -7,7 +7,7 @@ Browse your Jellyfin music and playlists in YarixAmp's Media Library. Use the Pl
 
 ## Connect
 
-1. Open **Preferences → Plug-ins → General Purpose**, enable **YarixAmp Jellyfin** and choose **Configure**.
+1. Open **YarixAmp → Plug-ins…**, enable **YarixAmp Jellyfin**, choose **Allow Network Once…**, then **Configure…**.
 2. Enter the server's HTTPS address, including any subpath. For a server on this Mac you can also use an HTTP loopback address.
 3. Choose **Quick Connect** and approve the code in a signed-in Jellyfin client. You can also enter your username and password and choose **Sign in**.
 4. Open **Media Library → Jellyfin → All Music**. The first refresh may take a moment. Configure shows the connection status and a **Refresh Library** button.

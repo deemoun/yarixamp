@@ -11,8 +11,8 @@ Winamp 2.95 had nothing like it (Auto-Tag came with Winamp 5, on Gracenote), so 
 
 ## Turning it on
 
-Install the plug-in and turn it on in **Preferences ▸ Plug-ins ▸ General Purpose**. The window opens and closes from
-the main menu (right-click the player or ⌥F) ▸ **Auto-Tag**.
+Enable Auto-Tag in **YarixAmp → Plug-ins…**. Reopen its window from the
+**Plug-ins** menu.
 
 ## Tagging files
 
@@ -38,7 +38,7 @@ Only these five tags change. Cover art, genre, comments, ReplayGain and other ta
 - Not listed: other formats (Ogg, Opus, WMA and others), radio streams, Subsonic tracks, and an album image with a
   CUE sheet (one file holds many tracks).
 
-With **Preferences ▸ Setup ▸ No Internet connection available**, Look up does nothing.
+Lookups require a network grant. Use **Revoke Network** to return to offline mode.
 
 ## How the files are written
 

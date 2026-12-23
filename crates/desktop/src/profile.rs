@@ -384,7 +384,7 @@ impl Settings {
 
 pub fn warn(error: impl std::fmt::Display) {
     rfd::MessageDialog::new()
-        .set_title("YarixAmp Desktop")
+        .set_title("YarixAmp")
         .set_description(error.to_string())
         .show();
 }

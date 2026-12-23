@@ -250,7 +250,7 @@ void desktop_menu(bool smoke) {
     item(window, @"Toggle Playlist", @"e", @"playlist");
     item(window, @"Media Library", @"2", @"library");
     item(window, @"Album Art", @"5", @"art");
-    item(window, @"Audio Setup", @"3", @"audio");
+    item(window, @"Audio Settings…", @"3", @"audio");
     [window addItem:NSMenuItem.separatorItem];
     item(window, @"Cycle Scale", @"D", @"scale");
     item(window, @"Windowshade", @"W", @"shade");

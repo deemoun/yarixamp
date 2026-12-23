@@ -23,7 +23,6 @@ equalizer and visualizer. No settings.
 
 ### Install
 
-Unzip and open `YarixAmp Chiptune.macampplugin`. The formats work right away.
+Unzip and open `YarixAmp Chiptune.macampplugin`. Enable it in **YarixAmp → Plug-ins…**.
 
-To open them from Finder with a double-click, tick them in **Preferences ▸ Setup ▸ File types** (YarixAmp 0.16 and
-newer); they are listed there while the plug-in is installed and go back to their old app when it is removed.
+To choose a default player for supported formats, open **YarixAmp → File Types…**.

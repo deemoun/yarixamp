@@ -10,7 +10,7 @@ playlist, so you don't have to find each file in Finder. Winamp 2.95 had nothing
 
 ## Turning it on
 
-Install the plug-in and turn it on in **Preferences ▸ Plug-ins ▸ General Purpose**. The playlist's item menu (right-click
+Install the plug-in and turn it on in **YarixAmp → Plug-ins…**. The playlist's item menu (right-click
 an entry) gets **Finder Tags...** at the bottom.
 
 ## Tagging files

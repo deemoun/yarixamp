@@ -20,11 +20,14 @@ For writing your own plug-in, see the [Plug-in Developer Kit](../plugins/README.
 
 1. Build the package from the [plug-in sources](../plugins/README.md).
 2. Unzip it and double-click the `.macampplugin` inside (or drop it on YarixAmp). YarixAmp asks before installing.
-3. A plug-in with a switch (General Purpose) is off until you turn it on in
-   **Preferences ▸ Plug-ins ▸ General Purpose**; a DSP/Effect plug-in is picked in **Preferences ▸ Plug-ins ▸ DSP/Effect**.
-   **Configure** opens its settings.
+3. Choose **YarixAmp → Plug-ins…**, select the package and click **Enable**.
+   Use **Configure…** to edit its settings. For trusted network tools,
+   **Allow Network Once…** grants access for this run. Use **Revoke Network**
+   to stop network access.
 
-Installed plug-ins live in `~/Library/Application Support/YarixAmp/Plug-ins`. To remove one, quit YarixAmp and delete it there.
+Use **Remove…** in the same panel to remove a managed copy from the active
+profile. The source bundle stays intact. Replacing a package resets its settings
+and leaves it disabled.
 
 ## HD skins
 

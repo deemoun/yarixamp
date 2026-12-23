@@ -52,14 +52,12 @@ Example.macampplugin/
   ditto -c -k --norsrc --noextattr --noacl --keepParent "Example.macampplugin" "Example-1.0.zip"
   ```
 
-- **Installation & quarantine:** double-click or open a `.macampplugin` with YarixAmp. YarixAmp shows a confirmation dialog
-  (including whether the plug-in declares network access or needs a newer YarixAmp), copies the bundle into
-  `~/Library/Application Support/YarixAmp/Plug-ins/`, and recursively strips `com.apple.quarantine` after confirmation.
-  Newly installed `general` plug-ins start **disabled**.
-- **Removal:** quit YarixAmp, delete the `.macampplugin` bundle from `~/Library/Application Support/YarixAmp/Plug-ins/`,
-  and launch YarixAmp again.
-
----
+- Choose **YarixAmp → Plug-ins… → Install…** or drop
+  a package onto the player. Review the requested access. The player stores
+  a managed copy in the active profile's `Plug-ins` directory and tracks
+  it in `plugins.json`. New and replacement packages start disabled.
+- Choose **Remove…** in the same panel. This leaves the
+  original package in place.
 
 ## 2. Plug-in kinds and manifest (`Info.plist`)
 
@@ -68,13 +66,13 @@ Common `Info.plist` keys:
 | Key | Type | Required | Description |
 |---|---|---|---|
 | `MacAmpPluginKind` | string | Yes | One of `general`, `dsp`, `converter`, `avs-presets`, `milkdrop-presets`, `skins` |
-| `MacAmpPluginTitle` | string | No | Line shown in Preferences (Winamp style: `Name 1.0 [gen_name]`); defaults to bundle basename |
-| `CFBundleIdentifier` | string | No | Reverse-DNS identifier used for settings, cache, windows, and logs; defaults to bundle basename |
+| `MacAmpPluginTitle` | string | No | Label in the plug-in panel. Falls back to `CFBundleName`, then the identifier. |
+| `CFBundleIdentifier` | string | No | Reverse-DNS identifier used for settings and window identity, defaults to bundle basename |
 | `CFBundleShortVersionString` | string | No | Version string shown in About |
 
 Other standard bundle keys (`CFBundleName`, `CFBundleExecutable`, `CFBundlePackageType`) are allowed and ignored by
 YarixAmp. A `dsp` package is a General Purpose plug-in that may also change the sound (`audio.process`, section 4a): the
-same keys, events and commands, listed under Preferences ▸ Plug-ins ▸ DSP/Effect instead (since 0.16).
+same keys, events and commands, managed in the same plug-in panel.
 
 ### Resource-only packs (`avs-presets`, `milkdrop-presets`, `skins`)
 
@@ -113,18 +111,15 @@ These bundles do not execute code:
 
 ### Process lifecycle
 
-1. Installed `general` plug-ins start **disabled**; YarixAmp never runs them until the user checks Enable in
-   **Preferences ▸ Plug-ins ▸ General Purpose ▸ Configure**.
-2. Incompatible plug-ins (missing `MacAmpPluginRequires` or `MacAmpPluginAPI` above host max) appear in Preferences
-   with Enable disabled and status `needs a newer YarixAmp: …`; YarixAmp never launches them even if enabled in saved
-   session state.
-3. On startup (if enabled) or when enabled, YarixAmp spawns `Contents/MacOS/<MacAmpPluginTool>` and immediately sends
-   `hello`, then the current `track` (if any), `state`, `volume`, `options`, `balance` and `eq`.
-4. When disabled or when YarixAmp quits, YarixAmp sends `{"event":"quit"}`, waits up to **1 second**, and calls `terminate`
-   if the process is still alive.
-5. On an unexpected exit (crash), YarixAmp closes any declared windows and performs **one automatic restart**. A second
-   crash stops the plug-in with status `stopped: crashed` until the user disables and re-enables it.
-6. When disabled or permanently crashed, all windows declared by the plug-in close and their menu items disappear.
+1. Choose **Enable** in **YarixAmp → Plug-ins…**. Check the package
+   status there if activation is unavailable.
+2. The signed helper starts the tool offline. The host sends `hello` with
+   the current settings. Network access requires a separate session grant.
+3. Treat EOF as shutdown. The host can end the process group on disable,
+   permission changes or exit. Save important state before shutdown.
+4. The host retries a failed offline tool once. A second failure or a
+   failure with network access disables it. Inspect the status before
+   re-enabling it.
 
 ### Process environment
 
@@ -132,10 +127,10 @@ These bundles do not execute code:
   Use absolute paths. HOME is a container directory and PATH contains system tools only.
   Use hello.cache for writable files. A track path does not grant access to the file.
 - MacAmpPluginNetwork requests access. It defaults to false. The user must also grant
-  permission for the session and enable Internet. Without the grant, the player
+  permission with **Allow Network Once…**. Without the grant, the player
   refuses web enqueue, stream resolution and remote artwork requests.
 - A role change restarts the process and can change its container home. Handle
-  quit promptly and restore state from the next hello event.
+  EOF promptly and restore state from the next hello event.
 - `codesign` printing "replacing existing signature" during a build is harmless: the compiler can already sign its output.
 
 ### Transport (JSON Lines)
@@ -143,7 +138,7 @@ These bundles do not execute code:
 - **YarixAmp → plug-in (`stdin`):** one UTF-8 JSON object per line terminated by `\n`.
 - **Plug-in → YarixAmp (`stdout`):** one UTF-8 JSON object per line terminated by `\n`, **flushed immediately**.
   Never write prose, banners, stack traces, or pretty-printed multi-line JSON to `stdout`.
-- **Diagnostics (`stderr`):** written by YarixAmp to the plug-in's log file (`~/Library/Logs/YarixAmp/Plug-ins/<id>.log`).
+- The desktop discards `stderr`. Use the standalone validator for diagnostics.
 - **Keep draining `stdin`:** always read `stdin` until `{"event":"quit"}` or EOF, even if you ignore most events;
   otherwise unread bytes back up in YarixAmp's write queue.
 
@@ -284,7 +279,7 @@ Who gets what, and how often:
 | `audio_ready` | A `dsp` plug-in's ring is ready (after `audio_subscribe`, and again with a new ring when the format changes) | — |
 | `audio_flush` | The user seeked: what the plug-in's filters remember belongs to the old position | — |
 | `error` | YarixAmp refused a command | — |
-| `quit` | The plug-in is about to stop | exit, up to 1 s |
+| `quit` | The plug-in is about to stop | Exit promptly. Also handle EOF. |
 
 **Commands (plug-in → YarixAmp)**
 
@@ -327,9 +322,7 @@ else:
 ## 4a. DSP/Effect plug-ins (`dsp`, `audio.process`)
 
 A DSP/Effect plug-in changes the sound, like Winamp's `dsp_*.dll` (Enhancer, DFX). It is a General Purpose plug-in
-with `MacAmpPluginKind` `dsp` and `audio.process` in `MacAmpPluginRequires`. The user picks it in Preferences ▸
-Plug-ins ▸ DSP/Effect; one DSP/Effect plug-in (or YarixAmp's own effects) is active at a time, and choosing it is what
-starts it. Its settings appear in Configure as usual.
+with `MacAmpPluginKind` `dsp` and `audio.process` in `MacAmpPluginRequires`. Enable it in **YarixAmp → Plug-ins…**. Only one external DSP can be active at a time. Its settings appear in Configure as usual.
 
 The sound goes through a **ring** in shared memory, never through stdin/stdout. YarixAmp's audio thread never waits for
 the plug-in: a block it hasn't processed in time plays unchanged, so a slow, stuck or crashed plug-in can't stop the
@@ -387,8 +380,8 @@ Put `skin.json`, `skin.png` and, for Retina screens, `skin@2x.png` (exactly twic
 YarixAmp draws the window and handles the mouse; every control is one of the plug-in's settings, so the plug-in hears
 a moved slider as an ordinary `settings` event. There is nothing to send. While the plug-in runs, the window is listed
 with the plug-in's windows in the main menu, where the user opens and closes it (turning the plug-in on doesn't open
-it). A General Purpose plug-in's **Configure** stays its settings dialog (Enable, settings, Show Log); a DSP/Effect
-plug-in's opens the window, as Winamp's did. The window docks like YarixAmp's own, follows Double Size and remembers
+it). Use **Configure…** for settings and **Show** to reopen the window.
+The window docks beside the player and remembers
 whether it was open; it closes when the plug-in is turned off.
 
 Coordinates are 1x points from the top left; sprites are `[x, y]` (or `[x, y, width, height]`) in `skin.png`.
@@ -440,10 +433,8 @@ where lines one by one show bit by bit under the rate limit. Like `skin_text`, i
 
 The background is `size` at `background`; draw controls in their off state there. Anywhere that isn't a control moves
 the window. `titleInactive` (optional, `[x, y, width, height]`) is the title bar unlit: YarixAmp draws it at the window's
-top left over the background while the window isn't focused, as it dims the player's title bars (Preferences ▸ Display
-▸ "Dim titlebars when inactive"); keep the close key's place the same in both. `size` is on the playlist's steps, so the window lines up with the player's when docked beside or under them: width 275 + 25·n, height 58 + 29·n (58, 87, 116, 145, 174...; the main window and the equalizer are 116; `tools/plugin-check` fails another size, YarixAmp still shows it); at most 1000 points a side, at most 200 controls (100 before 0.19), each inside the window and every sprite inside
-the image. A skin that breaks a rule is refused as a whole: the plug-in works without its window, the reason goes to
-its log, and `tools/plugin-check` reports it. A DSP/Effect plug-in should cover every setting
+top left over the background while the window isn't focused, as it dims the player's title bars (Settings → Display → Dim inactive title bars); keep the close key's place the same in both. `size` is on the playlist's steps, so the window lines up with the player's when docked beside or under them: width 275 + 25·n, height 58 + 29·n (58, 87, 116, 145, 174...; the main window and the equalizer are 116; `tools/plugin-check` fails another size, YarixAmp still shows it); at most 1000 points a side, at most 200 controls (100 before 0.19), each inside the window and every sprite inside
+the image. Use `tools/plugin-check` to find invalid skins. A DSP/Effect plug-in should cover every setting
 you want changeable (the check warns about the rest); a General Purpose one keeps them all in Configure too. `window_shown` / `window_hidden` arrive with `"window": "@skin"`. VoiceOver reads the controls by their
 settings' titles.
 
@@ -459,18 +450,18 @@ YarixAmp Graphite player skin draws its own title bars with, so the plug-in wind
 ### `hello` (always first)
 
 ```json
-{"event":"hello","api":1,"version":"0.14","offline":false,"cache":"/Users/example/Library/Caches/YarixAmp/Plugins/com.example.yarixamp.my-plugin","settings":{"greeting":"Hello"},"supports":["player","settings","settings.number","cache","track.file","errors","window","window.lines","notify","track.gain","playlist.read","settings.qr","player.options","player.eq"]}
+{"event":"hello","api":1,"version":"1.0.0","offline":false,"cache":"/Users/example/Library/Caches/YarixAmp/Plugins/example-session","settings":{"greeting":"Hello"},"supports":["player","settings","settings.number","cache","track.file","errors","window","window.lines","notify","track.gain","playlist.read","settings.qr","player.options","player.eq"]}
 ```
 
 - `api` (int): echoes the plug-in's declared `MacAmpPluginAPI`.
 - `version` (string): YarixAmp version string.
-- `offline` (bool) defaults to true in **Preferences ▸ Setup ▸ Internet settings**.
+- `offline` (bool) is true unless the user grants network access for this run.
   Treat a missing flag as offline. Stop network requests, reconnects and LAN
   listeners when offline. Keep local and cached functionality available.
 - `settings` (object): current values for keys declared in `MacAmpPluginSettings`.
 - `supports` (array of strings): stable capability names this YarixAmp offers, in table order.
-- `cache` (string): writable path `Caches/YarixAmp/Plugins/<id>`. Create the directory when needed;
-  YarixAmp's **Clear cache** deletes files inside it.
+- `cache` (string): temporary writable directory for this process. Use the supplied path
+  and expect a new directory after a restart.
 
 ### `track`
 
@@ -762,7 +753,7 @@ plug-in's own entry, and YarixAmp asks for the real address each time the entry 
 {"cmd":"enqueue","url":"plugin://com.example.yarixamp.music/track/42","title":"Song","artist":"Artist","duration":245.2}
 {"event":"resolve","url":"plugin://com.example.yarixamp.music/track/42"}
 {"cmd":"resolved","url":"plugin://com.example.yarixamp.music/track/42","stream":"https://cdn.example.test/42.m4a?expires=1765900000"}
-{"cmd":"resolved","url":"plugin://com.example.yarixamp.music/track/42","error":"Sign in first: Preferences, Plug-ins, Configure"}
+{"cmd":"resolved","url":"plugin://com.example.yarixamp.music/track/42","error":"Sign in first: YarixAmp, Plug-ins, Configure"}
 ```
 
 - Put `track.resolve` in `MacAmpPluginRequires`: without it `plugin://` entries are refused and nothing is asked.
@@ -799,8 +790,7 @@ length at once, and adds the answer when it comes.
   never asks, and a plug-in that doesn't answer loses nothing but the details.
 - Send what you know: a field left out isn't shown, or stays as the playlist has it. `year`, `track`, `disc`,
   `bitrate` (kbps), `sampleRate` (Hz), `channels` and `size` (bytes) are whole numbers. One bad field refuses the answer.
-- Can't tell (signed out, server away)? Answer `error` with a short reason: the box keeps what it has at once, and the
-  reason goes to the plug-in's log.
+- If signed out or disconnected, answer `error` with a short reason.
 - `path` is text for the user, where the file is on its server. Never an address with a key.
 - `art` is the cover, as in `resolved`; without it the box shows the one given when the entry last played.
 - The box is read-only for these entries. Check the item first, as for `resolve`.
@@ -820,7 +810,7 @@ and streams with covers from a local folder.
 {"cmd":"items","request":8,"more":true,"items":[{"url":"plugin://com.example.yarixamp.music/track/42","title":"Song","artist":"Artist","album":"Album","duration":245.2}]}
 {"event":"browse","request":9,"folder":"pl/9","offset":1}
 {"event":"search","request":10,"query":"beatles","offset":0}
-{"cmd":"items","request":10,"error":"Sign in first: Preferences, Plug-ins, Configure"}
+{"cmd":"items","request":10,"error":"Sign in first: YarixAmp, Plug-ins, Configure"}
 {"cmd":"library_changed"}
 ```
 
@@ -940,7 +930,6 @@ the skin's `GENEX.BMP` colours and button art.
 | Controls per window (`window_controls`) | `16` | `error` with code `limit` |
 | Control `id` length | `32` chars (`^[A-Za-z0-9_-]+$`) | `error` with code `invalid` |
 | Control `text` length | `200` chars | Truncated |
-| Plug-in log file size | `524,288` bytes (512 KiB) | Rotated to `<id>.log.1` |
 
 ---
 
@@ -969,11 +958,11 @@ is a link (contains `://`; other text, such as a message that the port is busy, 
 while the plug-in is enabled; send it at start and whenever it changes. Put `settings.qr` in `MacAmpPluginRequires`: YarixAmp 0.13 does not know the type and refuses the
 whole bundle.
 
-A `secret` setting is a password for a server the plug-in signs in to (a streaming server's source password). The user
-types it in Configure, which shows dots; YarixAmp keeps it encrypted for this Mac in its own defaults, never in
-`session.json`, and sends it in `hello` and `settings` like any value. Never print it to `stderr` (the plug-in log) or
-send it back in a `setting` command. Its `default` must be empty: Info.plist is readable by anyone. Put
-`settings.secret` in `MacAmpPluginRequires`: YarixAmp 0.17 and older refuse the bundle.
+Use a `secret` field for passwords and include `settings.secret` in
+`MacAmpPluginRequires`. Leave its default empty. Configure masks the field.
+The host keeps it in memory unless the user selects **Remember in macOS
+Keychain**. The tool receives its value in `hello` and `settings`. Never log
+the value or return it in a `setting` command.
 
 A `button` setting is an action, not a value: Configure shows a push button titled `title` (end it with "..." when it
 asks first), enabled while the plug-in runs, and a press sends `{"event":"button","key":"reset"}`. With `confirm`,
@@ -1027,7 +1016,7 @@ per file and caches the converted output under `Caches/YarixAmp/Converted/`.
 | Key | Type | Required | Description |
 |---|---|---|---|
 | `MacAmpPluginKind` | string | Yes | `"converter"` |
-| `MacAmpPluginTitle` | string | No | Line shown in **Preferences ▸ Plug-ins ▸ Input** |
+| `MacAmpPluginTitle` | string | No | Line shown in **YarixAmp → Plug-ins…** |
 | `MacAmpPluginRenderer` | string | No | Executable filename in `Contents/MacOS/` (no `/`). When omitted, both `Contents/MacOS/ffmpeg` and `Contents/MacOS/ffprobe` must exist and be executable |
 | `MacAmpPluginAudioExtensions` | array of strings | No | Lowercase audio extensions without dot (e.g. `mod`, `xm`, `wma`) |
 | `MacAmpPluginVideoExtensions` | array of strings | No | Lowercase video extensions without dot (e.g. `mkv`, `avi`) |
@@ -1067,8 +1056,7 @@ YarixAmp invokes the renderer in two modes (with `stdin` attached to `/dev/null`
      `.partial.wav` path and moves it into cache only after exit `0`.
    - Optionally print `progress=<0.0...1.0>` lines to `stdout` (flushed) while rendering; YarixAmp displays conversion
      progress in the marquee.
-   - On error, print a concise single-line reason to `stderr` and exit non-zero (YarixAmp shows `stderr` to the user and
-     deletes the partial file).
+   - On error, exit non-zero. Do not rely on the player forwarding stderr.
    - YarixAmp sends `SIGTERM` if the user presses Stop or switches tracks; exit promptly without leaving temp files.
 
 ### Mode B: Bundled `ffmpeg` + `ffprobe`
@@ -1090,18 +1078,11 @@ libraries may sit in `Contents/Frameworks/` with `@executable_path/../Frameworks
 
 ## 10. Debugging and testing without YarixAmp
 
-### Plug-in log file & Show Log
+### Diagnostics
 
-YarixAmp writes lifecycle events (start, clean exit, crash/restart), `error` refusals, and everything your plug-in writes
-to `stderr` into:
-
-```text
-~/Library/Logs/YarixAmp/Plug-ins/<sanitized-bundle-id>.log
-```
-
-(`/` and `:` in `<id>` are replaced with `_`). When a write would exceed 512 KiB, the file rotates once to `<id>.log.1`.
-In **Preferences ▸ Plug-ins ▸ General Purpose ▸ Configure**, click **Show Log** beside the Status line to open the
-log in Console (disabled until a log file exists).
+Check the package status in **YarixAmp → Plug-ins…**. The desktop discards
+tool stderr. Reproduce protocol errors using the standalone validator with
+test inputs. Keep secrets and private paths out of diagnostic messages.
 
 ### Standalone validator (`tools/plugin-check`)
 
@@ -1224,7 +1205,7 @@ A `--script` file contains one JSON object per line. Each line is one of:
   `com.apple.metadata:_kMDItemUserTags` extended attribute, a binary plist of `"name\ncolour"` strings, as Finder
   writes it. `--selftest` writes and reads back a scratch file. Build with `plugins/gen_finder_tags/build.sh`.
 - **Listening Stats:** [gen_stats/](gen_stats/) — counts plays from `track` and `state` with a monotonic clock into a
-  SQLite file in Application Support (not `hello.cache`: Clear cache would wipe the history). Its skinned window is
+  SQLite file in Application Support (not `hello.cache`: the cache is temporary). Its skinned window is
   `bar`, `image` and `button` controls: a chart whose columns are bars (a set per period, the others hidden), the Top 10
   with covers sent as base64 JPEG thumbnails kept in the database, level bars, and play keys whose `skin_click`
   plays the row where it is in the playlist or `enqueue`s it and plays it once `playlist` shows it. A redraw is one

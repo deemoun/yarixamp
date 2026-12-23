@@ -15,7 +15,7 @@ listeners connect to.
 
 ## Turning it on
 
-Install the plug-in and choose it in **Preferences ▸ Plug-ins ▸ DSP/Effect**, then press **Configure**:
+Install the plug-in and choose it in **YarixAmp → Plug-ins…**, select **Enable**, then **Allow Network Once…** and **Configure…**.
 
 | Setting | What to type |
 |---|---|
@@ -39,7 +39,7 @@ or why it isn't on air (wrong password, server not reachable).
   your music.
 - While YarixAmp is paused or stopped it sends silence, so listeners stay connected; play again and they hear it.
 - A lost connection is tried again every 10 seconds.
-- **No Internet connection available** (Preferences ▸ Setup ▸ Internet settings) takes the station off the air.
+- **Revoke Network** stops broadcasting.
 - It is the one DSP/Effect plug-in in use, as in Winamp: choosing the Enhancer stops the broadcast. To stop,
   choose another DSP/Effect or none.
 - Listeners hear the stream 5–10 seconds behind you, as with any internet radio: Icecast hands a new listener

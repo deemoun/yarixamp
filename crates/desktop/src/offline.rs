@@ -12,11 +12,19 @@ use std::{
 use tempfile::TempDir;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
+#[cfg(test)]
+pub(crate) fn test_app() -> PathBuf {
+    env::var_os("YARIXAMP_TEST_APP")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/YarixAmp Desktop.app")
+        })
+}
+
 pub(crate) fn helper() -> PathBuf {
     #[cfg(test)]
-    if let Some(app) = env::var_os("YARIXAMP_TEST_APP") {
-        return PathBuf::from(app).join("Contents/Helpers/PluginHost");
-    }
+    return test_app().join("Contents/Helpers/PluginHost");
+    #[cfg(not(test))]
     env::current_exe()
         .map(|p| p.with_file_name("../Helpers/PluginHost"))
         .unwrap_or_default()

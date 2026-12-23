@@ -314,6 +314,9 @@ impl App {
             "front" => {
                 self.place(layout::recover(self.frames(), &self.monitors));
                 for d in self.displays.iter().flatten().rev() {
+                    if d.window.is_visible() == Some(false) {
+                        d.window.set_visible(true);
+                    }
                     d.window.set_minimized(false);
                     d.window.focus_window();
                 }
@@ -333,14 +336,11 @@ impl App {
                     profile::warn(e);
                 }
             }
-            "bookmarks" | "settings" => {
+            "settings" => self.show_settings(el),
+            "bookmarks" => {
                 self.win(Panel::Main).set_minimized(false);
                 self.win(Panel::Main).focus_window();
-                if name == "bookmarks" {
-                    self.manage_bookmarks();
-                } else {
-                    self.open_settings(el, 0);
-                }
+                self.manage_bookmarks();
             }
             "eq" => self.toggle(Panel::Eq),
             "playlist" => self.toggle(Panel::Playlist),

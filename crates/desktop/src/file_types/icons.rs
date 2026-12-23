@@ -114,13 +114,7 @@ fn signed_icons() -> Result<()> {
     let root = tempfile::tempdir()?;
     let copy = root.path().join("Test.app");
     run(Command::new("/usr/bin/ditto")
-        .arg(
-            std::env::var_os("YARIXAMP_TEST_APP")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| {
-                    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/YarixAmp Desktop.app")
-                }),
-        )
+        .arg(crate::offline::test_app())
         .arg(&copy))?;
     let original = current(&copy)?;
     install(&copy, [182, 179])?;

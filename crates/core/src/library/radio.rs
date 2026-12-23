@@ -115,14 +115,6 @@ impl Library {
         ).optional()
     }
 
-    pub fn has_languages(&self, provider: &str) -> Result<bool> {
-        self.db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM radio_stations WHERE provider_id=? AND language!='')",
-            [provider],
-            |r| r.get(0),
-        )
-    }
-
     pub fn favorites(&self) -> Result<Vec<String>> {
         self.db
             .prepare("SELECT provider_id||':'||station_id FROM radio_favorites")?

@@ -173,7 +173,7 @@ impl Profile {
 
 pub(crate) fn confirm(message: impl Into<String>) -> bool {
     rfd::MessageDialog::new()
-        .set_title("YarixAmp Desktop")
+        .set_title("YarixAmp")
         .set_description(message)
         .set_buttons(rfd::MessageButtons::YesNo)
         .show()

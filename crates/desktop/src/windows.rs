@@ -114,7 +114,7 @@ impl App {
                 continue;
             }
             let title = match p {
-                Panel::Main => "YarixAmp Desktop",
+                Panel::Main => "YarixAmp",
                 Panel::Eq => "YarixAmp Equalizer",
                 Panel::Playlist => "YarixAmp Playlist",
             };
