@@ -161,6 +161,8 @@ build commands and ownership are in README.md and AGENTS.md.
       skins at 1× and 2×. Verify table space and editable fields after resize.
 - [x] Check Windows roaming and Linux XDG settings paths, profile round trips
       and portable AppImage placement with disposable directories.
+- [x] Link the Windows x64 MSVC runtime statically and check desktop and CLI
+      imports in CI before publishing artifacts.
 - [x] Share a blinking caret, scrolling text and inline clear button across
       Skin Museum, library and radio searches. Clearing stays offline.
 - [x] Raise the visible macOS player panels together and restrict window

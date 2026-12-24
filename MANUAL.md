@@ -755,7 +755,10 @@ For example, in a directory with just the desired x86-64 build, run
 The Linux previews target Ubuntu 24.04 or compatible systems with ALSA,
 X11 or Wayland, libxkbcommon and DejaVu Sans. Use a desktop session with
 an XDG file chooser portal for file dialogs. Windows uses the x64 MSVC
-toolchain and NASM for building the TLS dependency.
+toolchain and NASM for building the TLS dependency. The Windows 1.0.0
+download requires the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vc14/vc_redist.x64.exe)
+if Windows reports a missing `VCRUNTIME140.dll`. New x64 MSVC builds link
+the runtime statically.
 
 For a source build run `cargo build --locked --release -p yarixamp-desktop`.
 Use Python 3.11+ and `python3 scripts/package_desktop.py` (Windows

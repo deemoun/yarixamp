@@ -100,6 +100,20 @@ jobs:
           call run.bat --gui --version || exit /b 1
           python scripts/package_desktop.py || exit /b 1
           copy /Y LICENSE build\LICENSE
+      - name: Check Windows executables for Visual C++ runtime dependencies
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          rustup component add llvm-tools-preview
+          objdump="$(rustc --print sysroot)/lib/rustlib/x86_64-pc-windows-msvc/bin/llvm-objdump.exe"
+          for exe in "build/YarixAmp-Desktop-$VERSION-Windows-x86_64.exe" target/release/yarixamp.exe; do
+            echo "Checking $exe"
+            imports=$("$objdump" -p "$exe" | grep -i 'DLL Name:')
+            if grep -Ei 'DLL Name: +(vcruntime|msvcp|concrt|vcomp)[0-9]' <<< "$imports"; then
+              echo "::error::$exe requires the Visual C++ Redistributable"
+              exit 1
+            fi
+          done
       - name: Cross-compile Intel CLI
         if: matrix.intel
         run: |
