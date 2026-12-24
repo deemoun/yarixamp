@@ -10,6 +10,7 @@ use std::{
 use yarixamp_core::studio::{GoomRender, MilkInput, VisData, goom_frame, milk_input};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+const GL_WINDOW_ERROR: &str = "Cannot create the OpenGL 4.1 visualizer window";
 type Handle = *mut c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 type Failed = unsafe extern "C" fn(*const c_char, *const c_char, Handle);
@@ -191,7 +192,7 @@ impl Studio {
         let lib = unsafe { Library::new(contents.join("Frameworks").join(name))? };
         let engine = unsafe {
             if !studio_open(mode == "milk") {
-                return Err("Cannot create the OpenGL 4.1 visualizer window".into());
+                return Err(GL_WINDOW_ERROR.into());
             }
             match mode {
                 "avs" => {

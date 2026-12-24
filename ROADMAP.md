@@ -165,6 +165,8 @@ build commands and ownership are in README.md and AGENTS.md.
       Skin Museum, library and radio searches. Clearing stays offline.
 - [x] Raise the visible macOS player panels together and restrict window
       transparency to panels with a skin mask.
+- [ ] Verify MilkDrop on a GPU-equipped Mac before publishing if GitHub
+      Actions reports that the accelerated OpenGL 4.1 window was unavailable.
 - [x] Reproduce the idle startup stall with covered panels. Request the
       first frame after a skin change and test skin loading in the native
       packager. All 60 launches of the extracted app passed.

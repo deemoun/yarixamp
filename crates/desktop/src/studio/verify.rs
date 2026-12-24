@@ -1,4 +1,17 @@
 use super::*;
+
+fn skip_render(name: &str, error: &str, github_actions: bool) -> bool {
+    github_actions && name == "milk" && error == GL_WINDOW_ERROR
+}
+
+#[test]
+fn only_missing_milkdrop_context_is_optional_on_actions() {
+    assert!(skip_render("milk", GL_WINDOW_ERROR, true));
+    assert!(!skip_render("milk", GL_WINDOW_ERROR, false));
+    assert!(!skip_render("avs", GL_WINDOW_ERROR, true));
+    assert!(!skip_render("milk", "Cannot load projectM", true));
+}
+
 impl App {
     pub fn verify_studio(&mut self) {
         let root = self.profile.as_ref().unwrap().dir.join("MilkDrop");
@@ -8,7 +21,16 @@ impl App {
         }
         let tone = std::array::from_fn(|i| (i as f32 * 0.03).sin());
         for name in ["avs", "goom", "milk", "avs"] {
-            self.try_studio(name).unwrap();
+            if let Err(error) = self.try_studio(name) {
+                let actions = std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true");
+                if skip_render(name, &error.to_string(), actions) {
+                    eprintln!(
+                        "::warning::MilkDrop render check skipped. {error}. Verify on a GPU-equipped Mac before release."
+                    );
+                    continue;
+                }
+                panic!("Failed to open {name} during Studio verification: {error}");
+            }
             self.try_studio("studio-dock").unwrap();
             self.try_studio("studio-dock").unwrap();
             let studio = self.studio.as_mut().unwrap();
