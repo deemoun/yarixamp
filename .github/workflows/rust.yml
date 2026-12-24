@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-24.04, ubuntu-24.04-arm, windows-2025]
+        os: [macos-26, ubuntu-24.04, ubuntu-24.04-arm, windows-2025]
         intel: ${{ fromJSON(inputs.macos_intel && '[false,true]' || '[false]') }}
         exclude:
           - { os: ubuntu-24.04, intel: true }
