@@ -254,13 +254,17 @@ int ya_pcm(Reader *r,float *dst,int frames) {
     AVFrame *f=r->frame;
 #ifdef SYSTEM_MEDIA
     if (r->system) {
-        if (r->size<=0 || r->width) return -1;
+        if (r->size<=0 || r->width) return -2;
 #ifdef _WIN32
         int rate, channels;
         int bits=sys_audio_format(r->system,&rate,&channels);
-        if (channels<1 || channels>8 || (bits!=16 && bits!=32)) return -1;
+        if (channels<1 || channels>8 || (bits!=16 && bits!=32)) return -3;
         int stride=channels*(bits/8);
-        if (r->size%stride) return -1;
+        if (r->size%stride) {
+            av_log(NULL,AV_LOG_ERROR,"Invalid PCM block: %d bytes, %d channels, %d bits, %d Hz\n",
+                   r->size,channels,bits,rate);
+            return -4;
+        }
         int format=bits==16 ? AV_SAMPLE_FMT_S16 : AV_SAMPLE_FMT_FLT;
         if (rate!=f->sample_rate || channels!=f->ch_layout.nb_channels || format!=f->format) {
             swr_free(&r->mix);
@@ -283,9 +287,15 @@ int ya_pcm(Reader *r,float *dst,int frames) {
         av_channel_layout_default(&f->ch_layout,f->ch_layout.nb_channels);
     if (!r->mix) {
         AVChannelLayout stereo=AV_CHANNEL_LAYOUT_STEREO;
-        if (swr_alloc_set_opts2(&r->mix,&stereo,AV_SAMPLE_FMT_FLT,48000,&f->ch_layout,
-                f->format,f->sample_rate,0,NULL)<0 || swr_init(r->mix)<0) return -1;
+        int status=swr_alloc_set_opts2(&r->mix,&stereo,AV_SAMPLE_FMT_FLT,48000,&f->ch_layout,
+                f->format,f->sample_rate,0,NULL);
+        if (status<0) return status;
+        status=swr_init(r->mix);
+        if (status<0) return status;
     }
+    // A size request must not consume the input before Rust retries the same packet.
+    int required=swr_get_out_samples(r->mix,f->nb_samples);
+    if (required<0 || required>frames) return required;
     AVFrame out={0};
     out.data[0]=(uint8_t *)dst;
     out.extended_data=out.data;
@@ -294,6 +304,6 @@ int ya_pcm(Reader *r,float *dst,int frames) {
     out.sample_rate=48000;
     av_channel_layout_default(&out.ch_layout,2);
     out.nb_samples=frames;
-    if (swr_get_out_samples(r->mix,f->nb_samples)>frames || swr_convert_frame(r->mix,&out,f)<0) return -1;
-    return out.nb_samples;
+    int status=swr_convert_frame(r->mix,&out,f);
+    return status<0 ? status : out.nb_samples;
 }

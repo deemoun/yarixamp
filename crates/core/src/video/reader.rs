@@ -320,14 +320,18 @@ impl Iterator for Audio {
                 self.eof = true;
                 break;
             };
-            let frames = unsafe {
-                ya_pcm(
-                    self.reader.ptr,
-                    self.pcm.as_mut_ptr(),
-                    (self.pcm.len() / 2) as i32,
-                )
+            let convert = |pcm: &mut [f32]| unsafe {
+                ya_pcm(self.reader.ptr, pcm.as_mut_ptr(), (pcm.len() / 2) as i32)
             };
-            if frames < 0 || pts.abs() > crate::playlist::MAX_SECONDS {
+            let mut frames = convert(&mut self.pcm);
+            // A single native sample may contain multiple decoded AAC packets.
+            if frames > (self.pcm.len() / 2) as i32 && frames <= 800_000 {
+                self.pcm.resize(frames as usize * 2, 0.);
+                frames = convert(&mut self.pcm);
+            }
+            if !(0..=(self.pcm.len() / 2) as i32).contains(&frames)
+                || pts.abs() > crate::playlist::MAX_SECONDS
+            {
                 #[cfg(test)]
                 eprintln!("Invalid audio conversion at {pts}s: {frames} frames");
                 return None;
@@ -419,6 +423,7 @@ fn movie_codec_sync() -> io::Result<()> {
         eprintln!("Checking bundled playback for {name}");
         let mut video = Video::open(&path)?;
         let mut audio = Audio::open(&path, None)?;
+        audio.pcm.truncate(2);
         let samples_per_second =
             f64::from(audio.sample_rate().get()) * f64::from(audio.channels().get());
         assert!(video.picture(0., || false)?.is_some());
