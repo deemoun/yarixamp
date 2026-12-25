@@ -750,6 +750,21 @@ Choose 128–320 kbps for lossy formats. Export uses the decoded source and CUE
 range, without player effects, tags or artwork. Allow space for a temporary
 WAV when using the plug-in.
 
+### File Info on Windows and Linux
+
+Select a playlist or library track and press **F2**. You can also right-click
+a playlist row and choose **File Info / Tags**, or click **File info** in
+the library. Use Tab and Shift+Tab to move between fields. Typing replaces
+the selected text. Use the arrow keys to edit part of a value.
+
+**List only** changes the title and artist of that playlist entry without
+writing to disk. **Write tags** or Enter asks for confirmation before saving
+to a local file. The editor checks the tags and decoded audio on a temporary
+copy before replacing the original. Successful writes refresh matching
+playlist rows and indexed library entries. Available fields depend on the
+format. Movie files and individual CUE segments cannot be retagged here.
+Escape closes the editor without saving.
+
 ### Album art and File Info on macOS
 
 Use **Window → Album Art** (⌘5) for a separate resizable panel that follows
@@ -935,7 +950,11 @@ installer in `build/`. If installed outside the default Inno Setup 6
 directory, add the folder containing `ISCC.exe` to PATH.
 
 On Ubuntu install `libasound2-dev libgstreamer-plugins-base1.0-dev pkg-config libxkbcommon-x11-0 fonts-dejavu-core
-desktop-file-utils squashfs-tools curl xvfb xauth`. Run
+desktop-file-utils squashfs-tools curl xvfb xauth`. On x86-64 also install
+`nasm` for the video reader. Check the build headers with
+`pkg-config --cflags alsa gstreamer-app-1.0`. Cross-builds need the target
+architecture's development files and pkg-config paths. The player loads
+GStreamer at runtime only for system decoding. Run
 `xvfb-run -a scripts/build_appimage.sh` on each Linux architecture.
 The script verifies the downloads of appimagetool 1.9.1 and the 20251108
 runtime by SHA-256, then tests the generated AppImage without FUSE.

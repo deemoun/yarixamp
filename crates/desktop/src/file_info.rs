@@ -1,10 +1,12 @@
 //! Keep file reads, staged writes and audio verification off the event loop.
 use super::*;
-use std::{
-    ffi::{CStr, CString, c_char, c_void},
-    path::Path,
-    sync::Arc,
-};
+#[cfg(not(target_os = "macos"))]
+mod portable;
+#[cfg(not(target_os = "macos"))]
+pub use portable::PanelState;
+#[cfg(target_os = "macos")]
+use std::ffi::{CStr, CString, c_char, c_void};
+use std::{path::Path, sync::Arc};
 use yarixamp_core::{
     metadata,
     tag_edit::{self, Edit, Fields},
@@ -28,6 +30,7 @@ const NAMES: [&str; 16] = [
     "Orig. artist",
     "URL",
 ];
+#[cfg(target_os = "macos")]
 unsafe extern "C" {
     fn desktop_info(
         json: *const c_char,
@@ -42,8 +45,11 @@ unsafe extern "C" {
 }
 
 pub enum Update {
+    #[cfg(target_os = "macos")]
     Art(u64, Vec<u8>),
     Open(Box<Dialog>),
+    #[cfg(not(target_os = "macos"))]
+    Failed(Box<Edit>, String),
     Saved(PathBuf, String, String),
 }
 
@@ -51,6 +57,7 @@ pub struct Dialog {
     path: PathBuf,
     id: Option<u64>,
     edit: Option<Edit>,
+    #[cfg(target_os = "macos")]
     id3: Option<tag_edit::Id3Draft>,
     values: Fields,
     details: String,
@@ -74,6 +81,7 @@ fn cover(path: &Path, embedded: Vec<u8>) -> Vec<u8> {
 
 impl Dialog {
     fn open(path: PathBuf, row: Option<Arc<list::Row>>) -> Self {
+        #[cfg(target_os = "macos")]
         if let Some(row) = &row
             && let Some(media) = &row.remote
         {
@@ -204,6 +212,7 @@ impl Dialog {
             path,
             id: row.map(|r| r.id),
             edit,
+            #[cfg(target_os = "macos")]
             id3,
             values,
             details,
@@ -212,6 +221,7 @@ impl Dialog {
         }
     }
 
+    #[cfg(target_os = "macos")]
     fn show(&mut self) -> Option<u8> {
         type Reply = Option<(u8, Fields, Option<tag_edit::Id3Draft>)>;
         extern "C" fn reply(context: *mut c_void, json: *const c_char) {
@@ -329,9 +339,22 @@ impl App {
             self.action(editor::Action::Tags);
         }
     }
-    pub fn file_info(&self, path: PathBuf, row: Option<Arc<list::Row>>) {
+    pub fn file_info(&mut self, path: PathBuf, row: Option<Arc<list::Row>>) {
+        #[cfg(not(target_os = "macos"))]
+        if let Some(panel) = &self.tags.window {
+            panel.display.window.set_minimized(false);
+            return panel.display.window.focus_window();
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            if self.tags.busy {
+                return;
+            }
+            self.tags.busy = true;
+        }
         self.info_work(move || Update::Open(Box::new(Dialog::open(path, row))));
     }
+    #[cfg(target_os = "macos")]
     pub fn album_art(&mut self, toggle: bool) {
         unsafe {
             if toggle || desktop_art_visible() {
@@ -360,6 +383,7 @@ impl App {
             self.info_work(move || Update::Art(generation, cover(&path, read(&path).cover)));
         }
     }
+    #[cfg(target_os = "macos")]
     pub fn info_update(&mut self, update: Update) {
         match update {
             Update::Art(generation, data) => {
@@ -509,6 +533,7 @@ impl App {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn export(path: &Path, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
     use std::io::Write;
     let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or("Missing folder")?)?;

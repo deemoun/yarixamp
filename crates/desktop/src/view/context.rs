@@ -71,7 +71,6 @@ const GROUPS: &[(&str, &[Entry])] = &[
         "Playlist",
         &[
             ("Show playlist         P", Key("p")),
-            #[cfg(target_os = "macos")]
             ("File info...", Edit(Action::Tags)),
             #[cfg(target_os = "macos")]
             ("Disk Writer...", ExportAudio),
@@ -362,7 +361,6 @@ impl App {
         self.view.menu = None;
         let result = match item {
             Key(k) => return self.key(p, winit::keyboard::Key::Character(k.into()), el),
-            #[cfg(target_os = "macos")]
             Edit(Action::Tags) if p != Panel::Playlist => return self.current_info(),
             Edit(a) => return self.action(a),
             Toggle => return self.key(p, winit::keyboard::Key::Named(Space), el),

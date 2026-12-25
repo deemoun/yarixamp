@@ -63,5 +63,8 @@ objc2-avf-audio = { version = "0.3", default-features = false, features = [
 rumpl = { version = "0.4", default-features = false, optional = true }
 rusqlite = { version = "0.41", features = ["backup", "fallible_uint", "bundled"] }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+
 [build-dependencies]
 cc = "1"

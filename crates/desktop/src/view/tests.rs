@@ -200,17 +200,10 @@ fn classic_window_and_panels() {
 
     use crate::editor::Dialog;
     let rows = canvas.draw(&state, &view, Panel::Playlist).to_vec();
-    for dialog in (0..5).map(Dialog::Menu).chain([
-        Dialog::Jump("glass".into()),
-        #[cfg(not(target_os = "macos"))]
-        Dialog::Tags {
-            index: 1,
-            title: "Glass Harbour".into(),
-            artist: "Test".into(),
-            field: 1,
-            replace: true,
-        },
-    ]) {
+    for dialog in (0..5)
+        .map(Dialog::Menu)
+        .chain([Dialog::Jump("glass".into())])
+    {
         view.editor.dialog = Some(dialog);
         assert_ne!(rows, canvas.draw(&state, &view, Panel::Playlist));
     }

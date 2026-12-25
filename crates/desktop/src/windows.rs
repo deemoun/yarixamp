@@ -108,7 +108,7 @@ pub struct Display {
 // The original auxiliary layouts use the 2x player's coordinate system.
 fn panel_scale(key: &str, player: f64, interface: u16) -> f64 {
     match key {
-        "settings" | "library" | "museum" | "movie" => f64::from(interface) / 100.,
+        "settings" | "library" | "museum" | "movie" | "tags" => f64::from(interface) / 100.,
         _ => player / 2.,
     }
 }
@@ -123,7 +123,7 @@ fn panel_zoom(zoom: f64, w: f64, h: f64, screen: Option<(f64, f64)>) -> f64 {
 fn panel_scale_tracks_player_and_fits_small_screens() {
     for scale in SCALES {
         assert_eq!(550. * panel_scale("about", scale, 110), 275. * scale);
-        for key in ["settings", "library", "museum", "movie"] {
+        for key in ["settings", "library", "museum", "movie", "tags"] {
             assert_eq!(panel_scale(key, scale, 110), 1.1);
             assert_eq!(panel_scale(key, scale, 125), 1.25);
         }
@@ -208,6 +208,8 @@ impl App {
             self.library.display.as_mut(),
             self.museum.as_mut().map(|b| &mut b.display),
             self.dialog.as_mut().map(|d| &mut d.display),
+            #[cfg(not(target_os = "macos"))]
+            self.tags.window.as_mut().map(|d| &mut d.display),
         ]
         .into_iter()
         .flatten()
@@ -405,6 +407,23 @@ impl App {
             if let Some((x, y)) = self.origins[i].take() {
                 attrs = attrs.with_position(position(x, y));
             }
+            #[cfg(windows)]
+            if p != Panel::Main {
+                use winit::{
+                    platform::windows::WindowAttributesExtWindows,
+                    raw_window_handle::{HasWindowHandle, RawWindowHandle},
+                };
+                // Owned panels follow the player's minimize/restore and have no taskbar entry.
+                if let Ok(handle) = self.win(Panel::Main).window_handle()
+                    && let RawWindowHandle::Win32(raw) = handle.as_raw()
+                {
+                    attrs = attrs.with_owner_window(raw.hwnd.get());
+                }
+                attrs = attrs
+                    .with_skip_taskbar(true)
+                    .with_visible(false)
+                    .with_active(false);
+            }
             let display = Display::new(el, attrs, geometry::PLAYER[i]);
             #[cfg(target_os = "macos")]
             let display = Display {
@@ -412,6 +431,12 @@ impl App {
                 ..display
             };
             self.displays[i] = Some(display);
+            #[cfg(windows)]
+            if p != Panel::Main {
+                // Install the region and paint before exposing the new HWND.
+                self.paint_panel(p);
+                self.win(p).set_visible(true);
+            }
         }
     }
     pub(super) fn level(&self) -> WindowLevel {

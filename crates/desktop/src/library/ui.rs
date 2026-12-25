@@ -200,9 +200,11 @@ impl App {
         self.library_click(x, y, w, h, (h - TOP - FOOT) / self.library.row_height());
     }
     fn library_click(&mut self, x: usize, y: usize, w: usize, h: usize, rows: usize) {
-        #[cfg(target_os = "macos")]
         if (8..32).contains(&y) && (w - 153..w - 73).contains(&x) {
+            #[cfg(target_os = "macos")]
             return self.open_servers();
+            #[cfg(not(target_os = "macos"))]
+            return self.library_info();
         }
         let b = &mut self.library;
         b.select_text = false;
@@ -462,7 +464,6 @@ impl App {
                         self.search()
                     }
                     Key::Named(Enter) if !event.repeat => self.activate_library(ctrl),
-                    #[cfg(target_os = "macos")]
                     Key::Named(F2) if !event.repeat => self.library_info(),
                     Key::Named(F5) if !event.repeat => self.library_job(Job::Scan(vec![])),
                     Key::Named(k @ (ArrowUp | ArrowDown | Home | End | PageUp | PageDown)) => {
