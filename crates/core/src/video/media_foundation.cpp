@@ -9,6 +9,7 @@
 #include <mfreadwrite.h>
 #include <wrl/client.h>
 #include <new>
+#include <cstdio>
 using Microsoft::WRL::ComPtr;
 
 struct Apartment {
@@ -44,6 +45,24 @@ struct SystemReader {
     ComPtr<IMFSourceReader> reader;
     DWORD index=0;
     int width=0, height=0;
+    bool compatibleOutput() {
+        ComPtr<IMFMediaType> actual;
+        GUID subtype={};
+        if (FAILED(reader->GetCurrentMediaType(index,&actual)) ||
+            FAILED(actual->GetGUID(MF_MT_SUBTYPE,&subtype))) return false;
+        if (width) {
+            UINT64 dimensions=0;
+            return subtype==MFVideoFormat_RGB32 &&
+                SUCCEEDED(actual->GetUINT64(MF_MT_FRAME_SIZE,&dimensions)) &&
+                (dimensions>>32)==static_cast<UINT32>(width) &&
+                static_cast<UINT32>(dimensions)==static_cast<UINT32>(height);
+        }
+        UINT32 channels=0,rate=0,bits=0;
+        return subtype==MFAudioFormat_Float &&
+            SUCCEEDED(actual->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS,&channels)) && channels==2 &&
+            SUCCEEDED(actual->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND,&rate)) && rate==48000 &&
+            SUCCEEDED(actual->GetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE,&bits)) && bits==32;
+    }
     bool open(Foundation &mf,const wchar_t *path,SystemCodec codec,int ordinal,double *duration) {
         ComPtr<IMFByteStream> file;
         ComPtr<IMFAttributes> attrs;
@@ -73,15 +92,7 @@ struct SystemReader {
             FAILED(output->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE,32)) ||
             FAILED(output->SetUINT32(MF_MT_AUDIO_BLOCK_ALIGNMENT,8)) ||
             FAILED(output->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND,384000)))) return false;
-        if (FAILED(reader->SetCurrentMediaType(index,nullptr,output.Get()))) return false;
-        if (width) {
-            ComPtr<IMFMediaType> actual;
-            UINT64 dimensions=0;
-            if (FAILED(reader->GetCurrentMediaType(index,&actual)) ||
-                FAILED(actual->GetUINT64(MF_MT_FRAME_SIZE,&dimensions)) ||
-                (dimensions>>32)!=static_cast<UINT32>(width) ||
-                static_cast<UINT32>(dimensions)!=static_cast<UINT32>(height)) return false;
-        }
+        if (FAILED(reader->SetCurrentMediaType(index,nullptr,output.Get())) || !compatibleOutput()) return false;
         PROPVARIANT length={};
         if (SUCCEEDED(reader->GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE,MF_PD_DURATION,&length))
             && length.vt==VT_UI8 && length.uhVal.QuadPart>0) *duration=length.uhVal.QuadPart/1e7;
@@ -118,8 +129,14 @@ int sys_next(SystemReader *r,double *pts,uint8_t *dst,int capacity) {
         DWORD flags=0;
         LONGLONG ts=0;
         ComPtr<IMFSample> sample;
-        if (FAILED(r->reader->ReadSample(r->index,0,nullptr,&flags,&ts,&sample)) ||
-            (flags & (MF_SOURCE_READERF_ERROR|MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED))) return -1;
+        HRESULT resultCode=r->reader->ReadSample(r->index,0,nullptr,&flags,&ts,&sample);
+        if (FAILED(resultCode) || (flags & MF_SOURCE_READERF_ERROR)) {
+            std::fprintf(stderr,"Media Foundation ReadSample failed (0x%08lx, flags 0x%lx)\n",
+                         static_cast<unsigned long>(resultCode),flags);
+            return -1;
+        }
+        // The decoder can refine metadata on its first sample without changing the buffer layout.
+        if ((flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) && !r->compatibleOutput()) return -1;
         if (flags & MF_SOURCE_READERF_ENDOFSTREAM) return 0;
         if (!sample) continue;
         *pts=ts/1e7;
@@ -129,7 +146,7 @@ int sys_next(SystemReader *r,double *pts,uint8_t *dst,int capacity) {
             ComPtr<IMF2DBuffer> image;
             if (SUCCEEDED(buffer.As(&image))) {
                 DWORD length=0;
-                if (FAILED(image->GetContiguousLength(&length)) || length!=static_cast<DWORD>(capacity)) return -1;
+                if (FAILED(image->GetContiguousLength(&length)) || length<static_cast<DWORD>(capacity)) return -1;
                 BYTE *top=nullptr;
                 LONG stride=0;
                 if (FAILED(image->Lock2D(&top,&stride))) return -1;
@@ -146,8 +163,12 @@ int sys_next(SystemReader *r,double *pts,uint8_t *dst,int capacity) {
         BYTE *data=nullptr;
         DWORD length=0;
         if (FAILED(buffer->Lock(&data,nullptr,&length))) return -1;
+        if (!length) {
+            buffer->Unlock();
+            continue;
+        }
         int result=-1;
-        if (length && length<=static_cast<DWORD>(capacity)) {
+        if (length<=static_cast<DWORD>(capacity)) {
             if (!r->width) memcpy(dst,data,length);
             else if (length==static_cast<DWORD>(capacity))
                 for (int y=0;y<r->height;y++)

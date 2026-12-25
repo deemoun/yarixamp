@@ -380,6 +380,7 @@ fn movie_codec_sync() -> io::Result<()> {
         "sync-hevc.mkv",
     ] {
         let path = dir.join(name);
+        eprintln!("Checking system playback for {name}");
         let video = Video::open(&path);
         if cfg!(target_os = "macos") {
             assert!(video.is_err(), "The bundled reader must not decode {name}");
@@ -408,6 +409,7 @@ fn movie_codec_sync() -> io::Result<()> {
         "open-dual.mp4",
     ] {
         let path = dir.join(name);
+        eprintln!("Checking bundled playback for {name}");
         let mut video = Video::open(&path)?;
         let mut audio = Audio::open(&path, None)?;
         let samples_per_second =
