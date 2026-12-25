@@ -80,7 +80,12 @@ impl TagWindow {
             } else {
                 (theme.bg, theme.ink)
             };
-            p.label(12, y + 3, 106, name, theme.label);
+            if let Some(batch) = &self.data.batch {
+                controls::checkbox(&mut p, 8, y, batch.checked[i]);
+                p.label(32, y + 3, 86, name, theme.label);
+            } else {
+                p.label(12, y + 3, 106, name, theme.label);
+            }
             p.rect(120, y, 420, 24, bg);
             let value = &self.data.values[i];
             if active && !self.replace {
@@ -99,7 +104,7 @@ impl TagWindow {
                 p.button(12, BUTTONS, 170, "List only (title / artist)");
             }
             p.button(244, BUTTONS, 120, "Cancel");
-            if self.data.edit.is_some() {
+            if self.data.edit.is_some() || self.data.batch.is_some() {
                 p.action(376, BUTTONS, 164, "Write tags", true);
             }
         }
@@ -112,6 +117,10 @@ impl App {
     pub fn tag_update(&mut self, el: &ActiveEventLoop, update: Update) {
         self.tags.busy = false;
         match update {
+            Update::BatchDone(report) => {
+                self.tags.window = None;
+                self.batch_done(report);
+            }
             Update::Open(data) => {
                 let Some(font) = controls::font() else {
                     return profile::warn("No supported system font found.");
@@ -161,6 +170,14 @@ impl App {
             return;
         };
         let d = &mut w.data;
+        if d.batch.is_some() {
+            if disk && let Some(work) = d.confirmed_batch() {
+                self.tags.busy = true;
+                w.display.window.request_redraw();
+                self.info_work(work);
+            }
+            return;
+        }
         let title = d.values[0].clone();
         let artist = d.values[1].clone();
         if !disk {
@@ -233,6 +250,11 @@ impl App {
                 let y = pos.y as usize;
                 if (TOP..TOP + NAMES.len() * STEP).contains(&y) {
                     w.select((y - TOP) / STEP);
+                    if pos.x < 120.
+                        && let Some(batch) = &mut w.data.batch
+                    {
+                        batch.checked[w.field] ^= true;
+                    }
                 } else if (BUTTONS..BUTTONS + 24).contains(&y) {
                     match pos.x as usize {
                         12..182 if w.data.id.is_some() => return self.save_tags(false),
@@ -262,14 +284,29 @@ impl App {
                         w.select((w.field + if back { n - 1 } else { 1 }) % n);
                     }
                     Key::Character("a" | "A") if ctrl => w.select(w.field),
-                    _ if w.data.edit.is_none() && (w.field > 1 || w.data.id.is_none()) => return,
-                    _ => edit_text(
-                        &mut w.data.values[w.field],
-                        &mut w.caret,
-                        &mut w.replace,
-                        key,
-                        ctrl,
-                    ),
+                    Key::Named(Space) if ctrl && w.data.batch.is_some() && !event.repeat => {
+                        if let Some(batch) = &mut w.data.batch {
+                            batch.checked[w.field] ^= true;
+                        }
+                    }
+                    _ if w.data.batch.is_none()
+                        && w.data.edit.is_none()
+                        && (w.field > 1 || w.data.id.is_none()) =>
+                    {
+                        return;
+                    }
+                    _ => {
+                        if edit_text(
+                            &mut w.data.values[w.field],
+                            &mut w.caret,
+                            &mut w.replace,
+                            key,
+                            ctrl,
+                        ) && let Some(batch) = &mut w.data.batch
+                        {
+                            batch.checked[w.field] = true;
+                        }
+                    }
                 }
             }
             _ => return,
@@ -278,13 +315,21 @@ impl App {
     }
 }
 
-fn edit_text(text: &mut String, caret: &mut usize, replace: &mut bool, key: Key<&str>, ctrl: bool) {
+fn edit_text(
+    text: &mut String,
+    caret: &mut usize,
+    replace: &mut bool,
+    key: Key<&str>,
+    ctrl: bool,
+) -> bool {
     use NamedKey::*;
     let left = text[..*caret]
         .char_indices()
         .next_back()
         .map_or(0, |(i, _)| i);
     let right = *caret + text[*caret..].chars().next().map_or(0, char::len_utf8);
+    let n = text.len();
+    let typing = matches!(key, Key::Named(Space) | Key::Character(_));
     match key {
         Key::Named(Home) => *caret = 0,
         Key::Named(End) => *caret = text.len(),
@@ -306,7 +351,7 @@ fn edit_text(text: &mut String, caret: &mut usize, replace: &mut bool, key: Key<
             if s.contains(char::is_control)
                 || s.len() + if *replace { 0 } else { text.len() } > 65536
             {
-                return;
+                return false;
             }
             if *replace {
                 text.clear();
@@ -315,9 +360,10 @@ fn edit_text(text: &mut String, caret: &mut usize, replace: &mut bool, key: Key<
             text.insert_str(*caret, s);
             *caret += s.len();
         }
-        _ => return,
+        _ => return false,
     }
     *replace = false;
+    typing || n != text.len()
 }
 
 #[test]

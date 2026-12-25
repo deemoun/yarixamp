@@ -384,6 +384,9 @@ aligned across list.rs, setup/pages.rs, windows.iss and installer tests.
 
 ### Linux and Windows desktop
 
+Keep Linux MIME groups in profile/launcher.rs aligned with assets/linux/yarixamp.desktop.
+Only change confirmed groups. Test with a fake xdg-mime in a temporary directory.
+
 Keep Windows Explorer handoff in desktop windows/instance.rs. Route local
 paths through the existing import queue. Keep smoke tests and isolated
 decoders independent of the running player.
@@ -473,6 +476,9 @@ Compare decoded samples before removing the boundary check.
 Keep AU and Ogg Opus sources in `playback/formats.rs`. Render MIDI offline in `audio/midi.rs` and use
 `metadata::read_for_playback` for release timing in both clients.
 ### Local artwork and File Info
+
+Keep batch selection and per-file verification in file_info/batch.rs.
+Apply only checked fields. Test clearing tags and stale files on disposable copies.
 
 Keep file I/O and staged writes in `crates/core/src/tag_edit.rs`. Auto-Tag uses
 the same staging and audio validation as File Info.

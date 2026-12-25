@@ -263,6 +263,19 @@ impl Palette {
 use std::time::{Duration, Instant};
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
 
+pub fn checkbox(p: &mut Paint, x: usize, y: usize, checked: bool) {
+    let t = p.theme;
+    p.rect(x, y + 2, 20, 20, t.edge);
+    p.rect(x + 2, y + 4, 16, 16, t.bg);
+    if checked {
+        p.rect(x + 2, y + 4, 16, 16, t.accent);
+        for i in 0..11 {
+            let dy = if i < 4 { 10 + i } else { 17 - i };
+            p.rect(x + 4 + i, y + dy, 2, 3, t.button_text(true));
+        }
+    }
+}
+
 pub fn clear_rect([x, y, w, h]: [usize; 4]) -> [usize; 4] {
     [x + w - 28, y, 28, h]
 }

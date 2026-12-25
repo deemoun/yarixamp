@@ -121,8 +121,14 @@ fn update(
         Job::Open => return Ok((Arc::new(data), status)),
         Job::Ripped(ref paths, _) | Job::Refresh(ref paths) => {
             let mut tracks = vec![];
+            let mut indices: std::collections::HashMap<_, _> = data
+                .items
+                .iter()
+                .enumerate()
+                .map(|(n, item)| (PathBuf::from(&item.url), n))
+                .collect();
             for path in paths {
-                let current = data.items.iter_mut().find(|i| Path::new(&i.url) == path);
+                let current = indices.get(path).copied();
                 if ripped || current.is_some() {
                     let item = read_item(&scan::File {
                         path: text(path)?,
@@ -139,8 +145,9 @@ fn update(
                         });
                     }
                     if let Some(slot) = current {
-                        *slot = item
+                        data.items[slot] = item
                     } else {
+                        indices.insert(path.clone(), data.items.len());
                         data.items.push(item)
                     }
                     status = if ripped {
@@ -475,7 +482,15 @@ impl Browser {
 impl App {
     pub fn library_info(&mut self) {
         let b = &self.library;
-        if let Some(i) = b.hits.get(b.focus) {
+        if b.selected.len() > 1 {
+            let paths = b
+                .selected
+                .iter()
+                .map(|&n| b.hits.get(n).map(|&i| b.data.items[i].url.clone().into()))
+                .collect();
+            return self.batch_info(paths);
+        }
+        if let Some(i) = b.hits.get(b.selected.first().copied().unwrap_or(b.focus)) {
             self.file_info(b.data.items[*i].url.clone().into(), None);
         }
     }

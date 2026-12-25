@@ -31,6 +31,9 @@ The Mac app is ad hoc signed and not notarized. Windows downloads are unsigned. 
 
 - **macOS won't open the app.** Check your macOS version and processor in **About This Mac**. Quit the old copy, drag YarixAmp to Applications and launch it from there. If the download is damaged or its checksum differs, discard it and download a fresh copy.
 - **Windows opens a different player.** In YarixAmp, open **Settings → File types** or **More types** and check the extensions you want. Then choose YarixAmp for those extensions in **Windows Settings → Apps → Default apps**. Setup remembers your selections on upgrade.
+- **Linux shows a generic icon.** Keep the AppImage in a permanent location. In **Settings → General → Application launcher and icon**, choose **Add / update...** and reopen YarixAmp from the applications menu. [Linux icon help](MANUAL.md#linux-launcher-and-icon)
+- **Choose a default player on Linux.** Open **Settings → File types** or **More types**, select formats and confirm. [File associations](MANUAL.md#linux-file-associations)
+- **Edit several tracks at once.** Select tracks in the playlist or library and press **F2**. Only checked fields change. [Batch tag editing](MANUAL.md#batch-tag-editing)
 - **Linux reports a FUSE error.** Open a terminal in the download folder and run `./YarixAmp.AppImage --appimage-extract-and-run`, replacing `YarixAmp.AppImage` with the exact filename. For a permission error, first run `chmod +x YarixAmp.AppImage` with the same filename. [Linux and Windows help](MANUAL.md#build-the-linux-and-windows-desktop)
 
 ### Play your first album

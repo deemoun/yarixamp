@@ -2,7 +2,7 @@
 
 YarixAmp is an independent MIT-licensed fork of [MacAmp](https://github.com/alexrel/macamp).
 Keep the classic skinned player fast, usable offline and free of telemetry.
-**Current phase — 12.2 · Windows panels and desktop tag editing (1.0.4, in development).**
+**Current phase — 12.3 · Linux file associations and batch tag editing (1.0.4, in development).**
 Keep the [1.0 launch checklist](#phase-120--launch) for release validation.
 
 - [x] Route 5.1 and 7.1 PCM to stereo with peak protection, adjustable LFE
@@ -17,6 +17,13 @@ Keep the [1.0 launch checklist](#phase-120--launch) for release validation.
   desktops. Add a skinned 16-field editor for Windows and Linux.
 - [x] Cross-check the core, CLI, desktop and test targets for Linux x86-64
   and ARM64 with GStreamer 1.26.2 development headers and strict Clippy.
+- [x] Package Linux icons and offer explicit per-user launcher registration.
+- [x] Confirm selected Linux MIME groups and verify each default with xdg-mime.
+- [x] Edit checked fields across a playlist or library selection, verify each
+  staged copy and report skipped files and conflicts.
+- [ ] Test default handlers in disposable GNOME and KDE accounts and check
+  multi-file launches from the file manager.
+- [ ] Check AppImage thumbnails and pinned launchers in GNOME and KDE.
 - [ ] Run native Windows panel checks and visually inspect minimize, restore
   and shade transitions at mixed DPI. Exercise tag editing on Windows and Linux.
 

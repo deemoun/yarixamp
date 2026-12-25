@@ -2,9 +2,9 @@ use super::*;
 
 #[cfg(windows)]
 use crate::windows::file_types;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 const FILE_TYPES: usize = PLAYBACK + 1;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 const MORE_TYPES: usize = FILE_TYPES + 1;
 #[cfg(windows)]
 const MIDI_START: usize = 13;
@@ -23,9 +23,9 @@ const PAGES: &[(&str, NamedKey)] = &[
     ("Video", NamedKey::F6),
     ("Display", NamedKey::F7),
     ("Playback", NamedKey::F8),
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     ("File types", NamedKey::F9),
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     ("More types", NamedKey::F10),
     #[cfg(target_os = "macos")]
     ("Library", NamedKey::F9),
@@ -86,6 +86,8 @@ const GENERAL: &[&str] = &[
     "Automatic update checks",
     "Import settings (.toml)...",
     "Export settings (.toml)...",
+    #[cfg(target_os = "linux")]
+    "Application launcher and icon",
     #[cfg(target_os = "macos")]
     "Global shortcuts",
     #[cfg(target_os = "macos")]
@@ -94,17 +96,7 @@ const GENERAL: &[&str] = &[
     "Open at login",
 ];
 fn checkbox(p: &mut Paint, y: usize, _name: &str, checked: bool) {
-    let x = 468;
-    let t = p.theme;
-    p.rect(x, y + 2, 20, 20, t.edge);
-    p.rect(x + 2, y + 4, 16, 16, t.bg);
-    if checked {
-        p.rect(x + 2, y + 4, 16, 16, t.accent);
-        for i in 0..11 {
-            let dy = if i < 4 { 10 + i } else { 17 - i };
-            p.rect(x + 4 + i, y + dy, 2, 3, t.button_text(true));
-        }
-    }
+    controls::checkbox(p, 468, y, checked);
     #[cfg(target_os = "macos")]
     if let Some(tree) = p.access.as_deref_mut() {
         tree.checkbox(_name, checked, [15, y, 475, 24]);
@@ -135,12 +127,17 @@ impl Setup {
             (0, 1) => view.resume_position,
             (0, 2) => view.remaining,
             (0, 3) => view.pinned,
+            #[cfg(target_os = "macos")]
             (0, 11) => view.global_shortcuts,
             #[cfg(target_os = "macos")]
             (0, 13) if matches!(self.login, 0 | 1) => self.login == 1,
             #[cfg(windows)]
             (FILE_TYPES | MORE_TYPES, _) => {
                 return self.format_index(i).map(|idx| self.formats[idx]);
+            }
+            #[cfg(target_os = "linux")]
+            (FILE_TYPES | MORE_TYPES, _) => {
+                return self.defaults[self.page - FILE_TYPES].get(i).copied();
             }
             (DISPLAY, _) => *{ d }.flag(i),
             (PLAYBACK, _) => [
@@ -253,6 +250,8 @@ impl Setup {
                 "Icecast / Xiph",
             ],
             0 => GENERAL,
+            #[cfg(target_os = "linux")]
+            FILE_TYPES | MORE_TYPES => &profile::launcher::LABELS[self.page - FILE_TYPES],
             DISPLAY => LOOK,
             PLAYBACK => PLAY,
             #[cfg(windows)]
@@ -368,6 +367,10 @@ impl Setup {
                 9 => "Filters use the local cache. Downloads are always manual.",
                 #[cfg(windows)]
                 FILE_TYPES | MORE_TYPES => "Show in Open with. Set defaults in Windows Settings.",
+                #[cfg(target_os = "linux")]
+                FILE_TYPES | MORE_TYPES => {
+                    "Only checked types on this page will change after confirmation."
+                }
                 PLAYBACK => "Manual advance stops at the end of each track.",
                 #[cfg(target_os = "macos")]
                 3 => "Use the Video menu for size, audio tracks and subtitles.",
@@ -404,9 +407,18 @@ impl Setup {
             let action: String = match (self.page, i) {
                 #[cfg(windows)]
                 (FILE_TYPES | MORE_TYPES, _) => "Default apps...".into(),
+                #[cfg(target_os = "linux")]
+                (FILE_TYPES | MORE_TYPES, _) => if self.applying_defaults {
+                    "Applying..."
+                } else {
+                    "Set defaults..."
+                }
+                .into(),
                 (0, 7) => "Browse skins...".into(),
                 (0, 9) => "Import...".into(),
                 (0, 10) => "Export...".into(),
+                #[cfg(target_os = "linux")]
+                (0, 11) => "Add / update...".into(),
                 #[cfg(target_os = "macos")]
                 (0, 12) => "Configure...".into(),
                 #[cfg(target_os = "macos")]
@@ -563,6 +575,20 @@ impl App {
                 }
                 return;
             }
+            #[cfg(target_os = "linux")]
+            page @ (FILE_TYPES | MORE_TYPES) => {
+                if self.smoke || self.setup.applying_defaults {
+                    return;
+                }
+                let n = page - FILE_TYPES;
+                if let Some(on) = self.setup.defaults[n].get_mut(i) {
+                    *on = !*on;
+                } else {
+                    self.apply_defaults(n);
+                }
+                self.setup.redraw();
+                return;
+            }
             DISPLAY => {
                 *self.view.display.flag(i) ^= true;
                 if i == 3 {
@@ -598,6 +624,8 @@ impl App {
             _ => {}
         }
         let result = match i {
+            #[cfg(target_os = "linux")]
+            11 if !self.smoke => profile::launcher::install(),
             0 | 1 | 9 | 10 => self.preference(match i {
                 0 => "s",
                 1 => "r",
@@ -705,4 +733,41 @@ fn settings_keyboard_navigation() {
     settings.close();
     assert!(settings.mods.is_empty() && !settings.dragging);
     assert_eq!(settings.page, DISPLAY);
+}
+
+#[cfg(target_os = "linux")]
+impl App {
+    fn apply_defaults(&mut self, page: usize) {
+        let (names, types) = profile::launcher::chosen(page, self.setup.defaults[page]);
+        if names.is_empty() {
+            return profile::warn("Select the formats to change first.");
+        }
+        if !profile::confirm(format!(
+            "Add or update your launcher and make YarixAmp the default for {}?\nLinux groups files by MIME type. Unchecked types are left alone.",
+            names.join(", ")
+        )) {
+            return;
+        }
+        self.setup.applying_defaults = true;
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let result = profile::launcher::set_defaults(&types).map_err(|e| e.to_string());
+            let _ = proxy.send_event(Message::Defaults(page, result));
+        });
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Setup {
+    pub(crate) fn defaults_result(&mut self, page: usize, result: Result<(), String>) {
+        self.applying_defaults = false;
+        match result {
+            Ok(()) => {
+                self.defaults[page].fill(false);
+                profile::warn("YarixAmp is now the default for the selected file types.");
+            }
+            Err(e) => profile::warn(e),
+        }
+        self.redraw();
+    }
 }

@@ -58,6 +58,10 @@ const RIGHT: usize = 372;
 pub struct Setup {
     #[cfg(windows)]
     formats: windows::file_types::Selection,
+    #[cfg(target_os = "linux")]
+    defaults: [[bool; 11]; 2],
+    #[cfg(target_os = "linux")]
+    applying_defaults: bool,
     pub updates: updates::Schedule,
     pub skin_name: Option<String>,
     dropdown: Option<choices::Dropdown>,

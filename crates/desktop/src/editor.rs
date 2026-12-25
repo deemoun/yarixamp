@@ -206,7 +206,24 @@ impl App {
             #[cfg(target_os = "macos")]
             Action::PluginMenu => self.plugin_popup(),
             Action::Tags => {
-                if let Some(row) = l.rows.get(l.focus) {
+                let mut selected = l
+                    .selected
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, &flag)| (flag != 0).then_some(i));
+                let first = selected.next().unwrap_or(l.focus);
+                if let Some(second) = selected.next() {
+                    let paths = [first, second]
+                        .into_iter()
+                        .chain(selected)
+                        .map(|i| {
+                            let row = &l.rows[i];
+                            (row.local() && !row.segment()).then(|| row.track.path.clone())
+                        })
+                        .collect();
+                    return self.batch_info(paths);
+                }
+                if let Some(row) = l.rows.get(first) {
                     let row = row.clone();
                     return self.file_info(row.track.path.clone(), Some(row));
                 }

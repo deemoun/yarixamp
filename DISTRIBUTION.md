@@ -124,6 +124,10 @@ Both Linux desktop packages copy DejaVuSans.ttf from the Ubuntu
 `YarixAmp/copyright` in the desktop tarball. Both packagers compare
 the extracted font and notice with the installed files.
 
+The AppImage uses the original YarixAmp PNGs at 16, 32, 128, 256 and 512 pixels
+in the hicolor theme. Check the extracted icons, root PNG, `.DirIcon` and
+`yarixamp.desktop` against the packaging inputs on both architectures.
+
 ## Source artwork and presets
 
 | Material | Source and packaging |

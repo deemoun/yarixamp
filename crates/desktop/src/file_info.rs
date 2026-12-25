@@ -1,5 +1,6 @@
 //! Keep file reads, staged writes and audio verification off the event loop.
 use super::*;
+mod batch;
 #[cfg(not(target_os = "macos"))]
 mod portable;
 #[cfg(not(target_os = "macos"))]
@@ -45,6 +46,7 @@ unsafe extern "C" {
 }
 
 pub enum Update {
+    BatchDone(batch::Report),
     #[cfg(target_os = "macos")]
     Art(u64, Vec<u8>),
     Open(Box<Dialog>),
@@ -54,6 +56,7 @@ pub enum Update {
 }
 
 pub struct Dialog {
+    batch: Option<batch::Batch>,
     path: PathBuf,
     id: Option<u64>,
     edit: Option<Edit>,
@@ -130,6 +133,7 @@ impl Dialog {
                 }
             }
             return Self {
+                batch: None,
                 path: "Media Server".into(),
                 id: Some(row.id),
                 edit: None,
@@ -209,6 +213,7 @@ impl Dialog {
         let embedded = !m.cover.is_empty();
         let image = cover(&path, m.cover);
         Self {
+            batch: None,
             path,
             id: row.map(|r| r.id),
             edit,
@@ -223,7 +228,7 @@ impl Dialog {
 
     #[cfg(target_os = "macos")]
     fn show(&mut self) -> Option<u8> {
-        type Reply = Option<(u8, Fields, Option<tag_edit::Id3Draft>)>;
+        type Reply = Option<(u8, Fields, Option<tag_edit::Id3Draft>, Option<[bool; 16]>)>;
         extern "C" fn reply(context: *mut c_void, json: *const c_char) {
             // AppKit replies synchronously before the modal dialog returns.
             unsafe {
@@ -239,7 +244,7 @@ impl Dialog {
         }
         let input = serde_json::json!({"file":self.path.to_string_lossy(),"names":NAMES,"values":self.values,
             "details":details,"embedded":self.embedded,
-            "write":self.edit.is_some(),"playlist":self.id.is_some(),"id3":self.id3,"genres":self.id3.as_ref().map(|_|&tag_edit::GENRES[..])});
+            "batch":self.batch.as_ref().map(|b|b.checked),"write":self.edit.is_some() || self.batch.is_some(),"playlist":self.id.is_some(),"id3":self.id3,"genres":self.id3.as_ref().map(|_|&tag_edit::GENRES[..])});
         let json = CString::new(input.to_string()).ok()?;
         let mut result: Reply = None;
         unsafe {
@@ -251,7 +256,13 @@ impl Dialog {
                 reply,
             );
         }
-        let (code, fields, draft) = result?;
+        let (code, fields, draft, checked) = result?;
+        if let Some(b) = &mut self.batch {
+            if code != 5 {
+                return None;
+            }
+            b.checked = checked?;
+        }
         if self.id3.is_some() != draft.is_some() {
             return None;
         }
@@ -339,20 +350,26 @@ impl App {
             self.action(editor::Action::Tags);
         }
     }
-    pub fn file_info(&mut self, path: PathBuf, row: Option<Arc<list::Row>>) {
+    fn info_available(&mut self) -> bool {
         #[cfg(not(target_os = "macos"))]
         if let Some(panel) = &self.tags.window {
             panel.display.window.set_minimized(false);
-            return panel.display.window.focus_window();
+            panel.display.window.focus_window();
+            return false;
         }
         #[cfg(not(target_os = "macos"))]
         {
             if self.tags.busy {
-                return;
+                return false;
             }
             self.tags.busy = true;
         }
-        self.info_work(move || Update::Open(Box::new(Dialog::open(path, row))));
+        true
+    }
+    pub fn file_info(&mut self, path: PathBuf, row: Option<Arc<list::Row>>) {
+        if self.info_available() {
+            self.info_work(move || Update::Open(Box::new(Dialog::open(path, row))));
+        }
     }
     #[cfg(target_os = "macos")]
     pub fn album_art(&mut self, toggle: bool) {
@@ -386,6 +403,7 @@ impl App {
     #[cfg(target_os = "macos")]
     pub fn info_update(&mut self, update: Update) {
         match update {
+            Update::BatchDone(report) => self.batch_done(report),
             Update::Art(generation, data) => {
                 if generation == self.art_generation {
                     unsafe { desktop_art(false, data.as_ptr(), data.len()) }
@@ -489,6 +507,12 @@ impl App {
                                     .cloned(),
                             );
                             return;
+                        }
+                        5 if d.batch.is_some() => {
+                            if let Some(work) = d.confirmed_batch() {
+                                self.info_work(work);
+                                return;
+                            }
                         }
                         5 => {
                             let mut removal = String::new();

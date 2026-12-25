@@ -159,6 +159,8 @@ enum Message {
     Picture(WindowId, Result<Option<movie::Picture>, String>),
     #[cfg(any(windows, target_os = "linux"))]
     OpenFiles(Vec<PathBuf>),
+    #[cfg(target_os = "linux")]
+    Defaults(usize, Result<(), String>),
     Release(Result<semver::Version, String>),
     SkinDownload(Result<PathBuf, String>),
     Museum(museum::Update),
@@ -740,6 +742,11 @@ impl ApplicationHandler<Message> for App {
         let state = match message {
             #[cfg(any(windows, target_os = "linux"))]
             Message::Tray(action) => return self.tray_action(_el, action),
+            #[cfg(target_os = "linux")]
+            Message::Defaults(page, result) => {
+                self.setup.defaults_result(page, result);
+                return;
+            }
             #[cfg(any(windows, target_os = "linux"))]
             Message::Media(action) => {
                 if let Some(cmd) = action.command(&self.state) {

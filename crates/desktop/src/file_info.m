@@ -57,12 +57,17 @@ void desktop_art(bool show, const void *bytes, size_t length) {
     if (show) [album orderFront:nil];
 }
 
-@interface InfoAction : NSObject <NSWindowDelegate>
+@interface InfoAction : NSObject <NSWindowDelegate, NSTextFieldDelegate>
+@property NSArray<NSButton *> *apply;
 @property NSArray<NSTextField *> *modern;
 @property NSArray<NSTextField *> *legacy;
 @property NSPopUpButton *genre;
 @end
 @implementation InfoAction
+- (void)controlTextDidChange:(NSNotification *)note {
+    NSTextField *field = note.object;
+    self.apply[field.tag].state = NSControlStateValueOn;
+}
 - (void)toggle:(NSButton *)button {
     BOOL enabled = button.state == NSControlStateValueOn;
     for (NSTextField *field in (button.tag == 1 ? self.legacy : self.modern)) field.enabled = enabled;
@@ -81,6 +86,8 @@ void desktop_info(const char *json, const void *bytes, size_t length,
                   void *context, void (*reply)(void *,const char *)) {
     NSDictionary *input = [NSJSONSerialization JSONObjectWithData:
         [NSData dataWithBytes:json length:strlen(json)] options:0 error:nil];
+    NSArray *batch = [input[@"batch"] isKindOfClass:NSArray.class] ? input[@"batch"] : nil;
+    NSMutableArray<NSButton *> *checks = [NSMutableArray array];
     BOOL writable = [input[@"write"] boolValue];
     BOOL playlist = [input[@"playlist"] boolValue];
     NSDictionary *draft = [input[@"id3"] isKindOfClass:NSDictionary.class] ? input[@"id3"] : nil;
@@ -107,15 +114,15 @@ void desktop_info(const char *json, const void *bytes, size_t length,
     filename.font = [NSFont boldSystemFontOfSize:15];
     filename.lineBreakMode = NSLineBreakByTruncatingMiddle;
     filename.toolTip = input[@"file"];
-    filename.frame = NSMakeRect(146,349,424,23);
+    filename.frame = batch ? NSMakeRect(0,349,570,23) : NSMakeRect(146,349,424,23);
     [body addSubview:filename];
     NSImage *image = thumbnail(bytes,length);
     NSImageView *cover = [[NSImageView alloc] initWithFrame:NSMakeRect(0,244,132,132)];
     cover.image = image;
     cover.imageScaling = NSImageScaleProportionallyUpOrDown;
     cover.accessibilityLabel = @"Album cover";
-    [body addSubview:cover];
-    if (!image) {
+    if (!batch) [body addSubview:cover];
+    if (!image && !batch) {
         NSTextField *empty = [NSTextField labelWithString:@"No album art"];
         empty.alignment = NSTextAlignmentCenter;
         empty.frame = NSMakeRect(0,300,132,20);
@@ -123,13 +130,13 @@ void desktop_info(const char *json, const void *bytes, size_t length,
     }
     NSTextField *details = [NSTextField wrappingLabelWithString:input[@"details"]];
     details.font = [NSFont systemFontOfSize:12];
-    details.frame = NSMakeRect(146,286,424,61);
+    details.frame = batch ? NSMakeRect(0,286,570,61) : NSMakeRect(146,286,424,61);
     [body addSubview:details];
     NSBox *rule = [[NSBox alloc] initWithFrame:NSMakeRect(0,238,576,1)];
     rule.boxType = NSBoxSeparator;
     [body addSubview:rule];
     NSArray *actions = @[@"Choose…",@"Remove",@"Export…"];
-    for (NSInteger i=0;i<3;i++) {
+    for (NSInteger i=0;!batch && i<3;i++) {
         NSButton *button = [YarixButton buttonWithTitle:actions[i] target:target action:@selector(choose:)];
         button.frame = NSMakeRect(143+i*108,250,106,34);
         button.tag = i+1;
@@ -149,12 +156,24 @@ void desktop_info(const char *json, const void *bytes, size_t length,
         [body addSubview:label];
         NSTextField *field = [NSTextField textFieldWithString:input[@"values"][i]];
         field.frame = NSMakeRect(x+98,y,185,24);
+        if (batch) {
+            NSButton *check = [YarixCheck checkboxWithTitle:@"" target:nil action:NULL];
+            check.frame = NSMakeRect(x+96,y,22,24);
+            check.state = [batch[i] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
+            check.accessibilityLabel = [@"Apply " stringByAppendingString:names[i]];
+            [body addSubview:check];
+            [checks addObject:check];
+            field.frame = NSMakeRect(x+120,y,163,24);
+            field.tag = i;
+            field.delegate = target;
+        }
         field.accessibilityLabel = names[i];
         field.editable = writable || (playlist && i<2);
         field.selectable = YES;
         [body addSubview:field];
         [fields addObject:field];
     }
+    target.apply = checks;
     NSButton *v1, *v2;
     NSArray *keys = @[@"title",@"artist",@"album",@"year",@"comment",@"trackNumber"];
     NSMutableArray<NSTextField *> *legacy = [NSMutableArray array];
@@ -244,7 +263,9 @@ retry:
         tag[@"genreIndex"]=@(genre.selectedTag);
         updated=@{@"v1":[NSNumber numberWithBool:v1.state==NSControlStateValueOn],@"v2":[NSNumber numberWithBool:v2.state==NSControlStateValueOn],@"tag":tag,@"values":values};
     }
-    NSArray *output = @[@(code),values,updated ?: NSNull.null];
+    NSMutableArray *apply = [NSMutableArray array];
+    for (NSButton *check in checks) [apply addObject:[NSNumber numberWithBool:check.state == NSControlStateValueOn]];
+    NSArray *output = @[@(code),values,updated ?: NSNull.null,batch ? apply : NSNull.null];
     NSData *data = [NSJSONSerialization dataWithJSONObject:output options:0 error:nil];
     if (data) reply(context,[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String);
 }
