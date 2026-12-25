@@ -1,6 +1,9 @@
 package com.deemoun.yarixamp
 
 import android.app.Activity
+import android.content.Context
+import android.content.res.AssetFileDescriptor
+import android.net.Uri
 import android.app.Instrumentation
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
@@ -14,6 +17,44 @@ class PlaybackCheck : Instrumentation() {
         start()
     }
 
+    private fun persistence(app: Context, file: File) {
+        val database = "test-${file.name}.db"
+        val a = Song(Uri.parse("content://fixture/1"), "Кино.flac")
+        val b = Song(Uri.parse("content://fixture/2"), "Song.mp3")
+        val saved = Playlist(listOf(a, b, a), 2)
+        try {
+            Library(app, database).use { db ->
+                db.save("", saved)
+                db.save("Mix", saved)
+                db.select(1)
+                check(runCatching {
+                    db.save("Mix", Playlist(listOf(b, Song(Uri.EMPTY, "bad")), 0))
+                }.isFailure)
+            }
+            Library(app, database).use { db ->
+                check(db.names() == listOf("Mix") && db.load("Mix") == saved)
+                check(db.load("") == saved.copy(selected = 1))
+                db.save("", Playlist(emptyList(), 0))
+                check(db.load("").songs.isEmpty() && db.load("Mix") == saved)
+                db.remove("Mix")
+                check(db.names().isEmpty())
+            }
+        } finally {
+            app.deleteDatabase(database)
+        }
+
+        val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        AssetFileDescriptor(fd, 1, 3).withAudioFile(app.cacheDir) {
+            check(it.statSize == 3L)
+            check(ParcelFileDescriptor.AutoCloseInputStream(it).readBytes().decodeToString() == "LaC")
+        }
+        val pipe = ParcelFileDescriptor.createPipe()
+        ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]).use { it.write(byteArrayOf(1,2,3)) }
+        AssetFileDescriptor(pipe[0], 0, -1).withAudioFile(app.cacheDir) {
+            check(it.statSize == 3L)
+        }
+    }
+
     override fun onStart() {
         val result = runCatching {
             val app = targetContext.applicationContext
@@ -22,6 +63,7 @@ class PlaybackCheck : Instrumentation() {
                 context.assets.open("tone.flac").use { input ->
                     file.outputStream().use { input.copyTo(it) }
                 }
+                persistence(app, file)
                 val bg = Native.sprite("MAIN_BG")
                 check(bg[0] == 275 && bg[1] == 116 && bg.size == 275 * 116 + 2)
                 val gains = FloatArray(11)

@@ -118,7 +118,7 @@ Preserve bundle IDs and API 1 behavior. Only send stationURL with an active
 network grant and radio.record. Keep credential-bearing URLs private.
 Test file writes on disposable copies and servers on loopback only.
 
-### Android core and Kotlin host · Phases 13.0–13.2
+### Android core and Kotlin host · Phases 13.0–13.3
 
 Keep Android work on `feature/android`, based on `release/1.0.4` at `67a2a0d`.
 Leave the desktop release branches and workflows unchanged. Keep the core
@@ -134,8 +134,14 @@ on `movie_codecs`. Keep process-based decoders out of Android builds.
 Use the shared WSZ reader and sprite catalog for the embedded Afterglow skin.
 Keep panel drawing and touch regions in 275-unit coordinates in Afterglow.kt.
 Keep queue edits keyed by stable row IDs and send the full mix to the worker.
-Apply it before starting each new session. Keep playlist edits in memory and
-never modify a selected document. Test portrait and landscape on an emulator.
+Apply it before starting each new session. Test portrait and landscape on an emulator.
+
+Use Android SQLite in Library.kt for the MediaStore index and playlists.
+Keep queries and transactions on the storage executor, separate from playback.
+Reserve the empty list name for silent queue restoration. Preserve row order,
+duplicates and references to unavailable documents. Never modify media files.
+Request audio access only on Scan. Keep + Files usable without library access.
+Retain read grants only for referenced documents and bound temporary stream copies.
 
 Install the Rust targets with
 `rustup target add aarch64-linux-android x86_64-linux-android`.
@@ -154,7 +160,8 @@ Keep the first APK offline and use disposable media for tests.
 Build the APK with `android/gradlew -p android assembleDebug`. Read
 [Android build and test steps](android/README.md) before running the
 instrumentation check on a disposable emulator. Validate both ABIs,
-16 KB alignment and the absence of internet and broad storage permissions.
+16 KB alignment and the absence of internet, write and all-files permissions.
+Limit READ_EXTERNAL_STORAGE to API 32 and below. Use READ_MEDIA_AUDIO on API 33+.
 Keep signing keys, SDK paths, APKs and generated media out of Git.
 
 ### Player API

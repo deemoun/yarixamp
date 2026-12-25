@@ -3,7 +3,13 @@
         <item name="android:windowBackground">#0B0F21</item>
         <item name="android:colorAccent">#4FE4F3</item>
         <item name="android:fontFamily">sans</item>
+        <item name="android:alertDialogTheme">@style/AfterglowDialog</item>
         <item name="android:buttonStyle">@style/Transport</item>
+    </style>
+    <style name="AfterglowDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorBackground">#1B203D</item>
+        <item name="android:colorAccent">#55FAFA</item>
+        <item name="android:textColorPrimary">#DBDFFC</item>
     </style>
     <style name="Transport" parent="android:style/Widget.Material.Button">
         <item name="android:backgroundTint">#273253</item>

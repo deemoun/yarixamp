@@ -521,10 +521,22 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       ARM64 emulator. Compare the spectrum with and without preamp attenuation.
       Host sound was disabled. Physical routing remains a device check.
 
+## Phase 13.3 — Android media library and saved playlists
+
+- [x] Scan MediaStore music on request. Index names, titles, artists and albums
+      in private Android SQLite storage. Search locally and page results.
+- [x] Restore the working queue and selection silently. Keep named playlists
+      independent, including duplicate entries. Confirm replacement and deletion.
+- [x] Persist individual document read grants where supported. Handle missing
+      files, revoked access, pipes and partial descriptors without resolving paths.
+- [x] Verify search, rescan, denial, revocation, restart, queue edits and named
+      playlist recovery on Android 17 ARM64. Test transaction rollback, partial
+      descriptors and pipes in instrumentation.
+- [ ] Exercise the legacy read permission on Android 9–12 and large physical
+      libraries on removable storage.
+
 ### Android milestones
 
-- **13.3** — Add MediaStore and document-provider access, persistence,
-  saved playlists and the SQLite library. Handle revoked grants and streams.
 - **13.4** — Add background playback, audio focus, media controls,
   notifications and headset disconnect handling.
 - **13.5** — Expose effects, opt-in radio and the Skin Museum.

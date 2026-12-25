@@ -12,12 +12,12 @@
             android:background="#080B1C" android:divider="@null"/>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
             android:paddingHorizontal="12dp" android:paddingVertical="6dp" android:gravity="center_vertical">
-            <Button android:id="@+id/open" android:layout_width="wrap_content"
-                android:layout_height="wrap_content" android:text="+ Add files" android:textColor="#55FAFA"/>
-            <TextView android:id="@+id/count" android:layout_width="0dp" android:layout_weight="1"
-                android:layout_height="wrap_content" android:gravity="center" android:textColor="#B9BEE6"/>
-            <Button android:id="@+id/clear" android:layout_width="wrap_content"
-                android:layout_height="wrap_content" android:text="Clear" android:textColor="#FF84B8"/>
+            <Button android:id="@+id/open" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:text="+ Files" android:textColor="#55FAFA"/>
+            <Button android:id="@+id/library" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:text="Library" android:textColor="#55FAFA"/>
+            <Button android:id="@+id/lists" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:text="Playlists" android:textColor="#FF84B8"/>
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

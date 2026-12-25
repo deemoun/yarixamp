@@ -1,20 +1,40 @@
 # YarixAmp for Android
 
 The Android app uses the bundled Afterglow skin, Kotlin touch controls and
-the Rust playback engine. It requests no internet or broad storage permissions.
+the Rust playback engine. Playback and search work offline.
 
-- Tap **+ Add files** or eject. Select a local audio document or long-press
-  one and select several. Choose whole, seekable files.
-- Tap a row to play. Long-press to move or remove it. **Clear** empties
-  the playlist after confirmation. These actions leave the files intact.
+## Local music
+
+- Tap **+ Files** or eject to pick individual audio documents. Long-press
+  one to select several. This works without granting library access.
+- Choose **Library → Scan** to index tracks Android marks as music in MediaStore.
+  Android 13+ requests audio access. Android 9–12 uses the older external storage
+  read permission. No internet, write or all-files permission is requested.
+  Repeat Scan after adding or removing music. Scans never change playlists.
+- Search by filename, title, artist or album. Tap a result to append and play,
+  long-press to queue it, or use **Add** to append the displayed results.
+  **Show more** loads the next 200 matches.
+
+## Playlists and playback
+
+- Tap a queue row to play. Long-press to move or remove it. The queue and
+  selected row return after restart with playback stopped.
+- Choose **Playlists → Save current as…** to take a named snapshot. Select a
+  saved list to open it in place of the current queue, append it or delete it.
+  **Clear current queue** keeps saved lists. No playlist action edits media.
+  The index and lists live in private app storage and are lost on uninstall.
 - Drag the progress strip to seek. Use the sliders above it for volume and
   balance. **Shuffle** and **Loop** change the playback order.
 - Tap **EQ** or **PL** to hide or restore a panel. Drag a band vertically
   to enable EQ and see the gain. **On** toggles bypass, **Reset** flattens
   the curve and **Presets** lists the 17 built-in curves.
 - Rotate to landscape for a side-by-side playlist. Leaving the activity,
-  including opening the file picker, stops playback. The playlist and mix
-  last only for the current activity.
+  including opening the file picker, stops playback. The mix lasts for the activity.
+
+If access expires, grant audio access via Scan or pick the document again.
+Missing entries stay in saved lists. Providers without persistent grants may
+require reselection after restart. Whole local files play directly. Pipes and
+file slices use a temporary private copy limited to 256 MiB.
 
 ## Build on macOS or Linux
 
@@ -48,6 +68,8 @@ adb -s "$ANDROID_SERIAL" shell am instrument -w com.deemoun.yarixamp.test/com.de
 
 Expect `playback=PASS` and instrumentation result code `-1`. The test verifies
 Afterglow dimensions, preset data, queue boundaries, repeat and shuffle.
+It also reopens a disposable database, checks duplicate order, selection,
+rollback and deletion, and exercises a file slice and a pipe.
 It plays the test APK's FLAC twice, checks descriptor ownership, progress
 and completion, and compares spectrum peaks with EQ bypassed and with
 a −12 dB preamp. This does not measure acoustic output.
@@ -57,3 +79,10 @@ Select all three together. Verify pause and resume, drag near the end
 and check that playback advances with the same EQ curve. Rotate during
 playback. Move the current row, remove another and verify that the selected
 track keeps playing. Clear the list and verify that Downloads is unchanged.
+
+
+Deny Scan once and verify that a picked document still plays after force-stop
+and restart. Allow Scan, search for one file and save the queue under a name.
+Clear the queue and open the saved list. Verify silent restoration, selection
+and duplicates after restart. Temporarily move a fixture out of MediaStore
+and rescan. Check that the library changes while the saved list remains intact.

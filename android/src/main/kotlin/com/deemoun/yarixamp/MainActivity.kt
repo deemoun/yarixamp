@@ -11,15 +11,15 @@ import kotlin.math.roundToInt
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
-import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
-import android.provider.OpenableColumns
+import android.content.pm.PackageManager
+import android.os.Build
+import java.util.concurrent.Executors
 import android.view.View
 import android.widget.*
 import java.io.IOException
-
 
 internal object Native {
     init { System.loadLibrary("yarixamp_android") }
@@ -36,7 +36,13 @@ internal object Native {
 }
 
 class MainActivity : Activity() {
-    private data class Track(val id: Long, val uri: Uri, val name: String)
+    private data class Track(val id: Long, val song: Song)
+    private val library by lazy { Library(applicationContext) }
+    private companion object {
+        val storage = Executors.newSingleThreadExecutor()
+    }
+    private var ready = false
+    private var canSave = false
     private val tracks = mutableListOf<Track>()
     private var nextId = 0L
     private var queueRevision = 0
@@ -68,7 +74,7 @@ class MainActivity : Activity() {
     private val rows = object : BaseAdapter() {
         override fun getCount() = tracks.size
         override fun getItem(position: Int) = tracks[position]
-        override fun getItemId(position: Int) = tracks[position].id
+        override fun getItemId(position: Int) = tracks.getOrNull(position)?.id ?: AdapterView.INVALID_ROW_ID
         override fun getView(position: Int, reuse: View?, parent: ViewGroup): View {
             val row = reuse as? TextView ?: TextView(parent.context).apply {
                 textSize = 16f
@@ -78,7 +84,7 @@ class MainActivity : Activity() {
                 minimumHeight = (52 * resources.displayMetrics.density).toInt()
                 setPaddingRelative(minimumHeight / 4, 0, minimumHeight / 4, 0)
             }
-            row.text = "${position + 1}.  ${tracks[position].name}"
+            row.text = "${position + 1}.  ${tracks[position].song.name}"
             row.isSelected = position == current
             row.setBackgroundColor(if (row.isSelected) 0xff54305e.toInt() else 0)
             row.setTextColor(if (row.isSelected) 0xff55fafa.toInt() else 0xffbcc2ed.toInt())
@@ -95,18 +101,11 @@ class MainActivity : Activity() {
         list.setOnItemClickListener { _, _, i, _ -> play(i) }
         list.setOnItemLongClickListener { _, _, i, _ -> edit(i); true }
         findViewById<Button>(R.id.open).setOnClickListener { pick() }
-        findViewById<Button>(R.id.clear).setOnClickListener {
-            AlertDialog.Builder(this).setMessage("Clear the playlist? Your files will stay on the device.")
-                .setNegativeButton("Cancel", null).setPositiveButton("Clear") { _, _ ->
-                    stop()
-                    tracks.clear()
-                    current = 0
-                    sync()
-                }.show()
-        }
+        findViewById<Button>(R.id.library).setOnClickListener { browse() }
+        findViewById<Button>(R.id.lists).setOnClickListener { playlists() }
         val deck = findViewById<LinearLayout>(R.id.deck)
         main = Panel(this, 116) {
-            player(tracks.getOrNull(current)?.name ?: "Tap + Add files",
+            player(tracks.getOrNull(current)?.song?.name ?: "Tap + Files or Library",
                 if (!active) "STOP" else if (paused) "PAUSE" else "PLAY",
                 seek.progress, seek.max, frame, mix, shuffle, repeat, eq.visibility == View.VISIBLE,
                 playlist.visibility == View.VISIBLE)
@@ -124,7 +123,10 @@ class MainActivity : Activity() {
         header.button("Hide playlist", Rect(245,0,275,20)) { toggle(playlist) }
         setupPlayer()
         setupEq()
-        sync()
+        onStorage({ library.load("") }, { ready = true }) {
+            canSave = true
+            restore(it)
+        }
         updateMix()
         val root = deck.parent as LinearLayout
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -155,8 +157,8 @@ class MainActivity : Activity() {
         buttons.forEachIndexed { i, text ->
             main.button(if (i == 5) "Add files" else text, Rect(edges[i],85,edges[i+1],116), actions[i])
         }
-        main.button("Shuffle", Rect(162,85,210,116)) { shuffle = !shuffle; sync() }
-        main.button("Repeat playlist", Rect(210,85,248,116)) { repeat = !repeat; sync() }
+        main.button("Shuffle", Rect(162,85,210,116)) { shuffle = !shuffle; sync(false) }
+        main.button("Repeat playlist", Rect(210,85,248,116)) { repeat = !repeat; sync(false) }
         main.button("Equalizer", Rect(216,43,242,71)) { toggle(eq) }
         main.button("Playlist", Rect(242,43,275,71)) { toggle(playlist) }
         main.slider("Volume", Rect(102,43,174,71), 100, 54) { value, _ ->
@@ -218,13 +220,15 @@ class MainActivity : Activity() {
         main.invalidate()
     }
 
-    private fun sync() {
+    private fun sync(save: Boolean = true) {
         queueRevision++
         rows.notifyDataSetChanged()
         main.invalidate()
-        main.contentDescription = tracks.getOrNull(current)?.name ?: "Local player"
-        findViewById<TextView>(R.id.count).text = if (tracks.size == 1) "1 track" else "${tracks.size} tracks"
-        findViewById<Button>(R.id.clear).isEnabled = tracks.isNotEmpty()
+        main.contentDescription = tracks.getOrNull(current)?.song?.name ?: "Local player"
+        if (save && canSave) {
+            val queue = snapshot()
+            onStorage({ library.save("", queue) }) {}
+        }
         val ids = LongArray(tracks.size) { tracks[it].id }
         val index = current
         val random = shuffle
@@ -232,12 +236,128 @@ class MainActivity : Activity() {
         worker.post { Native.sync(ids, index, random, loop, System.nanoTime()) }
     }
 
+    private fun message(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+
+    private fun <T> onStorage(task: () -> T, complete: () -> Unit = {}, done: (T) -> Unit) {
+        storage.execute {
+            val result = runCatching(task)
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                complete()
+                result.fold(done) {
+                    message(if (it is SecurityException) "Access denied. Try Scan or + Files."
+                        else "Could not read or update local music. Check access and free space.")
+                }
+            }
+        }
+    }
+
+    private fun snapshot() = Playlist(tracks.map { it.song }, current)
+
+    private fun restore(saved: Playlist, save: Boolean = false) {
+        if (save) stop()
+        tracks.clear()
+        tracks.addAll(saved.songs.map { Track(++nextId, it) })
+        current = saved.selected
+        sync(save)
+        if (tracks.isNotEmpty()) list.setSelection(current)
+    }
+
+    private fun append(songs: List<Song>, start: Boolean) {
+        val first = tracks.size
+        tracks.addAll(songs.map { Track(++nextId, it) })
+        sync()
+        if (start && !isStopped) play(first)
+    }
+
+    private fun playlists() {
+        if (!ready) return
+        onStorage({ library.names() }) { names ->
+            val actions = listOf("Save current as…", "Clear current queue") + names.map { "♫  $it" }
+            AlertDialog.Builder(this).setTitle("Playlists · ${tracks.size} tracks")
+                .setItems(actions.toTypedArray()) { _, i ->
+                    when (i) {
+                        0 -> saveAs(names)
+                        1 -> confirm("Clear the current queue? Saved lists and files will stay.", "Clear") {
+                            restore(Playlist(emptyList(), 0), true)
+                        }
+                        else -> {
+                            val name = names[i-2]
+                            AlertDialog.Builder(this).setTitle(name)
+                                .setItems(arrayOf("Open", "Append", "Delete saved list")) { _, action ->
+                                    if (action == 2) confirm("Delete “$name”? Files will stay.", "Delete") {
+                                        onStorage({ library.remove(name) }) { message("Playlist deleted") }
+                                    } else onStorage({ library.load(name) }) {
+                                        if (action == 0) restore(it, true) else append(it.songs, false)
+                                    }
+                                }.show()
+                        }
+                    }
+                }.show()
+        }
+    }
+
+    private fun confirm(question: String, label: String, action: () -> Unit) {
+        AlertDialog.Builder(this).setMessage(question).setNegativeButton("Cancel", null)
+            .setPositiveButton(label) { _, _ -> action() }.show()
+    }
+
+    private fun saveAs(names: List<String>) {
+        if (tracks.isEmpty()) return message("Add tracks first.")
+        val input = EditText(this).apply {
+            hint = "Playlist name"
+            setSingleLine()
+            filters = arrayOf(android.text.InputFilter.LengthFilter(80))
+        }
+        AlertDialog.Builder(this).setTitle("Save playlist").setView(input)
+            .setNegativeButton("Cancel", null).setPositiveButton("Save") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isBlank()) return@setPositiveButton message("Enter a playlist name.")
+                val queue = snapshot()
+                val save = { onStorage({ library.save(name, queue) }) { message("Saved $name") } }
+                if (name in names) confirm("Replace “$name”?", "Replace", save) else save()
+            }.show()
+    }
+
+    private val permission get() = if (Build.VERSION.SDK_INT >= 33)
+        android.Manifest.permission.READ_MEDIA_AUDIO else android.Manifest.permission.READ_EXTERNAL_STORAGE
+
+    private fun browse() {
+        if (!ready) return
+        showLibrary({ query, offset, result -> onStorage({ library.search(query, offset) }, done = result) },
+            { songs, start -> append(songs, start) }, {
+                if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) scan()
+                else requestPermissions(arrayOf(permission), 2)
+            })
+    }
+
+    private var scanning = false
+
+    private fun scan() {
+        if (scanning) return
+        scanning = true
+        val progress = Toast.makeText(this, "Scanning music…", Toast.LENGTH_SHORT)
+        progress.show()
+        onStorage({ library.scan() }, { scanning = false; progress.cancel() }) { count ->
+            message("Found $count tracks")
+            if (!isStopped) browse()
+        }
+    }
+
+    override fun onRequestPermissionsResult(request: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(request, permissions, results)
+        if (request == 2) {
+            if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) scan()
+            else message("Music access denied. You can still use + Files.")
+        }
+    }
+
     private fun edit(index: Int) {
-        val track = tracks[index]
+        val track = tracks.getOrNull(index) ?: return
         val options = mutableListOf("Remove from playlist")
         if (index > 0) options.add("Move up")
         if (index < tracks.lastIndex) options.add("Move down")
-        AlertDialog.Builder(this).setTitle(track.name).setItems(options.toTypedArray()) { _, i ->
+        AlertDialog.Builder(this).setTitle(track.song.name).setItems(options.toTypedArray()) { _, i ->
             val selected = tracks[current]
             tracks.removeAt(index)
             when (options[i]) {
@@ -251,9 +371,11 @@ class MainActivity : Activity() {
     }
 
     private fun pick() {
+        if (!ready) return
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "audio/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
             putExtra(Intent.EXTRA_LOCAL_ONLY, true)
             putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         }, 1)
@@ -265,21 +387,20 @@ class MainActivity : Activity() {
         if (request != 1 || result != RESULT_OK || data == null) return
         val uris = data.clipData?.let { clip -> List(clip.itemCount) { clip.getItemAt(it).uri } }
             ?: listOfNotNull(data.data)
-        worker.post {
-            val added = uris.filterNotNull().filter { it.scheme == "content" }.map { uri ->
-                val name = runCatching {
-                    contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                        ?.use { if (it.moveToFirst()) it.getString(0) else null }
-                }.getOrNull() ?: "Audio"
-                Track(++nextId, uri, name)
-            }
-            runOnUiThread {
-                if (isDestroyed || added.isEmpty()) return@runOnUiThread
-                val first = tracks.size
-                tracks.addAll(added)
-                sync()
-                if (!isStopped) play(first)
-            }
+        onStorage({
+            uris.filterNotNull().filter { it.scheme == "content" }.map { library.document(it) }
+        }) { added ->
+            if (added.isEmpty()) return@onStorage
+            onStorage({
+                var temporary = false
+                for (song in added) {
+                    try {
+                        contentResolver.takePersistableUriPermission(song.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    } catch (_: SecurityException) { temporary = true }
+                }
+                temporary
+            }) { if (it) message("Some files may need to be picked again after restart.") }
+            append(added, true)
         }
     }
 
@@ -309,8 +430,9 @@ class MainActivity : Activity() {
         if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
             return stop("Audio output is busy")
         current = index
+        if (canSave) onStorage({ library.select(index) }) {}
         list.smoothScrollToPosition(index)
-        main.contentDescription = track.name
+        main.contentDescription = track.song.name
         rows.notifyDataSetChanged()
         active = false
         paused = false
@@ -319,10 +441,13 @@ class MainActivity : Activity() {
         worker.post {
             try {
                 if (id != generation) return@post
-                val descriptor = contentResolver.openFileDescriptor(track.uri, "r") ?: throw IOException()
-                descriptor.use {
+                Native.stop()
+                require(track.song.uri.scheme == "content")
+                val asset = contentResolver.openAssetFileDescriptor(track.song.uri, "r")
+                    ?: throw java.io.FileNotFoundException()
+                asset.withAudioFile(cacheDir, { id != generation }) {
                     if (id != generation) return@post
-                    Native.open(applicationContext, it.fd, track.name.substringAfterLast('.', ""))
+                    Native.open(applicationContext, it.fd, track.song.name.substringAfterLast('.', ""))
                 }
                 runOnUiThread {
                     if (id != generation) return@runOnUiThread
@@ -330,7 +455,12 @@ class MainActivity : Activity() {
                     poll(id)
                 }
             } catch (e: Exception) {
-                runOnUiThread { if (id == generation) stop("Cannot play this file. Check the format and access.") }
+                val reason = when (e) {
+                    is SecurityException -> "Access lost. Scan the library or pick the file again."
+                    is java.io.FileNotFoundException -> "File unavailable. Rescan or pick it again."
+                    else -> "Cannot play this file. Check the format and access."
+                }
+                runOnUiThread { if (id == generation) stop(reason) }
             }
         }
     }
@@ -398,6 +528,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         thread.quitSafely()
+        storage.execute { library.close() }
         super.onDestroy()
     }
 }
