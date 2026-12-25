@@ -10,9 +10,9 @@ SystemReader *sys_open(const void *local, enum SystemCodec codec, const char *co
                        int ordinal, int width, int height, double *duration);
 int sys_seek(SystemReader *reader, double time);
 #ifdef _WIN32
-void sys_audio_format(SystemReader *reader, int *rate, int *channels);
+int sys_audio_format(SystemReader *reader, int *rate, int *channels);
 #endif
-// Output is top-down BGRx or interleaved float PCM. Returns bytes, zero at EOF.
+// Output is top-down BGRx or interleaved PCM. Returns bytes, zero at EOF.
 int sys_next(SystemReader *reader, double *pts, uint8_t *dst, int capacity);
 void sys_close(SystemReader *reader);
 #ifdef __cplusplus

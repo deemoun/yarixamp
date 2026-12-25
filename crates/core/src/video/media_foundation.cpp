@@ -45,7 +45,7 @@ struct SystemReader {
     ComPtr<IMFSourceReader> reader;
     DWORD index=0;
     int width=0, height=0;
-    UINT32 channels=0,rate=0;
+    UINT32 channels=0,rate=0,bits=0;
     bool compatibleOutput() {
         ComPtr<IMFMediaType> actual;
         GUID subtype={};
@@ -58,11 +58,10 @@ struct SystemReader {
                 (dimensions>>32)==static_cast<UINT32>(width) &&
                 static_cast<UINT32>(dimensions)==static_cast<UINT32>(height);
         }
-        UINT32 bits=0;
-        return subtype==MFAudioFormat_Float &&
-            SUCCEEDED(actual->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS,&channels)) && channels>=1 && channels<=8 &&
-            SUCCEEDED(actual->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND,&rate)) && rate>=8000 && rate<=96000 &&
-            SUCCEEDED(actual->GetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE,&bits)) && bits==32;
+        if (FAILED(actual->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS,&channels)) || !channels || channels>8 ||
+            FAILED(actual->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND,&rate)) || rate<8000 || rate>96000 ||
+            FAILED(actual->GetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE,&bits))) return false;
+        return (subtype==MFAudioFormat_Float && bits==32) || (subtype==MFAudioFormat_PCM && bits==16);
     }
     bool open(Foundation &mf,const wchar_t *path,SystemCodec codec,int ordinal,double *duration) {
         ComPtr<IMFByteStream> file;
@@ -87,7 +86,7 @@ struct SystemReader {
         ComPtr<IMFMediaType> output;
         if (index>=256 || FAILED(reader->SetStreamSelection(index,TRUE)) ||
             FAILED(mf.getMFCreateMediaType(&output)) || FAILED(output->SetGUID(MF_MT_MAJOR_TYPE,major)) ||
-            FAILED(output->SetGUID(MF_MT_SUBTYPE,width ? MFVideoFormat_RGB32 : MFAudioFormat_Float))) return false;
+            FAILED(output->SetGUID(MF_MT_SUBTYPE,width ? MFVideoFormat_RGB32 : MFAudioFormat_PCM))) return false;
         // HE-AAC can reveal its final rate and channel count only after the first packet.
         if (FAILED(reader->SetCurrentMediaType(index,nullptr,output.Get())) || !compatibleOutput()) return false;
         PROPVARIANT length={};
@@ -113,9 +112,10 @@ SystemReader *sys_open(const void *local,SystemCodec codec,const char *,int ordi
 
 void sys_close(SystemReader *r) { ready(); delete r; }
 
-void sys_audio_format(SystemReader *r,int *rate,int *channels) {
+int sys_audio_format(SystemReader *r,int *rate,int *channels) {
     *rate=static_cast<int>(r->rate);
     *channels=static_cast<int>(r->channels);
+    return static_cast<int>(r->bits);
 }
 
 int sys_seek(SystemReader *r,double time) {
@@ -138,7 +138,11 @@ int sys_next(SystemReader *r,double *pts,uint8_t *dst,int capacity) {
             return -1;
         }
         // The decoder can refine metadata on its first sample without changing the buffer layout.
-        if ((flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) && !r->compatibleOutput()) return -1;
+        if ((flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) && !r->compatibleOutput()) {
+            std::fprintf(stderr,"Unsupported Media Foundation output (%u Hz, %u channels, %u bits)\n",
+                         r->rate,r->channels,r->bits);
+            return -1;
+        }
         if (flags & MF_SOURCE_READERF_ENDOFSTREAM) return 0;
         if (!sample) continue;
         *pts=ts/1e7;

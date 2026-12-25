@@ -257,18 +257,21 @@ int ya_pcm(Reader *r,float *dst,int frames) {
         if (r->size<=0 || r->width) return -1;
 #ifdef _WIN32
         int rate, channels;
-        sys_audio_format(r->system,&rate,&channels);
-        if (channels<1 || channels>8 || r->size%(4*channels)) return -1;
-        if (rate!=f->sample_rate || channels!=f->ch_layout.nb_channels) {
+        int bits=sys_audio_format(r->system,&rate,&channels);
+        if (channels<1 || channels>8 || (bits!=16 && bits!=32)) return -1;
+        int stride=channels*(bits/8);
+        if (r->size%stride) return -1;
+        int format=bits==16 ? AV_SAMPLE_FMT_S16 : AV_SAMPLE_FMT_FLT;
+        if (rate!=f->sample_rate || channels!=f->ch_layout.nb_channels || format!=f->format) {
             swr_free(&r->mix);
             av_frame_unref(f);
-            f->format=AV_SAMPLE_FMT_FLT;
+            f->format=format;
             f->sample_rate=rate;
             av_channel_layout_default(&f->ch_layout,channels);
         }
         f->data[0]=r->sample;
         f->linesize[0]=r->size;
-        f->nb_samples=r->size/(4*channels);
+        f->nb_samples=r->size/stride;
 #else
         if (r->size>frames*8 || r->size%8) return -1;
         memcpy(dst,r->sample,r->size);

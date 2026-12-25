@@ -311,7 +311,12 @@ impl Iterator for Audio {
             return None;
         }
         while !self.eof && self.pos >= self.end {
-            let Some((pts, _, _)) = self.reader.next().ok()? else {
+            let packet = self.reader.next();
+            #[cfg(test)]
+            if let Err(error) = &packet {
+                eprintln!("Audio packet at sample {}: {error}", self.pos);
+            }
+            let Some((pts, _, _)) = packet.ok()? else {
                 self.eof = true;
                 break;
             };
@@ -323,6 +328,8 @@ impl Iterator for Audio {
                 )
             };
             if frames < 0 || pts.abs() > crate::playlist::MAX_SECONDS {
+                #[cfg(test)]
+                eprintln!("Invalid audio conversion at {pts}s: {frames} frames");
                 return None;
             }
             let sample = (pts * 48000.).round() as i64 * 2;
