@@ -2,7 +2,7 @@
 
 YarixAmp is an independent MIT-licensed fork of [MacAmp](https://github.com/alexrel/macamp).
 Keep the classic skinned player fast, usable offline and free of telemetry.
-**Current phase — [13.5 · Android effects, radio and skins](#phase-135--android-effects-radio-and-skins).**
+**Current phase — [13.6 · Android stability and APK builds](#phase-136--android-stability-and-apk-builds).**
 Android development starts from desktop 1.0.4 (`67a2a0d`) on `feature/android`.
 Desktop release work stays on `release/1.0.4`.
 
@@ -563,10 +563,18 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [ ] Check public service compatibility and physical devices. Android AAC
       radio still needs a system decoder bridge.
 
-### Android milestones
+## Phase 13.6 — Android stability and APK builds
 
-- **13.6** — Measure battery use and playback stability. Prepare manual
-  Android builds separately from desktop releases.
+- [x] Add an opt-in [long playback check](android/README.md#long-playback-check)
+      for source progress, signal, queue order, CPU, memory and offline playback.
+- [x] Run a [12-minute ARM64 emulator baseline](android/README.md#android-17-emulator-baseline)
+      across FLAC, MP3 and WAV. Check screen-off playback beyond the initial
+      wake lock timeout and release on Stop.
+- [x] Add a separate [manual APK workflow](.github/workflows/android.yml)
+      with lint, signature, alignment, version, ABI and checksum checks.
+- [ ] Dispatch on GitHub once the workflow exists on the default branch.
+- [ ] Compare unplugged idle and playback sessions on physical phones.
+      Check real audio output, frame deadlines and thermal behavior over several hours.
 
 ## Product ideas from [Ferramp](https://github.com/404-persona/ferramp)
 

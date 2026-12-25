@@ -118,7 +118,7 @@ Preserve bundle IDs and API 1 behavior. Only send stationURL with an active
 network grant and radio.record. Keep credential-bearing URLs private.
 Test file writes on disposable copies and servers on loopback only.
 
-### Android core and Kotlin host · Phases 13.0–13.5
+### Android core and Kotlin host · Phases 13.0–13.6
 
 Keep Android work on `feature/android`, based on `release/1.0.4` at `67a2a0d`.
 Leave the desktop release branches and workflows unchanged. Keep the core
@@ -174,6 +174,12 @@ instrumentation check on a disposable emulator. Validate both ABIs,
 INTERNET supports user-initiated radio and skin requests only.
 Limit READ_EXTERNAL_STORAGE to API 32 and below. Use READ_MEDIA_AUDIO on API 33+.
 Keep signing keys, SDK paths, APKs and generated media out of Git.
+Keep Android builds in `.github/workflows/android.yml` with manual dispatch
+and read-only permissions. Upload only the verified debug APK and checksum.
+Keep long playback probes in androidTest. Use the [soak procedure](android/README.md#long-playback-check)
+on a disposable queue. Compare visible and screen-off samples separately.
+Verify the playback wake lock is released after Stop. Emulator CPU time,
+memory and playback position cannot establish battery life or audible continuity.
 
 ### Player API
 

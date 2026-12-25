@@ -23,9 +23,11 @@ import java.util.zip.ZipOutputStream
 
 /** Exercise the real Android sink, JNI descriptor handoff and Rust mixer on one thread. */
 class PlaybackCheck : Instrumentation() {
+    private var soak: String? = null
     private var checkMedia = false
 
     override fun onCreate(arguments: Bundle?) {
+        soak = arguments?.getString("soak")
         checkMedia = arguments?.getString("media") == "true"
         super.onCreate(arguments)
         start()
@@ -251,6 +253,7 @@ class PlaybackCheck : Instrumentation() {
 
     override fun onStart() {
         val result = runCatching {
+            soak?.let { return@runCatching playbackSoak(it.toInt()) }
             if (checkMedia) mediaCheck()
             val app = targetContext.applicationContext
             val file = File.createTempFile("test-", ".flac", app.cacheDir)

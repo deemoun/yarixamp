@@ -86,6 +86,19 @@ The Gradle build invokes Cargo with the workspace lockfile and packages both
 64-bit libraries into `android/build/outputs/apk/debug/YarixAmp-debug.apk`.
 The app requires Android 9 (API 28) or newer. This APK uses a local debug key.
 
+## Manual APK build
+
+Once [the workflow](../.github/workflows/android.yml) is on GitHub's default
+branch, choose **Actions → YarixAmp Android APK → Run workflow** and select
+the Android branch. The job builds both APKs, runs lint and checks the player
+signature, ZIP alignment, version and both JNI libraries. It does not run an
+emulator or publish a release. Download the artifact, extract it and run
+`sha256sum -c *.apk.sha256` inside the extracted directory.
+
+Use a disposable device profile. Each hosted build uses a temporary debug
+key. Android rejects an upgrade signed with a different key. Uninstalling
+the existing app deletes its private playlists and settings.
+
 ## Test a disposable emulator
 
 Set ANDROID_SERIAL to the intended emulator from `adb devices`. Add the
@@ -139,3 +152,68 @@ waits for automatic advance, then tests Previous and Stop. Expect
 `playback=PASS` and code `-1`. Also check the system card, lock-screen buttons
 and `adb -s "$ANDROID_SERIAL" shell cmd media_session dispatch headsethook`.
 Test real headset routes and screen-off audio separately on hardware.
+
+## Long playback check
+
+Install both APKs as above on a disposable test device. Queue only
+`Yarix.flac`, `Yarix.mp3` and `Yarix.wav` in that order, allowing duplicates.
+Use 60-second continuous tones, normal speed, shuffle off and playback stopped.
+The probe starts at row zero, enables repeat and changes the saved selection.
+Keep the device unlocked at the start. Use a muted test output.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e soak 720 \
+  com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck
+```
+
+The duration is in seconds (60–86400). In another terminal, turn off the
+screen after about two minutes. Sample while playing and again after Stop.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell input keyevent KEYCODE_SLEEP
+adb -s "$ANDROID_SERIAL" shell dumpsys power | grep YarixAmp
+adb -s "$ANDROID_SERIAL" shell dumpsys gfxinfo com.deemoun.yarixamp
+adb -s "$ANDROID_SERIAL" shell dumpsys batterystats --charged com.deemoun.yarixamp
+adb -s "$ANDROID_SERIAL" logcat -d -s YarixSoak:I
+```
+
+Expect `playback=PASS`, result code `-1` and no held `YarixAmp:Playback`
+lock after Stop. Check the final result even if adb exits successfully.
+The probe samples the service every 250 ms and logs every 15 seconds.
+It rejects a three-second progress stall, four seconds without spectrum
+signal, unexpected queue order, less than 95% source progress or app UID
+transmission. The largest sample gap includes polling and track changes.
+It cannot measure audible gaps. Divide the change in process CPU milliseconds
+by elapsed milliseconds for a fraction of one core. Exclude intervals
+spanning screen changes. PSS includes a proportional share of shared pages.
+
+For battery testing use a physical device, disconnected from power, with
+matching initial charge, temperature, volume, output route and radio state.
+Compare several hours of idle and local playback with the screen off,
+without instrumentation or a connected debugger. Record charge counter
+and battery stats before and after each run. Repeat in reverse order.
+Keep raw device logs private. Emulator estimates cannot predict phone runtime.
+
+### Android 17 emulator baseline
+
+The 1.0.4 debug APK with release Rust libraries ran on a headless ARM64
+emulator with SwiftShader and host audio disabled. The six 60-second rows
+were FLAC, MP3, WAV, FLAC, FLAC and MP3. Over 720 seconds the probe observed
+718.48 seconds of source progress, 11 ordered transitions including a wrap,
+no signal timeout and no increase in UID bytes sent. The longest observed
+progress interval was 512 ms. Sampling misses the ends of tracks.
+
+| Sample window | Process CPU, one core | PSS range |
+| --- | ---: | ---: |
+| Visible, 15–120 s | 2.27% | 53,436–55,452 KiB |
+| Screen off, 135–720 s | 1.55% | 53,529–54,420 KiB |
+
+CPU includes test sampling. BatteryStats recorded 595.56 seconds with the
+screen off and zero charge loss on the virtual battery. The playback lock
+covered 595.45 seconds of screen-off time. Android logged its release on
+Stop and no player service remained. No phone energy estimate follows from this.
+
+The frame count stayed at 1,589 after screen-off through the check at 619 s.
+For visible playback, gfxinfo reported 17 ms median and 19 ms p95 with
+1,531 missed frame deadlines and 1,528 slow draw-command submissions.
+Repeat on a physical GPU before drawing conclusions about UI smoothness.
