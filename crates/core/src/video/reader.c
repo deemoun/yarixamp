@@ -162,7 +162,10 @@ int ya_track(Reader *r, int subtitles, int i, const char **title, const char **l
 
 int ya_seek(Reader *r,double seconds) {
 #ifdef SYSTEM_MEDIA
-    if (r->system) return sys_seek(r->system,seconds);
+    if (r->system) {
+        swr_free(&r->mix);
+        return sys_seek(r->system,seconds);
+    }
 #endif
     if (!r->codec) return 0;
     int64_t ts=(int64_t)((seconds+r->origin)*AV_TIME_BASE);
@@ -189,7 +192,7 @@ int ya_next(Reader *r,double *pts,int *width,int *height) {
         if (r->size<=0) return r->size;
         *width=r->width;
         *height=r->height;
-        if (r->size>r->capacity || (r->width ? r->size!=r->capacity : r->size%8)) return -1;
+        if (r->size>r->capacity || (r->width && r->size!=r->capacity)) return -1;
         return 1;
     }
 #endif
@@ -248,14 +251,31 @@ int ya_pixels(Reader *r,uint8_t *dst) {
 }
 
 int ya_pcm(Reader *r,float *dst,int frames) {
+    AVFrame *f=r->frame;
 #ifdef SYSTEM_MEDIA
     if (r->system) {
-        if (r->size<0 || r->size>frames*8) return -1;
+        if (r->size<=0 || r->width) return -1;
+#ifdef _WIN32
+        int rate, channels;
+        sys_audio_format(r->system,&rate,&channels);
+        if (channels<1 || channels>8 || r->size%(4*channels)) return -1;
+        if (rate!=f->sample_rate || channels!=f->ch_layout.nb_channels) {
+            swr_free(&r->mix);
+            av_frame_unref(f);
+            f->format=AV_SAMPLE_FMT_FLT;
+            f->sample_rate=rate;
+            av_channel_layout_default(&f->ch_layout,channels);
+        }
+        f->data[0]=r->sample;
+        f->linesize[0]=r->size;
+        f->nb_samples=r->size/(4*channels);
+#else
+        if (r->size>frames*8 || r->size%8) return -1;
         memcpy(dst,r->sample,r->size);
         return r->size/8;
+#endif
     }
 #endif
-    AVFrame *f=r->frame;
     if (f->ch_layout.order==AV_CHANNEL_ORDER_UNSPEC)
         av_channel_layout_default(&f->ch_layout,f->ch_layout.nb_channels);
     if (!r->mix) {

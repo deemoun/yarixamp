@@ -9,7 +9,10 @@ enum SystemCodec { SYS_AVC, SYS_HEVC, SYS_AAC };
 SystemReader *sys_open(const void *local, enum SystemCodec codec, const char *container,
                        int ordinal, int width, int height, double *duration);
 int sys_seek(SystemReader *reader, double time);
-// Output is top-down BGRx or interleaved stereo float at 48 kHz. Returns bytes, zero at EOF.
+#ifdef _WIN32
+void sys_audio_format(SystemReader *reader, int *rate, int *channels);
+#endif
+// Output is top-down BGRx or interleaved float PCM. Returns bytes, zero at EOF.
 int sys_next(SystemReader *reader, double *pts, uint8_t *dst, int capacity);
 void sys_close(SystemReader *reader);
 #ifdef __cplusplus

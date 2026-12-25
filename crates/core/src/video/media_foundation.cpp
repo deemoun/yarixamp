@@ -45,6 +45,7 @@ struct SystemReader {
     ComPtr<IMFSourceReader> reader;
     DWORD index=0;
     int width=0, height=0;
+    UINT32 channels=0,rate=0;
     bool compatibleOutput() {
         ComPtr<IMFMediaType> actual;
         GUID subtype={};
@@ -57,10 +58,10 @@ struct SystemReader {
                 (dimensions>>32)==static_cast<UINT32>(width) &&
                 static_cast<UINT32>(dimensions)==static_cast<UINT32>(height);
         }
-        UINT32 channels=0,rate=0,bits=0;
+        UINT32 bits=0;
         return subtype==MFAudioFormat_Float &&
-            SUCCEEDED(actual->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS,&channels)) && channels==2 &&
-            SUCCEEDED(actual->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND,&rate)) && rate==48000 &&
+            SUCCEEDED(actual->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS,&channels)) && channels>=1 && channels<=8 &&
+            SUCCEEDED(actual->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND,&rate)) && rate>=8000 && rate<=96000 &&
             SUCCEEDED(actual->GetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE,&bits)) && bits==32;
     }
     bool open(Foundation &mf,const wchar_t *path,SystemCodec codec,int ordinal,double *duration) {
@@ -87,11 +88,7 @@ struct SystemReader {
         if (index>=256 || FAILED(reader->SetStreamSelection(index,TRUE)) ||
             FAILED(mf.getMFCreateMediaType(&output)) || FAILED(output->SetGUID(MF_MT_MAJOR_TYPE,major)) ||
             FAILED(output->SetGUID(MF_MT_SUBTYPE,width ? MFVideoFormat_RGB32 : MFAudioFormat_Float))) return false;
-        if (!width && (FAILED(output->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS,2)) ||
-            FAILED(output->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND,48000)) ||
-            FAILED(output->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE,32)) ||
-            FAILED(output->SetUINT32(MF_MT_AUDIO_BLOCK_ALIGNMENT,8)) ||
-            FAILED(output->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND,384000)))) return false;
+        // HE-AAC can reveal its final rate and channel count only after the first packet.
         if (FAILED(reader->SetCurrentMediaType(index,nullptr,output.Get())) || !compatibleOutput()) return false;
         PROPVARIANT length={};
         if (SUCCEEDED(reader->GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE,MF_PD_DURATION,&length))
@@ -115,6 +112,11 @@ SystemReader *sys_open(const void *local,SystemCodec codec,const char *,int ordi
 }
 
 void sys_close(SystemReader *r) { ready(); delete r; }
+
+void sys_audio_format(SystemReader *r,int *rate,int *channels) {
+    *rate=static_cast<int>(r->rate);
+    *channels=static_cast<int>(r->channels);
+}
 
 int sys_seek(SystemReader *r,double time) {
     PROPVARIANT pos={};

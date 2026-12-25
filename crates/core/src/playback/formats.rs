@@ -401,13 +401,17 @@ mod tests {
         for file in ["test-he.aac", "test-he.m4a", "lyrics-m4a.m4a", "tone.aac"] {
             let decoded = track(file).decode();
             if cfg!(target_os = "macos")
+                || std::env::var("YARIXAMP_REQUIRE_LOCAL_AAC").as_deref() == Ok("true")
                 || std::env::var_os("YARIXAMP_TEST_SYSTEM_CODECS").is_some() && file == "tone.aac"
                 || decoded.is_ok()
             {
-                assert!(
-                    decoded.unwrap().take(48000).any(|x| x.abs() > 0.001),
-                    "{file}"
-                );
+                let mut source = decoded.unwrap_or_else(|e| panic!("{file}: {e}"));
+                let mut samples = 0;
+                let audible = source.by_ref().take(48000).any(|x| {
+                    samples += 1;
+                    x.abs() > 0.001
+                });
+                assert!(audible, "{file}: no signal in {samples} samples");
             }
         }
     }

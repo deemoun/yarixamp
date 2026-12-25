@@ -121,6 +121,7 @@ jobs:
           fi
         env:
           YARIXAMP_EXPECTED_VERSION: ${{ needs.prepare.outputs.version }}
+          YARIXAMP_REQUIRE_LOCAL_AAC: ${{ runner.os == 'Windows' }}
       - name: Exercise MPRIS on a private session bus
         if: runner.os == 'Linux'
         shell: bash
