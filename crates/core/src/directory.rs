@@ -1,9 +1,26 @@
 //! Provider formats and request addresses. Parsing never performs I/O.
-use crate::{
-    library::Station,
-    playlist::{self, Format},
-};
+use crate::playlist::{self, Format};
+use serde::{Deserialize, Serialize};
 use url::Url;
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Station {
+    #[serde(rename = "providerId")]
+    pub provider_id: String,
+    pub stationuuid: String,
+    pub name: String,
+    pub url_resolved: String,
+    pub tags: String,
+    pub country: String,
+    pub countrycode: String,
+    pub language: String,
+    pub codec: String,
+    pub bitrate: i64,
+    pub votes: i64,
+    pub clickcount: i64,
+    pub homepage: String,
+}
 
 pub fn web(u: &Url) -> bool {
     matches!(u.scheme(), "https" | "http")

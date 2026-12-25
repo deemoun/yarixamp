@@ -2,7 +2,12 @@
 
 YarixAmp is an independent MIT-licensed fork of [MacAmp](https://github.com/alexrel/macamp).
 Keep the classic skinned player fast, usable offline and free of telemetry.
-**Current phase — 12.1 · Stereo downmix (1.0.4, in development).**
+**Current phase — [13.0 · Android core](#phase-130--android-core).**
+Android development starts from desktop 1.0.4 (`67a2a0d`) on `feature/android`.
+Desktop release work stays on `release/1.0.4`.
+
+### Phase 12.1 · Stereo downmix (1.0.4, in development)
+
 Keep the [1.0 launch checklist](#phase-120--launch) for release validation.
 
 - [x] Route 5.1 and 7.1 PCM to stereo with peak protection, adjustable LFE
@@ -480,6 +485,32 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [ ] After explicit approval, publish the verified draft as a stable release.
       Check public downloads and update discovery from an older version.
       Triage launch reports for installation, playback and data loss first.
+
+## Phase 13.0 — Android core
+
+- [x] Build local playback independently of desktop video codecs, radio,
+      child processes and SQLite. Keep the desktop library enabled by default.
+- [x] Accept a whole, seekable file from a future Android document picker.
+      Decode on a producer thread and use the shared player, queue, DSP,
+      stereo downmix and latest-request checks.
+- [x] Cross-compile the Rust library for Android ARM64 and x86-64 and
+      type-check the tests with `scripts/check_android_core.sh`.
+      The output is an rlib. Device playback still needs a host.
+- [ ] Verify the first linked Android app on hardware in phase 13.1.
+
+### Android milestones
+
+- **13.1** — Build a minimal Kotlin app and Rust JNI library with the NDK.
+  Play a user-selected local track, seek, stop and release the output.
+  Test on an ARM64 phone and an emulator without internet permission.
+- **13.2** — Adapt Afterglow, the playlist and equalizer to touch controls.
+- **13.3** — Add MediaStore and document-provider access, persistence,
+  saved playlists and the SQLite library. Handle revoked grants and streams.
+- **13.4** — Add background playback, audio focus, media controls,
+  notifications and headset disconnect handling.
+- **13.5** — Expose effects, opt-in radio and the Skin Museum.
+- **13.6** — Measure battery use and playback stability. Prepare manual
+  Android builds separately from desktop releases.
 
 ## Product ideas from [Ferramp](https://github.com/404-persona/ferramp)
 

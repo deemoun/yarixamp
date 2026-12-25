@@ -121,7 +121,7 @@ impl Track {
             .unwrap_or_default()
             .to_string_lossy()
             .to_ascii_lowercase();
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(all(movie_codecs, not(target_os = "macos")))]
         if matches!(ext.as_str(), "mp4" | "m4v" | "mov" | "mkv" | "avi" | "webm") {
             return self.movie_source(None);
         }
@@ -133,19 +133,21 @@ impl Track {
                 crate::audio::native::Native::open(&self.path)
                     .ok_or("Cannot open AAC with the system decoder")?,
             );
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(all(movie_codecs, not(target_os = "macos")))]
             return self.segment(crate::video::reader::Audio::aac(&self.path)?);
+            #[cfg(not(any(movie_codecs, target_os = "macos")))]
+            return Err("No system AAC decoder is connected on this platform".into());
         }
         check_load(cancelled)?;
         self.segment(decoded?)
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(movie_codecs, not(target_os = "macos")))]
     pub fn movie_audio(&self, index: u32) -> Result<Box<dyn Source + Send>> {
         isolated::buffer(self.movie_source(Some(index))?)
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(movie_codecs, not(target_os = "macos")))]
     fn movie_source(&self, index: Option<u32>) -> Result<Box<dyn Source + Send>> {
         self.segment(crate::video::reader::Audio::open(&self.path, index)?)
     }
@@ -157,7 +159,7 @@ impl Track {
     ) -> Result<Box<dyn Source + Send>> {
         let source = self.decode_until_cancelled(cancelled)?;
         check_load(cancelled)?;
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(all(movie_codecs, not(target_os = "macos")))]
         if self.path.extension().is_some_and(|ext| {
             ["mp4", "m4v", "mov", "mkv", "avi", "webm", "aac", "m4a"]
                 .iter()
@@ -687,6 +689,34 @@ impl Session {
     ) -> impl FnOnce(&AtomicBool) -> Result<PreparedTrack> + Send + use<> {
         let request = self.player.begin_load();
         self.prepare(track, request)
+    }
+
+    /// Take ownership of a seekable file from a document picker. The extension
+    /// selects a decoder only. Never reopen a display name or a content URI.
+    pub fn prepare_file(
+        &self,
+        mut file: File,
+        extension: &str,
+    ) -> impl FnOnce(&AtomicBool) -> Result<PreparedTrack> + Send + use<> {
+        use std::io::Seek;
+        let request = self.player.begin_load();
+        let controls = self.player.controls.clone();
+        let ext = extension.trim_start_matches('.').to_ascii_lowercase();
+        move |cancelled| {
+            check_load(cancelled)?;
+            let metadata = file.metadata()?;
+            if !metadata.is_file() || metadata.len() == 0 {
+                return Err("Playback requires a non-empty regular file".into());
+            }
+            file.rewind()
+                .map_err(|_| "Playback requires a seekable file")?;
+            let source = formats::decode(file, &ext, cancelled)?;
+            check_load(cancelled)?;
+            let source = isolated::buffer(source)?;
+            check_load(cancelled)?;
+            let source = Effects::new(source, controls)?;
+            Ok(PreparedTrack { request, source })
+        }
     }
 
     fn prepare<T: std::borrow::Borrow<Track>>(

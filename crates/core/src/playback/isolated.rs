@@ -1,17 +1,20 @@
-//! Last-resort local decoder. Only the control thread owns the child process.
+//! Buffered PCM delivery. Desktop hosts can also isolate a stalled decoder in a child process.
 use super::*;
+#[cfg(not(target_os = "android"))]
 use std::{
     io::{BufRead, Read, Write},
     process::{Child, Command, Stdio},
-    sync::mpsc,
-    thread,
 };
+use std::{sync::mpsc, thread};
 
+#[cfg(not(target_os = "android"))]
 pub const ARG: &str = "--local-decoder";
 const SAMPLES: usize = 4096;
+#[cfg(not(target_os = "android"))]
 const NEXT: u64 = u64::MAX;
 
 /// Private stdin/stdout protocol. Never start the UI or open an audio device here.
+#[cfg(not(target_os = "android"))]
 pub fn run() -> Result<()> {
     let mut input = std::io::stdin().lock();
     let mut line = String::new();
@@ -60,12 +63,14 @@ pub fn run() -> Result<()> {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 pub struct Decoder {
     child: Child,
     stop: Arc<AtomicBool>,
     relay: Option<thread::JoinHandle<()>>,
 }
 
+#[cfg(not(target_os = "android"))]
 impl Drop for Decoder {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
@@ -83,6 +88,7 @@ struct Block {
     len: usize,
 }
 
+#[cfg(not(target_os = "android"))]
 impl Block {
     fn read(input: &mut impl Read, generation: u64) -> Result<Self> {
         let mut size = [0; 4];
@@ -168,7 +174,6 @@ impl Source for Pcm {
 }
 
 // Keep demuxing, resampling and seeks off the device callback.
-#[cfg(not(target_os = "macos"))]
 pub(super) fn buffer(mut source: Box<dyn Source + Send>) -> Result<Box<dyn Source + Send>> {
     let (tx, blocks) = mpsc::sync_channel(8);
     let (seek, commands) = mpsc::channel::<(u64, Duration)>();
@@ -219,7 +224,7 @@ pub(super) fn buffer(mut source: Box<dyn Source + Send>) -> Result<Box<dyn Sourc
     })?;
     let block = blocks.recv()?;
     if block.len == 0 {
-        return Err("Empty movie audio".into());
+        return Err("Empty audio source".into());
     }
     Ok(Box::new(Pcm {
         channels,
@@ -234,6 +239,7 @@ pub(super) fn buffer(mut source: Box<dyn Source + Send>) -> Result<Box<dyn Sourc
     }))
 }
 
+#[cfg(not(target_os = "android"))]
 pub fn start(
     session: &Session,
     exe: &Path,

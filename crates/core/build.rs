@@ -10,7 +10,8 @@ fn main() {
         cc::Build::new().file("src/live/aac.c").compile("radio_aac");
     }
     if env::var_os("CARGO_FEATURE_LOCAL_PLAYBACK").is_none()
-        || (os == "macos" && env::var_os("YARIXAMP_TEST_CODECS").is_none())
+        || !(matches!(os.as_str(), "windows" | "linux")
+            || (os == "macos" && env::var_os("YARIXAMP_TEST_CODECS").is_some()))
     {
         return;
     }

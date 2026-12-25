@@ -89,6 +89,7 @@ fn local_playback() {
     let mut tracks = Vec::new();
     for input in [
         "https://example.org/song",
+        "content://media/external/audio/media/42",
         "//server/share/song",
         r"\\server\share\song",
         "file://server/song",
@@ -269,6 +270,40 @@ fn id3v2_versions_and_invalid_lengths() {
     assert!(tags::id3v2(&b"ID3\x03\0\0\0\0\0\x0aTIT2\xff\xff\xff\xff\0\0"[..]).is_none());
     assert!(tags::id3v2(&b"ID3\x04\0\0\xff\0\0\0"[..]).is_none());
     assert!(tags::id3v2(&b"ID3\x04\0\0\x7f\x7f\x7f\x7f"[..]).is_none());
+}
+
+#[cfg(feature = "local-playback")]
+#[test]
+fn picker_file_uses_owned_handle_and_latest_request() {
+    use std::{io::Write, sync::atomic::AtomicBool};
+    use yarixamp_core::playback::Session;
+
+    let open = || {
+        let mut file = tempfile::tempfile().unwrap();
+        // No path to reopen. The decoder must also rewind the handle.
+        file.write_all(include_bytes!("../../../scripts/fixtures/tone.flac"))
+            .unwrap();
+        file
+    };
+    let (bus, mut output) = rodio::mixer::mixer(2.try_into().unwrap(), 8000.try_into().unwrap());
+    let mut session = Session::default();
+    let active = &AtomicBool::new(false);
+    assert!(session.prepare_file(open(), "flac")(&AtomicBool::new(true)).is_err());
+    assert!(session.prepare_file(tempfile::tempfile().unwrap(), "flac")(active).is_err());
+    let stale = session.prepare_file(open(), "flac");
+    let ready = session.prepare_file(open(), ".FLAC")(active).unwrap();
+    session.play_prepared(&bus, ready, 0.).unwrap();
+    assert!(
+        session
+            .play_prepared(&bus, stale(active).unwrap(), 0.)
+            .is_err()
+    );
+    assert!(
+        output
+            .by_ref()
+            .take(1024)
+            .any(|sample| sample.abs() > 0.001)
+    );
 }
 
 #[cfg(feature = "local-playback")]

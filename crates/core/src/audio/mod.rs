@@ -71,7 +71,10 @@ pub mod mixer;
 pub(crate) mod native;
 mod pitch;
 pub mod presets;
-#[cfg(any(test, feature = "playback"))]
+#[cfg(any(
+    test,
+    all(feature = "playback", any(movie_codecs, target_os = "macos"))
+))]
 pub(crate) mod stream;
 
 #[cfg(all(target_os = "macos", feature = "local-playback"))]

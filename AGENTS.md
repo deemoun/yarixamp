@@ -118,6 +118,30 @@ Preserve bundle IDs and API 1 behavior. Only send stationURL with an active
 network grant and radio.record. Keep credential-bearing URLs private.
 Test file writes on disposable copies and servers on loopback only.
 
+### Android core · Phase 13.0
+
+Keep Android work on `feature/android`, based on `release/1.0.4` at `67a2a0d`.
+Leave the desktop release branches and workflows unchanged. Keep the core
+an rlib. Put JNI, Android lifecycle and URI grants in the future host.
+Use `yarixamp-core` with `default-features = false` and `features = ["local-playback"]`.
+The default `library` feature provides SQLite. Desktop `playback` also
+enables the library and network dependencies. Gate native movie readers
+on `movie_codecs`. Keep process-based decoders out of Android builds.
+
+Install the Rust targets with
+`rustup target add aarch64-linux-android x86_64-linux-android`.
+Run `scripts/check_android_core.sh` to build both release rlibs and
+type-check tests. Run `cargo test --locked -p yarixamp-core --no-default-features --features local-playback`
+on the host and the full workspace tests for desktop regressions.
+Record device testing separately from cross-compilation.
+
+Pass an owned, seekable regular file to `Session::prepare_file` on the
+control thread. Run the returned job on a worker and commit the result
+with `play_prepared`. Pass only the extension as a decoder hint.
+Never turn `content://` into a path or reopen a display name. The host
+must handle partial descriptors, pipes and revoked access before handoff.
+Keep the first APK offline and use disposable media for tests.
+
 ### Player API
 
 Use [player::Player](crates/core/src/player.rs) for transport state, volume,
