@@ -2,8 +2,16 @@
 
 YarixAmp is an independent MIT-licensed fork of [MacAmp](https://github.com/alexrel/macamp).
 Keep the classic skinned player fast, usable offline and free of telemetry.
-**Current phase — 12.3 · Linux file associations and batch tag editing (1.0.4, in development).**
+
+**Android — [13.9 · Android system integration](#phase-139--android-system-integration).**
+
+**Desktop — 12.3 · Linux file associations and batch tag editing (1.0.4, in development).**
+
+Android development started from desktop 1.0.4 (`67a2a0d`) on `feature/android`.
+Desktop release work stays on `release/1.0.4`.
 Keep the [1.0 launch checklist](#phase-120--launch) for release validation.
+
+### Phase 12.1 · Stereo downmix (1.0.4, in development)
 
 - [x] Route 5.1 and 7.1 PCM to stereo with peak protection, adjustable LFE
   and discrete playback when the output has enough channels.
@@ -11,12 +19,17 @@ Keep the [1.0 launch checklist](#phase-120--launch) for release validation.
   the Rust playback session and in-memory stereo mixer on macOS.
 - [ ] Verify physical stereo and surround devices and native Windows and Linux builds.
 
+### Phase 12.2 · Windows panels and desktop tag editing
+
 - [x] Attach Windows skin panels to the main window and check panel recreation,
   shade toggling and taskbar styles in the Windows smoke test.
 - [x] Share staged, PCM-verified File Info writes and library refresh across
   desktops. Add a skinned 16-field editor for Windows and Linux.
 - [x] Cross-check the core, CLI, desktop and test targets for Linux x86-64
   and ARM64 with GStreamer 1.26.2 development headers and strict Clippy.
+
+### Phase 12.3 · Linux file associations and batch tag editing
+
 - [x] Package Linux icons and offer explicit per-user launcher registration.
 - [x] Confirm selected Linux MIME groups and verify each default with xdg-mime.
 - [x] Edit checked fields across a playlist or library selection, verify each
@@ -496,6 +509,137 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [ ] After explicit approval, publish the verified draft as a stable release.
       Check public downloads and update discovery from an older version.
       Triage launch reports for installation, playback and data loss first.
+
+## Phase 13.0 — Android core
+
+- [x] Build local playback independently of desktop video codecs, radio,
+      child processes and SQLite. Keep the desktop library enabled by default.
+- [x] Accept a whole, seekable file from the Android document picker.
+      Decode on a producer thread and use the shared player, queue, DSP,
+      stereo downmix and latest-request checks.
+- [x] Cross-compile the Rust library for Android ARM64 and x86-64 and
+      type-check the tests with `scripts/check_android_core.sh`.
+
+## Phase 13.1 — Android playback
+
+- [x] Build a Kotlin app with a Rust JNI library for ARM64 and x86-64.
+      Verify the debug APK signature, 16 KB alignment and empty permission list.
+- [x] Play WAV, FLAC and MP3 from the system picker on an Android 17 ARM64
+      emulator with 16 KB pages. Check pause, seek, resume, stop, completion
+      and AAudio teardown when leaving the activity.
+- [x] Add a [repeatable emulator test](android/README.md) for descriptor
+      ownership, PCM activity, clock progress and completion.
+- [ ] Check real sound, latency and routing on an ARM64 phone. Run on an
+      x86-64 emulator. The first emulator run had host audio disabled.
+
+## Phase 13.2 — Afterglow on Android
+
+- [x] Render the bundled Afterglow sprites in the classic three-panel layout.
+      Support touch transport, seeking, volume, balance and live spectrum.
+      Stack panels in portrait and move the playlist to the right in landscape.
+- [x] Add multiple local documents, tap to play, reorder, remove and clear.
+      Use the Rust queue for previous, next, automatic advance, shuffle and repeat.
+- [x] Connect the preamp, ten EQ bands, bypass, reset and 17 factory presets
+      to Rust playback. Keep the mix across tracks.
+- [x] Exercise WAV, MP3 and FLAC, rotation, queue edits and EQ on the Android 17
+      ARM64 emulator. Compare the spectrum with and without preamp attenuation.
+      Host sound was disabled. Physical routing remains a device check.
+
+## Phase 13.3 — Android media library and saved playlists
+
+- [x] Scan MediaStore music on request. Index names, titles, artists and albums
+      in private Android SQLite storage. Search locally and page results.
+- [x] Restore the working queue and selection silently. Keep named playlists
+      independent, including duplicate entries. Confirm replacement and deletion.
+- [x] Persist individual document read grants where supported. Handle missing
+      files, revoked access, pipes and partial descriptors without resolving paths.
+- [x] Verify search, rescan, denial, revocation, restart, queue edits and named
+      playlist recovery on Android 17 ARM64. Test transaction rollback, partial
+      descriptors and pipes in instrumentation.
+- [ ] Exercise the legacy read permission on Android 9–12 and large physical
+      libraries on removable storage.
+
+## Phase 13.4 — Android background playback
+
+- [x] Keep one Rust session, queue and mix in a local media playback service.
+      Restore the UI without restarting playback. Stop on completion, explicit
+      Stop or ten minutes paused in the background.
+- [x] Publish MediaSession transport, position and title through a MediaStyle
+      notification. Handle headset keys, audio focus changes and noisy routes.
+- [x] Check notification seeking, lock-screen pause and next, headset key
+      dispatch, background advance after activity destruction and service teardown
+      on the Android 17 ARM64 emulator. Exercise focus and route callbacks directly.
+- [ ] Verify real wired and Bluetooth disconnects, calls, audible continuity,
+      long screen-off playback and lock-screen scrubbing on a phone. Dragging
+      the emulator lock-screen slider did not change the session position.
+
+## Phase 13.5 — Android effects, radio and skins
+
+- [x] Connect local speed, pitch, seven reverb rooms and surround LFE mix
+      to the Rust player. Remember settings and support reset.
+- [x] Add direct streams, Radio Browser search, ICY titles and background
+      media controls. Keep live playback separate from the saved queue.
+- [x] Open Installed offline. Add classic search, WAL browsing, paging,
+      previews, installation, selection and confirmed removal. Use only
+      static assets and keep Afterglow bundled.
+- [x] Test on Android 17 ARM64 with a synthetic Museum catalog, WSZ install,
+      WAL preview, loopback radio, media controls and UID traffic counters.
+- [ ] Check public service compatibility and physical devices.
+
+## Phase 13.6 — Android stability and APK builds
+
+- [x] Add an opt-in [long playback check](android/README.md#long-playback-check)
+      for source progress, signal, queue order, CPU, memory and offline playback.
+- [x] Run a [12-minute ARM64 emulator baseline](android/README.md#android-17-emulator-baseline)
+      across FLAC, MP3 and WAV. Check screen-off playback beyond the initial
+      wake lock timeout and release on Stop.
+- [x] Add a separate [manual APK workflow](.github/workflows/android.yml)
+      with lint, signature, alignment, version, ABI and checksum checks.
+- [ ] Dispatch on GitHub once the workflow exists on the default branch.
+- [ ] Compare unplugged idle and playback sessions on physical phones.
+      Check real audio output, frame deadlines and thermal behavior over several hours.
+
+## Phase 13.7 — Android controls and resume
+
+- [x] Add persistent [touch and display preferences](android/README.md#settings-and-gestures)
+      and adapt panel sizing to portrait, landscape and hidden panels.
+- [x] Keep manual playlist scrolling independent of transport updates.
+      Debounce library searches and fetch the next page near the end of the list.
+- [x] Migrate the working queue in place. Restore the local position on explicit
+      Play before buffering audio. Keep named playlists and radio free of offsets.
+- [x] Check gestures, disabled options, font size, rotation, upgrade and cold
+      restart on Android 17 ARM64. Exercise 240 library rows and local audio.
+- [ ] Measure scrolling on physical GPUs and check larger system font sizes.
+
+## Phase 13.8 — Android audio and transitions
+
+- [x] Use installed Android MediaCodec decoders for AAC-LC and HE-AAC in
+      local ADTS and M4A files and for AAC radio. Keep codecs out of the APK.
+- [x] Reuse the Rust session and output across automatic transitions.
+      Preload a predictable next row and cancel on seek or queue changes.
+      Offer sequential playback, gapless and a 1–12 second crossfade.
+- [x] Read ReplayGain track and album tags with peak protection per deck.
+      Leave untagged tracks unchanged.
+- [x] Exercise HE-AAC seek, loopback AAC radio, adjacent FLAC tracks,
+      crossfade timing and a tagged FLAC on Android 17 ARM64. Check the
+      PCM boundary and gain independently in the Rust mixer.
+- [ ] Check other vendors' decoders, Bluetooth output, physical gapless
+      playback and sustained background power with crossfade enabled.
+
+## Phase 13.9 — Android system integration
+
+- [x] Expose the local queue and indexed library to Android Auto through a
+      checked MediaBrowserService. Reuse the private playback session and
+      support play by media ID, queue selection and local text search.
+- [x] Add a home screen widget with playback controls and local artwork.
+      Show bounded artwork in the player, notification and media session.
+- [x] Add single, double and triple headset clicks plus ten-second seeks.
+      Keep pause on route loss and audio focus handling.
+- [x] Exercise the platform MediaBrowser, session callbacks, search intent,
+      Pixel Launcher widget, embedded FLAC cover and headset key events on
+      the Android 17 ARM64 emulator.
+- [ ] Verify the Android Auto dashboard on a head unit or Desktop Head Unit,
+      test real wired and Bluetooth controls and check other launchers.
 
 ## Product ideas from [Ferramp](https://github.com/404-persona/ferramp)
 

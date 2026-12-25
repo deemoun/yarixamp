@@ -138,7 +138,7 @@ pub fn fetch_directory(
     provider: &str,
     custom: &str,
     limit: usize,
-) -> Result<Vec<crate::library::Station>, &'static str> {
+) -> Result<Vec<crate::directory::Station>, &'static str> {
     for source in crate::directory::urls(provider, custom, limit) {
         if let Ok((url, response)) = request(source, &None, false, None)
             && response.status() == 200

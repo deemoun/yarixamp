@@ -1,0 +1,28 @@
+<resources>
+    <style name="YarixTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0B0F21</item>
+        <item name="android:colorAccent">#4FE4F3</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:alertDialogTheme">@style/AfterglowDialog</item>
+        <item name="android:buttonStyle">@style/Transport</item>
+    </style>
+    <style name="AfterglowDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorBackground">#1B203D</item>
+        <item name="android:colorAccent">#55FAFA</item>
+        <item name="android:textColorPrimary">#DBDFFC</item>
+    </style>
+    <style name="Transport" parent="android:style/Widget.Material.Button">
+        <item name="android:backgroundTint">#273253</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">17sp</item>
+        <item name="android:minHeight">60dp</item>
+    </style>
+    <style name="WidgetControl">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:background">@android:color/transparent</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:padding">10dp</item>
+        <item name="android:tint">#C9CFF4</item>
+    </style>
+</resources>

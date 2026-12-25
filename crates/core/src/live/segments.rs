@@ -246,6 +246,7 @@ fn ranged_mp3_and_encrypted_audio() {
     server.join().unwrap();
 }
 
+#[cfg(not(target_os = "android"))]
 #[test]
 fn ranged_aac_and_encrypted_audio() {
     if super::aac::optional()

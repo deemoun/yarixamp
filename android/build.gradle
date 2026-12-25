@@ -1,0 +1,70 @@
+plugins {
+    id 'com.android.application' version '9.2.1'
+}
+
+def versionLine = file('../Cargo.toml').readLines().find { it.startsWith('version = ') }
+def appVersion = versionLine.split('"')[1]
+def (major, minor, patch) = appVersion.tokenize('-').first().tokenize('.').collect { it.toInteger() }
+
+def ndkRevision = '27.3.13750724'
+def ndk = System.getenv('ANDROID_NDK_HOME') ?: new File(androidComponents.sdkComponents.sdkDirectory.get().asFile, "ndk/$ndkRevision").path
+android {
+    ndkVersion = ndkRevision
+    ndkPath = ndk
+    namespace = 'com.deemoun.yarixamp'
+    compileSdk {
+        version = release(36) { minorApiLevel = 1 }
+    }
+    defaultConfig {
+        applicationId = 'com.deemoun.yarixamp'
+        testInstrumentationRunner = 'com.deemoun.yarixamp.PlaybackCheck'
+        minSdk = 28
+        targetSdk = 36
+        versionName = appVersion
+        versionCode = major * 1000000 + minor * 1000 + patch
+    }
+    sourceSets.androidTest.assets.srcDir('build/testAudio')
+    sourceSets.main {
+        jniLibs.srcDir('build/rust')
+        res.srcDir('build/icons')
+    }
+}
+
+def testAudio = tasks.register('copyTestAudio', Copy) {
+    from '../scripts/fixtures/tone.flac', '../scripts/fixtures/tone.aac', '../scripts/fixtures/test-he.aac', '../scripts/fixtures/test-he.m4a'
+    into layout.buildDirectory.dir('testAudio')
+}
+tasks.matching { it.name == 'preDebugAndroidTestBuild' }.configureEach { dependsOn testAudio }
+
+def icon = tasks.register('copyPlayerIcon', Copy) {
+    from '../assets/macos/AppIcon.appiconset/icon_256x256@1x.png'
+    into layout.buildDirectory.dir('icons/drawable-nodpi')
+    rename { 'yarixamp.png' }
+}
+tasks.named('preBuild') { dependsOn icon }
+
+def host = System.getProperty('os.name').startsWith('Mac') ? 'darwin' : 'linux'
+def tools = file("$ndk/toolchains/llvm/prebuilt/${host}-x86_64/bin")
+
+['arm64-v8a':'aarch64-linux-android', 'x86_64':'x86_64-linux-android'].each { abi, triple ->
+    def rust = tasks.register("cargo_$abi", Exec) {
+        workingDir '..'
+        def compiler = new File(tools, "${triple}28-clang")
+        def target = triple.toUpperCase(Locale.ROOT).replace('-', '_')
+        environment "CC_${triple.replace('-', '_')}", compiler
+        environment "AR_${triple.replace('-', '_')}", new File(tools, 'llvm-ar')
+        environment "CARGO_TARGET_${target}_LINKER", compiler
+        environment "CARGO_TARGET_${target}_RUSTFLAGS", '-C link-arg=-Wl,-z,max-page-size=16384'
+        commandLine 'cargo', 'build', '--locked', '--release', '--target-dir', 'target',
+            '--target', triple, '-p', 'yarixamp-android'
+        doFirst {
+            if (!compiler.isFile()) throw new GradleException("Set ANDROID_NDK_HOME to an Android NDK with $compiler")
+        }
+    }
+    def stage = tasks.register("stage_$abi", Copy) {
+        dependsOn rust
+        from "../target/$triple/release/libyarixamp_android.so"
+        into layout.buildDirectory.dir("rust/$abi")
+    }
+    tasks.named('preBuild') { dependsOn stage }
+}

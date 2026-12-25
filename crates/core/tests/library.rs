@@ -1,3 +1,5 @@
+#![cfg(feature = "library")]
+
 use rusqlite::Connection;
 use yarixamp_core::library::{Filter, Library, MIGRATIONS, Snapshot, Station};
 

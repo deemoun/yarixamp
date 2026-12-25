@@ -28,6 +28,15 @@ pub(super) fn decode(
             pcm.rewind()?;
             Ok(Box::new(crate::audio::decode(pcm)?))
         }
+        #[cfg(all(target_os = "android", feature = "radio"))]
+        "aac" | "adts" | "m4a" | "mp4" | "m4b" | "3gp" => {
+            if !matches!(ext, "aac" | "adts")
+                && let Ok(source) = crate::audio::decode(file.try_clone()?)
+            {
+                return Ok(Box::new(source));
+            }
+            Ok(Box::new(super::android_aac::Aac::open(file)?))
+        }
         "opus" => Ok(Box::new(Opus::open(file)?)),
         "ogg" | "oga" if is_opus(&file)? => Ok(Box::new(Opus::open(file)?)),
         _ => Ok(Box::new(crate::audio::decode(file)?)),

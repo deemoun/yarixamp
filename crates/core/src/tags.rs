@@ -51,7 +51,7 @@ fn cyrillic(data: &[u8]) -> Option<Cow<'_, str>> {
     None
 }
 
-#[cfg(any(feature = "playback", test))]
+#[cfg(any(feature = "radio", test))]
 pub(crate) fn radio_text(bytes: &[u8]) -> String {
     let text = match std::str::from_utf8(bytes) {
         Ok(s) => Cow::Borrowed(s.trim_start_matches('\u{feff}')),
@@ -68,7 +68,7 @@ pub(crate) fn radio_text(bytes: &[u8]) -> String {
         .collect()
 }
 
-#[cfg(any(feature = "playback", test))]
+#[cfg(any(feature = "radio", test))]
 pub(crate) fn icy_title(data: &[u8]) -> Option<String> {
     let prefix = b"StreamTitle='";
     let i = data

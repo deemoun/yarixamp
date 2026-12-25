@@ -1,0 +1,290 @@
+# YarixAmp for Android
+
+The Android app uses the bundled Afterglow skin, Kotlin touch controls and
+the Rust playback engine. Local playback and library search work offline.
+
+## Local music
+
+- Tap **+ Files** or eject to pick individual audio documents. Long-press
+  one to select several. This works without granting library access.
+- Choose **Library → Scan** to index tracks Android marks as music in MediaStore.
+  Android 13+ requests audio access. Android 9–12 uses the older external storage
+  read permission. No write or all-files permission is requested.
+  Repeat Scan after adding or removing music. Scans never change playlists.
+- Search by filename, title, artist or album. Tap a result to append and play,
+  long-press to queue it, or use **Add** to append the displayed results.
+  Scrolling near the end loads another 200 matches automatically.
+  **Show more** also loads the next page.
+
+## Settings and gestures
+
+Tap the gear next to **Skins**. Choose Compact, Standard or Large list text,
+toggle the equalizer and playlist, and choose whether the list follows the
+current track. While scrolling, the list keeps your place. The panel buttons
+also remember visibility between launches.
+
+Swipe left or right on the title or clock to skip to the next or previous
+track. Double-tap the left or right half of this area to seek back or forward
+ten seconds. These shortcuts work on local tracks. Turn off gestures in
+Settings to use just the transport controls.
+
+**Remember playback position** is on by default. Local playback saves the
+position about every ten seconds at normal speed, on pause, on seek and
+when leaving the player. After restart, press **Play** to continue. Tapping
+a playlist row starts it from the beginning. **Stop** or disabling the option
+clears the saved position. Named playlists and live radio never resume.
+
+## Playlists and playback
+
+- Tap a queue row to play. Long-press to move or remove it. The queue and
+  selected row return after restart with playback stopped.
+- Choose **Playlists → Save current as…** to take a named snapshot. Select a
+  saved list to open it in place of the current queue, append it or delete it.
+  **Clear current queue** keeps saved lists. No playlist action edits media.
+  The index and lists live in private app storage and are lost on uninstall.
+- Drag the progress strip to seek. Use the sliders above it for volume and
+  balance. **Shuffle** and **Loop** change the playback order.
+- Tap **EQ** or **PL** to hide or restore a panel. Drag a band vertically
+  to enable EQ and see the gain. **On** toggles bypass, **Reset** flattens
+  the curve and **Presets** lists the 17 built-in curves.
+- Rotate to landscape for a side-by-side playlist. The mix stays with the
+  playback service while you switch apps, lock the phone or open the picker.
+
+## Local audio and transitions
+
+AAC-LC and HE-AAC playback uses the device's installed Android decoder.
+The app does not include or download AAC codecs. Support depends on the
+device and file. Use **Effects** to change the following settings.
+
+- **Gapless** is the default. The player appends compatible tracks with the
+  same sample rate and channel count before the first one ends. A format
+  change may introduce a short pause. **Sequential** disables preloading.
+- **Crossfade** overlaps the end of a local track with the next one for
+  1–12 seconds. Tracks no longer than twice the selected overlap use the
+  gapless path instead. Manual skips start the selected track directly.
+  An unpredictable shuffle boundary or unavailable next file can prevent
+  preloading.
+- **ReplayGain** defaults to **Off**. Select **Track** or **Album** for
+  the next local load. If the preferred tag is absent the player tries
+  the other mode. Peak tags limit boosts. With no peak the player only
+  attenuates. Untagged music plays at its original level.
+
+## Effects, radio and skins
+
+- **Effects** changes playback speed for local files, pitch in semitones,
+  reverb level and room, and the LFE contribution to stereo downmix.
+  Changes apply immediately. Close to keep the settings or use **Reset**.
+- **Radio** accepts a direct HTTP(S) URL or a station name. Tap **Search**
+  to query Radio Browser, then tap a result to play. Prefer HTTPS. MP3,
+  Vorbis and system-supported AAC streams are available. Live audio
+  runs at normal speed with seeking disabled. **Stop** disconnects. Tap a
+  playlist row to switch back to local music.
+- **Skins** opens the installed collection offline. Tap a skin to apply it
+  or hold a download to remove it. Search classic skins online by name or
+  tap **WAL** to browse modern skins. Tap a result to preview it, then
+  **Install & apply**. Modern previews download the archive and map static
+  artwork to the classic layout. Animated scripts are disabled.
+- The APK includes INTERNET for these explicit actions. No radio URL or
+  online search is restored. See the [network audit](../NETWORK.md#android).
+
+## Background controls
+
+Start a track to enable the Android media notification. Tap the card to
+return to the player. Use the notification, lock screen or headset controls
+to pause, resume and skip tracks. Drag the notification slider to seek.
+The card shows the local title, artist and album art when available.
+Tap the cover in the player's toolbar for a larger view. The player reads
+embedded images and can use local MediaStore thumbnails on Android 10+.
+Missing art never triggers an online lookup.
+
+For headsets that send individual hook or play/pause events, click once to
+toggle playback, twice for the next track or three times for the previous
+track. Dedicated fast-forward and rewind commands seek ten seconds in local
+audio. Some headsets and voice assistants handle multiple clicks themselves.
+
+A temporary audio focus interruption pauses playback. Playback resumes
+when focus returns unless you paused manually or Android reported a switch
+to the speaker. After headset disconnection, press Play to resume.
+Stop ends the media session. After ten minutes paused with the player hidden,
+the service releases playback resources. Reopening a stopped session restores
+the selected row without autoplay.
+
+If access expires, grant audio access via Scan or pick the document again.
+Missing entries stay in saved lists. Providers without persistent grants may
+require reselection after restart. Whole local files play directly. Pipes and
+file slices use a temporary private copy limited to 256 MiB.
+
+## Home screen widget
+
+Long-press the home screen, choose **Widgets → YarixAmp** and add the
+widget. Tap the cover or title to open the player. Play resumes the local
+queue after a cold start. While playing, use the transport buttons to pause,
+resume or change tracks. Radio hides track navigation. Updates follow player
+events with no periodic timer.
+
+## Android Auto
+
+Build a queue or use **Library → Scan** on the phone before connecting.
+In Android Auto choose YarixAmp, then **Play queue** or **Music library**.
+Browse additional pages with **More tracks**. A library selection plays
+an existing matching row or appends the song. A search request plays the
+first local match. The player does not send search text to a web service.
+The voice assistant may process speech separately. Browsing alone never
+starts music or reconnects a station.
+
+## Build on macOS or Linux
+
+Use JDK 17 or 21, Android SDK Platform 36.1, Build Tools 36.x and NDK r27d
+(27.3.13750724). Set ANDROID_HOME and JAVA_HOME and put Cargo on PATH.
+The default NDK location is `$ANDROID_HOME/ndk/27.3.13750724`. For a standalone
+NDK set ANDROID_NDK_HOME to the directory containing source.properties.
+
+From the repository root run
+
+```sh
+rustup target add aarch64-linux-android x86_64-linux-android
+android/gradlew -p android assembleDebug
+```
+
+The Gradle build invokes Cargo with the workspace lockfile and packages both
+64-bit libraries into `android/build/outputs/apk/debug/YarixAmp-debug.apk`.
+The app requires Android 9 (API 28) or newer. This APK uses a local debug key.
+
+## Manual APK build
+
+Once [the workflow](../.github/workflows/android.yml) is on GitHub's default
+branch, choose **Actions → YarixAmp Android APK → Run workflow** and select
+the Android branch. The job builds both APKs, runs lint and checks the player
+signature, ZIP alignment, version and both JNI libraries. It does not run an
+emulator or publish a release. Download the artifact, extract it and run
+`sha256sum -c *.apk.sha256` inside the extracted directory.
+
+Use a disposable device profile. Each hosted build uses a temporary debug
+key. Android rejects an upgrade signed with a different key. Uninstalling
+the existing app deletes its private playlists and settings.
+
+## Test a disposable emulator
+
+Set ANDROID_SERIAL to the intended emulator from `adb devices`. Add the
+SDK platform-tools directory to PATH and run
+
+```sh
+android/gradlew -p android assembleDebug assembleDebugAndroidTest
+adb -s "$ANDROID_SERIAL" install -r android/build/outputs/apk/debug/YarixAmp-debug.apk
+adb -s "$ANDROID_SERIAL" install -r android/build/outputs/apk/androidTest/debug/YarixAmp-debug-androidTest.apk
+adb -s "$ANDROID_SERIAL" shell am instrument -w com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck
+```
+
+Expect `playback=PASS` and instrumentation result code `-1`. The test verifies
+Afterglow dimensions, preset data, queue boundaries, repeat and shuffle.
+It also reopens a disposable database, checks duplicate order, selection,
+rollback and deletion, and exercises a file slice and a pipe.
+It plays local AAC-LC and HE-AAC fixtures, seeks into HE-AAC M4A,
+checks a gapless FLAC handoff and compares the spectrum with a −12 dB
+ReplayGain tag and a −12 dB EQ preamp. This does not measure acoustic output.
+
+For a UI check, copy disposable WAV, FLAC and MP3 files into Downloads.
+Select all three together. Verify pause and resume, drag near the end
+and check that playback advances with the same EQ curve. Rotate during
+playback. Move the current row, remove another and verify that the selected
+track keeps playing. Clear the list and verify that Downloads is unchanged.
+
+
+Deny Scan once and verify that a picked document still plays after force-stop
+and restart. Allow Scan, search for one file and save the queue under a name.
+Clear the queue and open the saved list. Verify silent restoration, selection
+and duplicates after restart. Temporarily move a fixture out of MediaStore
+and rescan. Check that the library changes while the saved list remains intact.
+
+## Background playback check
+
+Use a disposable emulator with Afterglow selected and the UI in English. Queue local files named `Yarix.flac` and
+`Yarix.mp3` in that order as the first two entries. Use 60-second seekable
+tracks. Unlock the emulator, stop playback and run with both APKs installed.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e media true com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck
+```
+
+This opt-in check changes the selected row. It checks app UID transmit
+counters at startup and through the offline dialogs, exercises a synthetic
+Museum catalog, installs and removes a generated WSZ, previews a static WAL,
+and selects loopback FLAC, AAC-LC and HE-AAC stations from a fixture
+directory. It also times a two-second crossfade and restores the saved duration. It does not
+contact public catalogs. It also scrolls across a page boundary with 240 synthetic library rows.
+SystemCheck connects a platform MediaBrowser, verifies the session token
+and tests queue playback, headset clicks, widget controls and Stop. Scan
+the fixture folder first to include the indexed track and search checks.
+On API 29+ the test creates and removes a pending MediaStore FLAC containing
+the app icon as artwork. Check the real launcher and dashboard separately.
+It uses MediaController to pause,
+seek and resume, invokes focus and noisy-route callbacks, finishes the activity,
+waits for automatic advance, then tests Previous and Stop. Expect
+`playback=PASS` and code `-1`. Also check the system card, lock-screen buttons
+and `adb -s "$ANDROID_SERIAL" shell cmd media_session dispatch headsethook`.
+Test real headset routes and screen-off audio separately on hardware.
+
+## Long playback check
+
+Install both APKs as above on a disposable test device. Queue only
+`Yarix.flac`, `Yarix.mp3` and `Yarix.wav` in that order, allowing duplicates.
+Use 60-second continuous tones, normal speed, shuffle off and playback stopped.
+The probe starts at row zero, enables repeat and changes the saved selection.
+Keep the device unlocked at the start. Use a muted test output.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e soak 720 \
+  com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck
+```
+
+The duration is in seconds (60–86400). In another terminal, turn off the
+screen after about two minutes. Sample while playing and again after Stop.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell input keyevent KEYCODE_SLEEP
+adb -s "$ANDROID_SERIAL" shell dumpsys power | grep YarixAmp
+adb -s "$ANDROID_SERIAL" shell dumpsys gfxinfo com.deemoun.yarixamp
+adb -s "$ANDROID_SERIAL" shell dumpsys batterystats --charged com.deemoun.yarixamp
+adb -s "$ANDROID_SERIAL" logcat -d -s YarixSoak:I
+```
+
+Expect `playback=PASS`, result code `-1` and no held `YarixAmp:Playback`
+lock after Stop. Check the final result even if adb exits successfully.
+The probe samples the service every 250 ms and logs every 15 seconds.
+It rejects a three-second progress stall, four seconds without spectrum
+signal, unexpected queue order, less than 95% source progress or app UID
+transmission. The largest sample gap includes polling and track changes.
+It cannot measure audible gaps. Divide the change in process CPU milliseconds
+by elapsed milliseconds for a fraction of one core. Exclude intervals
+spanning screen changes. PSS includes a proportional share of shared pages.
+
+For battery testing use a physical device, disconnected from power, with
+matching initial charge, temperature, volume, output route and radio state.
+Compare several hours of idle and local playback with the screen off,
+without instrumentation or a connected debugger. Record charge counter
+and battery stats before and after each run. Repeat in reverse order.
+Keep raw device logs private. Emulator estimates cannot predict phone runtime.
+
+### Android 17 emulator baseline
+
+The 1.0.4 debug APK with release Rust libraries ran on a headless ARM64
+emulator with SwiftShader and host audio disabled. The six 60-second rows
+were FLAC, MP3, WAV, FLAC, FLAC and MP3. Over 720 seconds the probe observed
+718.48 seconds of source progress, 11 ordered transitions including a wrap,
+no signal timeout and no increase in UID bytes sent. The longest observed
+progress interval was 512 ms. Sampling misses the ends of tracks.
+
+| Sample window | Process CPU, one core | PSS range |
+| --- | ---: | ---: |
+| Visible, 15–120 s | 2.27% | 53,436–55,452 KiB |
+| Screen off, 135–720 s | 1.55% | 53,529–54,420 KiB |
+
+CPU includes test sampling. BatteryStats recorded 595.56 seconds with the
+screen off and zero charge loss on the virtual battery. The playback lock
+covered 595.45 seconds of screen-off time. Android logged its release on
+Stop and no player service remained. No phone energy estimate follows from this.
+
+The frame count stayed at 1,589 after screen-off through the check at 619 s.
+For visible playback, gfxinfo reported 17 ms median and 19 ms p95 with
+1,531 missed frame deadlines and 1,528 slow draw-command submissions.
+Repeat on a physical GPU before drawing conclusions about UI smoothness.

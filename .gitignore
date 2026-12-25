@@ -181,3 +181,13 @@ docs/
 scratch/
 __pycache__/
 *.pyc
+
+# Android build and local SDK configuration
+/android/.gradle/
+/android/.kotlin/
+/android/.idea/
+/android/build/
+/android/local.properties
+/android/*.iml
+/android/*.jks
+/android/*.keystore

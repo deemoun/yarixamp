@@ -13,13 +13,17 @@ pub mod bookmarks;
 pub mod directory;
 
 pub mod hls;
+#[cfg(feature = "library")]
 pub mod library;
 pub mod metadata;
 pub mod skin;
 pub mod studio;
 pub mod vorbis;
 
-#[cfg(feature = "playback")]
+#[cfg(all(
+    feature = "radio",
+    any(movie_codecs, target_os = "macos", target_os = "android")
+))]
 pub mod live;
 pub mod scheduler;
 pub mod video;

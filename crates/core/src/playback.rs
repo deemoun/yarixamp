@@ -121,7 +121,7 @@ impl Track {
             .unwrap_or_default()
             .to_string_lossy()
             .to_ascii_lowercase();
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(all(movie_codecs, not(target_os = "macos")))]
         if matches!(ext.as_str(), "mp4" | "m4v" | "mov" | "mkv" | "avi" | "webm") {
             return self.movie_source(None);
         }
@@ -133,19 +133,21 @@ impl Track {
                 crate::audio::native::Native::open(&self.path)
                     .ok_or("Cannot open AAC with the system decoder")?,
             );
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(all(movie_codecs, not(target_os = "macos")))]
             return self.segment(crate::video::reader::Audio::aac(&self.path)?);
+            #[cfg(not(any(movie_codecs, target_os = "macos")))]
+            return Err("No system AAC decoder is connected on this platform".into());
         }
         check_load(cancelled)?;
         self.segment(decoded?)
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(movie_codecs, not(target_os = "macos")))]
     pub fn movie_audio(&self, index: u32) -> Result<Box<dyn Source + Send>> {
         isolated::buffer(self.movie_source(Some(index))?)
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(movie_codecs, not(target_os = "macos")))]
     fn movie_source(&self, index: Option<u32>) -> Result<Box<dyn Source + Send>> {
         self.segment(crate::video::reader::Audio::open(&self.path, index)?)
     }
@@ -157,7 +159,7 @@ impl Track {
     ) -> Result<Box<dyn Source + Send>> {
         let source = self.decode_until_cancelled(cancelled)?;
         check_load(cancelled)?;
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(all(movie_codecs, not(target_os = "macos")))]
         if self.path.extension().is_some_and(|ext| {
             ["mp4", "m4v", "mov", "mkv", "avi", "webm", "aac", "m4a"]
                 .iter()
@@ -368,6 +370,14 @@ impl Envelope {
 }
 
 impl Effects {
+    fn set_position(&mut self, pos: Duration) {
+        let rate = self.sample_rate().get();
+        self.frames = (pos.as_secs_f64() * f64::from(rate)).round() as u64;
+        self.clock
+            .position
+            .store(pos.as_secs_f64().to_bits(), Ordering::Relaxed);
+    }
+
     fn set_envelope(&mut self, duration: f64, start: f64, fade_out: f64) {
         let rate = f64::from(self.sample_rate().get());
         let tail = (scheduler::end_fade(duration, fade_out, 0.) * rate).round() as u64;
@@ -491,11 +501,7 @@ impl Source for Effects {
         let channels = self.channels().get() as usize;
         while !self.offset.is_multiple_of(channels) && self.next().is_some() {}
         self.source.try_seek(pos)?;
-        let rate = self.sample_rate().get();
-        self.frames = (pos.as_secs_f64() * f64::from(rate)).round() as u64;
-        self.clock
-            .position
-            .store(pos.as_secs_f64().to_bits(), Ordering::Relaxed);
+        self.set_position(pos);
 
         self.draining = None;
         self.plugin_delay = 0;
@@ -558,20 +564,27 @@ pub struct PreparedTrack {
     source: Effects,
 }
 
+impl PreparedTrack {
+    pub fn set_gain_db(&self, db: f64) {
+        self.source.external().gain_db(db);
+    }
+}
+
 struct QueuedTrack {
     clock: Arc<SourceClock>,
     cancelled: Arc<AtomicBool>,
-    path: PathBuf,
-    start: f64,
-    end: Option<f64>,
+    identity: Option<(PathBuf, f64, Option<f64>)>,
     duration: f64,
 }
 
 mod aiff;
+#[cfg(all(target_os = "android", feature = "radio"))]
+mod android_aac;
 mod downmix;
 pub mod external;
 mod formats;
 pub mod isolated;
+pub mod replaygain;
 mod scope;
 pub use scope::Scope;
 
@@ -618,10 +631,8 @@ impl Session {
 
     /// Append to the playing deck before EOF. Failure leaves the current song intact.
     pub fn prepare_next(&mut self, track: &Track) -> Result<()> {
-        let Some(deck) = &self.current else {
-            return Ok(());
-        };
-        if self.queued.is_some()
+        if self.current.is_none()
+            || self.queued.is_some()
             || self.silence_db.is_some()
             || self.outgoing.is_some()
             || self.fade_in > 0.
@@ -634,28 +645,67 @@ impl Session {
         {
             return Ok(());
         }
-        let mut source = Effects::new(track.decode()?, self.player.controls.clone())?;
+        let source = Effects::new(track.decode()?, self.player.controls.clone())?;
+        let _ = self.append_source(source, Some(track));
+        Ok(())
+    }
+
+    /// Keep incompatible formats prepared for a normal switch on the same output.
+    pub fn append_file(&mut self, prepared: PreparedTrack) -> Option<PreparedTrack> {
+        let request = prepared.request;
+        if !self.player.load_pending(request) {
+            return Some(prepared);
+        }
+        self.append_source(prepared.source, None)
+            .map(|source| PreparedTrack { request, source })
+    }
+
+    fn append_source(&mut self, mut source: Effects, track: Option<&Track>) -> Option<Effects> {
+        let Some(deck) = &self.current else {
+            return Some(source);
+        };
+        if self.queued.is_some()
+            || deck.empty()
+            || !Arc::ptr_eq(&source.controls, &self.player.controls)
+            || self.format != Some((source.channels(), source.sample_rate()))
+        {
+            return Some(source);
+        }
         source.scope = self.scope.clone();
         let duration = source.total_duration().unwrap_or_default().as_secs_f64();
         source.set_envelope(duration, 0., 0.);
-        if !deck.empty() && self.format == Some((source.channels(), source.sample_rate())) {
-            let cancelled = Arc::new(AtomicBool::new(false));
-            source.cancelled = Some(cancelled.clone());
-            let clock = source.clock.clone();
-            if let Some(prepare) = self.prepare_gain {
-                source.prepare_gain(&track.path, prepare, None);
-            }
-            deck.append(source.output(self.output_channels));
-            self.queued = Some(QueuedTrack {
-                clock,
-                cancelled,
-                path: track.path.clone(),
-                start: track.start,
-                end: track.end,
-                duration,
-            });
+        let cancelled = Arc::new(AtomicBool::new(false));
+        source.cancelled = Some(cancelled.clone());
+        let clock = source.clock.clone();
+        if let (Some(prepare), Some(track)) = (self.prepare_gain, track) {
+            source.prepare_gain(&track.path, prepare, None);
         }
-        Ok(())
+        deck.append(source.output(self.output_channels));
+        self.queued = Some(QueuedTrack {
+            clock,
+            cancelled,
+            duration,
+            identity: track.map(|t| (t.path.clone(), t.start, t.end)),
+        });
+        None
+    }
+
+    pub fn advance_file(&mut self) -> bool {
+        self.commit_queued(self.player.begin_load(), None)
+    }
+
+    fn commit_queued(&mut self, request: usize, track: Option<&Track>) -> bool {
+        if let Some(next) = &self.queued
+            && self.current.as_ref().is_some_and(|deck| deck.len() < 2)
+            && next.identity.as_ref().map(|(p, s, e)| (p, *s, *e))
+                == track.map(|t| (&t.path, t.start, t.end))
+            && self.player.commit_load(request, next.duration, false, true)
+        {
+            self.clock = next.clock.clone();
+            self.queued = None;
+            return true;
+        }
+        false
     }
 
     pub fn load_track(
@@ -665,15 +715,7 @@ impl Session {
         overlap: f64,
     ) -> Result<()> {
         let request = self.player.begin_load();
-        if let Some(next) = &self.queued
-            && self.current.as_ref().is_some_and(|deck| deck.len() < 2)
-            && next.path == track.path
-            && next.start == track.start
-            && next.end == track.end
-            && self.player.commit_load(request, next.duration, false, true)
-        {
-            self.clock = next.clock.clone();
-            self.queued = None;
+        if self.commit_queued(request, Some(track)) {
             return Ok(());
         }
         let prepared = self.prepare(track, request)(&AtomicBool::new(false))?;
@@ -687,6 +729,51 @@ impl Session {
     ) -> impl FnOnce(&AtomicBool) -> Result<PreparedTrack> + Send + use<> {
         let request = self.player.begin_load();
         self.prepare(track, request)
+    }
+
+    /// Take ownership of a seekable file from a document picker. The extension
+    /// selects a decoder only. Never reopen a display name or a content URI.
+    pub fn prepare_file(
+        &self,
+        file: File,
+        extension: &str,
+    ) -> impl FnOnce(&AtomicBool) -> Result<PreparedTrack> + Send + use<> {
+        self.prepare_file_at(file, Duration::ZERO, extension)
+    }
+
+    pub fn prepare_file_at(
+        &self,
+        mut file: File,
+        mut position: Duration,
+        extension: &str,
+    ) -> impl FnOnce(&AtomicBool) -> Result<PreparedTrack> + Send + use<> {
+        use std::io::Seek;
+        let request = self.player.begin_load();
+        let controls = self.player.controls.clone();
+        let ext = extension.trim_start_matches('.').to_ascii_lowercase();
+        move |cancelled| {
+            check_load(cancelled)?;
+            let metadata = file.metadata()?;
+            if !metadata.is_file() || metadata.len() == 0 {
+                return Err("Playback requires a non-empty regular file".into());
+            }
+            file.rewind()
+                .map_err(|_| "Playback requires a seekable file")?;
+            let mut source = formats::decode(file, &ext, cancelled)?;
+            check_load(cancelled)?;
+            // Seek before filling the PCM buffer so the first callback has real samples.
+            if source.total_duration().is_some_and(|end| position >= end) {
+                position = Duration::ZERO;
+            }
+            if !position.is_zero() {
+                source.try_seek(position)?;
+            }
+            let source = isolated::buffer(source)?;
+            check_load(cancelled)?;
+            let mut source = Effects::new(source, controls)?;
+            source.set_position(position);
+            Ok(PreparedTrack { request, source })
+        }
     }
 
     fn prepare<T: std::borrow::Borrow<Track>>(

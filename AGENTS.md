@@ -118,6 +118,92 @@ Preserve bundle IDs and API 1 behavior. Only send stationURL with an active
 network grant and radio.record. Keep credential-bearing URLs private.
 Test file writes on disposable copies and servers on loopback only.
 
+### Android core and Kotlin host · Phases 13.0–13.9
+
+Keep Android work on `feature/android`, based on `release/1.0.4` at `67a2a0d`.
+Leave the desktop release branches and workflows unchanged. Keep the core
+an rlib. Keep JNI in `crates/android` and use only the application context
+for process-wide CPAL initialization. PlaybackService owns the Rust session,
+queue, mix, focus, MediaSession and notification. Keep JNI transport and
+polling on its HandlerThread. MainActivity binds locally and detaches its
+observer when hidden. Never retain an activity in the background service.
+Promote playback only after a user action. Release the wake lock on pause
+and stop. A noisy route or manual pause must cancel pending focus resume.
+Use the opt-in media instrumentation only on a disposable fixture queue.
+Use `yarixamp-core` with `default-features = false` and `features = ["radio"]`
+for the app. Keep `local-playback` independent of HTTP for the offline core.
+The default `library` feature provides SQLite. Desktop `playback` also
+enables the library and network dependencies. Gate native movie readers
+on `movie_codecs`. Keep process-based decoders out of Android builds.
+
+Use the shared WSZ reader and sprite catalog for the embedded Afterglow skin.
+Keep panel drawing and touch regions in 275-unit coordinates in Afterglow.kt.
+Keep queue edits keyed by stable row IDs and send the full mix to the worker.
+Apply it before starting each new session. Test portrait and landscape on an emulator.
+
+Use Android SQLite in Library.kt for the MediaStore index and playlists.
+Keep queries and transactions on the storage executor, separate from playback.
+Reserve the empty list name for silent queue restoration. Preserve row order,
+duplicates and references to unavailable documents. Never modify media files.
+Request audio access only on Scan. Keep + Files usable without library access.
+Retain read grants only for referenced documents and bound temporary stream copies.
+
+Install the Rust targets with
+`rustup target add aarch64-linux-android x86_64-linux-android`.
+Run `scripts/check_android_core.sh` to build both release rlibs and
+type-check tests. Run `cargo test --locked -p yarixamp-core --no-default-features --features local-playback`
+on the host and the full workspace tests for desktop regressions.
+Record device testing separately from cross-compilation.
+
+Store resume milliseconds only on the working queue in Library.kt. Update
+selection and offset together on the storage executor. Keep restoration
+silent until Play. Stop clears the offset. Keep the title gestures away
+from sliders and avoid moving the playlist during a user scroll or fling.
+Test disabled preferences, rotation, page boundaries and cold restart.
+
+Pass an owned, seekable regular file to `Session::prepare_file_at` on the
+control thread. Run the returned job on a worker and commit the result
+with `play_prepared`. Pass only the extension as a decoder hint.
+Never turn `content://` into a path or reopen a display name. The host
+must handle partial descriptors, pipes and revoked access before handoff.
+Keep the APK offline by default. Use disposable media and loopback stations.
+The 19-value JNI mix ends with rate, semitones, reverb percent, room and LFE
+percent. Force rate 1 for live sources. Use live::Tuner on explicit selection
+only. Never persist stream URLs or restore a network connection. Keep catalog
+hosts fixed and archive IDs validated. Reuse the Rust WSZ and static WAL
+readers and fall back to Afterglow for missing sprites. See NETWORK.md.
+
+Build the APK with `android/gradlew -p android assembleDebug`. Read
+[Android build and test steps](android/README.md) before running the
+instrumentation check on a disposable emulator. Validate both ABIs,
+16 KB alignment and the absence of write and all-files permissions.
+INTERNET supports user-initiated radio and skin requests only.
+Limit READ_EXTERNAL_STORAGE to API 32 and below. Use READ_MEDIA_AUDIO on API 33+.
+Keep signing keys, SDK paths, APKs and generated media out of Git.
+Keep Android MediaExtractor input descriptor-only. Feed the system
+MediaCodec compressed AAC packets from the existing radio parser. Compile
+the NDK bridge with the Android app's radio feature. Preserve the SDK-free
+local core check. Keep AAC samples in test assets only. Peek before preload,
+invalidate on seek and queue edits, and advance only on a successful handoff.
+Apply ReplayGain per source before playback. Exercise both AAC profiles on
+loopback and run the gapless mixer and tagged gain tests after audio changes.
+
+Keep PlaybackService private. CarBrowser must validate callers before binding
+and publish the existing session token. Resolve car IDs against queue rows
+or the local index. Never accept a path, stream or content URI from a client.
+Keep artwork local, bounded and off the control and audio threads. Reject
+stale results after a row change. Keep widget controls explicit and immutable,
+with periodic updates disabled. Exercise SystemCheck.kt through the media
+test on a disposable emulator. Report head-unit testing separately from
+platform MediaBrowser and simulated headset checks.
+
+Keep Android builds in `.github/workflows/android.yml` with manual dispatch
+and read-only permissions. Upload only the verified debug APK and checksum.
+Keep long playback probes in androidTest. Use the [soak procedure](android/README.md#long-playback-check)
+on a disposable queue. Compare visible and screen-off samples separately.
+Verify the playback wake lock is released after Stop. Emulator CPU time,
+memory and playback position cannot establish battery life or audible continuity.
+
 ### Player API
 
 Use [player::Player](crates/core/src/player.rs) for transport state, volume,

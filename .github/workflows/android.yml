@@ -1,0 +1,78 @@
+name: YarixAmp Android APK
+"on":
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CARGO_INCREMENTAL: "0"
+      BUILD_TOOLS: "36.0.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+          cache-dependency-path: |
+            android/*.gradle
+            android/gradle.properties
+            android/gradle/wrapper/gradle-wrapper.properties
+      - name: Prepare Android and Rust toolchains
+        run: |
+          ndk=$(awk -F"'" '/^def ndkRevision = / {print $2}' android/build.gradle)
+          test -n "$ndk"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-36.1" "build-tools;$BUILD_TOOLS" "ndk;$ndk"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustup target add aarch64-linux-android x86_64-linux-android
+          echo "RUST_VERSION=$(rustc -V)" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/**/deps
+            target/**/build
+            target/**/.fingerprint
+          key: android-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'android/build.gradle', '.cargo/config.toml') }}
+      - name: Build app and instrumentation APKs and run lint
+        run: android/gradlew -p android --no-daemon assembleDebug assembleDebugAndroidTest lintDebug
+      - name: Verify and stage the player APK
+        id: package
+        run: |
+          tools="$ANDROID_HOME/build-tools/$BUILD_TOOLS"
+          apk=android/build/outputs/apk/debug/YarixAmp-debug.apk
+          "$tools/apksigner" verify "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          info=$("$tools/aapt" dump badging "$apk")
+          grep -F "package: name='com.deemoun.yarixamp'" <<< "$info" | grep -F "versionName='$version'"
+          grep -Fx "native-code: 'arm64-v8a' 'x86_64'" <<< "$info"
+          for abi in arm64-v8a x86_64; do
+            unzip -tq "$apk" "lib/$abi/libyarixamp_android.so"
+          done
+          name="YarixAmp-$version-android-debug"
+          mkdir -p build/android-apk
+          cp "$apk" "build/android-apk/$name.apk"
+          cd build/android-apk
+          sha256sum "$name.apk" > "$name.apk.sha256"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            build/android-apk/*.apk
+            build/android-apk/*.apk.sha256
+          if-no-files-found: error
+          compression-level: 0

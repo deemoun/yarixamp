@@ -37,7 +37,10 @@ opus-pure = { version = "0.2.6", optional = true }
 hound = { version = "3.5", optional = true }
 
 [features]
-playback = ["local-playback", "symphonia/isomp4", "dep:ureq", "dep:aes", "dep:cbc"]
+default = ["library"]
+library = ["dep:rusqlite"]
+playback = ["library", "radio"]
+radio = ["local-playback", "symphonia/isomp4", "dep:ureq", "dep:aes", "dep:cbc"]
 local-playback = [
     "dep:percent-encoding", "rodio/playback",
     "rodio/symphonia-isomp4", "rodio/symphonia-alac", "rodio/symphonia-aiff", "rodio/symphonia-mp2",
@@ -48,7 +51,7 @@ local-playback = [
 crc32fast = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-rusqlite = { version = "0.41", features = ["backup", "fallible_uint"] }
+rusqlite = { version = "0.41", optional = true, features = ["backup", "fallible_uint"] }
 objc2 = "0.6"
 objc2-core-audio-types = { version = "0.3", default-features = false, features = ["CoreAudioBaseTypes"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSValue", "NSData", "NSArray", "NSEnumerator"] }
@@ -61,7 +64,7 @@ objc2-avf-audio = { version = "0.3", default-features = false, features = [
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 rumpl = { version = "0.4", default-features = false, optional = true }
-rusqlite = { version = "0.41", features = ["backup", "fallible_uint", "bundled"] }
+rusqlite = { version = "0.41", optional = true, features = ["backup", "fallible_uint", "bundled"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
