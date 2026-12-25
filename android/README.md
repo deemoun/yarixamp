@@ -28,8 +28,22 @@ the Rust playback engine. Playback and search work offline.
 - Tap **EQ** or **PL** to hide or restore a panel. Drag a band vertically
   to enable EQ and see the gain. **On** toggles bypass, **Reset** flattens
   the curve and **Presets** lists the 17 built-in curves.
-- Rotate to landscape for a side-by-side playlist. Leaving the activity,
-  including opening the file picker, stops playback. The mix lasts for the activity.
+- Rotate to landscape for a side-by-side playlist. The mix stays with the
+  playback service while you switch apps, lock the phone or open the picker.
+
+## Background controls
+
+Start a track to enable the Android media notification. Tap the card to
+return to the player. Use the notification, lock screen or headset controls
+to pause, resume and skip tracks. Drag the notification slider to seek.
+The system card shows the filename and queue position.
+
+A temporary audio focus interruption pauses playback. Playback resumes
+when focus returns unless you paused manually or Android reported a switch
+to the speaker. After headset disconnection, press Play to resume.
+Stop ends the media session. After ten minutes paused with the player hidden,
+the service releases playback resources. Reopening a stopped session restores
+the selected row without autoplay.
 
 If access expires, grant audio access via Scan or pick the document again.
 Missing entries stay in saved lists. Providers without persistent grants may
@@ -86,3 +100,20 @@ and restart. Allow Scan, search for one file and save the queue under a name.
 Clear the queue and open the saved list. Verify silent restoration, selection
 and duplicates after restart. Temporarily move a fixture out of MediaStore
 and rescan. Check that the library changes while the saved list remains intact.
+
+## Background playback check
+
+Use a disposable emulator. Queue local files named `Yarix.flac` and
+`Yarix.mp3` in that order as the first two entries. Use 60-second seekable
+tracks. Unlock the emulator, stop playback and run with both APKs installed.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e media true com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck
+```
+
+This opt-in check changes the selected row. It uses MediaController to pause,
+seek and resume, invokes focus and noisy-route callbacks, finishes the activity,
+waits for automatic advance, then tests Previous and Stop. Expect
+`playback=PASS` and code `-1`. Also check the system card, lock-screen buttons
+and `adb -s "$ANDROID_SERIAL" shell cmd media_session dispatch headsethook`.
+Test real headset routes and screen-off audio separately on hardware.

@@ -2,7 +2,7 @@
 
 YarixAmp is an independent MIT-licensed fork of [MacAmp](https://github.com/alexrel/macamp).
 Keep the classic skinned player fast, usable offline and free of telemetry.
-**Current phase — [13.1 · Android playback](#phase-131--android-playback).**
+**Current phase — [13.4 · Android background playback](#phase-134--android-background-playback).**
 Android development starts from desktop 1.0.4 (`67a2a0d`) on `feature/android`.
 Desktop release work stays on `release/1.0.4`.
 
@@ -535,10 +535,22 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [ ] Exercise the legacy read permission on Android 9–12 and large physical
       libraries on removable storage.
 
+## Phase 13.4 — Android background playback
+
+- [x] Keep one Rust session, queue and mix in a local media playback service.
+      Restore the UI without restarting playback. Stop on completion, explicit
+      Stop or ten minutes paused in the background.
+- [x] Publish MediaSession transport, position and title through a MediaStyle
+      notification. Handle headset keys, audio focus changes and noisy routes.
+- [x] Check notification seeking, lock-screen pause and next, headset key
+      dispatch, background advance after activity destruction and service teardown
+      on the Android 17 ARM64 emulator. Exercise focus and route callbacks directly.
+- [ ] Verify real wired and Bluetooth disconnects, calls, audible continuity,
+      long screen-off playback and lock-screen scrubbing on a phone. Dragging
+      the emulator lock-screen slider did not change the session position.
+
 ### Android milestones
 
-- **13.4** — Add background playback, audio focus, media controls,
-  notifications and headset disconnect handling.
 - **13.5** — Expose effects, opt-in radio and the Skin Museum.
 - **13.6** — Measure battery use and playback stability. Prepare manual
   Android builds separately from desktop releases.

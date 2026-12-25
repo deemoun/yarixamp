@@ -118,14 +118,18 @@ Preserve bundle IDs and API 1 behavior. Only send stationURL with an active
 network grant and radio.record. Keep credential-bearing URLs private.
 Test file writes on disposable copies and servers on loopback only.
 
-### Android core and Kotlin host · Phases 13.0–13.3
+### Android core and Kotlin host · Phases 13.0–13.4
 
 Keep Android work on `feature/android`, based on `release/1.0.4` at `67a2a0d`.
 Leave the desktop release branches and workflows unchanged. Keep the core
-an rlib. Keep JNI in `crates/android` and lifecycle, audio focus and document
-grants in the Kotlin activity under `android/`. Use only the application
-context for process-wide CPAL initialization. Keep transport and polling
-on one HandlerThread. Release the session on stop and on activity exit.
+an rlib. Keep JNI in `crates/android` and use only the application context
+for process-wide CPAL initialization. PlaybackService owns the Rust session,
+queue, mix, focus, MediaSession and notification. Keep JNI transport and
+polling on its HandlerThread. MainActivity binds locally and detaches its
+observer when hidden. Never retain an activity in the background service.
+Promote playback only after a user action. Release the wake lock on pause
+and stop. A noisy route or manual pause must cancel pending focus resume.
+Use the opt-in media instrumentation only on a disposable fixture queue.
 Use `yarixamp-core` with `default-features = false` and `features = ["local-playback"]`.
 The default `library` feature provides SQLite. Desktop `playback` also
 enables the library and network dependencies. Gate native movie readers

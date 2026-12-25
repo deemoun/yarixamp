@@ -2,6 +2,9 @@ package com.deemoun.yarixamp
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.media.AudioManager
+import android.media.session.PlaybackState
 import android.content.res.AssetFileDescriptor
 import android.net.Uri
 import android.app.Instrumentation
@@ -12,7 +15,10 @@ import java.io.File
 
 /** Exercise the real Android sink, JNI descriptor handoff and Rust mixer on one thread. */
 class PlaybackCheck : Instrumentation() {
+    private var checkMedia = false
+
     override fun onCreate(arguments: Bundle?) {
+        checkMedia = arguments?.getString("media") == "true"
         super.onCreate(arguments)
         start()
     }
@@ -55,8 +61,69 @@ class PlaybackCheck : Instrumentation() {
         }
     }
 
+    // Opt in only on a disposable emulator with the local Yarix fixtures already queued.
+    private fun mediaCheck() {
+        val activity = startActivitySync(Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
+        fun await(label: String, condition: () -> Boolean) {
+            val until = SystemClock.elapsedRealtime() + 6000
+            while (true) {
+                var ok = false
+                runOnMainSync { ok = condition() }
+                if (ok) return
+                check(SystemClock.elapsedRealtime() < until) { "Timed out: $label" }
+                SystemClock.sleep(50)
+            }
+        }
+        await("service binding") { activity.mediaController != null && activity.player.ready }
+        val player = activity.player
+        val controller = activity.mediaController!!
+        val controls = controller.transportControls
+        check(player.tracks.take(2).map { it.song.name } == listOf("Yarix.flac", "Yarix.mp3"))
+        try {
+            runOnMainSync { player.play(0) }
+            await("playing") { player.frame[0] > .25f && player.frame[1] > 10f }
+            controls.pause()
+            await("media pause") { player.paused && controller.playbackState?.state == PlaybackState.STATE_PAUSED }
+            controls.seekTo(3000)
+            await("paused seek") { player.frame[0] == 3f }
+            controls.play()
+            await("resume") { player.frame[0] > 3.2f }
+            runOnMainSync { player.focusChanged(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) }
+            await("interruption") { player.paused }
+            runOnMainSync { player.focusChanged(AudioManager.AUDIOFOCUS_GAIN) }
+            await("focus restored") { !player.paused }
+            runOnMainSync {
+                player.focusChanged(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+                player.noisy.onReceive(player, Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+                player.focusChanged(AudioManager.AUDIOFOCUS_GAIN)
+            }
+            await("no auto-resume on speaker") { player.paused }
+            controls.play()
+            await("headset resume") { !player.paused }
+            runOnMainSync { player.noisy.onReceive(player, Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY)) }
+            await("headset disconnect") { player.paused }
+            controls.play()
+            await("resume before leaving") { !player.paused }
+            runOnMainSync { activity.finish() }
+            await("activity destroyed") { activity.isDestroyed }
+            controls.seekTo((player.frame[1] * 1000).toLong() - 1200)
+            await("background advance") { player.current == 1 && player.frame[0] > .2f }
+            controls.skipToPrevious()
+            await("previous") { player.current == 0 && player.frame[0] > .2f }
+            controls.stop()
+            await("service stopped") { !player.active && !player.session.isActive }
+        } finally {
+            runOnMainSync {
+                if (player.session.isActive) player.stop()
+                if (!activity.isFinishing) activity.finish()
+            }
+        }
+    }
+
     override fun onStart() {
         val result = runCatching {
+            if (checkMedia) mediaCheck()
             val app = targetContext.applicationContext
             val file = File.createTempFile("test-", ".flac", app.cacheDir)
             try {
