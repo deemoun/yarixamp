@@ -35,18 +35,19 @@ install -Dm644 "$font" "$dir/usr/bin/DejaVuSans.ttf"
 install -Dm644 "$notice" "$dir/usr/share/doc/yarixamp/DejaVuSans-LICENSE"
 install -Dm644 build/Rust-notices.txt "$dir/usr/share/doc/yarixamp/Rust-notices.txt"
 install -Dm644 LICENSE "$dir/usr/share/doc/yarixamp/LICENSE"
-install -Dm644 assets/macos/AppIcon.appiconset/icon_256x256@1x.png "$dir/yarixamp.png"
+icons="$PWD/assets/macos/AppIcon.appiconset"
+sizes=(16 32 128 256 512)
+for size in "${sizes[@]}"; do
+    apps="$dir/usr/share/icons/hicolor/${size}x${size}/apps"
+    mkdir -p "$apps"
+    cp "$icons/icon_${size}x${size}@1x.png" "$apps/yarixamp.png"
+done
+cp "$icons/icon_256x256@1x.png" "$dir/yarixamp.png"
+cp "$dir/yarixamp.png" "$dir/.DirIcon"
+mkdir -p "$dir/usr/share/applications"
+cp assets/linux/yarixamp.desktop "$dir/usr/share/applications/yarixamp.desktop"
+ln -s usr/share/applications/yarixamp.desktop "$dir/yarixamp.desktop"
 ln -s usr/bin/YarixAmp "$dir/AppRun"
-cat > "$dir/yarixamp.desktop" <<'DESKTOP'
-[Desktop Entry]
-Type=Application
-Name=YarixAmp
-Exec=YarixAmp %F
-Icon=yarixamp
-Categories=AudioVideo;Audio;Video;Player;
-MimeType=video/webm;video/x-matroska;video/x-msvideo;video/mp4;video/quicktime;video/x-m4v;audio/mpeg;audio/mp2;audio/x-mp2;audio/x-wav;audio/wav;audio/flac;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/opus;audio/mp4;audio/aac;audio/x-m4a;audio/x-aiff;audio/basic;audio/midi;audio/x-midi;audio/x-riff-midi;audio/x-mpegurl;application/vnd.apple.mpegurl;audio/x-scpls;application/xspf+xml;application/x-cue;
-Terminal=false
-DESKTOP
 desktop-file-validate "$dir/yarixamp.desktop"
 mkdir -p build
 image="$PWD/build/YarixAmp-$VERSION-Linux-$ARCH.AppImage"
@@ -57,6 +58,17 @@ cp LICENSE build/Rust-notices.txt "$work/"
 cd "$work"
 "$image" --appimage-extract >/dev/null
 desktop-file-validate squashfs-root/yarixamp.desktop
+for entry in squashfs-root/{,usr/share/applications/}yarixamp.desktop; do
+    grep -Fxq 'Icon=yarixamp' "$entry"
+    grep -Fxq 'StartupWMClass=yarixamp' "$entry"
+done
+for icon in squashfs-root/{.DirIcon,yarixamp.png}; do
+    cmp "$icons/icon_256x256@1x.png" "$icon"
+done
+for size in "${sizes[@]}"; do
+    cmp "$icons/icon_${size}x${size}@1x.png" \
+        "squashfs-root/usr/share/icons/hicolor/${size}x${size}/apps/yarixamp.png"
+done
 grep '^MimeType=' "$dir/yarixamp.desktop" | cmp - <(grep '^MimeType=' squashfs-root/yarixamp.desktop)
 cmp "$font" squashfs-root/usr/bin/DejaVuSans.ttf
 cmp "$notice" squashfs-root/usr/share/doc/yarixamp/DejaVuSans-LICENSE

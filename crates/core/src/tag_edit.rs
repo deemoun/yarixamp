@@ -8,7 +8,6 @@ use lofty::{
 use std::{
     fs::{self, File},
     io::{Read, Seek, SeekFrom, Write},
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
@@ -194,10 +193,36 @@ fn fields(tag: &Tag) -> Fields {
 
 fn stamp(path: &Path) -> Result<(u64, u64, u64, std::time::SystemTime)> {
     let m = fs::symlink_metadata(path)?;
-    if !m.is_file() || m.nlink() != 1 || m.permissions().readonly() {
+    if !m.is_file() || m.permissions().readonly() {
         return Err("Choose a writable file without links".into());
     }
-    Ok((m.dev(), m.ino(), m.len(), m.modified()?))
+    #[cfg(unix)]
+    let (device, index, links) = {
+        use std::os::unix::fs::MetadataExt;
+        (m.dev(), m.ino(), m.nlink())
+    };
+    #[cfg(windows)]
+    let (device, index, links) = {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem::{
+            BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+        };
+        let file = File::open(path)?;
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        // The file owns the handle for the entire query.
+        if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        (
+            u64::from(info.dwVolumeSerialNumber),
+            u64::from(info.nFileIndexHigh) << 32 | u64::from(info.nFileIndexLow),
+            info.nNumberOfLinks,
+        )
+    };
+    if links != 1 {
+        return Err("Choose a writable file without links".into());
+    }
+    Ok((device, index, m.len(), m.modified()?))
 }
 
 pub struct Edit {

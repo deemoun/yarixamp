@@ -200,7 +200,6 @@ fn rescan_updates_tags_without_duplicate_rows() -> Result<()> {
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
 #[test]
 fn tag_refresh_updates_only_indexed_file_and_search() -> Result<()> {
     let root = tempfile::tempdir()?;

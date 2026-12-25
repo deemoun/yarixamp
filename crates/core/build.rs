@@ -56,13 +56,21 @@ fn main() {
     println!("cargo:rerun-if-changed=src/video/system.h");
     if os == "linux" {
         println!("cargo:rerun-if-changed=src/video/gstreamer.c");
+        for key in [
+            "PKG_CONFIG_PATH",
+            "PKG_CONFIG_LIBDIR",
+            "PKG_CONFIG_SYSROOT_DIR",
+        ] {
+            println!("cargo:rerun-if-env-changed={key}");
+        }
         let flags = std::process::Command::new("pkg-config")
             .args(["--cflags", "gstreamer-app-1.0"])
             .output()
             .expect("Missing pkg-config");
         assert!(
             flags.status.success(),
-            "Install the GStreamer base development headers"
+            "pkg-config could not resolve gstreamer-app-1.0. On Debian/Ubuntu install libgstreamer-plugins-base1.0-dev.\n{}",
+            String::from_utf8_lossy(&flags.stderr)
         );
         for flag in String::from_utf8(flags.stdout).unwrap().split_whitespace() {
             reader.flag(flag);

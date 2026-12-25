@@ -16,14 +16,6 @@ enum Jump {
 pub enum Dialog {
     Menu(usize),
     Jump(String),
-    #[cfg(not(target_os = "macos"))]
-    Tags {
-        index: usize,
-        title: String,
-        artist: String,
-        field: usize,
-        replace: bool,
-    },
 }
 #[derive(Default)]
 pub struct Editor {
@@ -75,10 +67,7 @@ pub const MENUS: [&[(&str, Action)]; 5] = [
     ],
     &[
         ("JUMP TO TRACK", Action::Jump),
-        #[cfg(target_os = "macos")]
         ("FILE INFO / TAGS", Action::Tags),
-        #[cfg(not(target_os = "macos"))]
-        ("EDIT TITLE / ARTIST", Action::Tags),
         ("BOOKMARK SELECTED", Action::Bookmark),
         ("MOVE UP", Action::Up),
         ("MOVE DOWN", Action::Down),
@@ -217,22 +206,26 @@ impl App {
             #[cfg(target_os = "macos")]
             Action::PluginMenu => self.plugin_popup(),
             Action::Tags => {
-                if let Some(row) = l.rows.get(l.focus) {
-                    #[cfg(target_os = "macos")]
-                    {
-                        let row = row.clone();
-                        return self.file_info(row.track.path.clone(), Some(row));
-                    }
-                    #[cfg(not(target_os = "macos"))]
-                    {
-                        ed.dialog = Some(Dialog::Tags {
-                            index: l.focus,
-                            title: row.track.title.clone(),
-                            artist: row.track.artist.clone(),
-                            field: 0,
-                            replace: true,
-                        });
-                    }
+                let mut selected = l
+                    .selected
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, &flag)| (flag != 0).then_some(i));
+                let first = selected.next().unwrap_or(l.focus);
+                if let Some(second) = selected.next() {
+                    let paths = [first, second]
+                        .into_iter()
+                        .chain(selected)
+                        .map(|i| {
+                            let row = &l.rows[i];
+                            (row.local() && !row.segment()).then(|| row.track.path.clone())
+                        })
+                        .collect();
+                    return self.batch_info(paths);
+                }
+                if let Some(row) = l.rows.get(first) {
+                    let row = row.clone();
+                    return self.file_info(row.track.path.clone(), Some(row));
                 }
             }
             _ => {
@@ -251,50 +244,6 @@ impl App {
             }
         }
         self.redraw();
-    }
-    #[cfg(not(target_os = "macos"))]
-    fn save_tags(&mut self, disk: bool) {
-        let ed = &mut self.view.editor;
-        let Some(Dialog::Tags {
-            index,
-            title,
-            artist,
-            ..
-        }) = &ed.dialog
-        else {
-            return;
-        };
-        if title.trim().is_empty() {
-            alert("Enter a title.");
-            return;
-        }
-        let mut row = (*ed.list.rows[*index]).clone();
-        row.track.title = title.trim().to_owned();
-        row.track.artist = artist.trim().to_owned();
-        if disk {
-            if row.segment() {
-                alert("A segment shares a file. Use LIST ONLY.");
-                return;
-            }
-            let confirm = rfd::MessageDialog::new()
-                .set_title("Write audio tags?")
-                .set_description(format!(
-                    "Replace the title and artist in {}?",
-                    row.track.path.display()
-                ))
-                .set_buttons(rfd::MessageButtons::YesNo)
-                .show();
-            if confirm != rfd::MessageDialogResult::Yes {
-                return;
-            }
-            if let Err(e) = list::write_tags(&row) {
-                alert(e);
-                return;
-            }
-        }
-        Arc::make_mut(&mut ed.list.rows)[*index] = Arc::new(row);
-        ed.dialog = None;
-        self.changed(false);
     }
     fn jump(&mut self, direction: Jump) {
         let ed = &mut self.view.editor;
@@ -378,44 +327,6 @@ impl App {
                             return true;
                         }
                         _ => {}
-                    }
-                    text
-                }
-                #[cfg(not(target_os = "macos"))]
-                Dialog::Tags {
-                    title,
-                    artist,
-                    field,
-                    replace,
-                    ..
-                } => {
-                    match k {
-                        Key::Named(NamedKey::Enter) => {
-                            self.save_tags(ctrl);
-                            return true;
-                        }
-                        Key::Named(NamedKey::Tab | NamedKey::ArrowDown | NamedKey::ArrowUp) => {
-                            *field ^= 1;
-                            *replace = true;
-                            self.redraw();
-                            return true;
-                        }
-                        Key::Character("a") if ctrl => {
-                            *replace = true;
-                            return true;
-                        }
-                        _ => {}
-                    }
-                    let text = if *field == 0 { title } else { artist };
-                    if *replace
-                        && !ctrl
-                        && matches!(
-                            k,
-                            Key::Character(_) | Key::Named(NamedKey::Space | NamedKey::Backspace)
-                        )
-                    {
-                        text.clear();
-                        *replace = false;
                     }
                     text
                 }
@@ -559,22 +470,6 @@ impl App {
                             self.jump(Jump::Next)
                         } else if x < 183 {
                             self.play_focus()
-                        } else {
-                            ed.dialog = None;
-                        }
-                    }
-                }
-                #[cfg(not(target_os = "macos"))]
-                Dialog::Tags { field, replace, .. } => {
-                    if (39..69).contains(&y) {
-                        *field = usize::from(y >= 54);
-                        *replace = true;
-                    }
-                    if (76..91).contains(&y) {
-                        if x < 107 {
-                            self.save_tags(false)
-                        } else if x < 195 {
-                            self.save_tags(true)
                         } else {
                             ed.dialog = None;
                         }

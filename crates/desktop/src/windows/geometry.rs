@@ -220,6 +220,8 @@ impl App {
                     self.library.display.as_ref(),
                     self.museum.as_ref().map(|b| &b.display),
                     self.dialog.as_ref().map(|d| &d.display),
+                    #[cfg(not(target_os = "macos"))]
+                    self.tags.window.as_ref().map(|d| &d.display),
                 ]
                 .into_iter()
                 .flatten(),
@@ -278,6 +280,8 @@ impl App {
             self.museum.as_mut().map(|b| &mut b.display),
             self.dialog.as_mut().map(|d| &mut d.display),
             #[cfg(not(target_os = "macos"))]
+            self.tags.window.as_mut().map(|d| &mut d.display),
+            #[cfg(not(target_os = "macos"))]
             self.video.as_mut().map(|s| &mut s.display),
         ]
         .into_iter()
@@ -317,6 +321,8 @@ impl App {
             self.library.display.as_ref(),
             self.museum.as_ref().map(|b| &b.display),
             self.dialog.as_ref().map(|d| &d.display),
+            #[cfg(not(target_os = "macos"))]
+            self.tags.window.as_ref().map(|d| &d.display),
             #[cfg(not(target_os = "macos"))]
             self.video.as_ref().map(|s| &s.display),
         ]

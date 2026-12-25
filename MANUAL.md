@@ -278,6 +278,36 @@ keeps the local position. Pick an available output and press Play. Stop
 radio, server streams and converted tracks before switching outputs.
 After a route change, reconnect streams manually.
 
+### Linux launcher and icon
+
+Move the AppImage to its permanent location first. Open **Settings → General →
+Application launcher and icon → Add / update...** and confirm. Reopen YarixAmp
+from the applications menu. If you pinned an older launcher, unpin it and
+pin the new one. Repeat after moving or renaming the AppImage.
+
+The launcher and icon are installed for your user only. This does not change
+your default player. File managers with AppImage thumbnail support can show
+the embedded icon. YarixAmp also asks GIO to set the file icon when you
+confirm. Some file managers ignore custom icons.
+
+To remove the launcher, delete the YarixAmp-managed
+`applications/yarixamp.desktop` and `icons/hicolor/256x256/apps/yarixamp.png`
+under `$XDG_DATA_HOME` (normally `~/.local/share`). Reset the custom file
+icon in the file manager if needed.
+
+### Linux file associations
+
+Keep the AppImage in its permanent location. Open **Settings → File types**
+(F9) for audio or **More types** (F10) for playlists and video. Check the
+formats you want, choose **Set defaults...** and confirm on each page.
+This also adds or updates the launcher for your user. It requires
+`xdg-mime` from `xdg-utils`.
+
+The checkboxes show pending changes and clear after success. Linux groups
+extensions by MIME type, so several extensions may share one default.
+To switch back, choose another app in your file manager before removing
+the launcher.
+
 ### System tray on Windows and Linux
 
 Click the player's minimize button or choose **Windows → Minimize** in the
@@ -750,6 +780,34 @@ Choose 128–320 kbps for lossy formats. Export uses the decoded source and CUE
 range, without player effects, tags or artwork. Allow space for a temporary
 WAV when using the plug-in.
 
+### Batch tag editing
+
+Select several tracks in the playlist or library and press **F2**. Type
+a shared value such as an album name. Typing checks that field for you.
+Unchecked fields keep each track's own values. **Checking a blank field
+clears that tag** on every selected file. On Windows and Linux, Ctrl+Space
+toggles the current field.
+
+Choose **Write tags** and review the changes before confirming. Duplicate
+paths, streams, movies and individual CUE segments are skipped. Each file
+is verified and saved separately. If one fails, earlier saves remain in
+place. Review the summary for skipped files and errors.
+
+### File Info on Windows and Linux
+
+Select a playlist or library track and press **F2**. You can also right-click
+a playlist row and choose **File Info / Tags**, or click **File info** in
+the library. Use Tab and Shift+Tab to move between fields. Typing replaces
+the selected text. Use the arrow keys to edit part of a value.
+
+**List only** changes the title and artist of that playlist entry without
+writing to disk. **Write tags** or Enter asks for confirmation before saving
+to a local file. The editor checks the tags and decoded audio on a temporary
+copy before replacing the original. Successful writes refresh matching
+playlist rows and indexed library entries. Available fields depend on the
+format. Movie files and individual CUE segments cannot be retagged here.
+Escape closes the editor without saving.
+
 ### Album art and File Info on macOS
 
 Use **Window → Album Art** (⌘5) for a separate resizable panel that follows
@@ -935,7 +993,11 @@ installer in `build/`. If installed outside the default Inno Setup 6
 directory, add the folder containing `ISCC.exe` to PATH.
 
 On Ubuntu install `libasound2-dev libgstreamer-plugins-base1.0-dev pkg-config libxkbcommon-x11-0 fonts-dejavu-core
-desktop-file-utils squashfs-tools curl xvfb xauth`. Run
+desktop-file-utils squashfs-tools curl xvfb xauth`. On x86-64 also install
+`nasm` for the video reader. Check the build headers with
+`pkg-config --cflags alsa gstreamer-app-1.0`. Cross-builds need the target
+architecture's development files and pkg-config paths. The player loads
+GStreamer at runtime only for system decoding. Run
 `xvfb-run -a scripts/build_appimage.sh` on each Linux architecture.
 The script verifies the downloads of appimagetool 1.9.1 and the 20251108
 runtime by SHA-256, then tests the generated AppImage without FUSE.

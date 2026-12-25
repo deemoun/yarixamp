@@ -1,4 +1,6 @@
 mod bookmarks;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+pub(crate) mod launcher;
 mod paths;
 use crate::{App, Command, INTERFACE_SCALES, SCALES, State, is_skin, list::Row};
 pub(crate) use bookmarks::confirm;

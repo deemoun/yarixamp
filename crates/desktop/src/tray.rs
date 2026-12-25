@@ -89,6 +89,38 @@ impl App {
             return false;
         }
         self.tray.verified = true;
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::UI::WindowsAndMessaging::*;
+            use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            let hwnd = |window: &Window| {
+                let RawWindowHandle::Win32(raw) = window.window_handle().unwrap().as_raw() else {
+                    unreachable!()
+                };
+                raw.hwnd.get() as windows_sys::Win32::Foundation::HWND
+            };
+            let main = hwnd(self.win(Panel::Main));
+            for panel in [Panel::Eq, Panel::Playlist] {
+                self.toggle(panel);
+                self.sync_windows(el);
+                assert!(self.displays[panel as usize].is_none());
+                self.toggle(panel);
+                self.sync_windows(el);
+                let child = hwnd(self.win(panel));
+                self.shade(panel);
+                self.shade(panel);
+                assert_eq!(child, hwnd(self.win(panel)));
+                // Both HWNDs belong to the current event loop.
+                unsafe {
+                    assert_eq!(GetWindow(child, GW_OWNER), main);
+                    assert_eq!(
+                        GetWindowLongW(child, GWL_EXSTYLE) as u32 & WS_EX_APPWINDOW,
+                        0
+                    );
+                }
+                assert!(self.displays[panel as usize].as_ref().unwrap().painted);
+            }
+        }
         let visible = self.view.visible;
         let current = self.state.current;
         self.tray_action(el, Available(true));
@@ -143,6 +175,9 @@ impl App {
         match action {
             Hide => {
                 self.tray.minimized = true;
+                #[cfg(windows)]
+                self.win(Panel::Main).set_minimized(true);
+                #[cfg(not(windows))]
                 for d in self.displays.iter().flatten() {
                     d.window.set_minimized(true);
                 }

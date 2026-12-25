@@ -41,9 +41,9 @@ fn controls_and_preview() {
         "video",
         "display",
         "playback",
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         "file-types",
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         "midi-lists",
         #[cfg(target_os = "macos")]
         "library-options",

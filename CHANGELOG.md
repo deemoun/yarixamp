@@ -6,6 +6,16 @@
   stereo speakers and headphones. Adjust **Settings → Audio → LFE mix**
   during playback. The stereo mix reserves headroom for loud passages.
 
+- Keep the equalizer and playlist with the main Windows taskbar entry.
+  Paint each panel before showing it and refresh immediately on shade changes.
+- Edit 16 tag fields in Windows and Linux File Info. Press **F2** in the
+  playlist or library. File writes require confirmation and audio verification.
+
+- Add Linux AppImage icons and an optional per-user launcher in General settings.
+- Choose default audio, playlist and video formats on Linux in Settings.
+- Select multiple tracks and press **F2** to update or clear specific tags
+  together on macOS, Windows and Linux.
+
 ## 1.0.3 — YarixAmp 1.0 launch
 
 - Minimize the player group to the Windows or Linux system tray. Use the

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=YarixAmp
+Exec=YarixAmp %F
+Icon=yarixamp
+StartupWMClass=yarixamp
+Categories=AudioVideo;Audio;Video;Player;
+MimeType=video/webm;video/x-matroska;video/x-msvideo;video/mp4;video/quicktime;video/x-m4v;audio/mpeg;audio/mp2;audio/x-mp2;audio/x-wav;audio/wav;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/opus;audio/mp4;audio/aac;audio/x-m4a;audio/x-aiff;audio/basic;audio/midi;audio/x-midi;audio/x-riff-midi;audio/x-mpegurl;audio/mpegurl;application/vnd.apple.mpegurl;audio/x-scpls;application/xspf+xml;application/x-cue;
+Terminal=false
