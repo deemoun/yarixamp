@@ -73,7 +73,10 @@ mod pitch;
 pub mod presets;
 #[cfg(any(
     test,
-    all(feature = "playback", any(movie_codecs, target_os = "macos"))
+    all(
+        feature = "radio",
+        any(movie_codecs, target_os = "macos", target_os = "android")
+    )
 ))]
 pub(crate) mod stream;
 

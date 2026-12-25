@@ -47,12 +47,17 @@ internal class PlaybackService : Service() {
         private set
     var frame = FloatArray(21)
         private set
-    // Volume, balance, EQ switch, preamp and ten bands.
-    val mix = FloatArray(14).apply { this[0] = .8f }
+    var radioTitle: String? = null
+        private set
+    private var station = ""
+    // Volume, balance, EQ, preamp, ten bands, speed, pitch, reverb, room and LFE.
+    val mix = FloatArray(19).apply { this[0] = .8f; this[14] = 1f; this[18] = 50f }
     override fun onCreate() {
         super.onCreate()
         thread.start()
         worker = Handler(thread.looper)
+        val settings = getSharedPreferences("effects", MODE_PRIVATE)
+        for (i in 14..18) mix[i] = settings.getFloat(i.toString(), mix[i])
         setupMedia()
         updateMix()
         onStorage({ library.load("") }, { ready = true }) {
@@ -63,7 +68,9 @@ internal class PlaybackService : Service() {
 
     fun updateMix() {
         val values = mix.clone()
+        if (radioTitle != null) values[14] = 1f
         worker.post { Native.mix(values) }
+        if (active) updateState()
     }
 
     fun sync(save: Boolean = true) {
@@ -115,7 +122,7 @@ internal class PlaybackService : Service() {
     }
 
     fun step(back: Boolean, automatic: Boolean = false) {
-        if (tracks.isEmpty()) return
+        if (tracks.isEmpty() || radioTitle != null) return
         val id = generation
         val index = current
         val revision = queueRevision
@@ -132,6 +139,7 @@ internal class PlaybackService : Service() {
     fun play(index: Int) {
         if (destroyed) return
         val track = tracks.getOrNull(index) ?: return
+        radioTitle = null
         current = index
         if (canSave) onStorage({ library.select(index) }) {}
         active = false
@@ -140,10 +148,12 @@ internal class PlaybackService : Service() {
         val id = ++generation
         changed?.invoke(true)
         if (!beginPlayback()) return
+        val settings = mix.clone()
         worker.post {
             try {
                 if (id != generation) return@post
                 Native.stop()
+                Native.mix(settings)
                 require(track.song.uri.scheme == "content")
                 val asset = contentResolver.openAssetFileDescriptor(track.song.uri, "r")
                     ?: throw java.io.FileNotFoundException()
@@ -169,26 +179,74 @@ internal class PlaybackService : Service() {
         }
     }
 
+    fun tune(address: String, name: String) {
+        if (destroyed) return
+        station = name.take(80)
+        radioTitle = "Connecting…"
+        active = false
+        paused = false
+        frame = FloatArray(21)
+        val id = ++generation
+        changed?.invoke(true)
+        if (!beginPlayback()) return
+        updateMix()
+        worker.post {
+            if (id != generation) return@post
+            Native.stop()
+            try {
+                Native.tune(applicationContext, address)
+                waitForStation(id)
+            } catch (_: IOException) {
+                ui.post { if (id == generation) stop("Invalid radio address.") }
+            }
+        }
+    }
+
+    private fun waitForStation(id: Int) {
+        worker.postDelayed({
+            if (id != generation) return@postDelayed
+            try {
+                if (!Native.ready()) return@postDelayed waitForStation(id)
+                ui.post {
+                    if (id != generation) return@post
+                    radioTitle = station
+                    active = true
+                    publish()
+                    changed?.invoke(true)
+                    poll(id)
+                }
+            } catch (e: IOException) {
+                val error = if (e.message?.startsWith("AAC radio") == true) e.message
+                    else "Cannot open station. Try a direct MP3 or Vorbis stream."
+                ui.post { if (id == generation) stop(error) }
+            }
+        }, 80L)
+    }
+
     private fun poll(id: Int) {
         if (id != generation || paused) return
+        val live = radioTitle != null
         worker.postDelayed({
             if (id != generation) return@postDelayed
             val data = FloatArray(21)
             val running = Native.poll(data)
+            val title = if (live) Native.nowPlaying()?.take(128)?.takeUnless { "://" in it || it.isBlank() } else null
             ui.post main@{
                 if (id != generation) return@main
-                if (!running) return@main step(false, true)
+                if (!running) return@main if (live) stop("Station ended.") else step(false, true)
                 if (data[0] > frame[0]) keepAwake()
-                val metadataChanged = data[1] != frame[1]
+                val metadataChanged = data[1] != frame[1] || (title != null && title != radioTitle)
+                if (title != null) radioTitle = title
                 frame = data
                 if (metadataChanged) publish()
                 changed?.invoke(false)
                 poll(id)
             }
-        }, if (changed == null && frame[1] - frame[0] > 1f) 350L else 80L)
+        }, if (changed == null && (live || frame[1] - frame[0] > 1f)) 350L else 80L)
     }
 
     fun seekTo(value: Int) {
+        if (radioTitle != null) return
         val id = generation
         worker.post {
             try {
@@ -306,15 +364,15 @@ internal class PlaybackService : Service() {
         }
         val actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
             PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
-            PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS
+            (if (radioTitle == null) PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS else 0L)
         session.setPlaybackState(PlaybackState.Builder()
             .setActions(if (frame[1] > 0) actions or PlaybackState.ACTION_SEEK_TO else actions)
-            .setState(state, (frame[0] * 1000).toLong(), if (paused) 0f else 1f).build())
+            .setState(state, (frame[0] * 1000).toLong(), if (paused) 0f else if (radioTitle == null) mix[14] else 1f).build())
     }
 
     private fun publish() {
-        val title = tracks[current].song.name
-        val subtitle = "YarixAmp · ${current + 1} / ${tracks.size}"
+        val title = radioTitle ?: tracks[current].song.name
+        val subtitle = if (radioTitle != null) "YarixAmp · Live radio" else "YarixAmp · ${current + 1} / ${tracks.size}"
         session.setMetadata(MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, subtitle)
@@ -331,12 +389,12 @@ internal class PlaybackService : Service() {
             .setContentTitle(title).setContentText(subtitle).setContentIntent(reopen)
             .setCategory(Notification.CATEGORY_TRANSPORT)
             .setOngoing(!paused).setOnlyAlertOnce(true)
-            .addAction(action("Previous", android.R.drawable.ic_media_previous))
+            .apply { if (radioTitle == null) addAction(action("Previous", android.R.drawable.ic_media_previous)) }
             .addAction(if (paused) action("Play", android.R.drawable.ic_media_play)
                 else action("Pause", android.R.drawable.ic_media_pause))
-            .addAction(action("Next", android.R.drawable.ic_media_next))
+            .apply { if (radioTitle == null) addAction(action("Next", android.R.drawable.ic_media_next)) }
             .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken)
-                .setShowActionsInCompactView(0, 1, 2)).build()
+                .setShowActionsInCompactView(*(if (radioTitle == null) intArrayOf(0, 1, 2) else intArrayOf(0)))).build()
         startForeground(1, notification)
     }
 
@@ -380,6 +438,9 @@ internal class PlaybackService : Service() {
     }
 
     fun stop(error: String? = null) {
+        val wasRadio = radioTitle != null
+        radioTitle = null
+        station = ""
         generation++
         active = false
         paused = false
@@ -395,7 +456,7 @@ internal class PlaybackService : Service() {
         session.setMetadata(null)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
-        changed?.invoke(false)
+        changed?.invoke(wasRadio)
         if (error != null) message(error)
     }
 

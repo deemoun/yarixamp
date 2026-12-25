@@ -12,6 +12,14 @@ import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import java.io.File
+import android.graphics.Bitmap
+import android.net.TrafficStats
+import android.view.accessibility.AccessibilityNodeInfo
+import java.io.ByteArrayOutputStream
+import java.net.ServerSocket
+import java.net.InetAddress
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /** Exercise the real Android sink, JNI descriptor handoff and Rust mixer on one thread. */
 class PlaybackCheck : Instrumentation() {
@@ -61,8 +69,99 @@ class PlaybackCheck : Instrumentation() {
         }
     }
 
+    private fun click(text: String, hold: Boolean = false) {
+        repeat(60) {
+            val nodes = uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)
+            var node = nodes?.firstOrNull { it.text?.toString().equals(text, true) }
+            while (node != null) {
+                val action = if (hold) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
+                if (node.performAction(action)) return
+                node = node.parent
+            }
+            SystemClock.sleep(80)
+        }
+        error("Control unavailable: $text")
+    }
+
     // Opt in only on a disposable emulator with the local Yarix fixtures already queued.
+    private fun museumCheck(activity: MainActivity) {
+        val id = "0123456789abcdef0123456789abcdef"
+        val key = "$id.wsz"
+        val json = """{"data":{"search_classic_skins":[
+            {"md5":"$id","filename":"Emulator.wsz","nsfw":false},
+            {"md5":"../outside","filename":"Bad","nsfw":false},
+            {"md5":"$id","filename":"Blocked","nsfw":true}]}}"""
+        check(museumRows(json, false).first == listOf(MuseumRow(key, "Emulator")))
+        val png = ByteArrayOutputStream().apply png@{
+            Bitmap.createBitmap(275, 116, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(0xff302052.toInt())
+                compress(Bitmap.CompressFormat.PNG, 100, this@png)
+            }
+        }.toByteArray()
+        val zip = ByteArrayOutputStream().apply {
+            ZipOutputStream(this).use { out ->
+                out.putNextEntry(ZipEntry("main.png"))
+                out.write(png)
+            }
+        }.toByteArray()
+        val wal = ByteArrayOutputStream().apply {
+            ZipOutputStream(this).use { out ->
+                out.putNextEntry(ZipEntry("skin.xml"))
+                out.write("<WasabiXML><bitmap id='main' file='main.png'/></WasabiXML>".toByteArray())
+                out.putNextEntry(ZipEntry("main.png"))
+                out.write(png)
+            }
+        }.toByteArray()
+        val original = Native.sprite("MAIN_BG")
+        check(Native.walPreview(wal)?.size == original.size)
+        check(Native.sprite("MAIN_BG").contentEquals(original))
+        val prefs = activity.getSharedPreferences("skins", Context.MODE_PRIVATE)
+        check(!prefs.contains(key) && prefs.getString("active", "").isNullOrEmpty())
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        fun waitForSkin(active: String) {
+            repeat(60) {
+                if (prefs.getString("active", "") == active) return
+                SystemClock.sleep(80)
+            }
+            error("Skin not applied")
+        }
+        runOnMainSync { activity.radioDialog() }
+        click("Close")
+        runOnMainSync { activity.effects() }
+        click("Done")
+        runOnMainSync {
+            activity.museum { url, _ ->
+                requests.incrementAndGet()
+                when {
+                    url.startsWith("https://skins.webamp.org/graphql?query=") -> json.toByteArray()
+                    url == "https://r2.webampskins.org/screenshots/$id.png" -> png
+                    url == "https://r2.webampskins.org/skins/$key" -> zip
+                    else -> error("Unexpected request")
+                }
+            }
+        }
+        waitForIdleSync()
+        check(requests.get() == 0)
+        click("Search")
+        click("Emulator")
+        click("Install & apply")
+        waitForSkin(key)
+        check(requests.get() == 3 && Native.sprite("MAIN_BG")[2] == 0xff302052.toInt())
+        check(!Native.skin(byteArrayOf(1, 2), false))
+        check(Native.sprite("MAIN_BG")[2] == 0xff302052.toInt())
+        runOnMainSync { activity.museum() }
+        click("Afterglow")
+        waitForSkin("")
+        runOnMainSync { activity.museum() }
+        click("Emulator", true)
+        click("Remove")
+        waitForIdleSync()
+        check(!prefs.contains(key))
+    }
+
     private fun mediaCheck() {
+        val uid = android.os.Process.myUid()
+        val sent = TrafficStats.getUidTxBytes(uid)
         val activity = startActivitySync(Intent(targetContext, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         fun await(label: String, condition: () -> Boolean) {
@@ -81,8 +180,37 @@ class PlaybackCheck : Instrumentation() {
         val controls = controller.transportControls
         check(player.tracks.take(2).map { it.song.name } == listOf("Yarix.flac", "Yarix.mp3"))
         try {
+            museumCheck(activity)
+            check(sent >= 0 && TrafficStats.getUidTxBytes(uid) == sent) { "Unexpected network activity" }
+            ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+                server.soTimeout = 5000
+                runOnMainSync {
+                    activity.radioDialog { url, _ ->
+                        check(url.startsWith("https://de2.api.radio-browser.info/json/stations/search?"))
+                        """[{"name":"Fixture","url_resolved":"http://127.0.0.1:${server.localPort}/live"}]""".toByteArray()
+                    }
+                }
+                click("Search")
+                click("Fixture")
+                server.accept().use { socket ->
+                    socket.soTimeout = 5000
+                    val input = socket.getInputStream().bufferedReader()
+                    while (!input.readLine().isNullOrBlank()) {}
+                    val output = socket.getOutputStream()
+                    output.write("HTTP/1.1 200 OK\r\nContent-Type: audio/flac\r\nicy-name: Test FM\r\nConnection: close\r\n\r\n".toByteArray())
+                    context.assets.open("tone.flac").use { it.copyTo(output) }
+                }
+                await("radio signal") {
+                    player.radioTitle == "Test FM" && player.frame[0] > 0f && player.frame.drop(2).max() > .01f
+                }
+                check(controller.playbackState!!.actions and PlaybackState.ACTION_SEEK_TO == 0L)
+                await("radio end") { !player.active && player.radioTitle == null }
+            }
             runOnMainSync { player.play(0) }
             await("playing") { player.frame[0] > .25f && player.frame[1] > 10f }
+            runOnMainSync { player.mix[14] = 1.5f; player.updateMix() }
+            await("speed") { controller.playbackState?.playbackSpeed == 1.5f }
+            runOnMainSync { player.mix[14] = 1f; player.updateMix() }
             controls.pause()
             await("media pause") { player.paused && controller.playbackState?.state == PlaybackState.STATE_PAUSED }
             controls.seekTo(3000)
@@ -145,7 +273,8 @@ class PlaybackCheck : Instrumentation() {
                 check(next in 1..2 && Native.step(next, true, 3) == 0)
 
                 fun peak(eq: Boolean): Float {
-                    Native.mix(FloatArray(14).apply {
+                    Native.mix(FloatArray(19).apply {
+                        this[14] = 1f
                         this[0] = 1f
                         this[2] = if (eq) 1f else 0f
                         this[3] = -12f

@@ -1,7 +1,7 @@
 # YarixAmp for Android
 
 The Android app uses the bundled Afterglow skin, Kotlin touch controls and
-the Rust playback engine. Playback and search work offline.
+the Rust playback engine. Local playback and library search work offline.
 
 ## Local music
 
@@ -9,7 +9,7 @@ the Rust playback engine. Playback and search work offline.
   one to select several. This works without granting library access.
 - Choose **Library → Scan** to index tracks Android marks as music in MediaStore.
   Android 13+ requests audio access. Android 9–12 uses the older external storage
-  read permission. No internet, write or all-files permission is requested.
+  read permission. No write or all-files permission is requested.
   Repeat Scan after adding or removing music. Scans never change playlists.
 - Search by filename, title, artist or album. Tap a result to append and play,
   long-press to queue it, or use **Add** to append the displayed results.
@@ -30,6 +30,24 @@ the Rust playback engine. Playback and search work offline.
   the curve and **Presets** lists the 17 built-in curves.
 - Rotate to landscape for a side-by-side playlist. The mix stays with the
   playback service while you switch apps, lock the phone or open the picker.
+
+## Effects, radio and skins
+
+- **Effects** changes playback speed for local files, pitch in semitones,
+  reverb level and room, and the LFE contribution to stereo downmix.
+  Changes apply immediately. Close to keep the settings or use **Reset**.
+- **Radio** accepts a direct HTTP(S) URL or a station name. Tap **Search**
+  to query Radio Browser, then tap a result to play. Prefer HTTPS and MP3
+  or Vorbis streams. Android AAC radio is currently unavailable. Live audio
+  runs at normal speed with seeking disabled. **Stop** disconnects. Tap a
+  playlist row to switch back to local music.
+- **Skins** opens the installed collection offline. Tap a skin to apply it
+  or hold a download to remove it. Search classic skins online by name or
+  tap **WAL** to browse modern skins. Tap a result to preview it, then
+  **Install & apply**. Modern previews download the archive and map static
+  artwork to the classic layout. Animated scripts are disabled.
+- The APK includes INTERNET for these explicit actions. No radio URL or
+  online search is restored. See the [network audit](../NETWORK.md#android).
 
 ## Background controls
 
@@ -103,7 +121,7 @@ and rescan. Check that the library changes while the saved list remains intact.
 
 ## Background playback check
 
-Use a disposable emulator. Queue local files named `Yarix.flac` and
+Use a disposable emulator with Afterglow selected and the UI in English. Queue local files named `Yarix.flac` and
 `Yarix.mp3` in that order as the first two entries. Use 60-second seekable
 tracks. Unlock the emulator, stop playback and run with both APKs installed.
 
@@ -111,7 +129,11 @@ tracks. Unlock the emulator, stop playback and run with both APKs installed.
 adb -s "$ANDROID_SERIAL" shell am instrument -w -e media true com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck
 ```
 
-This opt-in check changes the selected row. It uses MediaController to pause,
+This opt-in check changes the selected row. It checks app UID transmit
+counters at startup and through the offline dialogs, exercises a synthetic
+Museum catalog, installs and removes a generated WSZ, previews a static WAL,
+and selects a loopback FLAC station from a fixture directory. It does not
+contact public catalogs. It uses MediaController to pause,
 seek and resume, invokes focus and noisy-route callbacks, finishes the activity,
 waits for automatic advance, then tests Previous and Stop. Expect
 `playback=PASS` and code `-1`. Also check the system card, lock-screen buttons

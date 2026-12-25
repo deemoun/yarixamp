@@ -1,5 +1,30 @@
 # Network audit
 
+## Android
+
+The app declares INTERNET. Launch, session restore, local playback, effects,
+MediaStore scans, opening Radio or Skins and applying installed skins require
+no requests. The player never reconnects automatically on launch.
+
+- **Radio → Search** sends the station name to
+  `https://de2.api.radio-browser.info/json/stations/search` (50 results, 1 MiB).
+  Choosing a station or **Play URL** starts the Rust tuner. It requests the
+  HTTP(S) stream, redirects and any referenced playlist, HLS segments and
+  keys. HTTP is unencrypted. The stream can continue in the background.
+  Stop cancels the tuner. The queue contains only local documents. Station
+  and track titles can appear in system controls. URLs are not saved.
+- **Skins → Search** sends the query, offset and page size to
+  `https://skins.webamp.org/graphql`. **WAL** requests a modern page.
+  Navigation requests another page (256 KiB per response). Only rows marked
+  safe and identified by 32 hexadecimal characters are eligible.
+- Selecting a classic result requests its PNG preview from
+  `https://r2.webampskins.org/screenshots/<id>.png` (1 MiB, up to 550×696).
+  Installing a classic skin or previewing a modern skin fetches
+  `https://r2.webampskins.org/skins/<id>.wsz` or `.wal` (8 MiB).
+  The original Classic archive has a separate 128 KiB limit and SHA-256 pin.
+  WAL installs reuse the preview bytes. The app never executes skin scripts.
+  Catalog and archive downloads reject redirects.
+
 ## Default behavior
 
 The Windows tray uses the local notification area. The Linux tray registers

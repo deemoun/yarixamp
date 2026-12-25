@@ -118,7 +118,7 @@ Preserve bundle IDs and API 1 behavior. Only send stationURL with an active
 network grant and radio.record. Keep credential-bearing URLs private.
 Test file writes on disposable copies and servers on loopback only.
 
-### Android core and Kotlin host · Phases 13.0–13.4
+### Android core and Kotlin host · Phases 13.0–13.5
 
 Keep Android work on `feature/android`, based on `release/1.0.4` at `67a2a0d`.
 Leave the desktop release branches and workflows unchanged. Keep the core
@@ -130,7 +130,8 @@ observer when hidden. Never retain an activity in the background service.
 Promote playback only after a user action. Release the wake lock on pause
 and stop. A noisy route or manual pause must cancel pending focus resume.
 Use the opt-in media instrumentation only on a disposable fixture queue.
-Use `yarixamp-core` with `default-features = false` and `features = ["local-playback"]`.
+Use `yarixamp-core` with `default-features = false` and `features = ["radio"]`
+for the app. Keep `local-playback` independent of HTTP for the offline core.
 The default `library` feature provides SQLite. Desktop `playback` also
 enables the library and network dependencies. Gate native movie readers
 on `movie_codecs`. Keep process-based decoders out of Android builds.
@@ -159,12 +160,18 @@ control thread. Run the returned job on a worker and commit the result
 with `play_prepared`. Pass only the extension as a decoder hint.
 Never turn `content://` into a path or reopen a display name. The host
 must handle partial descriptors, pipes and revoked access before handoff.
-Keep the first APK offline and use disposable media for tests.
+Keep the APK offline by default. Use disposable media and loopback stations.
+The 19-value JNI mix ends with rate, semitones, reverb percent, room and LFE
+percent. Force rate 1 for live sources. Use live::Tuner on explicit selection
+only. Never persist stream URLs or restore a network connection. Keep catalog
+hosts fixed and archive IDs validated. Reuse the Rust WSZ and static WAL
+readers and fall back to Afterglow for missing sprites. See NETWORK.md.
 
 Build the APK with `android/gradlew -p android assembleDebug`. Read
 [Android build and test steps](android/README.md) before running the
 instrumentation check on a disposable emulator. Validate both ABIs,
-16 KB alignment and the absence of internet, write and all-files permissions.
+16 KB alignment and the absence of write and all-files permissions.
+INTERNET supports user-initiated radio and skin requests only.
 Limit READ_EXTERNAL_STORAGE to API 32 and below. Use READ_MEDIA_AUDIO on API 33+.
 Keep signing keys, SDK paths, APKs and generated media out of Git.
 

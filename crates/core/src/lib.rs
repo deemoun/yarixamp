@@ -20,7 +20,10 @@ pub mod skin;
 pub mod studio;
 pub mod vorbis;
 
-#[cfg(all(feature = "playback", any(movie_codecs, target_os = "macos")))]
+#[cfg(all(
+    feature = "radio",
+    any(movie_codecs, target_os = "macos", target_os = "android")
+))]
 pub mod live;
 pub mod scheduler;
 pub mod video;

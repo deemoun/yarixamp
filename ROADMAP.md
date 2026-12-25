@@ -2,7 +2,7 @@
 
 YarixAmp is an independent MIT-licensed fork of [MacAmp](https://github.com/alexrel/macamp).
 Keep the classic skinned player fast, usable offline and free of telemetry.
-**Current phase — [13.4 · Android background playback](#phase-134--android-background-playback).**
+**Current phase — [13.5 · Android effects, radio and skins](#phase-135--android-effects-radio-and-skins).**
 Android development starts from desktop 1.0.4 (`67a2a0d`) on `feature/android`.
 Desktop release work stays on `release/1.0.4`.
 
@@ -549,9 +549,22 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       long screen-off playback and lock-screen scrubbing on a phone. Dragging
       the emulator lock-screen slider did not change the session position.
 
+## Phase 13.5 — Android effects, radio and skins
+
+- [x] Connect local speed, pitch, seven reverb rooms and surround LFE mix
+      to the Rust player. Remember settings and support reset.
+- [x] Add direct streams, Radio Browser search, ICY titles and background
+      media controls. Keep live playback separate from the saved queue.
+- [x] Open Installed offline. Add classic search, WAL browsing, paging,
+      previews, installation, selection and confirmed removal. Use only
+      static assets and keep Afterglow bundled.
+- [x] Test on Android 17 ARM64 with a synthetic Museum catalog, WSZ install,
+      WAL preview, loopback radio, media controls and UID traffic counters.
+- [ ] Check public service compatibility and physical devices. Android AAC
+      radio still needs a system decoder bridge.
+
 ### Android milestones
 
-- **13.5** — Expose effects, opt-in radio and the Skin Museum.
 - **13.6** — Measure battery use and playback stability. Prepare manual
   Android builds separately from desktop releases.
 

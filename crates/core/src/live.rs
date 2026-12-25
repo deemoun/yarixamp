@@ -138,7 +138,7 @@ pub fn fetch_directory(
     provider: &str,
     custom: &str,
     limit: usize,
-) -> Result<Vec<crate::library::Station>, &'static str> {
+) -> Result<Vec<crate::directory::Station>, &'static str> {
     for source in crate::directory::urls(provider, custom, limit) {
         if let Ok((url, response)) = request(source, &None, false, None)
             && response.status() == 200
@@ -151,7 +151,9 @@ pub fn fetch_directory(
     Err("Could not load stations. Previous list kept.")
 }
 
+#[cfg(not(target_os = "android"))]
 mod aac;
+#[cfg(not(target_os = "android"))]
 pub const AAC_UNAVAILABLE: &str = aac::UNAVAILABLE;
 mod segments;
 struct Segments {
@@ -359,6 +361,9 @@ fn connect(raw: &str, updates: Updates) -> Result<Box<dyn Source>, &'static str>
     }
     let reader = io::Cursor::new(start).chain(reader);
     if start[0] == 255 && start[1] & 0xf6 == 0xf0 {
+        #[cfg(target_os = "android")]
+        return Err("AAC radio is unavailable. Choose an MP3 or Vorbis stream.");
+        #[cfg(not(target_os = "android"))]
         return Ok(Box::new(aac::Aac::new(reader)?));
     }
     Decoder::builder()
@@ -705,6 +710,7 @@ mod tests {
         server.join().unwrap();
     }
 
+    #[cfg(not(target_os = "android"))]
     #[test]
     fn malformed_aac_is_not_reported_as_a_missing_codec() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -778,6 +784,12 @@ mod tests {
             match tuner.poll() {
                 Ok(Some(source)) => break source,
                 Ok(None) => {}
+                #[cfg(target_os = "android")]
+                Err(message) if aac && message.starts_with("AAC radio is unavailable") => {
+                    server.join().unwrap();
+                    return;
+                }
+                #[cfg(not(target_os = "android"))]
                 Err(AAC_UNAVAILABLE) if aac && aac::optional() => {
                     eprintln!("System AAC decoder unavailable. Verified the missing-codec error.");
                     server.join().unwrap();

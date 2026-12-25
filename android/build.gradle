@@ -51,6 +51,8 @@ def tools = file("$ndk/toolchains/llvm/prebuilt/${host}-x86_64/bin")
         workingDir '..'
         def compiler = new File(tools, "${triple}28-clang")
         def target = triple.toUpperCase(Locale.ROOT).replace('-', '_')
+        environment "CC_${triple.replace('-', '_')}", compiler
+        environment "AR_${triple.replace('-', '_')}", new File(tools, 'llvm-ar')
         environment "CARGO_TARGET_${target}_LINKER", compiler
         environment "CARGO_TARGET_${target}_RUSTFLAGS", '-C link-arg=-Wl,-z,max-page-size=16384'
         commandLine 'cargo', 'build', '--locked', '--release', '--target-dir', 'target',

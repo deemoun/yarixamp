@@ -13,4 +13,4 @@ crate-type = ["cdylib"]
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
 ndk-context = "0.1"
-yarixamp-core = { path = "../core", default-features = false, features = ["local-playback"] }
+yarixamp-core = { path = "../core", default-features = false, features = ["radio"] }

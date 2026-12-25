@@ -39,7 +39,8 @@ hound = { version = "3.5", optional = true }
 [features]
 default = ["library"]
 library = ["dep:rusqlite"]
-playback = ["library", "local-playback", "symphonia/isomp4", "dep:ureq", "dep:aes", "dep:cbc"]
+playback = ["library", "radio"]
+radio = ["local-playback", "symphonia/isomp4", "dep:ureq", "dep:aes", "dep:cbc"]
 local-playback = [
     "dep:percent-encoding", "rodio/playback",
     "rodio/symphonia-isomp4", "rodio/symphonia-alac", "rodio/symphonia-aiff", "rodio/symphonia-mp2",

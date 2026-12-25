@@ -19,6 +19,11 @@ import android.widget.*
 
 internal object Native {
     init { System.loadLibrary("yarixamp_android") }
+    external fun tune(context: Context, address: String)
+    external fun ready(): Boolean
+    external fun nowPlaying(): String?
+    external fun walPreview(archive: ByteArray): IntArray?
+    external fun skin(archive: ByteArray, modern: Boolean): Boolean
     external fun sprite(key: String): IntArray
     external fun mix(values: FloatArray)
     external fun preset(index: Int, gains: FloatArray): String?
@@ -72,7 +77,7 @@ class MainActivity : Activity() {
                 setPaddingRelative(minimumHeight / 4, 0, minimumHeight / 4, 0)
             }
             row.text = "${position + 1}.  ${tracks[position].song.name}"
-            row.isSelected = position == current
+            row.isSelected = player.radioTitle == null && position == current
             row.setBackgroundColor(if (row.isSelected) 0xff54305e.toInt() else 0)
             row.setTextColor(if (row.isSelected) 0xff55fafa.toInt() else 0xffbcc2ed.toInt())
             return row
@@ -94,13 +99,13 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.lists).setOnClickListener { playlists() }
         val deck = findViewById<LinearLayout>(R.id.deck)
         main = Panel(this, 116) {
-            player(tracks.getOrNull(current)?.song?.name ?: "Tap + Files or Library",
+            player(player.radioTitle ?: tracks.getOrNull(current)?.song?.name ?: "Tap + Files or Library",
                 if (!player.active) "STOP" else if (player.paused) "PAUSE" else "PLAY",
-                seek.progress, seek.max, player.frame, mix, player.shuffle, player.repeat, eq.visibility == View.VISIBLE,
-                playlist.visibility == View.VISIBLE)
+                if (player.radioTitle != null) (player.frame[0]*1000).toInt() else seek.progress, seek.max, player.frame, mix, player.shuffle, player.repeat, eq.visibility == View.VISIBLE,
+                playlist.visibility == View.VISIBLE, player.radioTitle != null)
         }
         eq = Panel(this, 116) { equalizer(mix, adjusting) }
-        deck.addView(main)
+        deck.addView(main, 0)
         deck.addView(eq)
         val header = Panel(this, 20) {
             for (x in 25..225 step 25) sprite("PL_TOP_TILE_S", x, 0)
@@ -110,6 +115,10 @@ class MainActivity : Activity() {
         }
         playlist.addView(header, 0)
         header.button("Hide playlist", Rect(245,0,275,20)) { toggle(playlist) }
+        findViewById<Button>(R.id.effects).setOnClickListener { effects() }
+        findViewById<Button>(R.id.radio).setOnClickListener { radioDialog() }
+        findViewById<Button>(R.id.skins).setOnClickListener { museum() }
+        restoreSkin()
         setupPlayer()
         setupEq()
         if (!isStopped) attach()
@@ -119,7 +128,8 @@ class MainActivity : Activity() {
             val h = root.height - root.paddingTop - root.paddingBottom
             val wide = w > h
             val direction = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            val size = if (wide) minOf(w / 2, h * 275 / 233) else minOf(w, h * 275 / 400)
+            val usable = (h - findViewById<View>(R.id.tools).height).coerceAtLeast(1)
+            val size = if (wide) minOf(w / 2, usable * 275 / 233) else minOf(w, usable * 275 / 400)
             if (root.orientation != direction || deck.layoutParams.width != size) {
                 root.orientation = direction
                 deck.layoutParams = LinearLayout.LayoutParams(size, -2)
@@ -137,6 +147,7 @@ class MainActivity : Activity() {
     private fun setupPlayer() {
         val actions = listOf<() -> Unit>({ player.step(true) }, {
             when {
+                player.radioTitle != null -> player.resume()
                 tracks.isEmpty() -> pick()
                 !player.active -> player.play(current)
                 player.paused -> player.resume()
@@ -220,7 +231,7 @@ class MainActivity : Activity() {
         if (queueChanged) {
             dragging = false
             rows.notifyDataSetChanged()
-            main.contentDescription = tracks.getOrNull(current)?.song?.name ?: "Local player"
+            main.contentDescription = player.radioTitle ?: tracks.getOrNull(current)?.song?.name ?: "Local player"
             if (tracks.isNotEmpty()) list.setSelection(current)
         }
         if (!dragging) {
@@ -328,7 +339,7 @@ class MainActivity : Activity() {
             when (options[i]) {
                 "Move up" -> tracks.add(index-1, track)
                 "Move down" -> tracks.add(index+1, track)
-                else -> if (selected == track) player.stop()
+                else -> if (selected == track && player.radioTitle == null) player.stop()
             }
             player.current = tracks.indexOf(selected).takeIf { it >= 0 } ?: minOf(index, tracks.lastIndex.coerceAtLeast(0))
             player.sync()

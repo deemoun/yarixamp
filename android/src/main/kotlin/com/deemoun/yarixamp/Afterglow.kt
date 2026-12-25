@@ -6,19 +6,19 @@ import android.view.*
 import android.widget.*
 import kotlin.math.*
 
-private val sprites = mutableMapOf<String, Bitmap>()
+internal val sprites = mutableMapOf<String, Bitmap>()
 private val ink = Paint().apply { isFilterBitmap = false }
 private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 }
 
-internal fun Canvas.sprite(key: String, x: Int, y: Int) {
-    val bitmap = sprites.getOrPut(key) {
-        val p = Native.sprite(key)
-        Bitmap.createBitmap(p, 2, p[0], p[0], p[1], Bitmap.Config.ARGB_8888).apply {
-            density = Bitmap.DENSITY_NONE
-        }
+internal fun spriteBitmap(p: IntArray) =
+    Bitmap.createBitmap(p, 2, p[0], p[0], p[1], Bitmap.Config.ARGB_8888).apply {
+        density = Bitmap.DENSITY_NONE
     }
+
+internal fun Canvas.sprite(key: String, x: Int, y: Int) {
+    val bitmap = sprites.getOrPut(key) { spriteBitmap(Native.sprite(key)) }
     drawBitmap(bitmap, x.toFloat(), y.toFloat(), ink)
 }
 
@@ -112,7 +112,7 @@ internal val buttons = listOf("PREV", "PLAY", "PAUSE", "STOP", "NEXT", "EJECT")
 
 internal fun Canvas.player(title: String, state: String, position: Int, duration: Int,
                            frame: FloatArray, mix: FloatArray, shuffle: Boolean, repeat: Boolean,
-                           eq: Boolean, playlist: Boolean) {
+                           eq: Boolean, playlist: Boolean, live: Boolean) {
     sprite("MAIN_BG", 0, 0)
     sprite("TITLEBAR_SEL", 0, 0)
     buttons.forEachIndexed { i, key ->
@@ -137,11 +137,12 @@ internal fun Canvas.player(title: String, state: String, position: Int, duration
     }
     save()
     clipRect(109, 21, 266, 36)
+    drawColor(0xff080b19.toInt())
     label(title, 110, 33, 10)
     restore()
     ink.color = 0xff080b19.toInt()
     drawRect(109f, 39f, 200f, 51f, ink)
-    label(if (duration == 0) "LOCAL" else "%d:%02d".format(duration / 60000, duration / 1000 % 60), 110, 49, 8)
+    label(if (live) "LIVE" else if (duration == 0) "LOCAL" else "%d:%02d".format(duration / 60000, duration / 1000 % 60), 110, 49, 8)
     label("VOL " + (100 * mix[0]).roundToInt() + "%", 148, 49, 8)
     for (i in 0..18) {
         ink.color = if (i < 12) 0xff55e7f1.toInt() else 0xffff4796.toInt()
