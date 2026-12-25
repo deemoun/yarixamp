@@ -538,6 +538,7 @@ use crate::{
 #[derive(Default)]
 pub struct Session {
     player: Player,
+    output_channels: u16,
     prepare_gain: Option<external::Prepare>,
     silence_db: Option<f64>,
     current: Option<Deck>,
@@ -567,6 +568,7 @@ struct QueuedTrack {
 }
 
 mod aiff;
+mod downmix;
 pub mod external;
 mod formats;
 pub mod isolated;
@@ -580,6 +582,11 @@ impl Session {
             prepare_gain: self.prepare_gain,
             ..Self::default()
         }
+    }
+
+    /// Set before loading a deck. In-memory sessions default to stereo.
+    pub fn set_output_channels(&mut self, channels: rodio::ChannelCount) {
+        self.output_channels = channels.get();
     }
 
     pub fn player(&self) -> &Player {
@@ -638,7 +645,7 @@ impl Session {
             if let Some(prepare) = self.prepare_gain {
                 source.prepare_gain(&track.path, prepare, None);
             }
-            deck.append(source);
+            deck.append(source.output(self.output_channels));
             self.queued = Some(QueuedTrack {
                 clock,
                 cancelled,
@@ -762,7 +769,7 @@ impl Session {
         }
         self.current = Some(start(
             bus,
-            source,
+            source.output(self.output_channels),
             self.player.rate(),
             if self.outgoing.is_some() {
                 0.

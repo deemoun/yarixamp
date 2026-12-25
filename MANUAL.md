@@ -503,12 +503,20 @@ Click or drag a slider for larger changes. **Esc** closes the window.
   The renderer reads the active skin's VISCOLOR palette.
 - **Effects** adjust speed from 50% to 200%, pitch by up to 24 semitones
   either way and reverb with seven presets. The ten-band EQ stays on **E**.
+- **LFE mix** controls how much of the low-frequency effects channel goes to
+  both stereo speakers. The default is 50%. Choose Off to omit that channel
+  without cutting bass in the other channels. Adjust during playback or type
+  `lfe 0` through `lfe 100` in the interactive CLI.
+  For standard 5.1 and 7.1 audio, center goes to both speakers and surround
+  channels stay on their own side. Gain is normalized to prevent overload
+  when channels add together, so surround tracks can sound quieter.
+  Outputs with enough channels keep discrete audio.
 - **Transitions** use 0 to 60 seconds of track time. Fade-in starts on the
   next load. Fade-out and automatic crossfade respond during playback.
   Crossfade replaces the outgoing fade when a successor exists and the
   current track is longer than twice the overlap. Manual skips are immediate.
   Leave all three at zero for gapless preloading of compatible tracks.
-  **Reset effects** resets speed, pitch, reverb and transitions.
+  **Reset effects** resets speed, pitch, reverb, LFE mix and transitions.
 
 ### Desktop settings and sessions
 

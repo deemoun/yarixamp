@@ -112,7 +112,7 @@ fn main() -> Result<()> {
     let (tx, rx) = mpsc::channel();
     if io::stdin().is_terminal() {
         println!(
-            "Enter p to pause/resume, n for next, b for previous, s SECONDS to seek or q to quit.\nMixer: balance -1..1, volume 0..100. Effects: eq BAND DB (1-10), preamp DB, pitch SEMITONES, rate FACTOR, reverb PERCENT."
+            "Enter p to pause/resume, n for next, b for previous, s SECONDS to seek or q to quit.\nMixer: balance -1..1, volume 0..100. Effects: eq BAND DB (1-10), preamp DB, pitch SEMITONES, rate FACTOR, reverb PERCENT, lfe PERCENT."
         );
         thread::spawn(move || {
             for line in io::stdin()
@@ -134,6 +134,7 @@ fn main() -> Result<()> {
     };
     let mut queue = Queue::new(tracks.len().max(1), shuffle, repeat, seed());
     let mut session = Session::default();
+    session.set_output_channels(output.config().channel_count());
     let mut pitch = 0.;
     let mut overlap = 0.;
     loop {
@@ -227,6 +228,7 @@ fn main() -> Result<()> {
                         ["rate", _] if (0.5..=2.).contains(&value) => {
                             player.set_speed(value, pitch);
                         }
+                        ["lfe", _] if (0.0..=100.).contains(&value) => player.set_lfe_mix(value),
                         ["reverb", _] if (0.0..=100.).contains(&value) => {
                             player.set_reverb(value, 0)
                         }

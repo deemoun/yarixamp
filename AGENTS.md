@@ -154,6 +154,13 @@ for the current state. Keep CLI parsing in the CLI.
 Use `seek_target` before changing playback. Reject live seeks.
 Test both decks with an in-memory mixer and run the Mac suite for bridge changes.
 
+Keep decoded surround PCM in standard speaker order. Route both current
+and gapless decks through playback/downmix.rs after DSP. Set the session
+output channel count when opening or replacing a device. Run
+`cargo test --locked -p yarixamp-core --features local-playback surround`.
+Set YARIXAMP_TEST_FFMPEG to a local FFmpeg executable to encode extra
+disposable test files. Never launch it from playback.
+
 Keep transition decisions in [scheduler.rs](crates/core/src/scheduler.rs).
 Report progress before scheduling. Use the playable end for trimmed tracks.
 A crossfade emits Finished once with the remaining overlap. A gapless action

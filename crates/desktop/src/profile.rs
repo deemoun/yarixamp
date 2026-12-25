@@ -934,6 +934,7 @@ mod tests {
         assert!(read().is_err());
         settings.languages.audio.clear();
         settings.sound.crossfade = 4.5;
+        settings.sound.lfe_percent = 25;
         settings.sound.silence_db = Some(-39.5);
         settings.output = Some("local-device".into());
         save(&settings)?;

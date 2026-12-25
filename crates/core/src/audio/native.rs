@@ -13,6 +13,7 @@ pub(crate) struct Native {
     file: Retained<AVAudioFile>,
     buffer: Retained<AVAudioPCMBuffer>,
     channels: ChannelCount,
+    planes: [usize; 8],
     rate: SampleRate,
     frames: u64,
     index: usize,
@@ -41,6 +42,26 @@ impl Native {
             {
                 return None;
             }
+            // Core Audio AAC layouts put the center first. Use the actual processing layout.
+            use objc2_core_audio_types as ca;
+            let tag = format
+                .channelLayout()
+                .map(|layout| layout.layoutTag())
+                .unwrap_or_default();
+            let planes = match tag {
+                ca::kAudioChannelLayoutTag_AAC_3_0 | ca::kAudioChannelLayoutTag_AAC_5_0 => {
+                    [1, 2, 0, 3, 4, 5, 6, 7]
+                }
+                ca::kAudioChannelLayoutTag_AAC_5_1 => [1, 2, 0, 5, 3, 4, 6, 7],
+                ca::kAudioChannelLayoutTag_AAC_6_1 => [1, 2, 0, 6, 5, 3, 4, 7],
+                ca::kAudioChannelLayoutTag_AAC_7_1 => [3, 4, 0, 7, 1, 2, 5, 6],
+                ca::kAudioChannelLayoutTag_AAC_7_1_B => [1, 2, 0, 7, 5, 6, 3, 4],
+                ca::kAudioChannelLayoutTag_AAC_7_1_C => [1, 2, 0, 5, 3, 4, 6, 7],
+                _ => [0, 1, 2, 3, 4, 5, 6, 7],
+            };
+            if planes[..n as usize].iter().any(|&i| i >= n as usize) {
+                return None;
+            }
             let buffer = AVAudioPCMBuffer::initWithPCMFormat_frameCapacity(
                 AVAudioPCMBuffer::alloc(),
                 &format,
@@ -51,6 +72,7 @@ impl Native {
             }
             Some(Self {
                 file,
+                planes,
                 buffer,
                 channels: ChannelCount::new(n as u16)?,
                 rate: SampleRate::new(hz as u32)?,
@@ -81,9 +103,12 @@ impl Iterator for Native {
         self.index += 1;
         // AVAudioFile's default processing format is planar Float32.
         Some(unsafe {
-            *(*self.buffer.floatChannelData().add(i % channels))
-                .as_ptr()
-                .add(i / channels)
+            *(*self
+                .buffer
+                .floatChannelData()
+                .add(self.planes[i % channels]))
+            .as_ptr()
+            .add(i / channels)
         })
     }
 }

@@ -1,5 +1,11 @@
 # YarixAmp changelog
 
+## 1.0.4 — Unreleased
+
+- Hear the center, surround and LFE channels of 5.1 and 7.1 tracks on
+  stereo speakers and headphones. Adjust **Settings → Audio → LFE mix**
+  during playback. The stereo mix reserves headroom for loud passages.
+
 ## 1.0.3 — YarixAmp 1.0 launch
 
 - Minimize the player group to the Windows or Linux system tray. Use the

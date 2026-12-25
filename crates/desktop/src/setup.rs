@@ -24,7 +24,7 @@ const ROOMS: [&str; 7] = [
     "Plate reverb",
     "Cathedral",
 ];
-const NAMES: [&str; 10] = [
+const NAMES: [&str; 11] = [
     "Output",
     "Visualization",
     "Speed",
@@ -34,18 +34,20 @@ const NAMES: [&str; 10] = [
     "Fade in",
     "Fade out",
     "Crossfade",
+    "LFE mix",
     "Trim silence",
 ];
 const Y: &[usize] = &[
     38,
     130,
-    171,
-    212,
-    253,
-    294,
-    365,
-    406,
-    447,
+    166,
+    202,
+    238,
+    274,
+    343,
+    379,
+    415,
+    451,
     #[cfg(target_os = "macos")]
     488,
 ];
@@ -82,8 +84,8 @@ fn range(row: usize) -> (i32, i32) {
         2 => (50, 200),
         3 => (-24, 24),
         4 => (0, 6),
-        5 => (0, 100),
-        9 => (0, 97),
+        5 | 9 => (0, 100),
+        10 => (0, 97),
         _ => (0, 600),
     }
 }
@@ -96,7 +98,8 @@ fn value(s: Sound, row: usize) -> i32 {
         5 => s.reverb_percent as i32,
         6 => (s.fade_in * 10.).round() as i32,
         7 => (s.fade_out * 10.).round() as i32,
-        9 => s.silence_db.map_or(0, |db| 97 + (db * 2.).round() as i32),
+        9 => s.lfe_percent as i32,
+        10 => s.silence_db.map_or(0, |db| 97 + (db * 2.).round() as i32),
         _ => (s.crossfade * 10.).round() as i32,
     }
 }
@@ -112,7 +115,8 @@ fn set(mut s: Sound, row: usize, n: i32) -> Sound {
         6 => s.fade_in = n as f64 / 10.,
         7 => s.fade_out = n as f64 / 10.,
         8 => s.crossfade = n as f64 / 10.,
-        9 => s.silence_db = (n > 0).then_some((n - 97) as f64 / 2.),
+        9 => s.lfe_percent = n as u8,
+        10 => s.silence_db = (n > 0).then_some((n - 97) as f64 / 2.),
         _ => {}
     }
     s
@@ -124,7 +128,8 @@ fn formatted(row: usize, n: i32) -> String {
         3 => format!("{n:+} st"),
         4 => ROOMS[n as usize].into(),
         _ if n == 0 => "Off".into(),
-        9 => format!("{:.1} dB", (n - 97) as f64 / 2.),
+        9 => format!("{n}%"),
+        10 => format!("{:.1} dB", (n - 97) as f64 / 2.),
         _ => format!("{:.1} s", n as f64 / 10.),
     }
 }
@@ -240,7 +245,7 @@ impl Setup {
         for (y, name) in [
             (7, "Playback device"),
             (98, "Display and effects"),
-            (334, "Track transitions"),
+            (312, "Track transitions and downmix"),
         ] {
             p.section(y, name);
         }
