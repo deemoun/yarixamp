@@ -429,3 +429,127 @@ fn deleting_preloaded_row_finishes_only_the_current_track() {
     assert!(output.take(512).all(|s| s == 0.));
     assert_eq!(session.tick(0.), Some(0.));
 }
+
+#[cfg(feature = "local-playback")]
+#[test]
+fn surround_files_reach_stereo_in_speaker_order() {
+    use yarixamp_core::playback::{Session, Track};
+    let dir = tempfile::tempdir().unwrap();
+    for channels in [6u16, 8] {
+        let mut track = Track {
+            path: dir.path().join("speakers.wav"),
+            start: 0.,
+            end: None,
+            title: String::new(),
+            artist: String::new(),
+        };
+        // Each speaker plays alone for 100 ms, followed by all speakers at full scale.
+        let mut writer = hound::WavWriter::create(
+            &track.path,
+            hound::WavSpec {
+                channels,
+                sample_rate: 48000,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )
+        .unwrap();
+        for slot in 0..=channels {
+            for i in 0..4800 {
+                let tone = (16000. * (std::f32::consts::TAU * i as f32 / 600.).sin()) as i16;
+                for ch in 0..channels {
+                    writer
+                        .write_sample(if slot == channels {
+                            i16::MIN
+                        } else if ch == slot {
+                            tone
+                        } else {
+                            0
+                        })
+                        .unwrap();
+                }
+            }
+        }
+        writer.finalize().unwrap();
+        let wav = track.path.clone();
+        let mut paths = vec![wav.clone()];
+        if let Some(ffmpeg) = std::env::var_os("YARIXAMP_TEST_FFMPEG") {
+            let layout = if channels == 6 { "5.1" } else { "7.1" };
+            for (ext, codec) in [
+                ("flac", "flac"),
+                ("opus", "libopus"),
+                ("m4a", "alac"),
+                #[cfg(target_os = "macos")]
+                ("aac.m4a", "aac"),
+                ("f32.wav", "pcm_f32le"),
+            ] {
+                let path = wav.with_extension(ext);
+                let layout = if codec == "alac" && channels == 8 {
+                    "7.1(wide)"
+                } else {
+                    layout
+                };
+                let status = std::process::Command::new(&ffmpeg)
+                    .args([
+                        "-nostdin",
+                        "-v",
+                        "error",
+                        "-y",
+                        "-channel_layout",
+                        layout,
+                        "-i",
+                    ])
+                    .arg(&wav)
+                    .args(["-c:a", codec, "-channel_layout", layout])
+                    .arg(&path)
+                    .status()
+                    .unwrap();
+                assert!(status.success(), "Failed to generate {layout} {codec}");
+                paths.push(path);
+            }
+        }
+        for path in paths {
+            track.path = path;
+            let (bus, output) =
+                rodio::mixer::mixer(2.try_into().unwrap(), 48000.try_into().unwrap());
+            let mut session = Session::default();
+            session.load_track(&bus, &track, 0.).unwrap();
+            let pcm: Vec<_> = output.take((channels as usize + 1) * 9600).collect();
+            eprintln!(
+                "{} channels {:?}: {} samples",
+                channels,
+                track.path,
+                pcm.len()
+            );
+            assert_eq!(pcm.len(), (channels as usize + 1) * 9600);
+            assert!(pcm.iter().all(|v| v.is_finite() && v.abs() <= 1.));
+            let loud = &pcm[channels as usize * 9600 + 2400..][..4800];
+            assert!(
+                loud.iter().any(|v| v.abs() > 0.3),
+                "{:?}: missing final frame block",
+                track.path
+            );
+            for ch in 0..channels as usize {
+                let slot = &pcm[ch * 9600 + 2400..ch * 9600 + 7200];
+                let peaks = [0, 1].map(|side| {
+                    slot.iter()
+                        .skip(side)
+                        .step_by(2)
+                        .map(|v| v.abs())
+                        .fold(0., f32::max)
+                });
+                let expected = match ch {
+                    2 | 3 => [true, true],
+                    0 | 4 | 6 => [true, false],
+                    _ => [false, true],
+                };
+                assert_eq!(
+                    peaks.map(|v| v > 0.03),
+                    expected,
+                    "{:?} channel {ch}: {peaks:?}",
+                    track.path
+                );
+            }
+        }
+    }
+}

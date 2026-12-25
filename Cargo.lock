@@ -3978,14 +3978,14 @@ checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
 
 [[package]]
 name = "yarixamp"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "yarixamp-core",
 ]
 
 [[package]]
 name = "yarixamp-core"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "aes",
  "ausnd",
@@ -4000,6 +4000,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-audio-toolbox",
  "objc2-avf-audio",
+ "objc2-core-audio-types",
  "objc2-foundation 0.3.2",
  "opus-pure",
  "percent-encoding",
@@ -4019,12 +4020,13 @@ dependencies = [
  "ureq",
  "url",
  "walkdir",
+ "windows-sys 0.61.2",
  "zip",
 ]
 
 [[package]]
 name = "yarixamp-desktop"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "ab_glyph",
  "aws-lc-rs",
@@ -4059,7 +4061,7 @@ dependencies = [
 
 [[package]]
 name = "yarixamp-plugins"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "base64",
  "core-foundation 0.10.1",

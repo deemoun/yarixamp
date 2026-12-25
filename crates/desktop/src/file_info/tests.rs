@@ -100,6 +100,20 @@ fn artwork_and_fields() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 #[test]
+fn hard_links_prevent_replacement() -> Result<(), Box<dyn Error>> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("song.flac");
+    fs::copy(fixture("flac"), &path)?;
+    let mut edit = Edit::open(&path)?;
+    edit.values[0] = "Changed".into();
+    fs::hard_link(&path, dir.path().join("alias.flac"))?;
+    assert!(Edit::open(&path).is_err());
+    assert!(edit.save(|_| Ok(())).is_err());
+    assert_eq!(fs::read(path)?, fs::read(fixture("flac"))?);
+    Ok(())
+}
+
+#[test]
 fn failed_verification_and_conflicts_keep_original() -> Result<(), Box<dyn Error>> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("song.flac");

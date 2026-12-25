@@ -1,10 +1,13 @@
 //! Keep file reads, staged writes and audio verification off the event loop.
 use super::*;
-use std::{
-    ffi::{CStr, CString, c_char, c_void},
-    path::Path,
-    sync::Arc,
-};
+mod batch;
+#[cfg(not(target_os = "macos"))]
+mod portable;
+#[cfg(not(target_os = "macos"))]
+pub use portable::PanelState;
+#[cfg(target_os = "macos")]
+use std::ffi::{CStr, CString, c_char, c_void};
+use std::{path::Path, sync::Arc};
 use yarixamp_core::{
     metadata,
     tag_edit::{self, Edit, Fields},
@@ -28,6 +31,7 @@ const NAMES: [&str; 16] = [
     "Orig. artist",
     "URL",
 ];
+#[cfg(target_os = "macos")]
 unsafe extern "C" {
     fn desktop_info(
         json: *const c_char,
@@ -42,15 +46,21 @@ unsafe extern "C" {
 }
 
 pub enum Update {
+    BatchDone(batch::Report),
+    #[cfg(target_os = "macos")]
     Art(u64, Vec<u8>),
     Open(Box<Dialog>),
+    #[cfg(not(target_os = "macos"))]
+    Failed(Box<Edit>, String),
     Saved(PathBuf, String, String),
 }
 
 pub struct Dialog {
+    batch: Option<batch::Batch>,
     path: PathBuf,
     id: Option<u64>,
     edit: Option<Edit>,
+    #[cfg(target_os = "macos")]
     id3: Option<tag_edit::Id3Draft>,
     values: Fields,
     details: String,
@@ -74,6 +84,7 @@ fn cover(path: &Path, embedded: Vec<u8>) -> Vec<u8> {
 
 impl Dialog {
     fn open(path: PathBuf, row: Option<Arc<list::Row>>) -> Self {
+        #[cfg(target_os = "macos")]
         if let Some(row) = &row
             && let Some(media) = &row.remote
         {
@@ -122,6 +133,7 @@ impl Dialog {
                 }
             }
             return Self {
+                batch: None,
                 path: "Media Server".into(),
                 id: Some(row.id),
                 edit: None,
@@ -201,9 +213,11 @@ impl Dialog {
         let embedded = !m.cover.is_empty();
         let image = cover(&path, m.cover);
         Self {
+            batch: None,
             path,
             id: row.map(|r| r.id),
             edit,
+            #[cfg(target_os = "macos")]
             id3,
             values,
             details,
@@ -212,8 +226,9 @@ impl Dialog {
         }
     }
 
+    #[cfg(target_os = "macos")]
     fn show(&mut self) -> Option<u8> {
-        type Reply = Option<(u8, Fields, Option<tag_edit::Id3Draft>)>;
+        type Reply = Option<(u8, Fields, Option<tag_edit::Id3Draft>, Option<[bool; 16]>)>;
         extern "C" fn reply(context: *mut c_void, json: *const c_char) {
             // AppKit replies synchronously before the modal dialog returns.
             unsafe {
@@ -229,7 +244,7 @@ impl Dialog {
         }
         let input = serde_json::json!({"file":self.path.to_string_lossy(),"names":NAMES,"values":self.values,
             "details":details,"embedded":self.embedded,
-            "write":self.edit.is_some(),"playlist":self.id.is_some(),"id3":self.id3,"genres":self.id3.as_ref().map(|_|&tag_edit::GENRES[..])});
+            "batch":self.batch.as_ref().map(|b|b.checked),"write":self.edit.is_some() || self.batch.is_some(),"playlist":self.id.is_some(),"id3":self.id3,"genres":self.id3.as_ref().map(|_|&tag_edit::GENRES[..])});
         let json = CString::new(input.to_string()).ok()?;
         let mut result: Reply = None;
         unsafe {
@@ -241,7 +256,13 @@ impl Dialog {
                 reply,
             );
         }
-        let (code, fields, draft) = result?;
+        let (code, fields, draft, checked) = result?;
+        if let Some(b) = &mut self.batch {
+            if code != 5 {
+                return None;
+            }
+            b.checked = checked?;
+        }
         if self.id3.is_some() != draft.is_some() {
             return None;
         }
@@ -329,9 +350,28 @@ impl App {
             self.action(editor::Action::Tags);
         }
     }
-    pub fn file_info(&self, path: PathBuf, row: Option<Arc<list::Row>>) {
-        self.info_work(move || Update::Open(Box::new(Dialog::open(path, row))));
+    fn info_available(&mut self) -> bool {
+        #[cfg(not(target_os = "macos"))]
+        if let Some(panel) = &self.tags.window {
+            panel.display.window.set_minimized(false);
+            panel.display.window.focus_window();
+            return false;
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            if self.tags.busy {
+                return false;
+            }
+            self.tags.busy = true;
+        }
+        true
     }
+    pub fn file_info(&mut self, path: PathBuf, row: Option<Arc<list::Row>>) {
+        if self.info_available() {
+            self.info_work(move || Update::Open(Box::new(Dialog::open(path, row))));
+        }
+    }
+    #[cfg(target_os = "macos")]
     pub fn album_art(&mut self, toggle: bool) {
         unsafe {
             if toggle || desktop_art_visible() {
@@ -360,8 +400,10 @@ impl App {
             self.info_work(move || Update::Art(generation, cover(&path, read(&path).cover)));
         }
     }
+    #[cfg(target_os = "macos")]
     pub fn info_update(&mut self, update: Update) {
         match update {
+            Update::BatchDone(report) => self.batch_done(report),
             Update::Art(generation, data) => {
                 if generation == self.art_generation {
                     unsafe { desktop_art(false, data.as_ptr(), data.len()) }
@@ -466,6 +508,12 @@ impl App {
                             );
                             return;
                         }
+                        5 if d.batch.is_some() => {
+                            if let Some(work) = d.confirmed_batch() {
+                                self.info_work(work);
+                                return;
+                            }
+                        }
                         5 => {
                             let mut removal = String::new();
                             if let Some(tag) = &d.id3
@@ -509,6 +557,7 @@ impl App {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn export(path: &Path, bytes: &[u8]) -> Result<(), Box<dyn Error>> {
     use std::io::Write;
     let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or("Missing folder")?)?;

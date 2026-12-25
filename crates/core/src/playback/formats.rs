@@ -177,7 +177,7 @@ impl Opus {
             stream,
             id,
             decoder,
-            channels: ChannelCount::new(channels.min(2) as u16).unwrap(),
+            channels: ChannelCount::new(channels as u16).unwrap(),
             gain,
             start,
             end,
@@ -196,12 +196,14 @@ impl Opus {
             }
             let n = self.decoder.decode(&packet.data, 5760, &mut self.pcm)? as u64;
             let input = self.decoder.layout().nb_channels;
-            if input > 2 {
-                // Rodio drops excess channels. Fold Vorbis-order surround into the stereo bus.
-                for frame in 0..n as usize {
-                    let [l, r] = stereo(&self.pcm[frame * input..(frame + 1) * input]);
-                    self.pcm[2 * frame] = l;
-                    self.pcm[2 * frame + 1] = r;
+            // Opus mapping family 1 uses Vorbis order. Match the PCM order of WAV and FLAC.
+            if input > 2 && input != 4 {
+                for frame in self.pcm[..n as usize * input].chunks_exact_mut(input) {
+                    frame.swap(1, 2);
+                    if input >= 6 {
+                        frame[3..].rotate_right(1); // LFE follows the center.
+                        frame[4..].rotate_right(input - 6); // Rear channels precede sides.
+                    }
                 }
             }
             let channels = self.channels.get() as usize;
@@ -331,25 +333,6 @@ impl<S: Source> Source for Clip<S> {
     }
 }
 
-fn stereo(s: &[f32]) -> [f32; 2] {
-    let k = std::f32::consts::FRAC_1_SQRT_2;
-    let (l, r, both, n) = match *s {
-        [l, c, r] => (l, r, c * k, 1. + k),
-        [l, r, bl, br] => (l + k * bl, r + k * br, 0., 1. + k),
-        [l, c, r, bl, br] => (l + k * bl, r + k * br, c * k, 1. + 2. * k),
-        [l, c, r, bl, br, sub] => (l + k * bl, r + k * br, c * k + 0.5 * sub, 1.5 + 2. * k),
-        [l, c, r, sl, sr, b, sub] => (l + k * sl, r + k * sr, c * k + 0.5 * (b + sub), 2. + 2. * k),
-        [l, c, r, sl, sr, bl, br, sub] => (
-            l + 0.5 * (sl + bl),
-            r + 0.5 * (sr + br),
-            c * k + 0.5 * sub,
-            2.5 + k,
-        ),
-        _ => unreachable!(),
-    };
-    [(l + both) / n, (r + both) / n]
-}
-
 #[cfg(target_os = "macos")]
 pub(super) fn trim(
     track: &super::Track,
@@ -420,7 +403,9 @@ mod tests {
         let (file, rate, seconds) = ("surround.opus", 48000, 1.);
         {
             let t = track(file);
-            let mut s = t.decode().unwrap();
+            let mut s = super::super::Effects::new(t.decode().unwrap(), Default::default())
+                .unwrap()
+                .output(2);
             let samples = s.by_ref().collect::<Vec<_>>();
             assert_eq!(s.sample_rate().get(), rate);
             assert_eq!(s.channels().get(), 2);
@@ -437,17 +422,6 @@ mod tests {
                 ((samples.len() as f64 - rest as f64) / rate as f64 - 1.).abs() < 0.16,
                 "{file}: {rest}"
             );
-        }
-    }
-    #[test]
-    fn surround_channels_reach_the_stereo_bus() {
-        for channels in 3..=8 {
-            for i in 0..channels {
-                let mut frame = [0.; 8];
-                frame[i] = 1.;
-                let [l, r] = stereo(&frame[..channels]);
-                assert!(l + r > 0.);
-            }
         }
     }
     #[cfg(target_os = "macos")]

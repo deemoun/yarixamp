@@ -1,4 +1,6 @@
 mod bookmarks;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+pub(crate) mod launcher;
 mod paths;
 use crate::{App, Command, INTERFACE_SCALES, SCALES, State, is_skin, list::Row};
 pub(crate) use bookmarks::confirm;
@@ -934,6 +936,7 @@ mod tests {
         assert!(read().is_err());
         settings.languages.audio.clear();
         settings.sound.crossfade = 4.5;
+        settings.sound.lfe_percent = 25;
         settings.sound.silence_db = Some(-39.5);
         settings.output = Some("local-device".into());
         save(&settings)?;

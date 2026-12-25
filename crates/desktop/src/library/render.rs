@@ -7,12 +7,7 @@ pub const FOOT: usize = 66;
 pub const HEADERS: [&str; 6] = ["Artist", "Title", "Album", "Genre", "Year", "Time"];
 pub fn search_rect(w: usize) -> [usize; 4] {
     let left = SIDE + 58;
-    [
-        left,
-        8,
-        w - left - if cfg!(target_os = "macos") { 157 } else { 72 },
-        24,
-    ]
+    [left, 8, w - left - 157, 24]
 }
 pub fn columns(w: usize) -> [usize; 7] {
     let free = w.saturating_sub(SIDE + 126);
@@ -121,6 +116,8 @@ impl Browser {
         );
         #[cfg(target_os = "macos")]
         p.button(w - 153, 8, 80, "Servers…");
+        #[cfg(not(target_os = "macos"))]
+        p.button(w - 153, 8, 80, "File info");
         p.button(w - 68, 8, 61, "Save…");
         p.rect(7, 42, SIDE - 13, h - 42 - FOOT, p.theme.bg);
         for (i, y, clip) in self

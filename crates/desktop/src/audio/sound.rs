@@ -27,6 +27,7 @@ pub struct Sound {
     pub pitch_semitones: i8,
     pub reverb_percent: u8,
     pub room: u8,
+    pub lfe_percent: u8,
     pub fade_in: f64,
     pub fade_out: f64,
     pub crossfade: f64,
@@ -40,6 +41,7 @@ impl Default for Sound {
             pitch_semitones: 0,
             reverb_percent: 0,
             room: 0,
+            lfe_percent: 50,
             fade_in: 0.,
             fade_out: 0.,
             crossfade: 0.,
@@ -53,6 +55,7 @@ impl Sound {
             && (-24..=24).contains(&self.pitch_semitones)
             && self.reverb_percent <= 100
             && self.room <= 6
+            && self.lfe_percent <= 100
             && self.silence_db.is_none_or(|db| (-48.0..=0.).contains(&db))
             && [self.fade_in, self.fade_out, self.crossfade]
                 .iter()
@@ -67,6 +70,7 @@ impl Sound {
             self.speed_percent as f32 / 100.,
             self.pitch_semitones as f32,
         );
+        p.set_lfe_mix(self.lfe_percent as f32);
         p.set_reverb(self.reverb_percent as f32, self.room as u32);
     }
     fn transitions(self) -> [f64; 3] {
@@ -146,6 +150,7 @@ impl Audio {
             let i = self.queue.current().ok_or("No active track")?;
             // Prepare a muted replacement before releasing the working device.
             let mut session = self.session.replacement();
+            session.set_output_channels(sink.config().channel_count());
             session.enable_scope();
             self.ui.sound.apply(&mut session);
             let p = session.player();

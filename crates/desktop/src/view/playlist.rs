@@ -177,42 +177,6 @@ impl Canvas {
                     self.label(&found, 30, 47, 43, (t.selected, t.selected_text));
                     self.label("PREV   NEXT    PLAY           CANCEL", 33, 60, 42, caption);
                 }
-                #[cfg(not(target_os = "macos"))]
-                Dialog::Tags {
-                    title,
-                    artist,
-                    field,
-                    replace,
-                    ..
-                } => {
-                    self.rect(20, 23, 235, 71, t.face);
-                    self.label("TRACK INFO    TAB FIELD   ESC CANCEL", 26, 28, 44, caption);
-                    for (i, (key, value)) in
-                        [("TITLE", title), ("ARTIST", artist)].iter().enumerate()
-                    {
-                        let y = 43 + 15 * i;
-                        self.label(key, 26, y, 6, caption);
-                        let cursor = if i == *field { "_" } else { "" };
-                        self.label(
-                            &format!("{}{cursor}", text(value)),
-                            65,
-                            y,
-                            36,
-                            if i == *field && *replace {
-                                (t.selected, t.selected_text)
-                            } else {
-                                (t.bg, t.ink)
-                            },
-                        );
-                    }
-                    self.label(
-                        "LIST ONLY        WRITE FILE        CANCEL",
-                        30,
-                        80,
-                        43,
-                        caption,
-                    );
-                }
             }
         }
     }

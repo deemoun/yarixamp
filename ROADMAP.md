@@ -2,10 +2,30 @@
 
 YarixAmp is an independent MIT-licensed fork of [MacAmp](https://github.com/alexrel/macamp).
 Keep the classic skinned player fast, usable offline and free of telemetry.
-**Current phase — [12.0 · Launch](#phase-120--launch).** YarixAmp 1.0 is the
-stable release line for macOS, Windows and Linux. Native validation and
-publication are still pending. The desktop, CLI, optional tools and tests
-build without Swift or an Xcode project.
+**Current phase — 12.3 · Linux file associations and batch tag editing (1.0.4, in development).**
+Keep the [1.0 launch checklist](#phase-120--launch) for release validation.
+
+- [x] Route 5.1 and 7.1 PCM to stereo with peak protection, adjustable LFE
+  and discrete playback when the output has enough channels.
+- [x] Test individual speakers in WAV, FLAC, ALAC, AAC and Opus files through
+  the Rust playback session and in-memory stereo mixer on macOS.
+- [ ] Verify physical stereo and surround devices and native Windows and Linux builds.
+
+- [x] Attach Windows skin panels to the main window and check panel recreation,
+  shade toggling and taskbar styles in the Windows smoke test.
+- [x] Share staged, PCM-verified File Info writes and library refresh across
+  desktops. Add a skinned 16-field editor for Windows and Linux.
+- [x] Cross-check the core, CLI, desktop and test targets for Linux x86-64
+  and ARM64 with GStreamer 1.26.2 development headers and strict Clippy.
+- [x] Package Linux icons and offer explicit per-user launcher registration.
+- [x] Confirm selected Linux MIME groups and verify each default with xdg-mime.
+- [x] Edit checked fields across a playlist or library selection, verify each
+  staged copy and report skipped files and conflicts.
+- [ ] Test default handlers in disposable GNOME and KDE accounts and check
+  multi-file launches from the file manager.
+- [ ] Check AppImage thumbnails and pinned launchers in GNOME and KDE.
+- [ ] Run native Windows panel checks and visually inspect minimize, restore
+  and shade transitions at mixed DPI. Exercise tag editing on Windows and Linux.
 
 ### macOS migration inventory
 
@@ -14,7 +34,7 @@ system adapters and C plug-in helpers. It preserves the desktop profile. Keep pl
 
 | Area | Rust desktop today | Remaining Mac work |
 | --- | --- | --- |
-| Playback | Player, queue, seeking, fades, gapless, output selection, EQ, DSP, Opus stereo downmix, AU, MIDI, ALAC and optional silence trimming | Discrete surround and hardware checks |
+| Playback | Player, queue, seeking, fades, gapless, output selection, EQ, DSP, 5.1 and 7.1 stereo downmix, AU, MIDI, ALAC and optional silence trimming | Physical surround and stereo checks |
 | Library | Local SQLite, scans, search, playlists, bookmarks, local album art, File Info, Subsonic, UPnP, library preferences, smart views, separate ID3v1 and ID3v2 controls and bookmark management | Verify unusual third-party tags and large real-world catalogs |
 | Radio and video | ICY, station catalog, HLS with AES-128 and MP3 byte ranges, native video, offline FFmpeg | Long playback and physical latency |
 | Mac integration | Menus, shortcuts, media keys, Finder services, default applications, document icons, menu bar, login settings, output changes and accessibility controls in five windows | VoiceOver, live Finder Services, login approval, sleep and device disconnection |

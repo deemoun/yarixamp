@@ -9,7 +9,6 @@ mod cursor;
 mod disk;
 mod download;
 mod editor;
-#[cfg(target_os = "macos")]
 mod file_info;
 #[cfg(target_os = "macos")]
 mod file_types;
@@ -160,6 +159,8 @@ enum Message {
     Picture(WindowId, Result<Option<movie::Picture>, String>),
     #[cfg(any(windows, target_os = "linux"))]
     OpenFiles(Vec<PathBuf>),
+    #[cfg(target_os = "linux")]
+    Defaults(usize, Result<(), String>),
     Release(Result<semver::Version, String>),
     SkinDownload(Result<PathBuf, String>),
     Museum(museum::Update),
@@ -178,7 +179,6 @@ enum Message {
     Writer(disk::Update),
     #[cfg(target_os = "macos")]
     WriteFrom(usize),
-    #[cfg(target_os = "macos")]
     Info(file_info::Update),
     #[cfg(target_os = "macos")]
     Plugin(uuid::Uuid, plugins::Event),
@@ -238,6 +238,8 @@ struct App {
     displays: [Option<Display>; 3],
     cursors: cursor::Cursors,
     canvas: Canvas,
+    #[cfg(not(target_os = "macos"))]
+    tags: file_info::PanelState,
     dialog: Option<support::Dialog>,
     support_pending: bool,
     checking_release: Option<updates::Check>,
@@ -301,6 +303,11 @@ impl App {
         }
         self.view.shade[p as usize] ^= true;
         self.resize();
+        #[cfg(windows)]
+        if self.displays[p as usize].is_some() {
+            // Refresh the mask and newly exposed pixels in the same event as the resize.
+            self.paint_panel(p);
+        }
     }
     fn change_skin(&mut self, path: Option<&std::path::Path>) {
         if self.canvas.select(path) {
@@ -342,6 +349,10 @@ impl App {
             d.window.request_redraw();
         }
         if let Some(d) = &self.dialog {
+            d.display.window.request_redraw();
+        }
+        #[cfg(not(target_os = "macos"))]
+        if let Some(d) = &self.tags.window {
             d.display.window.request_redraw();
         }
         self.cursors = Default::default();
@@ -731,6 +742,11 @@ impl ApplicationHandler<Message> for App {
         let state = match message {
             #[cfg(any(windows, target_os = "linux"))]
             Message::Tray(action) => return self.tray_action(_el, action),
+            #[cfg(target_os = "linux")]
+            Message::Defaults(page, result) => {
+                self.setup.defaults_result(page, result);
+                return;
+            }
             #[cfg(any(windows, target_os = "linux"))]
             Message::Media(action) => {
                 if let Some(cmd) = action.command(&self.state) {
@@ -817,6 +833,8 @@ impl ApplicationHandler<Message> for App {
             }
             #[cfg(target_os = "macos")]
             Message::Info(update) => return self.info_update(update),
+            #[cfg(not(target_os = "macos"))]
+            Message::Info(update) => return self.tag_update(_el, update),
             Message::Library(update) => {
                 self.library_update(update);
                 return;
@@ -1188,6 +1206,15 @@ impl ApplicationHandler<Message> for App {
             return;
         }
         self.auxiliary_event(id, &mut event);
+        #[cfg(not(target_os = "macos"))]
+        if self
+            .tags
+            .window
+            .as_ref()
+            .is_some_and(|d| d.display.window.id() == id)
+        {
+            return self.tag_event(event);
+        }
         #[cfg(not(target_os = "macos"))]
         if self
             .video
@@ -1638,6 +1665,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         displays: [None, None, None],
         cursors: Default::default(),
         canvas: Canvas::new(skin),
+        #[cfg(not(target_os = "macos"))]
+        tags: Default::default(),
         dialog: None,
         support_pending: !smoke && !cfg!(feature = "benchmark"),
         checking_release: None,

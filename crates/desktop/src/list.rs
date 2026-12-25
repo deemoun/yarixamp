@@ -1,5 +1,5 @@
 //! Playlist snapshots are shared with the playback worker. Row identity survives edits.
-#[cfg(any(test, not(target_os = "macos")))]
+#[cfg(test)]
 use std::fs;
 use std::{
     io::Write,
@@ -252,7 +252,7 @@ pub fn export(rows: &Rows, path: &Path, relative: bool) -> Result<()> {
     Ok(())
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 pub fn write_tags(row: &Row) -> Result<()> {
     if row.segment() || movie(&row.track.path) {
         return Err("Read only".into());
@@ -262,54 +262,6 @@ pub fn write_tags(row: &Row) -> Result<()> {
     edit.values[0] = row.track.title.clone();
     edit.values[1] = row.track.artist.clone();
     edit.save(|tmp| crate::file_info::verify(path, tmp))
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn write_tags(row: &Row) -> Result<()> {
-    use lofty::{prelude::*, tag::Tag};
-    if row.segment() {
-        return Err("Edit segment titles in the playlist only".into());
-    }
-    let path = &row.track.path;
-    if movie(path) {
-        return Err("Movie tags are read-only".into());
-    }
-    let stat = fs::symlink_metadata(path)?;
-    if !stat.is_file() || stat.permissions().readonly() {
-        return Err("Choose a writable regular file".into());
-    }
-    #[cfg(unix)]
-    if std::os::unix::fs::MetadataExt::nlink(&stat) > 1 {
-        return Err("Cannot replace a hard-linked file".into());
-    }
-    let mut tmp = NamedTempFile::new_in(path.parent().ok_or("Missing parent directory")?)?;
-    fs::copy(path, tmp.path())?;
-    let mut file = lofty::read_from(&mut tmp.reopen()?)?;
-    if file.primary_tag().is_none() {
-        file.insert_tag(Tag::new(file.primary_tag_type()));
-    }
-    let tag = file.primary_tag_mut().ok_or("Unsupported tag format")?;
-    tag.set_title(row.track.title.clone());
-    if row.track.artist.is_empty() {
-        tag.remove_artist()
-    } else {
-        tag.set_artist(row.track.artist.clone())
-    }
-    tag.save_to(tmp.as_file_mut(), Default::default())?;
-    tmp.as_file().sync_all()?;
-    let check = lofty::read_from(&mut tmp.reopen()?)?;
-    let tags = check.primary_tag().ok_or("Could not verify tags")?;
-    if tags.title().as_deref() != Some(&row.track.title)
-        || tags.artist().as_deref().unwrap_or_default() != row.track.artist
-    {
-        return Err("Tag verification failed".into());
-    }
-    let now = fs::symlink_metadata(path)?;
-    if !now.is_file() || stat.modified()? != now.modified()? || stat.len() != now.len() {
-        return Err("File changed during edit".into());
-    }
-    tmp.persist(path)?;
-    Ok(())
 }
 
 #[derive(Default)]

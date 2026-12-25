@@ -99,6 +99,10 @@ impl Player {
         self.controls.set(11, (!enabled) as u8 as f32);
     }
 
+    pub fn set_lfe_mix(&self, percent: f32) {
+        self.controls.set(16, percent.clamp(0., 100.) / 100.);
+    }
+
     pub fn set_reverb(&self, percent: f32, preset: u32) {
         if preset <= 6 {
             self.controls.set(14, preset as f32);

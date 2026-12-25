@@ -154,6 +154,13 @@ for the current state. Keep CLI parsing in the CLI.
 Use `seek_target` before changing playback. Reject live seeks.
 Test both decks with an in-memory mixer and run the Mac suite for bridge changes.
 
+Keep decoded surround PCM in standard speaker order. Route both current
+and gapless decks through playback/downmix.rs after DSP. Set the session
+output channel count when opening or replacing a device. Run
+`cargo test --locked -p yarixamp-core --features local-playback surround`.
+Set YARIXAMP_TEST_FFMPEG to a local FFmpeg executable to encode extra
+disposable test files. Never launch it from playback.
+
 Keep transition decisions in [scheduler.rs](crates/core/src/scheduler.rs).
 Report progress before scheduling. Use the playable end for trimmed tracks.
 A crossfade emits Finished once with the remaining overlap. A gapless action
@@ -377,6 +384,9 @@ aligned across list.rs, setup/pages.rs, windows.iss and installer tests.
 
 ### Linux and Windows desktop
 
+Keep Linux MIME groups in profile/launcher.rs aligned with assets/linux/yarixamp.desktop.
+Only change confirmed groups. Test with a fake xdg-mime in a temporary directory.
+
 Keep Windows Explorer handoff in desktop windows/instance.rs. Route local
 paths through the existing import queue. Keep smoke tests and isolated
 decoders independent of the running player.
@@ -466,6 +476,9 @@ Compare decoded samples before removing the boundary check.
 Keep AU and Ogg Opus sources in `playback/formats.rs`. Render MIDI offline in `audio/midi.rs` and use
 `metadata::read_for_playback` for release timing in both clients.
 ### Local artwork and File Info
+
+Keep batch selection and per-file verification in file_info/batch.rs.
+Apply only checked fields. Test clearing tags and stale files on disposable copies.
 
 Keep file I/O and staged writes in `crates/core/src/tag_edit.rs`. Auto-Tag uses
 the same staging and audio validation as File Info.

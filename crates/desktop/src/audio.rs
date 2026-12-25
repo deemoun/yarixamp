@@ -191,6 +191,8 @@ impl Audio {
         if self.output.is_none() {
             let mut sink = playback::open_interactive_output(self.ui.output.as_deref())?;
             sink.log_on_drop(false);
+            self.session
+                .set_output_channels(sink.config().channel_count());
             self.output = Some(sink);
         }
         Ok(())

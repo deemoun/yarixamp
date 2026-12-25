@@ -9,9 +9,15 @@ pub const BANDS: [f32; 10] = [
     60., 170., 310., 600., 1000., 3000., 6000., 12000., 14000., 16000.,
 ];
 
-// Gains, preamp, EQ bypass, pitch in semitones, wet percent, room preset, and balance.
-#[derive(Default)]
-pub struct Controls([AtomicU32; 16]);
+// Gains, preamp, EQ bypass, pitch in semitones, wet percent, room preset, balance and LFE mix.
+pub struct Controls([AtomicU32; 17]);
+impl Default for Controls {
+    fn default() -> Self {
+        let controls = Self(Default::default());
+        controls.set(16, 0.5);
+        controls
+    }
+}
 impl Controls {
     pub fn set(&self, index: usize, value: f32) {
         if let Some(slot) = self.0.get(index)
