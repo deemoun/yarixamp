@@ -6,6 +6,14 @@ The app declares INTERNET. Launch, session restore, local playback, effects,
 MediaStore scans, opening Radio or Skins and applying installed skins require
 no requests. The player never reconnects automatically on launch.
 
+The Android Auto browser returns local display metadata and opaque queue
+or index IDs to approved clients. It never publishes document URIs.
+Android voice queries are matched against the local index. The operating
+system or voice assistant handles speech recognition independently.
+The home screen widget, notification and system session may display track
+titles, artists, station titles and local artwork. No cover lookup uses
+an external image service.
+
 - **Radio → Search** sends the station name to
   `https://de2.api.radio-browser.info/json/stations/search` (50 results, 1 MiB).
   Choosing a station or **Play URL** starts the Rust tuner. It requests the

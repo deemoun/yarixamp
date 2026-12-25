@@ -2,7 +2,7 @@
 
 YarixAmp is an independent MIT-licensed fork of [MacAmp](https://github.com/alexrel/macamp).
 Keep the classic skinned player fast, usable offline and free of telemetry.
-**Current phase — [13.8 · Android audio and transitions](#phase-138--android-audio-and-transitions).**
+**Current phase — [13.9 · Android system integration](#phase-139--android-system-integration).**
 Android development starts from desktop 1.0.4 (`67a2a0d`) on `feature/android`.
 Desktop release work stays on `release/1.0.4`.
 
@@ -601,6 +601,21 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       PCM boundary and gain independently in the Rust mixer.
 - [ ] Check other vendors' decoders, Bluetooth output, physical gapless
       playback and sustained background power with crossfade enabled.
+
+## Phase 13.9 — Android system integration
+
+- [x] Expose the local queue and indexed library to Android Auto through a
+      checked MediaBrowserService. Reuse the private playback session and
+      support play by media ID, queue selection and local text search.
+- [x] Add a home screen widget with playback controls and local artwork.
+      Show bounded artwork in the player, notification and media session.
+- [x] Add single, double and triple headset clicks plus ten-second seeks.
+      Keep pause on route loss and audio focus handling.
+- [x] Exercise the platform MediaBrowser, session callbacks, search intent,
+      Pixel Launcher widget, embedded FLAC cover and headset key events on
+      the Android 17 ARM64 emulator.
+- [ ] Verify the Android Auto dashboard on a head unit or Desktop Head Unit,
+      test real wired and Bluetooth controls and check other launchers.
 
 ## Product ideas from [Ferramp](https://github.com/404-persona/ferramp)
 

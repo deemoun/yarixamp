@@ -57,6 +57,7 @@ class MainActivity : Activity() {
             player = (binder as PlaybackService.LocalBinder).player
             mediaController = player.session.controller
             setup()
+            handleVoiceSearch()
             pendingPick?.let { importFiles(it) }
             pendingPick = null
         }
@@ -67,6 +68,7 @@ class MainActivity : Activity() {
     private lateinit var eq: Panel
     private lateinit var seek: SeekBar
     private lateinit var sliders: List<SeekBar>
+    private val art by lazy { findViewById<ImageButton>(R.id.art) }
     private val playlist by lazy { findViewById<LinearLayout>(R.id.playlist) }
     private val list by lazy { findViewById<ListView>(R.id.tracks) }
     private val rows = object : BaseAdapter() {
@@ -94,8 +96,28 @@ class MainActivity : Activity() {
         bindService(Intent(this, PlaybackService::class.java), connection, BIND_AUTO_CREATE)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (::player.isInitialized) handleVoiceSearch()
+    }
+
+    private fun handleVoiceSearch() {
+        if (intent.action != android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) return
+        val query = intent.getStringExtra(android.app.SearchManager.QUERY).orEmpty()
+        intent.action = null
+        onStorage({ Unit }) { mediaController?.transportControls?.playFromSearch(query, null) }
+    }
+
     private fun setup() {
         setContentView(R.layout.player)
+        art.setOnClickListener {
+            val cover = player.cover ?: return@setOnClickListener
+            AlertDialog.Builder(this).setView(ImageView(this).apply {
+                adjustViewBounds = true
+                setImageBitmap(cover)
+            }).setPositiveButton("Close", null).show()
+        }
         list.adapter = rows
         list.setOnScrollListener(object : AbsListView.OnScrollListener {
             override fun onScrollStateChanged(view: AbsListView, state: Int) {
@@ -291,6 +313,11 @@ class MainActivity : Activity() {
     }
 
     private fun render(queueChanged: Boolean) {
+        if (art.tag !== player.cover) {
+            art.tag = player.cover
+            art.setImageBitmap(player.cover)
+            art.visibility = if (player.cover == null) View.GONE else View.VISIBLE
+        }
         if (queueChanged) {
             dragging = false
             rows.notifyDataSetChanged()
@@ -385,6 +412,7 @@ class MainActivity : Activity() {
         val progress = Toast.makeText(this, "Scanning music…", Toast.LENGTH_SHORT)
         progress.show()
         onStorage({ library.scan() }, { scanning = false; progress.cancel() }) { count ->
+            player.catalogChanged?.invoke(true)
             player.message("Found $count tracks")
             if (!isStopped) browse()
         }

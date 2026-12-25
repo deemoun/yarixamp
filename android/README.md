@@ -92,7 +92,15 @@ device and file. Use **Effects** to change the following settings.
 Start a track to enable the Android media notification. Tap the card to
 return to the player. Use the notification, lock screen or headset controls
 to pause, resume and skip tracks. Drag the notification slider to seek.
-The system card shows the filename and queue position.
+The card shows the local title, artist and album art when available.
+Tap the cover in the player's toolbar for a larger view. The player reads
+embedded images and can use local MediaStore thumbnails on Android 10+.
+Missing art never triggers an online lookup.
+
+For headsets that send individual hook or play/pause events, click once to
+toggle playback, twice for the next track or three times for the previous
+track. Dedicated fast-forward and rewind commands seek ten seconds in local
+audio. Some headsets and voice assistants handle multiple clicks themselves.
 
 A temporary audio focus interruption pauses playback. Playback resumes
 when focus returns unless you paused manually or Android reported a switch
@@ -105,6 +113,24 @@ If access expires, grant audio access via Scan or pick the document again.
 Missing entries stay in saved lists. Providers without persistent grants may
 require reselection after restart. Whole local files play directly. Pipes and
 file slices use a temporary private copy limited to 256 MiB.
+
+## Home screen widget
+
+Long-press the home screen, choose **Widgets → YarixAmp** and add the
+widget. Tap the cover or title to open the player. Play resumes the local
+queue after a cold start. While playing, use the transport buttons to pause,
+resume or change tracks. Radio hides track navigation. Updates follow player
+events with no periodic timer.
+
+## Android Auto
+
+Build a queue or use **Library → Scan** on the phone before connecting.
+In Android Auto choose YarixAmp, then **Play queue** or **Music library**.
+Browse additional pages with **More tracks**. A library selection plays
+an existing matching row or appends the song. A search request plays the
+first local match. The player does not send search text to a web service.
+The voice assistant may process speech separately. Browsing alone never
+starts music or reconnects a station.
 
 ## Build on macOS or Linux
 
@@ -186,6 +212,11 @@ Museum catalog, installs and removes a generated WSZ, previews a static WAL,
 and selects loopback FLAC, AAC-LC and HE-AAC stations from a fixture
 directory. It also times a two-second crossfade and restores the saved duration. It does not
 contact public catalogs. It also scrolls across a page boundary with 240 synthetic library rows.
+SystemCheck connects a platform MediaBrowser, verifies the session token
+and tests queue playback, headset clicks, widget controls and Stop. Scan
+the fixture folder first to include the indexed track and search checks.
+On API 29+ the test creates and removes a pending MediaStore FLAC containing
+the app icon as artwork. Check the real launcher and dashboard separately.
 It uses MediaController to pause,
 seek and resume, invokes focus and noisy-route callbacks, finishes the activity,
 waits for automatic advance, then tests Previous and Stop. Expect

@@ -118,7 +118,7 @@ Preserve bundle IDs and API 1 behavior. Only send stationURL with an active
 network grant and radio.record. Keep credential-bearing URLs private.
 Test file writes on disposable copies and servers on loopback only.
 
-### Android core and Kotlin host · Phases 13.0–13.8
+### Android core and Kotlin host · Phases 13.0–13.9
 
 Keep Android work on `feature/android`, based on `release/1.0.4` at `67a2a0d`.
 Leave the desktop release branches and workflows unchanged. Keep the core
@@ -187,6 +187,15 @@ local core check. Keep AAC samples in test assets only. Peek before preload,
 invalidate on seek and queue edits, and advance only on a successful handoff.
 Apply ReplayGain per source before playback. Exercise both AAC profiles on
 loopback and run the gapless mixer and tagged gain tests after audio changes.
+
+Keep PlaybackService private. CarBrowser must validate callers before binding
+and publish the existing session token. Resolve car IDs against queue rows
+or the local index. Never accept a path, stream or content URI from a client.
+Keep artwork local, bounded and off the control and audio threads. Reject
+stale results after a row change. Keep widget controls explicit and immutable,
+with periodic updates disabled. Exercise SystemCheck.kt through the media
+test on a disposable emulator. Report head-unit testing separately from
+platform MediaBrowser and simulated headset checks.
 
 Keep Android builds in `.github/workflows/android.yml` with manual dispatch
 and read-only permissions. Upload only the verified debug APK and checksum.

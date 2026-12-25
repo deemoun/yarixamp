@@ -17,4 +17,12 @@
         <item name="android:textSize">17sp</item>
         <item name="android:minHeight">60dp</item>
     </style>
+    <style name="WidgetControl">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:background">@android:color/transparent</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:padding">10dp</item>
+        <item name="android:tint">#C9CFF4</item>
+    </style>
 </resources>

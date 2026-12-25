@@ -206,6 +206,7 @@ class PlaybackCheck : Instrumentation() {
                 check(pages == listOf(0, Library.PAGE))
                 dialog.dismiss()
             }
+            systemCheck(activity, ::await)
             museumCheck(activity)
             check(sent >= 0 && TrafficStats.getUidTxBytes(uid) == sent) { "Unexpected network activity" }
             for (name in listOf("tone.flac", "tone.aac", "test-he.aac")) {

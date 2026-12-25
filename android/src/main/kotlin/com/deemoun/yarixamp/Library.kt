@@ -89,6 +89,13 @@ internal class Library(private val app: Context, database: String = "music.db") 
         }
     }
 
+    fun indexed(id: Long): Song? {
+        val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+        return readableDatabase.rawQuery("SELECT name,details FROM music WHERE uri=?", arrayOf(uri.toString())).use {
+            if (it.moveToFirst()) Song(uri, it.getString(0), it.getString(1)) else null
+        }
+    }
+
     fun names(): List<String> = readableDatabase.rawQuery(
         "SELECT name FROM lists WHERE name != '' ORDER BY name COLLATE NOCASE", null
     ).use { rows -> buildList { while (rows.moveToNext()) add(rows.getString(0)) } }
