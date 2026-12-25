@@ -1,6 +1,37 @@
 # YarixAmp changelog
 
-## 1.0.0 — macOS release candidate (unreleased)
+## 1.0.3 — YarixAmp 1.0 launch
+
+- Minimize the player group to the Windows or Linux system tray. Use the
+  icon menu for playback, files, settings, the library and quitting.
+  Without a tray, the player minimizes normally.
+
+- Control playback from Windows SMTC and Linux MPRIS using media keys,
+  headsets and system playback panels. Seek in local tracks and adjust
+  volume and playback speed from supported Linux clients.
+
+- Play internet radio and HLS on all desktops. Search saved stations
+  offline and confirm each connection. AAC uses an installed system decoder.
+- Play local H.264, HEVC and AAC when supported by the system. No automatic
+  codec downloads. MPEG-4 Part 2, Dolby and DTS audio remain disabled.
+- Add skinned video, seeking, fullscreen, track selection, subtitles and
+  optional WebM, MKV and AVI associations. Use MJPEG, FFV1 or VP8 video.
+- Require the open codec build of the offline macOS FFmpeg plug-in.
+- Increase Finder label size and contrast in the macOS installer image.
+
+- Rename the app and release downloads to YarixAmp and retain existing profiles.
+- Play local MJPEG movies on Windows and Linux. Choose MP4, M4V or MOV
+  associations individually in Windows Setup or Settings.
+- Improve panel docking near monitor edges and track the pointer directly
+  on Windows and X11 across display scale changes. Native Wayland keeps
+  the player, equalizer and playlist together in one window.
+- Open files and playlists in the running Linux player for the same profile.
+
+- Play the same local audio formats on Windows and Linux as on macOS.
+  Choose individual Windows file associations for audio, MIDI and playlists.
+  Integrated AppImages advertise supported file types to the desktop.
+
+### Player and customization
 
 - Play local music offline with the shared Rust desktop and CLI. The macOS
   player uses its own profile and leaves MacAmp data alone.
@@ -9,7 +40,7 @@
 - Remove downloaded skins from Installed with confirmation.
 - Keep plug-in tables and text fields visible on resize, theme bundled
   plug-in titles and reserve space for play counts in Listening Stats.
-- Start new profiles at 1×, scale auxiliary windows with the player and
+- Start new profiles at 1.5×, adjust the interface scale separately and
   match macOS panel checkboxes and dropdowns to the current skin.
 - Choose an installed skin and browse the Museum in General settings.
   Opt into scheduled GitHub release checks or keep them off.
@@ -21,10 +52,12 @@
   playback and crossfade. Use the [manual](MANUAL.md) for platform details.
 - Find project credits and the GitHub link in About. Desktop and CLI archives
   include the original and fork copyright notices.
-- Build the macOS candidate and Linux and Windows previews through manual
+- Build macOS, Linux and Windows packages through manual
   GitHub Actions runs. Each successful run for a new version creates a draft
-  with a Mac ZIP, x86-64 and ARM64 AppImages, a Windows x64 EXE and checksums.
+  with a Mac DMG and ZIP, x86-64 and ARM64 AppImages, the Windows x64 installer,
+  standalone EXE and checksums.
   Intel macOS archives are optional.
+- Change Windows Open with formats in Settings without reinstalling.
 
 For engineering details, see the [migration history](MIGRATION.md) and
 [release roadmap](ROADMAP.md). The upstream versions below predate YarixAmp.

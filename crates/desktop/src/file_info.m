@@ -37,7 +37,7 @@ void desktop_art(bool show, const void *bytes, size_t length) {
         album.hidesOnDeactivate = NO;
         album.minSize = NSMakeSize(150,150);
         [album center];
-        [album setFrameAutosaveName:@"YarixAmpDesktopAlbumArt"];
+        desktop_track_window(album, @"artwork");
     }
     NSImage *image = thumbnail(bytes,length);
     NSImageView *view = [[NSImageView alloc] initWithFrame:album.contentView.bounds];
@@ -218,6 +218,7 @@ void desktop_info(const char *json, const void *bytes, size_t length,
     dialog.initialFirstResponder = fields.firstObject.enabled ? fields.firstObject : legacy.firstObject;
     desktop_panel(dialog);
     [dialog center];
+    desktop_track_window(dialog, @"file-info");
     NSInteger code;
 retry:
     code = [NSApp runModalForWindow:dialog];

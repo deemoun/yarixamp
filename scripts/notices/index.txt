@@ -25,7 +25,6 @@ ogg_pager 0.8.0 lofty-MIT.txt https://github.com/Serial-ATA/lofty-rs/blob/0c9c82
 symphonia 0.5.5 Symphonia-MPL.txt https://github.com/pdeljanov/Symphonia/blob/6d533f26150953a882a6a111ebd13f0abf7129d5/LICENSE
 symphonia-bundle-flac 0.5.5 Symphonia-MPL.txt https://github.com/pdeljanov/Symphonia/blob/6d533f26150953a882a6a111ebd13f0abf7129d5/LICENSE
 symphonia-bundle-mp3 0.5.5 Symphonia-MPL.txt https://github.com/pdeljanov/Symphonia/blob/6d533f26150953a882a6a111ebd13f0abf7129d5/LICENSE
-symphonia-codec-aac 0.5.5 Symphonia-MPL.txt https://github.com/pdeljanov/Symphonia/blob/6d533f26150953a882a6a111ebd13f0abf7129d5/LICENSE
 symphonia-codec-alac 0.5.5 Symphonia-MPL.txt https://github.com/pdeljanov/Symphonia/blob/6d533f26150953a882a6a111ebd13f0abf7129d5/LICENSE
 symphonia-codec-pcm 0.5.5 Symphonia-MPL.txt https://github.com/pdeljanov/Symphonia/blob/6d533f26150953a882a6a111ebd13f0abf7129d5/LICENSE
 symphonia-codec-vorbis 0.5.5 Symphonia-MPL.txt https://github.com/pdeljanov/Symphonia/blob/6d533f26150953a882a6a111ebd13f0abf7129d5/LICENSE

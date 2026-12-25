@@ -9,6 +9,40 @@ fn wave(path: &Path) -> Result<()> {
 }
 
 #[test]
+fn local_movies_are_read_only_and_indexed_as_video() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/fixtures");
+    for (name, ext) in [
+        ("open-dual.mp4", "MP4"),
+        ("open-dual.mov", "mov"),
+        ("open-dual.mp4", "m4v"),
+    ] {
+        let path = tmp.path().join(format!("movie.{ext}"));
+        fs::copy(fixtures.join(name), &path)?;
+        let file = scan::File {
+            path: path.to_str().unwrap().into(),
+            modified: None,
+            changed: true,
+        };
+        assert!(read_item(&file).unwrap().is_video);
+        assert!(!list::can_preload(&path));
+    }
+    let rows = list::load(vec![tmp.path().to_owned()])?;
+    assert_eq!(rows.len(), 3);
+    for row in rows {
+        assert!(list::write_tags(&row).is_err());
+        #[cfg(not(target_os = "macos"))]
+        {
+            let mut source = row.track.decode()?;
+            assert!((source.total_duration().unwrap().as_secs_f64() - 2.).abs() < 0.06);
+            source.try_seek(std::time::Duration::from_secs(1))?;
+            assert!(source.next().is_some());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn scan_relocate_search_and_forget() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let base = tmp.path().join("portable");
@@ -77,7 +111,7 @@ fn scan_relocate_search_and_forget() -> Result<()> {
         f.active(run(&moved, Job::Delete(view.id))?.as_ref())
             .is_none()
     );
-    let b = Browser {
+    let mut b = Browser {
         hits: f.results(&data)?,
         data,
         selected: [0].into(),
@@ -86,6 +120,13 @@ fn scan_relocate_search_and_forget() -> Result<()> {
     let row = b.tracks(false)[0].clone();
     assert_eq!(row.track.path, moved.join("Music/Disc 1/Зима.wav"));
     assert_ne!(row.id, b.tracks(false)[0].id);
+    b.hits = vec![1, 0, 1];
+    b.selected = [1, 2].into();
+    let selected = b.tracks(false);
+    assert_eq!(selected.len(), 2);
+    assert_eq!(selected[0].track.path, Path::new(&b.data.items[0].url));
+    assert_eq!(selected[1].track.path, Path::new(&b.data.items[1].url));
+    assert_eq!(b.tracks(true).len(), 3);
     let data = run(&moved, Job::Forget(text(&moved.join("Music"))?))?;
     assert_eq!(data.items.len(), 1);
     assert!(moved.join("Music/Another.wav").exists());

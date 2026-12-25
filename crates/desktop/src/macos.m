@@ -393,7 +393,7 @@ bool desktop_export_options(size_t count, size_t selected, size_t *scope, size_t
     NSArray *names = @[@"Source", @"Format", @"Bitrate"];
     NSArray *choices = @[
         @[@"From focused track to end", @"Selected tracks", @"Entire playlist", @"Choose audio files…", @"From next Play to end"],
-        @[@"WAV (PCM)", @"AIFF (PCM)", @"FLAC", @"Apple Lossless (.m4a)", @"AAC (.m4a)", @"Ogg Vorbis", @"MP3"],
+        @[@"WAV (PCM)", @"AIFF (PCM)", @"FLAC", @"Apple Lossless (.m4a)", @"Ogg Vorbis", @"MP3"],
         @[@"128 kbps",@"160 kbps",@"192 kbps",@"256 kbps",@"320 kbps"]];
     NSMutableArray<NSPopUpButton *> *menus = [NSMutableArray array];
     for (NSInteger i=0;i<3;i++) {
@@ -477,7 +477,7 @@ void desktop_export_status(const char *text) {
         NSButton *cancel = [YarixButton buttonWithTitle:@"Cancel" target:writerButtons action:@selector(cancel:)];
         cancel.frame = NSMakeRect(312,12,102,32);
         [writerPanel.contentView addSubview:cancel];
-        desktop_panel(writerPanel);
+        desktop_panel(writerPanel); desktop_track_window(writerPanel, @"writer");
     }
     writerLabel.stringValue = [NSString stringWithUTF8String:text];
     if (!writerPanel.visible) [writerPanel orderFront:nil];

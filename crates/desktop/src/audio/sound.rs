@@ -141,7 +141,7 @@ impl Audio {
             if self.buffering.is_some() || self.render.is_some() || self.conversion.is_some() {
                 return Err("Stop this stream or converted track before switching devices".into());
             }
-            let mut sink = playback::open_output(id.as_deref())?;
+            let mut sink = playback::open_interactive_output(id.as_deref())?;
             sink.log_on_drop(false);
             let i = self.queue.current().ok_or("No active track")?;
             // Prepare a muted replacement before releasing the working device.
@@ -170,7 +170,19 @@ impl Audio {
                 session.load_track(sink.mixer(), &self.tracks[i].track, 0.)?;
             }
             #[cfg(not(target_os = "macos"))]
-            session.load_track(sink.mixer(), &self.tracks[i].track, 0.)?;
+            if let Some(id) = self
+                .movie_audio
+                .filter(|_| crate::list::movie(&self.tracks[i].track.path))
+            {
+                session.load(
+                    sink.mixer(),
+                    self.tracks[i].track.movie_audio(id)?,
+                    false,
+                    0.,
+                )?;
+            } else {
+                session.load_track(sink.mixer(), &self.tracks[i].track, 0.)?;
+            }
             let position = self.session.position();
             if position > 0. {
                 session.seek(position)?;
@@ -179,6 +191,7 @@ impl Audio {
                 session.player().pause();
             }
             session.player().set_volume(self.ui.volume);
+            self.isolated = None;
             self.session = session;
             self.output = Some(sink);
         }

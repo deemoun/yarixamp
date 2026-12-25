@@ -1,6 +1,6 @@
 mod bookmarks;
 mod paths;
-use crate::{App, Command, State, is_skin, list::Row};
+use crate::{App, Command, INTERFACE_SCALES, SCALES, State, is_skin, list::Row};
 pub(crate) use bookmarks::confirm;
 #[cfg(target_os = "macos")]
 pub(crate) use bookmarks::public_station;
@@ -63,6 +63,7 @@ impl VideoOptions {
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DisplayOptions {
+    pub interface_scale: u16,
     pub eq_linked: bool,
     pub single_click: bool,
     pub snap_distance: u8,
@@ -91,6 +92,7 @@ pub struct DisplayOptions {
 impl Default for DisplayOptions {
     fn default() -> Self {
         Self {
+            interface_scale: 110,
             eq_linked: true,
             single_click: true,
             snap_distance: 10,
@@ -158,7 +160,7 @@ pub struct Settings {
     version: u32,
     restore_session: bool,
     resume_position: bool,
-    scale: usize,
+    scale: f64,
     pinned: bool,
     #[serde(default)]
     global_shortcuts: bool,
@@ -223,6 +225,11 @@ pub(super) fn write(path: &Path, bytes: &[u8]) -> Result<()> {
 
 impl Profile {
     pub(crate) fn open(exe: &Path, portable: bool) -> Result<Self> {
+        let (dir, portable) = Self::location(exe, portable)?;
+        Self::lock(dir, portable)
+    }
+
+    pub(crate) fn location(exe: &Path, portable: bool) -> Result<(PathBuf, bool)> {
         let mut base = exe.parent().ok_or("Missing application directory")?;
         if cfg!(target_os = "macos") && base.ends_with("Contents/MacOS") {
             base = exe.ancestors().nth(4).ok_or("Missing bundle directory")?;
@@ -235,7 +242,7 @@ impl Profile {
                 .filter(|p| p.is_absolute())
                 .ok_or("Missing profile directory")?
         };
-        Self::lock(dir, portable)
+        Ok((dir, portable))
     }
 
     fn lock(dir: PathBuf, portable: bool) -> Result<Self> {
@@ -358,7 +365,8 @@ impl Settings {
                             .bytes()
                             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
                 })
-            || !(1..=4).contains(&s.scale)
+            || !SCALES.contains(&s.scale)
+            || !INTERFACE_SCALES.contains(&s.display.interface_scale)
             || !(0.0..=1.).contains(&s.volume)
             || !(-1.0..=1.).contains(&s.balance)
             || !s.library.valid()
@@ -523,6 +531,13 @@ impl App {
                 ));
             }
         }
+        if let Some(geometry) = profile.recover("windows.json", crate::windows::Geometry::read)? {
+            self.view.extra = geometry.extra;
+            self.view.shade = geometry.shade;
+            self.geometry = geometry;
+        }
+        #[cfg(target_os = "macos")]
+        crate::macos::load_frames(&self.geometry);
         // Bookmark validation needs the installed decoders' file extensions.
         #[cfg(target_os = "macos")]
         if !self.smoke {
@@ -577,6 +592,12 @@ impl App {
             &profile.dir.join("settings.toml"),
             toml::to_string_pretty(&settings)?.as_bytes(),
         )?;
+        if let Err(error) = write(
+            &profile.dir.join("windows.json"),
+            &serde_json::to_vec(&self.geometry)?,
+        ) {
+            warn(format!("Could not save window layout: {error}"));
+        }
         let session = profile.dir.join("session.json");
         if settings.restore_session {
             let (_, order) = snapshot
@@ -633,7 +654,7 @@ impl App {
             println!("Profile recovery passed");
         } else if std::env::var_os("YARIXAMP_TEST_UPGRADE").is_some() {
             assert!(settings.skin.is_none());
-            assert_eq!(settings.scale, 2);
+            assert_eq!(settings.scale, 2.);
             assert_eq!(settings.volume, 0.25);
             assert!(settings.remaining && settings.resume_position);
             println!("Profile upgrade passed");
@@ -691,7 +712,7 @@ mod tests {
     fn portable_install_upgrade_and_removal_keep_user_files() -> Result<()> {
         let root = tempfile::tempdir()?;
         let exe = root.path().join(if cfg!(target_os = "macos") {
-            "YarixAmp Desktop.app/Contents/MacOS/yarixamp-desktop"
+            "YarixAmp.app/Contents/MacOS/YarixAmp"
         } else if cfg!(windows) {
             "yarixamp-desktop.exe"
         } else {
@@ -699,7 +720,7 @@ mod tests {
         });
         let uninstall = || {
             if cfg!(target_os = "macos") {
-                fs::remove_dir_all(root.path().join("YarixAmp Desktop.app"))
+                fs::remove_dir_all(root.path().join("YarixAmp.app"))
             } else {
                 fs::remove_file(&exe)
             }
@@ -838,7 +859,7 @@ mod tests {
             version: 1,
             restore_session: true,
             resume_position: false,
-            scale: 3,
+            scale: 3.,
             pinned: true,
             global_shortcuts: false,
             play_inserted_cds: false,
@@ -859,6 +880,18 @@ mod tests {
         let read = || Settings::read(&path, path.parent());
         assert_eq!(read()?.skin, Some(dir.path().join("custom.wsz")));
         assert!(read()?.auto_eq);
+        fs::write(
+            &path,
+            fs::read_to_string(&path)?.replace("scale = 3.0", "scale = 3"),
+        )?;
+        assert_eq!(read()?.scale, 3.);
+        settings.scale = 1.3;
+        assert!(settings.validate().is_err());
+        for scale in SCALES {
+            settings.scale = scale;
+            save(&settings)?;
+            assert_eq!(read()?.scale, scale);
+        }
         settings.skin = Some(crate::AFTERGLOW.into());
         save(&settings)?;
         assert!(read()?.skin.is_none());
@@ -869,6 +902,10 @@ mod tests {
         fs::write(&path, legacy.split("[sound]").next().unwrap())?;
         assert!(!read()?.auto_eq);
         assert_eq!(read()?.sound, crate::audio::Sound::default());
+        assert_eq!(settings.display.interface_scale, 110);
+        settings.display.interface_scale = 111;
+        assert!(settings.validate().is_err());
+        settings.display.interface_scale = 125;
         settings.display.snap_distance = 0;
         assert!(settings.validate().is_err());
         settings.display.snap_distance = 19;
@@ -883,6 +920,7 @@ mod tests {
         save(&settings)?;
         let restored = read()?;
         assert_eq!(restored.display.snap_distance, 19);
+        assert_eq!(restored.display.interface_scale, 125);
         assert_eq!(restored.library.limit(), 750);
         assert!(restored.library.remember);
         assert!(!restored.library.rescan);

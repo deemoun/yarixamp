@@ -79,7 +79,7 @@ bool studio_open(bool gpu) {
         studio.contentView = [[NSView alloc] initWithFrame:studio.contentView.bounds];
         studio.contentView.wantsLayer = YES;
     }
-    desktop_panel(studio);
+    desktop_panel(studio); desktop_track_window(studio, @"studio");
     [studio makeKeyAndOrderFront:nil];
     [context makeCurrentContext];
     [context update];

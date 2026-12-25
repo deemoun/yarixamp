@@ -25,14 +25,14 @@ cp build/projectm/libprojectM-*.tar.gz "$work/build/projectm/"
 cd "$work"
 test -z "$(find . \( -name '*.swift' -o -name '*.xcodeproj' \) -print -quit)"
 CARGO_NET_OFFLINE=true bash scripts/build_desktop.sh
-ditto -c -k --keepParent "build/YarixAmp Desktop.app" desktop.zip
+ditto -c -k --keepParent "build/YarixAmp.app" desktop.zip
 ditto -x -k desktop.zip verified
-app="verified/YarixAmp Desktop.app"
+app="verified/YarixAmp.app"
 codesign --verify --deep --strict "$app"
 test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = com.deemoun.YarixAmp.desktop
-test "$(nm -gU "$app/Contents/MacOS/yarixamp-desktop" | awk '/ _yarixamp_/ {print $NF}')" = _yarixamp_video_tiles
+test "$(nm -gU "$app/Contents/MacOS/YarixAmp" | awk '/ _yarixamp_/ {print $NF}')" = _yarixamp_video_tiles
 for binary in "$app"/Contents/{MacOS,Helpers,Frameworks}/*; do
     links=$(otool -arch all -L "$binary")
     if grep '/libswift' <<<"$links"; then exit 1; fi
 done
-"$app/Contents/MacOS/yarixamp-desktop" --smoke-test
+"$app/Contents/MacOS/YarixAmp" --smoke-test

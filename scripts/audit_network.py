@@ -28,12 +28,12 @@ def suspended(home, *command):
 
 def sample(home, port):
     root = Path(__file__).resolve().parents[1]
-    app = Path(os.environ.get("YARIXAMP_TEST_APP", root / "build/YarixAmp Desktop.app"))
-    if not (app / "Contents/MacOS/yarixamp-desktop").is_file():
+    app = Path(os.environ.get("YARIXAMP_TEST_APP", root / "build/YarixAmp.app"))
+    if not (app / "Contents/MacOS/YarixAmp").is_file():
         raise SystemExit(f"Missing desktop executable in {app}")
-    bundle = Path(home) / "YarixAmp Desktop.app"
+    bundle = Path(home) / "YarixAmp.app"
     shutil.copytree(app, bundle, symlinks=True)
-    player = suspended(home, bundle / "Contents/MacOS/yarixamp-desktop", "--portable")
+    player = suspended(home, bundle / "Contents/MacOS/YarixAmp", "--portable")
     control = suspended(home, "/usr/bin/curl", "-q", "--noproxy", "*", "--max-time", "10",
                         "-fsS", f"http://127.0.0.1:{port}/control")
     pids = [str(player.pid), str(control.pid)]

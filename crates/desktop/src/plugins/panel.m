@@ -114,7 +114,7 @@ static id decode(const char *data) {
 static PluginPanel *panel;
 bool desktop_plugins_visible(void) { return panel.visible; }
 void desktop_plugins(const char *data, bool show) {
-    if (!panel) { panel=[PluginPanel new]; desktop_panel(panel); }
+    if (!panel) { panel=[PluginPanel new]; desktop_panel(panel); desktop_track_window(panel, @"plugins"); }
     NSString *key=panel.packages.selectedItem.representedObject;
     NSInteger field=panel.settings.indexOfSelectedItem;
     panel.rows=decode(data);

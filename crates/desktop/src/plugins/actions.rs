@@ -278,7 +278,7 @@ impl Manager {
                 .as_u64()
                 .and_then(|n| usize::try_from(n).ok())
                 .filter(|i| *i > 0 && *i <= state.playlist.len())
-                .map(|i| Command::Select(i - 1)),
+                .map(|i| Command::Select(i - 1, None)),
             "balance" => v["value"]
                 .as_f64()
                 .filter(|x| (-100.0..=100.).contains(x))

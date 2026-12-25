@@ -1,4 +1,4 @@
-"""Build a clean macOS desktop ZIP and verify its extracted contents."""
+"""Build a clean macOS desktop ZIP and DMG and verify both packages."""
 import argparse
 from collections import defaultdict
 import hashlib
@@ -12,7 +12,7 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-APP = "YarixAmp Desktop.app"
+APP = "YarixAmp.app"
 
 
 def require(condition, message):
@@ -66,7 +66,7 @@ def notices(targets, destination, package_name="yarixamp-desktop"):
         require(all(file.stat().st_size for file in files), f"Empty notice for {name}")
         inventory.append(f"{name} | {package['license'] or 'see notice'} | {source}")
         for file in sorted(set(files)):
-            texts[file.read_text().strip()].append(name + " / " + file.name)
+            texts[file.read_text(encoding="utf-8").strip()].append(name + " / " + file.name)
     require(inventory and not dependencies, f"Incomplete Cargo inventory: {dependencies}")
     with destination.open("w", encoding="utf-8") as out:
         print("Rust dependencies and available package notices", *sorted(inventory), sep="\n", file=out)
@@ -75,7 +75,7 @@ def notices(targets, destination, package_name="yarixamp-desktop"):
     print(f"Included {len(inventory)} Rust dependencies and {len(texts)} distinct notices")
 
 
-def verify(app, arch):
+def verify(app, arch, version):
     contents = app / "Contents"
     resources = contents / "Resources"
     from build_avs_presets import HEADER, presets
@@ -95,6 +95,11 @@ def verify(app, arch):
             "Packaged MIT notice differs from LICENSE")
     subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
     info = plistlib.loads((contents / "Info.plist").read_bytes())
+    require(info.get("LSMinimumSystemVersion") == "14.0", "Expected macOS 14.0 minimum")
+    numeric = version.split("-")[0]
+    require(info.get("YarixAmpVersion") == version and
+            info["CFBundleShortVersionString"] == info["CFBundleVersion"] == numeric,
+            f"Bundle metadata differs from Cargo version {version}")
     require(info["CFBundleIdentifier"] == "com.deemoun.YarixAmp.desktop", "Wrong app identity")
     require(info.get("CFBundleIconFile") == "AppIcon", "Wrong Dock icon")
     require(info.get("NSHumanReadableCopyright") == "© 2026 Dmitry Yarygin",
@@ -120,8 +125,8 @@ def verify(app, arch):
                                           contents / "Helpers" / name])
         require(plistlib.loads(signed) == expected, f"Unexpected permissions: {name}")
     if arch == platform.machine():
-        version = subprocess.check_output([binary, "--version"], text=True).strip()
-        require(version == "YarixAmp Desktop " + info.get("YarixAmpVersion", info["CFBundleShortVersionString"]), version)
+        actual = subprocess.check_output([binary, "--version"], text=True).strip()
+        require(actual == f"YarixAmp {version}", f"Expected {version}, got {actual}")
         subprocess.run([binary, "--smoke-test"], check=True, timeout=60, cwd=app.parent,
                        env=dict(os.environ, YARIXAMP_TEST_RECOVERY="1", YARIXAMP_TEST_STUDIO="1"))
         subprocess.run([binary, "--smoke-test"], check=True, timeout=30, cwd=app.parent,
@@ -129,6 +134,35 @@ def verify(app, arch):
         # A skin change invalidates panels that Settings may already cover.
         subprocess.run([binary, "--smoke-test", Path("resources/Afterglow.wsz").resolve()],
                        check=True, timeout=15, cwd=app.parent)
+
+
+def disk_image(app, image):
+    from dmgbuild import build_dmg
+
+    locations = {APP: (144, 192), "Applications": (516, 192)}
+    build_dmg(str(image.resolve()), "YarixAmp", settings={
+        "files": [str(app.resolve())],
+        "symlinks": {"Applications": "/Applications"},
+        "icon": str(app.resolve() / "Contents/Resources/AppIcon.icns"),
+        "background": str(ROOT / "assets/macos/Install.png"),
+        "window_rect": ((150, 120), (660, 400)),
+        "icon_locations": locations,
+        "icon_size": 112,
+        "text_size": 15,
+    })
+    subprocess.run(["hdiutil", "verify", image], check=True)
+    with tempfile.TemporaryDirectory(dir=image.parent) as tmp:
+        mount = Path(tmp).resolve()
+        subprocess.run(["hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen",
+                        "-mountpoint", mount, image], check=True)
+        try:
+            require(os.readlink(mount / "Applications") == "/Applications", "Bad Applications link")
+            require((mount / ".background.tiff").is_file(), "Missing Retina background")
+            require((mount / ".DS_Store").stat().st_size > 0, "Missing Finder layout")
+            subprocess.run(["codesign", "--verify", "--deep", "--strict", mount / APP], check=True)
+            subprocess.run(["diff", "-qr", app, mount / APP], check=True)
+        finally:
+            subprocess.run(["diskutil", "eject", mount], check=True)
 
 
 def main():
@@ -151,9 +185,9 @@ def main():
         subprocess.run(["scripts/build_desktop.sh"] + (["--intel"] if args.intel else []),
                        env=dict(os.environ, YARIXAMP_STAGE=str(stage),
                                 CARGO_ENCODED_RUSTFLAGS="\x1f".join(flags)), check=True)
-        info = plistlib.loads((stage / APP / "Contents/Info.plist").read_bytes())
-        version = info.get("YarixAmpVersion", info["CFBundleShortVersionString"])
-        archive = stage / f"YarixAmp-Desktop-{version}-macOS-{arch}.zip"
+        from release_version import configure
+        version = configure(ROOT, "")
+        archive = stage / f"YarixAmp-{version}-macOS-{arch}.zip"
         subprocess.run(["ditto", "-c", "-k", "--norsrc", "--noextattr", "--noacl",
                         "--keepParent", stage / APP, archive], check=True)
         with zipfile.ZipFile(archive) as package:
@@ -162,12 +196,15 @@ def main():
                         f"Unexpected Finder metadata in ZIP: {name}")
         extracted = stage / "verified"
         subprocess.run(["ditto", "-x", "-k", archive, extracted], check=True)
-        verify((extracted / APP).resolve(), arch)
-        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-        checksum = archive.with_suffix(".zip.sha256")
-        checksum.write_text(f"{digest}  {archive.name}\n")
-        for artifact in (archive, checksum):
-            print(artifact.replace(Path("build") / artifact.name))
+        verify((extracted / APP).resolve(), arch, version)
+        image = archive.with_suffix(".dmg")
+        disk_image(extracted / APP, image)
+        for package in (archive, image):
+            digest = hashlib.sha256(package.read_bytes()).hexdigest()
+            checksum = package.with_suffix(package.suffix + ".sha256")
+            checksum.write_text(f"{digest}  {package.name}\n")
+            for artifact in (package, checksum):
+                print(artifact.replace(Path("build") / artifact.name))
 
 
 if __name__ == "__main__":

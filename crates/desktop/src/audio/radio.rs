@@ -104,10 +104,10 @@ fn live_transport_and_local_resume() {
     assert_eq!(a.ui.title, "Station");
     assert_eq!(a.genre, "Rock");
     a.handle(Command::Seek(0.9)).unwrap();
-    a.handle(Command::RemotePause).unwrap();
+    a.handle(Command::Pause).unwrap();
     a.tick().unwrap();
     assert_eq!(a.session.player().status(), Status::Paused);
-    a.handle(Command::RemotePlay).unwrap();
+    a.handle(Command::Pause).unwrap();
     assert_eq!(a.session.player().status(), Status::Playing);
     a.handle(Command::Stop).unwrap();
     a.tick().unwrap();

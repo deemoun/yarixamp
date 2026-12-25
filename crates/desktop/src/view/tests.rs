@@ -13,6 +13,71 @@ impl Canvas {
     }
 }
 
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn proportional_title_scrolls_only_when_too_wide() {
+    let mut canvas = Canvas::preview();
+    canvas.load_title_font(1);
+    assert!(canvas.title_font.is_some());
+    let mut view = View::default();
+    view.display.font_size = 11;
+    let mut state = State::default();
+    for (title, moves) in [
+        (format!("A{}", "i".repeat(32)), false),
+        (format!("A{}", "W".repeat(24)), true),
+    ] {
+        state.title = title;
+        state.position = 0.;
+        let before = canvas.draw(&state, &view, Panel::Main).to_vec();
+        state.position = 0.5;
+        let after = canvas.draw(&state, &view, Panel::Main);
+        assert_eq!(before != after, moves);
+    }
+}
+
+#[test]
+fn playlist_request_previews_title_before_playback_changes() {
+    let mut canvas = Canvas::preview();
+    let mut view = View::default();
+    let state = State::default();
+    let before = canvas.draw(&state, &view, Panel::Main).to_vec();
+    view.editor.opening = Some((1, "2. Next track".into()));
+    assert_ne!(before, canvas.draw(&state, &view, Panel::Main));
+    view.editor.opening = None;
+    assert_eq!(before, canvas.draw(&state, &view, Panel::Main));
+}
+
+#[test]
+fn playlist_highlight_follows_the_latest_press_before_audio_catches_up() {
+    let mut canvas = Canvas::new(
+        yarixamp_core::skin::load_wsz(include_bytes!("../../../../resources/Afterglow.wsz"))
+            .unwrap(),
+    );
+    let mut view = View::default();
+    let rows =
+        crate::list::load((0..3).map(|i| format!("Track {i}.flac").into()).collect()).unwrap();
+    view.editor.list.insert(rows, true);
+    let ids: Vec<_> = view.editor.list.rows.iter().map(|r| r.id).collect();
+    let mut state = State {
+        current: ids[0],
+        ..State::default()
+    };
+    let initial = canvas.draw(&state, &view, Panel::Playlist).to_vec();
+    view.editor.list.select(1, false, false);
+    let pressed = canvas.draw(&state, &view, Panel::Playlist).to_vec();
+    assert_ne!(initial, pressed);
+    view.editor.opening = Some((ids[1], "2. Track 1".into()));
+    assert_ne!(pressed, canvas.draw(&state, &view, Panel::Playlist));
+    view.editor.list.select(2, false, false);
+    view.editor.opening = Some((ids[2], "3. Track 2".into()));
+    let latest = canvas.draw(&state, &view, Panel::Playlist).to_vec();
+    state.current = ids[1];
+    assert_eq!(latest, canvas.draw(&state, &view, Panel::Playlist));
+    view.editor.opening = None;
+    state.current = ids[2];
+    assert_eq!(latest, canvas.draw(&state, &view, Panel::Playlist));
+}
+
 #[test]
 fn classic_window_and_panels() {
     let skin = yarixamp_core::skin::load(
@@ -108,8 +173,19 @@ fn classic_window_and_panels() {
         let frame = preview.draw(&state, &view, panel);
         assert_eq!(frame.len(), WIDTH * HEIGHT * d * d);
         if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
-            for (zoom, suffix) in [(1, "-1x"), (2, "-2x"), (3, "")] {
-                let (w, h) = (WIDTH * zoom, HEIGHT * zoom);
+            for (zoom, suffix) in [
+                (1., "-1x"),
+                (1.25, "-1.25x"),
+                (1.5, "-1.5x"),
+                (1.75, "-1.75x"),
+                (2., "-2x"),
+                (2.5, "-2.5x"),
+                (3., ""),
+            ] {
+                let (w, h) = (
+                    (WIDTH as f64 * zoom).round() as usize,
+                    (HEIGHT as f64 * zoom).round() as usize,
+                );
                 let mut pixels = vec![0; w * h];
                 crate::windows::scale_pixels(frame, WIDTH * d, &mut pixels, w);
                 image::RgbaImage::from_fn(w as u32, h as u32, |x, y| {
@@ -251,7 +327,6 @@ fn spectrum_waveform_and_off() {
     }
 }
 
-#[cfg(target_os = "macos")]
 #[test]
 fn movie_frame_falls_back_by_sheet_and_density() {
     let base = yarixamp_core::skin::load_wsz(include_bytes!("../../../../resources/Afterglow.wsz"))
@@ -272,6 +347,7 @@ fn movie_frame_falls_back_by_sheet_and_density() {
         .images
         .insert("MB".into(), image::RgbaImage::new(936, 476));
     assert_eq!(canvas.movie_sheet().unwrap().1, 4);
+    assert!(canvas.movie_sheet().unwrap().2);
     canvas
         .custom
         .as_mut()
@@ -279,6 +355,7 @@ fn movie_frame_falls_back_by_sheet_and_density() {
         .images
         .insert("VIDEO".into(), image::RgbaImage::new(940, 476));
     assert_eq!(canvas.movie_sheet().unwrap().0.width(), 940);
+    assert!(!canvas.movie_sheet().unwrap().2);
 }
 
 #[test]

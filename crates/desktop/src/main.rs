@@ -18,6 +18,9 @@ mod library;
 mod list;
 #[cfg(target_os = "macos")]
 mod macos;
+mod media;
+#[cfg(any(not(target_os = "macos"), test))]
+mod movie;
 mod museum;
 #[cfg(target_os = "macos")]
 mod offline;
@@ -33,6 +36,10 @@ mod shape;
 #[cfg(target_os = "macos")]
 mod studio;
 mod support;
+#[path = "video/tracks.rs"]
+mod tracks;
+#[cfg(any(windows, target_os = "linux"))]
+mod tray;
 mod updates;
 #[cfg(target_os = "macos")]
 mod video;
@@ -141,6 +148,18 @@ fn drag_samples_only_the_latest_target_after_acknowledgement() {
 }
 
 enum Message {
+    #[cfg(any(windows, target_os = "linux"))]
+    Tray(tray::Action),
+    #[cfg(any(windows, target_os = "linux"))]
+    Media(media::Action),
+    #[cfg(not(target_os = "macos"))]
+    MovieTracks(WindowId, movie::Catalog),
+    #[cfg(not(target_os = "macos"))]
+    MovieCues(WindowId, Vec<(u32, yarixamp_core::video::Cue)>),
+    #[cfg(not(target_os = "macos"))]
+    Picture(WindowId, Result<Option<movie::Picture>, String>),
+    #[cfg(any(windows, target_os = "linux"))]
+    OpenFiles(Vec<PathBuf>),
     Release(Result<semver::Version, String>),
     SkinDownload(Result<PathBuf, String>),
     Museum(museum::Update),
@@ -177,11 +196,10 @@ enum Message {
     Finder(PathBuf, Option<bool>),
     #[cfg(target_os = "macos")]
     TypesChanged(String),
-    #[cfg(target_os = "macos")]
     Stations(Result<Vec<yarixamp_core::library::Station>, String>),
     Outputs(Result<Vec<(String, String)>, String>),
     Library(library::Update),
-    Player(Box<State>, Option<f64>),
+    Player(Box<State>, Option<f64>, Option<u64>),
     Loaded(
         Result<Vec<std::sync::Arc<list::Row>>, String>,
         bool,
@@ -201,13 +219,20 @@ struct App {
     art_generation: u64,
     #[cfg(target_os = "macos")]
     video: video::Screen,
+    #[cfg(not(target_os = "macos"))]
+    video: Option<movie::Screen>,
     #[cfg(target_os = "macos")]
     probe: Option<video::probe::Probe>,
+    #[cfg(any(windows, target_os = "linux"))]
+    controls: Option<media::Controls>,
+    #[cfg(any(windows, target_os = "linux"))]
+    tray: tray::Tray,
     setup: setup::Setup,
     library: library::Browser,
     #[cfg(target_os = "macos")]
     finder_enqueue: bool,
     profile: Option<profile::Profile>,
+    geometry: windows::Geometry,
     origins: [Option<(i32, i32)>; 3],
     proxy: winit::event_loop::EventLoopProxy<Message>,
     displays: [Option<Display>; 3],
@@ -222,13 +247,16 @@ struct App {
     view: View,
     state: State,
     tx: Sender<Command>,
+    stacked: bool,
     source: Panel,
     drag: Option<Drag>,
-    scale: usize,
+    scale: f64,
     files: Vec<PathBuf>,
     smoke: bool,
     check_audio: bool,
     monitors: Vec<layout::Rect>,
+    #[cfg(target_os = "linux")]
+    x11: Option<(x11rb::rust_connection::RustConnection, usize)>,
     check_monitors: bool,
 }
 
@@ -242,18 +270,25 @@ fn is_skin(path: &std::path::Path) -> bool {
 // A built-in selection is independent of the bundle location and portable root.
 const AFTERGLOW: &str = "builtin:Afterglow";
 
+const INTERFACE_SCALES: [u16; 5] = [90, 100, 110, 125, 150];
+const SCALES: [f64; 8] = [1., 1.25, 1.5, 1.75, 2., 2.5, 3., 4.];
+
 impl App {
     fn send(&self, c: Command) {
+        self.dispatch(c);
+    }
+    fn dispatch(&self, c: Command) -> bool {
         #[cfg(target_os = "macos")]
         if self.writer.route(&c, self) {
-            return;
+            return false;
         }
-        let _ = self.tx.send(c);
+        self.tx.send(c).is_ok()
     }
     fn zoom(&mut self) {
-        self.set_zoom(self.scale % 4 + 1);
+        let next = SCALES.partition_point(|&value| value <= self.scale);
+        self.set_zoom(SCALES[next % SCALES.len()]);
     }
-    fn set_zoom(&mut self, scale: usize) {
+    fn set_zoom(&mut self, scale: f64) {
         self.scale = scale;
         self.scale_panels();
         #[cfg(target_os = "macos")]
@@ -274,6 +309,10 @@ impl App {
             }
             #[cfg(target_os = "macos")]
             self.canvas.movie_skin();
+            #[cfg(not(target_os = "macos"))]
+            if let Some(screen) = &self.video {
+                screen.display.window.request_redraw();
+            }
             #[cfg(target_os = "macos")]
             self.plugin_colors(true);
             if self.canvas.selection().is_none() {
@@ -330,7 +369,7 @@ impl App {
     }
     fn seek_x(&self) -> f64 {
         let d = self.displays[Panel::Main as usize].as_ref().unwrap();
-        d.cursor.x * view::WIDTH as f64 / d.window.inner_size().width.max(1) as f64
+        d.cursor.x * view::WIDTH as f64 / self.panel_rect(Panel::Main).w.max(1) as f64
     }
     fn slide(&mut self, p: Panel, release: bool) {
         if let Some(Drag::Seek(seek)) = self.drag {
@@ -385,6 +424,12 @@ impl App {
             })),
             Some(Drag::Gain(i)) => self.send(Command::Gain(i, (69 - y) as f32 * 12. / 26.)),
             _ => {}
+        }
+    }
+    fn paint_panel(&mut self, p: Panel) {
+        if let Err(error) = self.draw(p) {
+            assert!(!self.smoke, "Could not draw player window: {error}");
+            eprintln!("Could not draw player window: {error}");
         }
     }
     fn press(&mut self, p: Panel, el: &ActiveEventLoop) {
@@ -519,6 +564,11 @@ impl App {
             self.toggle(p)
         }
     }
+    #[cfg(any(windows, target_os = "linux"))]
+    fn minimize(&self) {
+        let _ = self.proxy.send_event(Message::Tray(tray::Action::Hide));
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     fn minimize(&self) {
         #[cfg(target_os = "macos")]
         for d in self.displays[1..].iter().flatten() {
@@ -622,6 +672,11 @@ fn button(x: i32, y: i32) -> Option<usize> {
 
 impl ApplicationHandler<Message> for App {
     fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.capture_windows();
+        #[cfg(target_os = "macos")]
+        if self.profile.is_some() {
+            macos::save_frames(&mut self.geometry);
+        }
         #[cfg(target_os = "macos")]
         self.servers.disconnect();
         #[cfg(target_os = "macos")]
@@ -637,7 +692,20 @@ impl ApplicationHandler<Message> for App {
         }
     }
     fn resumed(&mut self, el: &ActiveEventLoop) {
+        #[cfg(any(windows, target_os = "linux"))]
+        if self.tray.hidden {
+            return;
+        }
+        if self.displays[0].is_none() {
+            self.restore_positions(el);
+        }
         self.sync_windows(el);
+        #[cfg(any(windows, target_os = "linux"))]
+        if !self.smoke && !cfg!(feature = "benchmark") && self.controls.is_none() {
+            self.tray = tray::Tray::start(self.win(Panel::Main), self.proxy.clone());
+            self.controls =
+                media::Controls::start(self.win(Panel::Main), self.proxy.clone(), &self.state);
+        }
         self.scale_panels();
         #[cfg(target_os = "macos")]
         {
@@ -649,13 +717,40 @@ impl ApplicationHandler<Message> for App {
         if self.smoke {
             self.open_library(el);
             self.open_setup(el);
+            #[cfg(not(target_os = "macos"))]
+            if let Some(path) = std::env::var_os("YARIXAMP_TEST_MOVIE") {
+                self.open_movie(el, 0, path.into(), 0.);
+            }
             if std::env::var_os("YARIXAMP_TEST_UPGRADE").is_some() {
                 self.open_museum(el);
             }
         }
     }
     fn user_event(&mut self, _el: &ActiveEventLoop, message: Message) {
+        let mut preview_finished = false;
         let state = match message {
+            #[cfg(any(windows, target_os = "linux"))]
+            Message::Tray(action) => return self.tray_action(_el, action),
+            #[cfg(any(windows, target_os = "linux"))]
+            Message::Media(action) => {
+                if let Some(cmd) = action.command(&self.state) {
+                    self.send(cmd);
+                }
+                return;
+            }
+            #[cfg(any(windows, target_os = "linux"))]
+            Message::OpenFiles(files) => {
+                self.files.extend(files);
+                self.view.editor.append_drop = false;
+                self.tray_action(_el, tray::Action::Show);
+                return;
+            }
+            #[cfg(not(target_os = "macos"))]
+            Message::MovieTracks(id, tracks) => return self.movie_tracks(id, tracks),
+            #[cfg(not(target_os = "macos"))]
+            Message::MovieCues(id, cues) => return self.movie_cues(id, cues),
+            #[cfg(not(target_os = "macos"))]
+            Message::Picture(id, frame) => return self.picture(id, frame),
             Message::Release(result) => return self.release_result(result),
             Message::OpenMuseum => return self.open_museum(_el),
             Message::SkinDownload(result) => return self.finish_skin_download(result),
@@ -706,7 +801,6 @@ impl ApplicationHandler<Message> for App {
                     && !self.view.editor.list.rows.is_empty();
                 return;
             }
-            #[cfg(target_os = "macos")]
             Message::Stations(rows) => {
                 self.setup.radio.loaded(rows);
                 self.setup.redraw();
@@ -742,7 +836,25 @@ impl ApplicationHandler<Message> for App {
             Message::Writer(update) => return self.writer.update(update),
             #[cfg(target_os = "macos")]
             Message::WriteFrom(index) => return self.write_on_play(index),
-            Message::Player(s, scrubbed) => {
+            Message::Player(s, scrubbed, selected) => {
+                #[cfg(not(target_os = "macos"))]
+                if let Some(cmd) = self
+                    .video
+                    .as_mut()
+                    .and_then(|screen| screen.scrub(&s, scrubbed))
+                {
+                    self.send(cmd)
+                }
+                if self
+                    .view
+                    .editor
+                    .opening
+                    .as_ref()
+                    .is_some_and(|(id, _)| Some(*id) == selected)
+                {
+                    self.view.editor.opening = None;
+                    preview_finished = true;
+                }
                 // Keep the preview through queued playback ticks until this seek completes.
                 if s.current != self.state.current
                     || s.status == Status::Stopped
@@ -777,6 +889,7 @@ impl ApplicationHandler<Message> for App {
         };
         let changed = state.current != self.state.current;
         if changed
+            && self.view.editor.opening.is_none()
             && self.view.editor.dialog.is_none()
             && self.drag.is_none()
             && let Some(i) = self
@@ -787,12 +900,16 @@ impl ApplicationHandler<Message> for App {
                 .iter()
                 .position(|r| r.id == state.current)
         {
-            self.view.scroll.set(
-                i.saturating_sub(self.view.rows() / 2)
-                    .min(self.view.max_scroll()),
-            );
+            let rows = self.view.rows();
+            self.view.scroll.reveal(i, rows);
         }
         let old = &self.state;
+        if !self.smoke
+            && old.error != state.error
+            && state.error.as_deref() == Some(yarixamp_core::live::AAC_UNAVAILABLE)
+        {
+            profile::warn(yarixamp_core::live::AAC_UNAVAILABLE);
+        }
         #[cfg(target_os = "macos")]
         if old.output != state.output {
             self.setup.active_output(&state);
@@ -821,7 +938,8 @@ impl ApplicationHandler<Message> for App {
                 s.position as usize
             }
         };
-        let playlist_changed = changed || seconds(old) != seconds(&state) || self.view.shade[2];
+        let playlist_changed =
+            preview_finished || changed || seconds(old) != seconds(&state) || self.view.shade[2];
         for (d, dirty) in self
             .displays
             .iter()
@@ -876,6 +994,10 @@ impl ApplicationHandler<Message> for App {
         }
         #[cfg(target_os = "macos")]
         self.plugins.publish(&self.state, &state);
+        #[cfg(any(windows, target_os = "linux"))]
+        if let Some(controls) = &self.controls {
+            controls.update(&self.state, &state);
+        }
         self.state = state;
         #[cfg(target_os = "macos")]
         if art_changed {
@@ -883,6 +1005,8 @@ impl ApplicationHandler<Message> for App {
         }
         #[cfg(target_os = "macos")]
         self.update_video();
+        #[cfg(not(target_os = "macos"))]
+        self.sync_movie(_el);
     }
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         if el.exiting() {
@@ -911,7 +1035,6 @@ impl ApplicationHandler<Message> for App {
             browser.blink(el);
         }
         self.library.blink(el);
-        #[cfg(target_os = "macos")]
         self.setup.blink_radio(el);
         self.scheduled_updates(el);
         #[cfg(target_os = "macos")]
@@ -924,12 +1047,29 @@ impl ApplicationHandler<Message> for App {
             && self.library.ready()
             && self.setup.ready()
             && self.files.is_empty()
-            && self
-                .displays
+            && self.displays[..if self.stacked { 1 } else { 3 }]
                 .iter()
                 .all(|d| d.as_ref().is_some_and(|d| d.painted))
             && (!self.check_audio || self.state.position > 0. || self.state.error.is_some())
         {
+            #[cfg(not(target_os = "macos"))]
+            if let Some(screen) = &self.video {
+                if !screen.display.painted {
+                    return;
+                }
+                println!("Displayed a local movie frame");
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                // A Wayland surface learns its output scale after the first commit.
+                if self.stacked && self.win(Panel::Main).current_monitor().is_none() {
+                    return;
+                }
+                self.verify_docking();
+                if self.verify_tray_restore(el) {
+                    return;
+                }
+            }
             #[cfg(target_os = "macos")]
             {
                 if self.probe.is_some() {
@@ -977,6 +1117,7 @@ impl ApplicationHandler<Message> for App {
                     self.museum_event(WindowEvent::CloseRequested);
                     self.verify_dialogs(el);
                     self.verify_dropdowns();
+                    self.verify_geometry(el);
                 }
                 if std::env::var_os("YARIXAMP_TEST_STUDIO").is_some() {
                     self.verify_studio();
@@ -1030,7 +1171,31 @@ impl ApplicationHandler<Message> for App {
             self.view.editor.append_drop = false;
         }
     }
-    fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+    fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, mut event: WindowEvent) {
+        #[cfg(any(windows, target_os = "linux"))]
+        if let WindowEvent::KeyboardInput { event: key, .. } = &event
+            && let Key::Named(name) = key.logical_key
+            && let Some(action) = media::key(name)
+        {
+            // SMTC owns media buttons while registered. Linux may deliver unclaimed keys directly.
+            if key.state == ElementState::Pressed
+                && !key.repeat
+                && (!cfg!(windows) || !self.controls.as_ref().is_some_and(media::Controls::running))
+                && let Some(cmd) = action.command(&self.state)
+            {
+                self.send(cmd);
+            }
+            return;
+        }
+        self.auxiliary_event(id, &mut event);
+        #[cfg(not(target_os = "macos"))]
+        if self
+            .video
+            .as_ref()
+            .is_some_and(|s| s.display.window.id() == id)
+        {
+            return self.movie_event(el, event);
+        }
         if self
             .museum
             .as_ref()
@@ -1060,7 +1225,56 @@ impl ApplicationHandler<Message> for App {
         else {
             return;
         };
-        let p = PANELS[i];
+        #[cfg(any(windows, target_os = "linux"))]
+        if self.tray.hidden
+            && !matches!(
+                event,
+                WindowEvent::ScaleFactorChanged { .. } | WindowEvent::CloseRequested
+            )
+        {
+            return;
+        }
+        let mut p = PANELS[i];
+        if self.stacked {
+            let cursor = self.displays[i].as_ref().unwrap().cursor;
+            let captured =
+                self.drag.is_some() || self.view.pressed.is_some() || self.view.editor.track_menu;
+            match &event {
+                WindowEvent::KeyboardInput { .. } if self.view.editor.dialog.is_some() => {
+                    p = Panel::Playlist
+                }
+                WindowEvent::KeyboardInput { .. } => p = self.view.menu.unwrap_or(self.source),
+                WindowEvent::Focused(false) => p = self.source,
+                WindowEvent::CursorMoved { position, .. } => {
+                    self.displays[i].as_mut().unwrap().cursor = *position;
+                    if captured {
+                        p = self.source;
+                    } else if let Some(hit) = self.under_pointer(*position) {
+                        p = hit;
+                    } else {
+                        return;
+                    }
+                }
+                WindowEvent::MouseInput { .. }
+                | WindowEvent::MouseWheel { .. }
+                | WindowEvent::DroppedFile(_) => {
+                    if captured {
+                        p = self.source;
+                    } else if let Some(hit) = self.under_pointer(cursor) {
+                        p = hit;
+                    } else if !matches!(event, WindowEvent::DroppedFile(_)) {
+                        return;
+                    }
+                }
+                WindowEvent::CursorLeft { .. } => {
+                    for panel in PANELS {
+                        self.cursors.leave(panel);
+                    }
+                    return;
+                }
+                _ => {}
+            }
+        }
         if !(cfg!(target_os = "macos")
             && matches!(self.drag, Some(Drag::Move(..)))
             && matches!(event, WindowEvent::Moved(_)))
@@ -1087,8 +1301,19 @@ impl ApplicationHandler<Message> for App {
             self.view.access_focus = None;
             self.win(p).request_redraw();
         }
+        #[cfg(any(windows, target_os = "linux"))]
+        if self.tray.minimized && matches!(event, WindowEvent::Focused(true)) {
+            self.tray.minimized = false;
+            for d in self.displays.iter().flatten() {
+                d.window.set_minimized(false);
+            }
+        }
         if let WindowEvent::Focused(focus) = event {
-            self.view.inactive[i] = !focus;
+            if self.stacked {
+                self.view.inactive.fill(!focus);
+            } else {
+                self.view.inactive[i] = !focus;
+            }
             self.win(p).request_redraw();
         }
         if matches!(
@@ -1110,8 +1335,8 @@ impl ApplicationHandler<Message> for App {
                 scale_factor,
                 mut inner_size_writer,
             } => {
-                let _ =
-                    inner_size_writer.request_inner_size(self.size(p).to_physical(scale_factor));
+                let _ = inner_size_writer
+                    .request_inner_size(self.window_size(p).to_physical(scale_factor));
                 self.win(p).request_redraw();
             }
             WindowEvent::CloseRequested => self.close(p, el),
@@ -1141,7 +1366,7 @@ impl ApplicationHandler<Message> for App {
                     self.view.editor.marker = None;
                     self.view.pressed = None;
                 }
-                if self.view.menu == Some(p) {
+                if self.stacked || self.view.menu == Some(p) {
                     self.view.menu = None;
                 }
                 self.redraw();
@@ -1213,8 +1438,7 @@ impl ApplicationHandler<Message> for App {
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 if p == Panel::Playlist {
-                    let scale =
-                        self.win(p).inner_size().height.max(1) as f64 / self.view.size(p).1 as f64;
+                    let scale = self.panel_rect(p).h.max(1) as f64 / self.view.size(p).1 as f64;
                     let lines = if self.view.display.reverse_scroll {
                         -1
                     } else {
@@ -1284,12 +1508,7 @@ impl ApplicationHandler<Message> for App {
                 }
             }
             WindowEvent::Resized(_) => self.win(p).request_redraw(),
-            WindowEvent::RedrawRequested => {
-                if let Err(error) = self.draw(p) {
-                    assert!(!self.smoke, "Could not draw player window: {error}");
-                    eprintln!("Could not draw player window: {error}");
-                }
-            }
+            WindowEvent::RedrawRequested => self.paint_panel(p),
             _ => {}
         }
     }
@@ -1322,7 +1541,7 @@ fn open_browser(url: &'static str) {
             .is_ok_and(|s| s.success());
         if !opened {
             rfd::MessageDialog::new()
-                .set_title("Could not open browser")
+                .set_title("Could not open link")
                 .set_description(url)
                 .show();
         }
@@ -1331,10 +1550,16 @@ fn open_browser(url: &'static str) {
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args_os().skip(1).peekable();
+    if args
+        .next_if(|arg| arg == yarixamp_core::playback::isolated::ARG)
+        .is_some()
+    {
+        return yarixamp_core::playback::isolated::run();
+    }
     // Windows batch files forward %* unchanged even after SHIFT.
     args.next_if(|arg| arg == "--gui");
     if args.next_if(|arg| arg == "--version").is_some() {
-        println!("YarixAmp Desktop {}", env!("CARGO_PKG_VERSION"));
+        println!("YarixAmp {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     let exe = std::env::current_exe()?;
@@ -1344,8 +1569,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         std::env::var_os("APPDIR").map(PathBuf::from),
         std::env::var_os("APPIMAGE").map(PathBuf::from),
     );
-    let skin = skin::load_wsz(include_bytes!("../../../resources/Afterglow.wsz"))
-        .ok_or("Invalid built-in Afterglow skin")?;
     let smoke = args.next_if(|arg| arg == "--smoke-test").is_some();
     #[cfg(target_os = "macos")]
     let probe = (smoke && args.next_if(|arg| arg == "--video-sync").is_some())
@@ -1353,14 +1576,44 @@ fn main() -> Result<(), Box<dyn Error>> {
     let portable = args.next_if(|arg| arg == "--portable").is_some();
     let files: Vec<_> = args.map(PathBuf::from).collect();
     let el = EventLoop::<Message>::with_user_event().build()?;
+    #[cfg(target_os = "linux")]
+    let stacked = winit::platform::wayland::EventLoopExtWayland::is_wayland(&el);
+    #[cfg(not(target_os = "linux"))]
+    let stacked = false;
+    #[cfg(target_os = "linux")]
+    let x11 = if stacked {
+        None
+    } else {
+        x11rb::connect(None).ok()
+    };
     #[cfg(target_os = "macos")]
     macos::install(el.create_proxy());
+    #[cfg(any(windows, target_os = "linux"))]
+    let _instance = if !smoke
+        && !cfg!(feature = "benchmark")
+        && let Ok((dir, _)) = profile::Profile::location(&exe, portable)
+    {
+        let proxy = el.create_proxy();
+        match windows::instance::open(&dir, &files, move |paths| {
+            proxy.send_event(Message::OpenFiles(paths)).is_ok()
+        }) {
+            Ok(Some(instance)) => Some(instance),
+            Ok(None) => return Ok(()),
+            Err(e) => {
+                profile::warn(format!("Could not open YarixAmp.\n{e}"));
+                return Err(e);
+            }
+        }
+    } else {
+        None
+    };
+    let skin = skin::load_wsz(include_bytes!("../../../resources/Afterglow.wsz"))
+        .ok_or("Invalid built-in Afterglow skin")?;
     let mut app = App {
         #[cfg(target_os = "macos")]
         plugins: Default::default(),
         #[cfg(target_os = "macos")]
         studio: None,
-        #[cfg(target_os = "macos")]
         video: Default::default(),
         #[cfg(target_os = "macos")]
         probe,
@@ -1375,9 +1628,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         #[cfg(target_os = "macos")]
         finder_enqueue: false,
         profile: None,
+        geometry: Default::default(),
         origins: [None; 3],
         proxy: el.create_proxy(),
         monitors: vec![],
+        #[cfg(target_os = "linux")]
+        x11,
         check_monitors: true,
         displays: [None, None, None],
         cursors: Default::default(),
@@ -1395,9 +1651,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         },
         state: State::default(),
         tx: audio::spawn(el.create_proxy()),
+        #[cfg(any(windows, target_os = "linux"))]
+        controls: None,
+        #[cfg(any(windows, target_os = "linux"))]
+        tray: Default::default(),
+        stacked,
         source: Panel::Main,
         drag: None,
-        scale: 1,
+        scale: 1.5,
         check_audio: smoke && files.iter().any(|p| !is_skin(p)),
         files,
         smoke,
@@ -1442,7 +1703,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             assert!(app.canvas.select(Some(path.as_ref())));
         }
         app.scale = scale.parse()?;
-        assert!((1..=4).contains(&app.scale));
+        assert!(SCALES.contains(&app.scale));
         // A covered window stops drawing even while the audio worker advances.
         app.view.pinned = true;
         app.send(Command::Volume(0.));

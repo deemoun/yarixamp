@@ -14,7 +14,7 @@ use std::{
 use yarixamp_core::{audio::disk, playback::Track};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
-const CODECS: [&str; 7] = ["wav", "aiff", "flac", "alac", "aac", "ogg", "mp3"];
+const CODECS: [&str; 6] = ["wav", "aiff", "flac", "alac", "ogg", "mp3"];
 
 unsafe extern "C" {
     fn desktop_export_options(
@@ -99,7 +99,7 @@ impl Output {
             .prefix(".yarixamp-")
             .tempdir_in(&self.folder)?;
         let ext = match self.codec {
-            "aac" | "alac" => "m4a",
+            "alac" => "m4a",
             other => other,
         };
         let path = stage.path().join(format!("output.{ext}"));
@@ -173,11 +173,7 @@ impl Output {
             n += 1;
         }
         let stride = u64::from(channels.get());
-        let tolerance = if plugin || self.codec == "aac" {
-            4096
-        } else {
-            0
-        };
+        let tolerance = if plugin { 4096 } else { 0 };
         if n == 0 || !n.is_multiple_of(stride) || (n / stride).abs_diff(frames) > tolerance {
             return Err(format!("Incomplete output: {} of {frames} frames", n / stride).into());
         }
@@ -227,7 +223,12 @@ impl Writer {
         }
         let index = match c {
             Command::Play | Command::Toggle | Command::RemotePlay => app.view.editor.list.focus,
-            Command::Select(i) => *i,
+            Command::Select(i, rows) => {
+                if let Some(rows) = rows {
+                    let _ = app.tx.send(Command::List(rows.clone(), false));
+                }
+                *i
+            }
             Command::List(rows, true) => {
                 let _ = app.tx.send(Command::List(rows.clone(), false));
                 return true;
@@ -306,7 +307,7 @@ impl App {
             3 => {
                 let Some(paths) = rfd::FileDialog::new()
                     .set_title("Choose audio files")
-                    .add_filter("Audio", &list::MEDIA_EXTENSIONS[..list::AUDIO_COUNT])
+                    .add_filter("Audio", &list::AUDIO_EXTENSIONS)
                     .pick_files()
                 else {
                     return;
@@ -468,7 +469,7 @@ mod tests {
         assert_eq!(seek.count(), 22050);
         std::os::unix::fs::symlink("missing", folder.path().join("Song (2).wav"))?;
         let cancel = AtomicBool::new(false);
-        for codec in ["wav", "flac", "aiff", "alac", "aac"] {
+        for codec in ["wav", "flac", "aiff", "alac"] {
             let out = Output {
                 folder: folder.path().into(),
                 codec,
@@ -480,7 +481,7 @@ mod tests {
             if codec == "wav" {
                 assert!(path.ends_with("Song (3).wav"));
             }
-            if codec != "aac" {
+            {
                 let result = Track {
                     path,
                     start: 0.,

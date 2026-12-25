@@ -16,9 +16,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>
 pub(crate) fn test_app() -> PathBuf {
     env::var_os("YARIXAMP_TEST_APP")
         .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/YarixAmp Desktop.app")
-        })
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/YarixAmp.app"))
 }
 
 pub(crate) fn helper() -> PathBuf {
@@ -106,7 +104,7 @@ pub(crate) fn stage_tools(
     if !plugin.is_absolute()
         || !unsafe { desktop_converter(audio, bundle.as_ptr(), format.as_ptr(), &mut descriptor) }
     {
-        return Err("Install the offline YarixAmp FFmpeg plug-in for this format".into());
+        return Err("Install the open codec build of YarixAmp FFmpeg 1.5 for this format".into());
     }
     if !helper.is_file() {
         return Err("Missing offline PluginHost in the desktop application".into());

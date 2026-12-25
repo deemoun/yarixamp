@@ -64,6 +64,16 @@ fn sprite_and_font_tables() {
     assert_eq!(font.cells[&'А'], font.cells[&'A']);
     assert_eq!(font.cells[&'З'], [1, 3]);
     assert_eq!(font.cells[&'#'], [1, 30]);
+    for (text, plain) in [
+        ("—–−", "---"),
+        ("«»“”", "\"\"\"\""),
+        ("‘’", "''"),
+        ("\u{a0}", " "),
+    ] {
+        for (a, b) in text.chars().zip(plain.chars()) {
+            assert_eq!(font.cells[&a], font.cells[&b]);
+        }
+    }
     assert_eq!(font.tall[&'Б'], [30, 16, 28, 18, 18, 28]);
     assert_eq!(font.short[&'Б'], [30, 16, 28, 18, 30, 0]);
 }

@@ -1,11 +1,11 @@
-//! Offline General MIDI synthesis with the system instrument bank.
-#[cfg(feature = "local-playback")]
+//! Offline General MIDI synthesis on a cancellable producer thread.
+#[cfg(all(target_os = "macos", feature = "local-playback"))]
 use objc2::{AnyThread, msg_send, rc::autoreleasepool};
-#[cfg(feature = "local-playback")]
+#[cfg(all(target_os = "macos", feature = "local-playback"))]
 use objc2_audio_toolbox::AudioComponentDescription;
-#[cfg(feature = "local-playback")]
+#[cfg(all(target_os = "macos", feature = "local-playback"))]
 use objc2_avf_audio::*;
-#[cfg(feature = "local-playback")]
+#[cfg(all(target_os = "macos", feature = "local-playback"))]
 use objc2_foundation::{NSData, NSError};
 #[cfg(feature = "local-playback")]
 use std::{
@@ -17,7 +17,11 @@ pub(crate) const TAIL: f64 = 1.5;
 pub(crate) const RATE: u32 = 44100;
 
 #[cfg(feature = "local-playback")]
-pub(crate) fn render(input: File, output: File) -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn render(
+    input: File,
+    output: File,
+    cancelled: &std::sync::atomic::AtomicBool,
+) -> Result<(), Box<dyn std::error::Error>> {
     let mut bytes = Vec::new();
     input.take((16 << 20) + 1).read_to_end(&mut bytes)?;
     if bytes.len() > 16 << 20 {
@@ -38,6 +42,28 @@ pub(crate) fn render(input: File, output: File) -> Result<(), Box<dyn std::error
             sample_format: hound::SampleFormat::Float,
         },
     )?;
+    #[cfg(not(target_os = "macos"))]
+    {
+        let sequence = rumpl::midi::parse(data)?;
+        let mut sequencer = rumpl::sequencer::Sequencer::new(&sequence, RATE, TAIL as f32);
+        let mut synth = rumpl::synth::Synth::new(RATE as f32);
+        let mut pcm = [0.; 4096 * 2];
+        while remaining > 0 {
+            if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err("MIDI render cancelled".into());
+            }
+            let frames = remaining.min(4096);
+            let block = &mut pcm[..frames as usize * 2];
+            sequencer.render_block(&mut synth, block);
+            for &sample in block.iter() {
+                wav.write_sample(sample)?;
+            }
+            remaining -= frames;
+        }
+        wav.finalize()?;
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
     // The engine, sequencer and planar buffer stay on this thread for the entire render.
     autoreleasepool(|_| unsafe {
         let engine = AVAudioEngine::new();
@@ -84,7 +110,7 @@ pub(crate) fn render(input: File, output: File) -> Result<(), Box<dyn std::error
         engine.startAndReturnError().map_err(|e| e.to_string())?;
         seq.prepareToPlay();
         seq.startAndReturnError().map_err(|e| e.to_string())?;
-        while remaining > 0 {
+        while remaining > 0 && !cancelled.load(std::sync::atomic::Ordering::Relaxed) {
             let count = remaining.min(4096) as u32;
             let status: isize = msg_send![&*engine, renderOffline: count, toBuffer: &*buf, error: std::ptr::null_mut::<*mut NSError>()];
             let n = buf.frameLength();
@@ -101,6 +127,9 @@ pub(crate) fn render(input: File, output: File) -> Result<(), Box<dyn std::error
         }
         seq.stop();
         engine.stop();
+        if remaining > 0 {
+            return Err("MIDI render cancelled".into());
+        }
         wav.finalize()?;
         Ok(())
     })

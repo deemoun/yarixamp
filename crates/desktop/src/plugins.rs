@@ -513,7 +513,7 @@ impl App {
         {
             let frames = self.frames();
             let threshold = if self.view.display.snap {
-                i32::from(self.view.display.snap_distance) * self.scale as i32
+                (f64::from(self.view.display.snap_distance) * self.scale).round() as i32
             } else {
                 0
             };
@@ -548,10 +548,10 @@ impl App {
         let result = self
             .plugins
             .event(token, event, &self.state)
-            .map(|command| {
-                if let Some(c) = command {
-                    self.send(c)
-                }
+            .map(|command| match command {
+                Some(Command::Select(i, None)) => self.play_row(i),
+                Some(c) => self.send(c),
+                None => {}
             });
         self.plugin_update(result, false);
     }

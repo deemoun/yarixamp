@@ -46,18 +46,14 @@ fn text(path: &Path) -> Result<String> {
 }
 
 fn read_item(file: &scan::File) -> Option<Item> {
-    let m = metadata::read_local(Path::new(&file.path), false).or_else(|| {
-        #[cfg(target_os = "macos")]
-        if list::movie(Path::new(&file.path))
-            || crate::plugins::decoder::lookup(Path::new(&file.path)).is_some()
-        {
-            return Some(Default::default());
-        }
-        None
-    })?;
+    let path = Path::new(&file.path);
+    let m = metadata::read_local(path, false).or_else(|| list::movie(path).then(Default::default));
+    #[cfg(target_os = "macos")]
+    let m = m.or_else(|| crate::plugins::decoder::lookup(path).map(|_| Default::default()));
+    let m = m?;
     let (mut title, artist) = m.title_artist();
     if title.is_empty() {
-        title = Path::new(&file.path).file_name()?.to_str()?.into();
+        title = path.file_name()?.to_str()?.into();
     }
     Some(Item {
         id: file.path.clone(),
@@ -415,6 +411,7 @@ pub struct Browser {
     generation: usize,
     searching: bool,
     hits: Vec<usize>,
+    queued_hits: std::sync::Weak<Vec<Arc<list::Row>>>,
     selected: BTreeSet<usize>,
     focus: usize,
     anchor: usize,
@@ -449,28 +446,33 @@ impl Browser {
         }
     }
     fn tracks(&self, all: bool) -> Vec<Arc<list::Row>> {
-        self.hits
-            .iter()
-            .enumerate()
-            .filter(|(n, _)| all || self.selected.contains(n))
-            .map(|(_, &n)| {
-                let i = &self.data.items[n];
-                Arc::new(list::Row {
-                    song: None,
-                    #[cfg(target_os = "macos")]
-                    remote: None,
-                    id: list::next_id(),
-                    duration: i.length,
-                    track: Track {
-                        path: i.url.clone().into(),
-                        title: i.title.clone(),
-                        artist: i.artist.clone(),
-                        start: 0.,
-                        end: None,
-                    },
-                })
+        let row = |&n: &usize| {
+            let i = &self.data.items[n];
+            Arc::new(list::Row {
+                audio_info: None,
+                song: None,
+                #[cfg(target_os = "macos")]
+                remote: None,
+                id: list::next_id(),
+                duration: i.length,
+                track: Track {
+                    path: i.url.clone().into(),
+                    title: i.title.clone(),
+                    artist: i.artist.clone(),
+                    start: 0.,
+                    end: None,
+                },
             })
-            .collect()
+        };
+        if all {
+            self.hits.iter().map(row).collect()
+        } else {
+            self.selected
+                .iter()
+                .filter_map(|&n| self.hits.get(n))
+                .map(row)
+                .collect()
+        }
     }
 }
 
@@ -539,6 +541,7 @@ impl App {
         let b = &mut self.library;
         b.generation += 1;
         b.hits.clear();
+        b.queued_hits = Default::default();
         b.selected.clear();
         b.focus = 0;
         b.scroll.set(0);

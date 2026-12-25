@@ -134,7 +134,7 @@ fn verify(codecs: &[&'static str]) -> Result<()> {
             let edit = Edit::open(&path)?;
             assert_eq!(edit.values[2], "Moon Safari");
             assert_eq!(edit.values[5], song.number.to_string());
-            if !matches!(codec, "aac" | "ogg" | "mp3") {
+            if !matches!(codec, "ogg" | "mp3") {
                 let actual = Track {
                     path,
                     ..song.track.clone()
@@ -149,7 +149,7 @@ fn verify(codecs: &[&'static str]) -> Result<()> {
 }
 #[test]
 fn native_rip() -> Result<()> {
-    verify(&["flac", "alac", "aac", "wav", "aiff"])
+    verify(&["flac", "alac", "wav", "aiff"])
 }
 #[test]
 #[ignore = "Requires signed offline helpers and FFmpeg"]
@@ -215,28 +215,5 @@ fn selected_tracks_and_playlist_template() -> Result<()> {
     })?;
     assert_eq!(imported, 1);
     assert_eq!(fs::read_dir(dest.path().join("Lists"))?.count(), 2);
-    Ok(())
-}
-
-#[test]
-fn aac_bitrate_changes_size() -> Result<()> {
-    let (_root, cd) = disc()?;
-    let dest = tempfile::tempdir()?;
-    let size = |kbps| -> Result<u64> {
-        let out = Output {
-            folder: dest.path().into(),
-            codec: "aac",
-            kbps,
-        };
-        Ok(out
-            .write(
-                &cd.songs[0].track,
-                &AtomicBool::new(false),
-                Path::new("unused"),
-            )?
-            .metadata()?
-            .len())
-    };
-    assert!(size(320)? > size(128)?);
     Ok(())
 }

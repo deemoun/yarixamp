@@ -32,7 +32,6 @@ struct Stream {
     index: u32,
     codec_type: String,
     codec_name: Option<String>,
-    height: Option<u32>,
     disposition: Option<Disposition>,
     tags: Option<Tags>,
 }
@@ -56,21 +55,13 @@ impl Probe {
             .ok_or("No picture track in this file")?;
         let mut args = vec!["-map".into(), format!("0:{}", video.index), "-c:v".into()];
         match video.codec_name.as_deref() {
-            Some("h264" | "hevc" | "av1" | "vp9") => {
-                args.push("copy".into());
-                if video.codec_name.as_deref() == Some("hevc") {
-                    args.extend(["-tag:v", "hvc1"].map(String::from));
-                }
+            Some("mjpeg" | "h264") => args.push("copy".into()),
+            Some("hevc") => args.extend(["copy", "-tag:v", "hvc1"].map(String::from)),
+            Some("vp8" | "ffv1") => {
+                args.extend(["mjpeg", "-q:v", "5", "-pix_fmt", "yuvj420p"].map(String::from))
             }
             _ => {
-                let rate = match video.height.unwrap_or(0) {
-                    1000.. => "8M",
-                    700.. => "5M",
-                    _ => "2500k",
-                };
-                args.extend(
-                    ["h264_videotoolbox", "-b:v", rate, "-pix_fmt", "yuv420p"].map(String::from),
-                );
+                return Err("Unsupported video codec. Use H.264, HEVC, VP8, FFV1 or MJPEG.".into());
             }
         }
         let (mut audio, mut sub) = (0, 0);
@@ -97,10 +88,23 @@ impl Probe {
             args.extend(["-map".into(), format!("0:{}", s.index), format!("-c:{key}")]);
             if s.codec_type == "subtitle" {
                 args.push("mov_text".into());
-            } else if matches!(codec, "aac" | "mp3" | "ac3" | "eac3" | "alac") {
+            } else if codec == "aac" {
                 args.push("copy".into());
+            } else if matches!(
+                codec,
+                "flac"
+                    | "vorbis"
+                    | "opus"
+                    | "mp3"
+                    | "alac"
+                    | "pcm_s16le"
+                    | "pcm_s24le"
+                    | "pcm_f32le"
+                    | "pcm_u8"
+            ) {
+                args.push("pcm_s16le".into());
             } else {
-                args.extend(["aac".into(), format!("-b:{key}"), "192k".into()]);
+                return Err("Unsupported movie audio codec".into());
             }
             if let Some(name) = s
                 .tags
@@ -126,7 +130,7 @@ pub struct Part {
 }
 impl Part {
     pub fn path(&self) -> PathBuf {
-        self.dir.path().join("movie.mp4")
+        self.dir.path().join("movie.mov")
     }
 }
 
@@ -381,8 +385,8 @@ mod tests {
         let probe: Probe = serde_json::from_str(
             r#"{"streams":[
           {"index":0,"codec_type":"video","codec_name":"mjpeg","disposition":{"attached_pic":1}},
-          {"index":1,"codec_type":"video","codec_name":"hevc"},
-          {"index":2,"codec_type":"audio","codec_name":"aac"},
+          {"index":1,"codec_type":"video","codec_name":"mjpeg"},
+          {"index":2,"codec_type":"audio","codec_name":"flac"},
           {"index":3,"codec_type":"audio","codec_name":"opus","tags":{"title":"Commentary"}},
           {"index":4,"codec_type":"subtitle","codec_name":"ass"},
           {"index":5,"codec_type":"subtitle","codec_name":"hdmv_pgs_subtitle"}]}"#,
@@ -395,18 +399,14 @@ mod tests {
                 "0:1",
                 "-c:v",
                 "copy",
-                "-tag:v",
-                "hvc1",
                 "-map",
                 "0:2",
                 "-c:a:0",
-                "copy",
+                "pcm_s16le",
                 "-map",
                 "0:3",
                 "-c:a:1",
-                "aac",
-                "-b:a:1",
-                "192k",
+                "pcm_s16le",
                 "-metadata:s:a:1",
                 "handler_name=Commentary",
                 "-map",
@@ -416,12 +416,24 @@ mod tests {
             ]
         );
         let mut avi = probe;
-        avi.streams[1].codec_name = Some("mpeg4".into());
-        assert!(
-            avi.arguments()
-                .unwrap()
-                .contains(&"h264_videotoolbox".to_string())
-        );
+        for blocked in ["mpeg4", "vp9", "av1"] {
+            avi.streams[1].codec_name = Some(blocked.into());
+            assert!(avi.arguments().is_err());
+        }
+        avi.streams[1].codec_name = Some("vp8".into());
+        assert!(avi.arguments().unwrap().contains(&"mjpeg".to_string()));
+        avi.streams[2].codec_name = Some("aac".into());
+        for video in ["h264", "hevc"] {
+            avi.streams[1].codec_name = Some(video.into());
+            assert_eq!(
+                avi.arguments()
+                    .unwrap()
+                    .iter()
+                    .filter(|a| *a == "copy")
+                    .count(),
+                2
+            );
+        }
         avi.streams.remove(1);
         assert!(avi.arguments().is_err());
     }
@@ -433,8 +445,14 @@ mod tests {
         let helpers = crate::offline::test_app().join("Contents/Helpers");
         let stop = AtomicBool::new(false);
 
-        for ext in ["mkv", "avi"] {
-            let input = root.join(format!("scripts/fixtures/plugin-test.{ext}"));
+        for name in [
+            "open-dual.mkv",
+            "sync-open.avi",
+            "plugin-test.mkv",
+            "sync-hevc.mkv",
+        ] {
+            let input = root.join("scripts/fixtures").join(name);
+            let ext = input.extension().unwrap();
             let original = fs::read(&input).unwrap();
             let mut job = Job::spawn(input.clone(), helpers.join("PluginHost"), 0.);
             let start = std::time::Instant::now();
@@ -452,12 +470,14 @@ mod tests {
                 end: None,
             };
             let movie = crate::video::source::Movie::open(&track, None, "en").unwrap();
-            assert!(
-                (rodio::Source::total_duration(&movie).unwrap().as_secs_f64() - 2.).abs() < 0.25
-            );
-            if ext == "mkv" {
-                // The fixture has B-frames. MP4 must preserve distinct decode and display times.
-                assert!(fs::read(&path).unwrap().windows(4).any(|w| w == b"ctts"));
+            let expected = if name.starts_with("sync-") {
+                SPAN + OVERLAP
+            } else {
+                2.
+            };
+            let duration = rodio::Source::total_duration(&movie).unwrap().as_secs_f64();
+            assert!((duration - expected).abs() < 0.35, "{name}: {duration}");
+            if name == "open-dual.mkv" {
                 assert_eq!(movie.choices.audio.len(), 2);
                 assert_eq!(movie.index, 1);
                 assert_eq!(

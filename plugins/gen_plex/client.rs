@@ -320,6 +320,12 @@ fn track(web: Web, e: &Value, scope: &str, relay: &mut Option<Relay>) -> Result<
     let audio = if info {
         None
     } else {
+        if text(&t["Media"][0]["audioCodec"])
+            .to_ascii_lowercase()
+            .contains("aac")
+        {
+            return Err("Unsupported Plex audio format");
+        }
         let key = text(&t["Media"][0]["Part"][0]["key"]);
         if !key.starts_with("/library/parts/") || key.contains("..") {
             return Err(BAD);
@@ -331,7 +337,6 @@ fn track(web: Web, e: &Value, scope: &str, relay: &mut Option<Relay>) -> Result<
             "m4a" => "m4a",
             "m4b" => "m4b",
             "mp4" => "mp4",
-            "aac" => "aac",
             "flac" => "flac",
             "wav" => "wav",
             "aif" => "aif",

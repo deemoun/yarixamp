@@ -2,10 +2,10 @@
 
 YarixAmp is an independent MIT-licensed fork of [MacAmp](https://github.com/alexrel/macamp).
 Keep the classic skinned player fast, usable offline and free of telemetry.
-**Phase 9 is in progress. The macOS arm64 candidate is under test.** The desktop, command line,
-optional tools and tests build without Swift or an Xcode project. Apple
-Silicon macOS is the current validation target. Hardware, live services
-and release checks remain open before distribution.
+**Current phase — [12.0 · Launch](#phase-120--launch).** YarixAmp 1.0 is the
+stable release line for macOS, Windows and Linux. Native validation and
+publication are still pending. The desktop, CLI, optional tools and tests
+build without Swift or an Xcode project.
 
 ### macOS migration inventory
 
@@ -14,9 +14,9 @@ system adapters and C plug-in helpers. It preserves the desktop profile. Keep pl
 
 | Area | Rust desktop today | Remaining Mac work |
 | --- | --- | --- |
-| Playback | Player, queue, seeking, fades, gapless, output selection, EQ, DSP, Opus stereo downmix, AU, MIDI, AAC-LC, local HE-AAC and optional silence trimming | Other system decoders, discrete surround and hardware checks |
+| Playback | Player, queue, seeking, fades, gapless, output selection, EQ, DSP, Opus stereo downmix, AU, MIDI, ALAC and optional silence trimming | Discrete surround and hardware checks |
 | Library | Local SQLite, scans, search, playlists, bookmarks, local album art, File Info, Subsonic, UPnP, library preferences, smart views, separate ID3v1 and ID3v2 controls and bookmark management | Verify unusual third-party tags and large real-world catalogs |
-| Radio and video | ICY, station catalog, HLS with AES-128, AAC fMP4 and byte ranges, native video, offline FFmpeg | Live HE-AAC, long playback and physical latency |
+| Radio and video | ICY, station catalog, HLS with AES-128 and MP3 byte ranges, native video, offline FFmpeg | Long playback and physical latency |
 | Mac integration | Menus, shortcuts, media keys, Finder services, default applications, document icons, menu bar, login settings, output changes and accessibility controls in five windows | VoiceOver, live Finder Services, login approval, sleep and device disconnection |
 | Disc and export | Playlist export, Disk Writer, Audio CD playback and ripping | Physical drive tests |
 | Visualization and extensions | Spectrum, waveform, AVS editor, MilkDrop, GOOM Cube, Studio settings, FFmpeg, renderer and DSP plug-ins, ReplayGain, lyrics, notifications, multi-song renderers, remote commands, skinned windows, library and menu integration | Live third-party compatibility and audible DSP transition checks |
@@ -151,9 +151,39 @@ build commands and ownership are in README.md and AGENTS.md.
       and expose the interval, installed skins and Skin Museum in General.
 - [x] Standardize checkboxes and dropdowns across desktop Settings. Keep
       audio device changes explicit and radio source selection local.
-- [x] Share themed controls across macOS panels, scale auxiliary windows
-      with the player, start new profiles at 1× and support offline removal
-      of downloaded skins from Installed.
+- [x] Add fractional player sizes, keep numeric shortcuts and restore existing
+      integer zoom settings. Scale companion windows with the player.
+- [x] Remember window geometry outside the playlist session, restore panel
+      positions in logical units and recover windows after monitor removal.
+- [x] Fit Settings and the Skin Museum to resized windows and align mouse
+      and accessibility targets with the centered contents.
+- [x] Share themed controls across macOS panels, start new profiles at
+      1.5× and support offline removal of downloaded skins from Installed.
+- [x] Separate interface scale (90–150%, default 110%) from player zoom,
+      increase Settings spacing and keep About linked to the player.
+- [x] Package DejaVu Sans with Linux desktops and use Fontconfig as a
+      fallback for standalone builds.
+- [x] Paint playlist selection on mouse-down and preview the requested
+      current row with the title until playback acknowledges it.
+- [x] Preview playlist selections while the worker opens a track, collapse
+      adjacent pending selections, keep visible rows in place and reuse
+      metadata for unchanged local files.
+- [x] Paint library and search selections on press, reuse unchanged query
+      queues and send manual playback through the playlist decoder pool.
+- [x] Prefer native output buffers on desktop, let a new local selection
+      bypass four blocked decoders and measure first mixer progress on macOS.
+- [x] Reuse four local decoder workers. When saturated, stream PCM from one
+      replaceable child process and verify seek, repeated selections and Stop.
+- [x] Cancel superseded local loads and interrupt MIDI rendering, silence
+      scans and ReplayGain waits when a new selection or Stop arrives.
+- [x] Check desktop font coverage, add fallback fonts and export native
+      Mac and Windows samples in manual CI. Map typographic punctuation
+      in bitmap titles and measure proportional titles before scrolling.
+- [ ] Review the native Windows font samples from the next manual build.
+- [x] Check all five interface scales on Afterglow, Classic, AmigaPPC-dark
+      and MacOSXAqua1-5. Cover 1× and 2× backing densities in Rust renders,
+      native Mac panels and plug-in fixtures. Ellipsize overflowing labels
+      and keep the player title scrolling.
 - [x] Check 1× and 2× panel rendering with Afterglow, Winamp Classic,
       AmigaPPC-dark and MacOSXAqua1-5. Test label visibility below the
       midpoint of dialogs on standard and high-density displays.
@@ -231,8 +261,20 @@ build commands and ownership are in README.md and AGENTS.md.
 
 ### 9.15 — Manual release builds
 
-- [x] Build the Apple Silicon ZIP, x86-64 and ARM64 AppImages and Windows
+- [x] Build the Apple Silicon DMG and ZIP, x86-64 and ARM64 AppImages and Windows
       x64 EXE through workflow dispatch. Keep Intel macOS optional.
+- [x] Package a per-user Windows x64 installer alongside the standalone
+      executable and gate the draft on installation, reinstall and removal.
+- [x] Ask for each Open with format in Setup, default to none and offer
+      the Windows Default apps page at the end of interactive setup.
+- [x] Forward Explorer opens to the running Windows player for the same
+      profile before starting a second audio worker.
+- [x] Edit Windows Open with formats in Settings and preserve them on upgrade.
+- [x] Build an Afterglow drag-to-Applications disk image for each Mac target.
+- [ ] Check Explorer playback and the Default apps handoff on Windows 10 and 11.
+- [ ] Verify the installer on the Windows runner and update an older install
+      on a clean Windows desktop.
+- [x] Check About, CLI, package metadata and native binaries against the build version.
 - [x] Resolve the version from the input or Cargo workspace. Prepare a draft
       with checksums only after every requested platform succeeds.
 - [ ] Confirm all native builds, downloads and the unpublished draft in GitHub
@@ -249,7 +291,193 @@ build commands and ownership are in README.md and AGENTS.md.
       Verify macOS, Windows and Linux packages on clean systems.
 - [ ] Publish reproducible build instructions, notices and release notes.
 
-### Product ideas from [Ferramp](https://github.com/404-persona/ferramp)
+## Phase 10 — Cross-platform playback
+
+### 10.1 — Local audio on Windows and Linux
+
+- [x] Share the macOS list of 17 local audio extensions across desktop
+      file pickers, folder imports and library scans. Use the same local
+      decoding path for the CLI, playback workers and isolated fallback.
+- [x] Enable MP2, AIFF, AU/SND, Ogg Opus including surround downmix,
+      and ALAC. Keep AAC decoders out of the binaries.
+- [x] Render MID, MIDI, KAR and RIFF MIDI offline with a portable General
+      MIDI synth. Keep Apple's instrument bank on macOS.
+- [x] Offer the formats individually in Windows Setup and Settings.
+      Advertise audio and playlist MIME types in the AppImage desktop entry.
+      Leave OS defaults under user control.
+- [x] Exercise decoding, non-silent samples, timing, seeking, damaged files
+      and associations in the manual workflow. Package decoder notices.
+- [ ] Run the updated workflow on Windows x64 and Linux x86-64 and ARM64.
+      Check real playback, seeking, file manager integration and existing
+      Windows associations after an upgrade on clean machines.
+- [ ] Check large MIDI arrangements.
+
+### 10.2 — Local video on Windows and Linux
+
+- [x] Play MJPEG in local MP4, MOV and M4V files. Use the first supported audio
+      track or a silent clock for video-only files. Keep AVFoundation on macOS.
+- [x] Reorder pictures, follow Session time on pause and seek, fit the picture
+      to a resizable window and stop decoding when the window closes.
+- [x] Add movie imports, read-only library rows, optional Windows associations
+      and AppImage MIME types. Keep converters and external plug-ins isolated.
+- [x] Use YarixAmp for the app, packaged executables and release downloads.
+      Preserve bundle IDs, installer upgrades, profile locations and consent.
+- [x] Support docking on X11 and XWayland. Read global pointer coordinates
+      on X11 and Windows and prioritize panel seams over monitor edges.
+- [x] Add movie decode, seek, display and docking checks to manual CI.
+- [ ] Run the workflow on Windows x64 and both Linux architectures. Verify
+      sound, long-file sync, rapid scrubbing and actual drag gestures across
+      displays. Check XWayland and native Wayland separately.
+
+### 10.3 — Hardware video decoding (retired)
+
+The open codec policy supersedes the H.264 hardware experiment. Neither
+the Vulkan Video path nor the Rust AVC decoder ships.
+
+### 10.4 — Skinned video on Windows and Linux
+
+- [x] Share the skin frame with macOS. Add drag, resize, size buttons,
+      timeline scrubbing, keyboard controls and borderless fullscreen.
+- [x] Select audio tracks by name and language, display embedded tx3g and
+      local SubRip subtitles and remember audio and caption languages separately.
+- [x] Test track selection, seeking and caption timing on the dual-audio
+      fixture. Save video previews in the manual workflow.
+- [ ] Run the workflow and exercise the packaged windows on Windows, X11
+      and Wayland. Verify paused audio changes, high-DPI resizing, rapid
+      seeks, fullscreen transitions and actual sync on a long movie.
+
+### 10.5 — Extended local video and release validation
+
+- [x] Use installed system decoders for local H.264, HEVC and AAC.
+      Allow offline stream copy on macOS and keep codec installation out
+      of the player, installer and plug-ins.
+- [ ] Verify Media Foundation and GStreamer playback with and without the
+      optional components on real machines.
+- [x] Enforce the [codec distribution policy](DISTRIBUTION.md#codec-policy-for-all-platforms)
+      across system playback, packaged codecs, offline conversion, export,
+      HLS and file associations. The policy supersedes earlier format lists.
+
+- [x] Decode MKV, AVI and WebM on demand with a restricted build of FFmpeg.
+      Read embedded Matroska SubRip. Keep MJPEG, FFV1, VP8, local sidecars,
+      track controls and plug-in boundaries.
+- [x] Add optional MKV and AVI associations to Windows Setup, Settings
+      and the AppImage. Exercise installed and extracted builds in manual CI.
+- [x] Check enabled codecs, protocol isolation, LGPL notices and source
+      packaging. Compare flash and tone timestamps after forward and reverse seeks.
+- [x] Add the 600-second 4K30 VP8 decoder test, repeated pulse and seek
+      checks, exact decoder inventory and a distribution review checklist.
+- [ ] Run the manual workflow on all native targets, including Windows Setup
+      upgrades and removal. Review corresponding source and codec rights
+      before publishing. Measure long playback and physical A/V latency.
+- [ ] Evaluate ASS and image subtitles and measure 4K VP8
+      performance on Windows and Linux hardware.
+
+### 10.6 — System AAC radio and HLS
+
+- [x] Connect the desktop radio directory, station bookmarks and live
+      transport on macOS, Windows and Linux. Keep the CLI opt-in with
+      `--stream`. Never reconnect from saved state.
+- [x] Pass validated ADTS frames from ICY, packed audio, MPEG-TS and
+      fragmented MP4 HLS to the installed system AAC decoder. Preserve
+      bounded reads, byte ranges, AES-128, metadata and cancellation.
+- [x] Explain unavailable AAC support in the player and CLI. Keep all
+      three AAC implementations outside the distributed decoder inventory.
+- [x] Cover station metadata, malformed input, URL policy and encrypted
+      HLS with local tests. Keep the workflow manual and the release a draft.
+- [ ] Validate native Windows and Linux packages with and without installed
+      AAC support. Verify sustained live playback on actual output devices.
+
+### 10.7 — Publication checklist
+
+- [ ] Run the manual workflow for a new stable version. Check every
+      package, checksum, matching source archive, MIT and third-party notice.
+- [ ] Install the DMG and Windows Setup on clean machines. Run both Linux
+      AppImages. Verify upgrade, offline launch, radio stop, track changes,
+      fullscreen, seeking and sync on long movies.
+- [ ] Review redistribution rights and the draft notes before publishing.
+      Hold publication until the native checks pass.
+
+## Phase 11 — Desktop integration
+
+### 11.1 — Docking, Wayland and mixed DPI
+
+- [x] Keep the pointer anchored to its grab point. Rebuild docked seams from
+      the original drag positions as Windows and X11 report scale changes.
+- [x] Use one native Wayland window for the visible player, equalizer and
+      playlist. Share physical boundaries for painting and input, including
+      shade, independent EQ zoom and playlist resizing.
+- [x] Add fractional-scale layout tests and headless Weston smoke checks for
+      both Linux AppImages alongside Xvfb in the manual workflow.
+- [ ] Run both native Linux jobs and Windows. Check real drags, screen
+      removal, mixed 100/125/150/200% displays, GNOME and KDE. Verify
+      playlist scrolling, title bars and auxiliary windows on each backend.
+
+### 11.2 — Linux file manager handoff
+
+- [x] Route local file batches to one desktop per user and canonical profile.
+      Keep the profile lock, portable isolation and offline startup.
+- [x] Test a second process, Unicode, relative paths, playlists, empty
+      activation and rejection of unsafe requests in the Linux test suite.
+- [ ] Run the Linux tests and verify Open With from Files and Dolphin with
+      an integrated AppImage. Check concurrent launches and crash recovery.
+
+### 11.3 — Media keys and system playback controls
+
+- [x] Share transport commands and public track labels across the macOS
+      media center, Windows SMTC and Linux MPRIS. Keep Play and Pause
+      idempotent. Reject stale seeks and seeking in live streams.
+- [x] Publish status, artist, title, rate and local playback position.
+      Keep system calls off the audio and GUI threads. Accept Linux
+      volume and speed changes without accepting arbitrary URIs.
+- [x] Cover key mapping, time conversion, private metadata and transport
+      guards. Add a private D-Bus integration test to both manual Linux jobs.
+- [ ] Run the native CI jobs. Verify SMTC and MPRIS from the desktop with
+      the player minimized. Check headset keys, one action per press, seeking,
+      switching tracks and profiles, live radio and cleanup on exit.
+
+### 11.4 — Windows and Linux system tray
+
+- [x] Add the YarixAmp icon and a shared menu for player visibility,
+      transport, opening files, the library, settings and clean exit.
+- [x] Use the Windows notification area and re-register after Explorer
+      restarts. Use StatusNotifierItem and DBusMenu on Linux.
+- [x] Hide the visible skin panels together while playback continues.
+      Use normal minimization without a tray. Restore the player on tray
+      loss or file manager handoff. Keep Close as Quit.
+- [x] Add a disposable Linux watcher test and exercise hide and restore
+      in packaged smoke tests without registering a real desktop icon.
+- [ ] Run manual CI on native targets. Check Explorer restart, the Windows
+      overflow menu, KDE, GNOME with and without a tray host, and repeated
+      minimize and restore across DPI changes during audio playback.
+
+## Phase 12.0 — Launch
+
+- [x] Prepare the 1.0 installation guide, screenshots, first playback steps,
+      feedback links and stable release notes for all three platforms.
+- [x] Keep the manual build and unpublished draft as separate steps from
+      the maintainer’s decision to publish.
+- [x] Check for duplicate tags before packaging, cache native dependencies
+      and keep the long 4K tests in a separate manual mode.
+- [x] Add clean builds, compiler-aware cache keys, conditional FUSE launch
+      checks, shared Windows format selection and a macOS 14 minimum.
+- [ ] Verify clean and cached builds on native runners and confirm that
+      video-only runs produce test artifacts without a draft.
+- [ ] Confirm the version in Cargo.toml has no prerelease suffix and the
+      tag is unused. Run the manual workflow on the intended commit.
+      Compare About, package names, the installer and the draft tag.
+- [ ] Complete [the distribution checks](#107--publication-checklist) and
+      native checks in phases 11.1–11.4 on the release packages. Record
+      the OS, architecture and results for each platform.
+- [ ] On a fresh profile, decline update checks, open a local album offline,
+      switch tracks, change the EQ, quit and reopen. Repeat with a copy
+      of an existing profile and verify the queue, skin and settings survive.
+- [ ] Review [distribution rights and notices](DISTRIBUTION.md#before-publishing),
+      checksums, signing disclosures and the private reporting channel.
+- [ ] After explicit approval, publish the verified draft as a stable release.
+      Check public downloads and update discovery from an older version.
+      Triage launch reports for installation, playback and data loss first.
+
+## Product ideas from [Ferramp](https://github.com/404-persona/ferramp)
 
 - [x] Add original player artwork alongside local classic skins (9.6).
 - [x] Browse Winamp Skin Museum from the Skins menu. Open Installed offline,

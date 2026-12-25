@@ -181,8 +181,9 @@ impl Browser {
         }
         d.surface
             .resize(size.width.try_into()?, size.height.try_into()?)?;
-        let dpi = d.panel_dpi() as f32;
+        let fit = crate::windows::PanelFit::new(size, W, H);
         let mut pixels = d.surface.buffer_mut()?;
+        pixels.fill(theme.face);
         #[cfg(target_os = "macos")]
         let mut tree = crate::accessibility::Tree::new(W, H);
         #[cfg(target_os = "macos")]
@@ -194,8 +195,8 @@ impl Browser {
                 theme,
                 font: &self.font,
                 width: size.width as usize,
-                pixels: &mut pixels,
-                dpi,
+                pixels: &mut pixels[fit.top * size.width as usize + fit.left..],
+                dpi: fit.dpi,
                 #[cfg(target_os = "macos")]
                 access: Some(&mut tree),
             },
@@ -204,7 +205,10 @@ impl Browser {
         );
         pixels.present()?;
         #[cfg(target_os = "macos")]
-        d.accessible(tree);
+        {
+            tree.fit(&fit, size);
+            d.accessible(tree);
+        }
         d.painted = true;
         Ok(())
     }
@@ -264,8 +268,8 @@ impl App {
         };
         let attrs = Window::default_attributes()
             .with_title("YarixAmp   ·   Winamp Skin Museum")
-            .with_resizable(false);
-        let display = self.panel(el, attrs, W, H);
+            .with_resizable(true);
+        let display = self.panel(el, attrs, (W, H), "museum");
         display.window.set_ime_allowed(true);
         let mut browser = Browser {
             display,
@@ -453,8 +457,13 @@ impl App {
                 state: ElementState::Pressed,
                 ..
             } => {
-                let point = b.display.cursor.to_logical::<f64>(b.display.panel_dpi());
-                self.museum_click(point.x as usize, point.y as usize);
+                let fit = crate::windows::PanelFit::new(b.display.window.inner_size(), W, H);
+                if let Some((x, y)) = fit.point(b.display.cursor)
+                    && x < W
+                    && y < H
+                {
+                    self.museum_click(x, y);
+                }
             }
             WindowEvent::ModifiersChanged(m) => b.mods = m.state(),
             WindowEvent::Ime(winit::event::Ime::Commit(text)) => {

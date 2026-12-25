@@ -1,5 +1,97 @@
 # Desktop performance on macOS
 
+## Playlist double-click checks
+
+A local arm64 Release probe used a disposable profile and three six-minute
+silent files (MP3, FLAC, M4A). It exercised the playlist double-click handler
+18 times per run and explicitly drew the playlist and player. Times below
+are milliseconds from simulated input to CPU-side draw completion. They
+exclude compositor presentation and do not measure audible latency.
+
+| Run | Requested title median / max | Both panels after playback progress median / max |
+| --- | --- | --- |
+| Before | No preview | 45.97 / 84.22 |
+| After | 2.61 / 5.51 | 42.84 / 90.24 |
+| After, 500 ms injected worker delay | 5.01 / 6.07 | 552.39 / 592.91 |
+
+The original half-second stall did not reproduce on these local files.
+The delay was injected only in a diagnostic build.
+
+### Immediate playlist highlighting
+
+A temporary arm64 Release probe at 1.5× used the same silent local files
+and simulated 18 double-clicks. Each press submitted the playlist surface
+before returning to the event loop. Median time through panel stacking and
+the row handler was 0.80 ms for the first press and 0.80 ms for the second,
+with maxima of 0.89 and 0.86 ms. These timings exclude OS input delivery
+and physical display refresh. The first run failed the saved-position check
+when the probe exited at zero immediately after switching. The rerun waited
+for playback progress after the final selection and passed at 0.044 s.
+
+### Library and search selection
+
+An arm64 Release probe at 1.5× simulated 18 double-clicks per window state
+using 60 silent WAV files. In the unfiltered catalog, first presses took
+1.15 ms median and 2.18 ms maximum. With 30 search hits and whole-query
+playback enabled, they took 5.63 ms median and 6.57 ms maximum. Second
+presses took 0.19 and 0.84 ms median respectively. Each run checked that
+the final playing row matched the last selection after format details
+arrived. These are handler times, excluding display refresh and audio
+startup. The first run before deferring format reads had first-press
+medians of 5.38 and 1.10 ms, so the timings do not establish a speed
+difference between filtered and unfiltered lists.
+
+### Local switching to first mixer progress
+
+On an arm64 Mac at 44.1 kHz, the Release worker selected the three silent
+files above every 45–81 ms. Each run measured the initial device open and
+30 subsequent switches in milliseconds, polling the new source clock every
+100 µs. This excludes GUI dispatch and downstream hardware or Bluetooth latency.
+
+| Output and decoder | Cold | Warm median | Warm p95 | Warm max |
+| --- | ---: | ---: | ---: | ---: |
+| Fixed 2048 frames, serial | 180.86 | 24.35 | 40.92 | 42.09 |
+| Device default, serial | 141.26 | 7.81 | 14.79 | 17.69 |
+| Device default, two concurrent opens allowed | 141.36 | 8.51 | 15.62 | 16.81 |
+
+The buffer change accounts for most of the measured improvement. A follow-up
+run with cancellation enabled measured 6.96 ms median, 14.07 ms p95 and
+14.13 ms maximum across 30 switches.
+
+With four reusable workers, a run using four silent files (MP3, FLAC,
+M4A and a second FLAC) measured 7.08 ms median, 15.26 ms p95 and 15.68 ms
+maximum across 30 switches. The probe then held three consecutive loads
+inside the gain callback. From the first selection to mixer progress on
+the fourth track took 11.47 ms. All three blocked loads observed cancellation
+after the probe released them.
+
+### Saturated local decoder pool
+
+The device probe now blocks all four workers inside the gain callback.
+The fifth selection uses one replaceable instance of the desktop binary
+in decoder mode. It runs before UI initialization and sends bounded PCM
+blocks through a private pipe. The host relays samples to the mixer, requests
+gain asynchronously and skips gapless preloading during fallback playback.
+New selections and Stop terminate the child. The pool remains capped at four.
+This does not make an unreadable file playable or guarantee OS startup time.
+
+On a freshly signed copy the first five-selection sequence took 266.92 ms
+to mixer progress, then 23.10 ms on repeat. In the final run after launching
+the signed app with a silent FLAC, the sequence took 34.73 ms, followed by
+three replacements at 13.03, 23.24 and 11.52 ms. Seeking and Stop completed
+before the four blocked loads were released. The 30 normal switches in that
+run measured 7.45 ms median, 11.85 ms p95 and 12.64 ms maximum.
+The local_decoder integration test compares a FLAC segment and a seek
+byte for byte with the in-process decoder.
+
+Build the desktop first. On macOS set YARIXAMP_TEST_APP to the freshly
+built bundle if it is outside build/. Use silent tracks longer than two seconds
+and a local audio output.
+
+```sh
+YARIXAMP_SWITCH_AUDIO="/tmp/test.mp3:/tmp/test.flac:/tmp/test.m4a:/tmp/second.flac" cargo test --release --locked -p yarixamp-desktop switch_on_device -- --ignored --nocapture
+```
+
 ## Phase 9.11 — arm64 package size
 
 Compared with the 9.7 local candidate, the executable went from 15.74 to
@@ -212,7 +304,11 @@ The runner reverses player order on alternating rounds. Use longer
 samples and more rounds for small differences. Never distribute benchmark
 binaries. Rebuild without the benchmark flags for normal use.
 
-## macOS movie clock check
+## Historical macOS movie clock check
+
+These measurements and the following MKV conversion measurements predate
+the current system-only H.264, HEVC and AAC paths.
+Use MJPEG with PCM in MOV and the current converter for new measurements.
 
 Two Apple Silicon Release runs used a local two-hour, 24 fps, 160 × 90 H.264
 MP4 with two silent AAC tracks and embedded captions. The second run also
@@ -240,7 +336,7 @@ The interval override applies only to the first stage of the sync smoke test.
 
 ```sh
 YARIXAMP_VIDEO_SOAK_SECONDS=600 \
-  "build/YarixAmp Desktop.app/Contents/MacOS/yarixamp-desktop" \
+  "build/YarixAmp.app/Contents/MacOS/YarixAmp" \
   --smoke-test --video-sync /path/to/silent-4k.mkv
 ```
 
@@ -299,3 +395,70 @@ The two-hour 3840 × 2160 Main 10 timeline used a low-bitrate synthetic
 pattern at 24 fps. Sampling the opening, 3600.1 s, 7170.2 s and 60 s
 gave maxima of 85.4, 83.2, 80.3 and 72.0 ms with zero corrective seeks.
 The paused seek sequence settled in 289 ms. Only those intervals were tested.
+
+## Windows and Linux 4K VP8 decoder check
+
+Use manual dispatch with `video_only` selected for Windows x64, Linux x64
+and Linux ARM64 without publishing or making a draft. The regular release
+requires the short sync checks only. Download the Video-checks artifacts for the
+fixture metadata, codec configuration, seek and timing logs.
+
+Run from the repository root after building the local codecs. Use Bash
+(Git Bash on Windows), Python 3, ffprobe and FFmpeg with libvpx.
+Allow about 4 GB of temporary space. The external tools only create the
+synthetic fixture, which must stay under build/.
+
+```sh
+bash scripts/tests/movie_soak.sh
+YARIXAMP_PACE_VIDEO=1 cargo test --locked --release -p yarixamp-core --features local-playback --lib movie_uhd_soak -- --ignored --nocapture
+```
+
+The script repeats a four-second moving pattern into one indexed 604-second
+MKV with continuous timestamps. It requires VP8 at 3840x2160,
+30 fps and at least 30 Mbit/s. The decoder converts every frame to BGR0
+and reads stereo audio from FLAC. A white patch and tone repeat once per
+second. Check 18,000 frames against the sample clock, require at most
+80 ms between markers and less than 500 ms peak deadline overrun. Then
+seek to 599, 61 and 301 seconds and recheck the markers.
+
+Omit YARIXAMP_PACE_VIDEO to benchmark throughput. This estimates backlog
+by accumulating time beyond each frame budget and draining it on faster frames. YARIXAMP_VIDEO_SOAK_SECONDS shortens the continuous
+interval for diagnostics. These are software decoder measurements. They
+exclude window painting, audio device queues and physical display latency.
+Repeat with a real film and a physical output on each target before
+claiming end-to-end real-time playback.
+
+### Apple Silicon reference for the open codec build
+
+The restricted decoder read 180 frames of a 38.61 Mbit/s 4K30 VP8 file
+in 6.01 seconds at playback pace. The 95th percentile was 4.4 ms per frame,
+maximum 23.4 ms. The largest marker delta was 8 ms. Seeks to 599, 61
+and 301 seconds took 15.9, 14.4 and 15.5 ms. The full 600-second native
+VP8 checks on Windows and Linux remain pending. These samples exclude
+presentation and output.
+
+A separate unpaced run on the same Mac processed all 18,000 frames of
+600 seconds of video in 62.84 seconds. The 95th percentile was 8.4 ms,
+the slowest frame took 20.7 ms and the maximum marker delta was 8 ms.
+The seeks to 599, 61 and 301 seconds took 20.3, 16.4 and 16.3 ms.
+This measures decoder throughput, not ten minutes of wall-clock playback.
+
+### Historical HEVC reference before removal
+
+Do not use these results for the current codec set.
+
+The Mac test override used the restricted FFmpeg build with the Rust test
+profile, not the shipping AVFoundation player. The synthetic MKV averaged
+42.96 Mbit/s. On an eight-second throughput sample, raising the UHD
+thread limit from two to four reduced elapsed time from 3.47 s to 2.65 s
+and p95 frame time from 18.8 to 11.1 ms. These are single runs.
+
+| 600 s interval, 18,000 frames | Elapsed | p95 frame | Max frame | Peak backlog | Worst marker delta |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Unpaced, other builds running, failed | 235.78 s | 16.4 ms | 111.3 ms | 1085.5 ms estimated | 8 ms |
+| Paced, no parallel builds, passed | 600.01 s | 13.1 ms | 63.3 ms | 29.9 ms at startup | 8 ms |
+
+The unpaced failure has no confirmed cause. The paced run kept the same
+500 ms threshold. Seeks to 599, 61 and 301 s took 43.2, 45.4 and 46.0 ms
+to read the test samples and picture. Corresponding deltas were 8, 3 and
+3 ms. Windows and Linux native runs are pending.

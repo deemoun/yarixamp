@@ -1,0 +1,50 @@
+name: Prepare Rust build
+description: Cache Cargo dependencies per compiler and target before applying the release version.
+inputs:
+  target:
+    description: Native, cross-compiled Intel or standalone video job
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Select stable Rust
+      id: rust
+      shell: bash
+      run: |
+        rustup toolchain install stable --profile minimal --no-self-update
+        rustup default stable
+        echo "compiler=$(rustc -Vv | awk '/^commit-hash:/ {print $2}')" >> "$GITHUB_OUTPUT"
+    - name: Identify MSVC and the Windows runner image
+      if: runner.os == 'Windows' && env.CLEAN_BUILD != 'true'
+      shell: pwsh
+      run: |
+        $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        $msvc = (Get-Content "$vs\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt" -Raw).Trim()
+        "NATIVE_TOOLCHAIN=$env:ImageVersion-$msvc" >> $env:GITHUB_ENV
+    - name: Identify native compiler and SDK
+      if: runner.os != 'Windows' && env.CLEAN_BUILD != 'true'
+      shell: bash
+      run: |
+        native=$({
+          echo "$ImageVersion"
+          cc --version
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            xcrun --show-sdk-version
+            cmake --version
+          fi
+        } | git hash-object --stdin)
+        echo "NATIVE_TOOLCHAIN=$native" >> "$GITHUB_ENV"
+    - uses: actions/cache@v4
+      if: env.CLEAN_BUILD != 'true'
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/git/db
+          target/**/deps
+          target/**/build
+          target/**/.fingerprint
+        key: cargo-v2-${{ env.NATIVE_TOOLCHAIN }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.target }}-${{ steps.rust.outputs.compiler }}-${{ hashFiles('Cargo.lock', '.cargo/config.toml', '**/Cargo.toml', 'crates/**/build.rs', 'scripts/video-codecs.txt', 'scripts/build_video_codecs.*', 'vendor/FFmpeg/*.tar.xz') }}
+    - name: Apply the resolved version to this checkout
+      shell: bash
+      run: python scripts/release_version.py --apply --version="$VERSION"

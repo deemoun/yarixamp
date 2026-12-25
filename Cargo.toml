@@ -3,6 +3,6 @@ members = ["crates/core", "crates/cli", "crates/desktop", "plugins"]
 resolver = "3"
 
 [workspace.package]
-version = "1.0.0"
+version = "1.0.3"
 authors = ["Dmitry Yarygin"]
 repository = "https://github.com/deemoun/yarixamp"

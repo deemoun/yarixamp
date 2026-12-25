@@ -67,15 +67,13 @@ impl Deck {
 pub mod analyzer;
 pub mod dsp;
 pub mod mixer;
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "local-playback"))]
 pub(crate) mod native;
 mod pitch;
 pub mod presets;
 #[cfg(any(test, feature = "playback"))]
 pub(crate) mod stream;
 
-#[cfg(target_os = "macos")]
-pub(crate) mod midi;
-
 #[cfg(all(target_os = "macos", feature = "local-playback"))]
 pub mod disk;
+pub(crate) mod midi;

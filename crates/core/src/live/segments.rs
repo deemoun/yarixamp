@@ -180,7 +180,83 @@ fn fragments() {
 }
 
 #[test]
+fn ranged_mp3_and_encrypted_audio() {
+    use cbc::cipher::BlockEncryptMut;
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+        thread,
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/radio.m3u8", listener.local_addr().unwrap());
+    let server = thread::spawn(move || {
+        let bytes = include_bytes!("../../../../scripts/fixtures/tone.mp3");
+        let key = [42; 16];
+        let mut encrypted = bytes.to_vec();
+        let len = encrypted.len();
+        encrypted.resize(len + 16, 0);
+        let block =
+            cbc::Encryptor::<aes::Aes128>::new((&key).into(), (&17u128.to_be_bytes()).into())
+                .encrypt_padded_mut::<Pkcs7>(&mut encrypted, len)
+                .unwrap();
+        let list=b"#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:16\n#EXT-X-BYTERANGE:5213@0\npack\n#EXT-X-KEY:METHOD=AES-128,URI=\"key\"\nenc\n#EXT-X-KEY:METHOD=NONE\n#EXT-X-BYTERANGE:5213@0\npack\n#EXT-X-ENDLIST";
+        for (path, range, body) in [
+            ("radio.m3u8", "", &list[..]),
+            ("pack", "0-5212", &bytes[..]),
+            ("enc", "", block),
+            ("key", "", &key),
+            ("pack", "0-5212", &bytes[..]),
+        ] {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut header = Vec::new();
+            while !header.ends_with(b"\r\n\r\n") {
+                let mut byte = [0];
+                socket.read_exact(&mut byte).unwrap();
+                header.push(byte[0]);
+            }
+            let header = String::from_utf8(header).unwrap().to_ascii_lowercase();
+            assert!(header.starts_with(&format!("get /{path} ")));
+            if range.is_empty() {
+                write!(socket, "HTTP/1.1 200 OK\r\n").unwrap();
+            } else {
+                assert!(header.contains(&format!("range: bytes={range}\r\n")));
+                write!(
+                    socket,
+                    "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {range}/{}\r\n",
+                    bytes.len()
+                )
+                .unwrap();
+            }
+            write!(
+                socket,
+                "Content-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            )
+            .unwrap();
+            socket.write_all(body).unwrap();
+        }
+    });
+    let audio = super::connect(&url, None).unwrap();
+    use rodio::Source;
+    let hz = audio.sample_rate().get() as usize;
+    let channels = audio.channels().get() as usize;
+    let samples = audio.collect::<Vec<_>>();
+    assert!(samples.len() > hz * channels * 14 / 10, "{}", samples.len());
+    assert!(samples.iter().any(|s| s.abs() > 0.001));
+    server.join().unwrap();
+}
+
+#[test]
 fn ranged_aac_and_encrypted_audio() {
+    if super::aac::optional()
+        && matches!(
+            super::aac::Aac::new(&include_bytes!("../../../../scripts/fixtures/tone.aac")[..]),
+            Err(super::AAC_UNAVAILABLE)
+        )
+    {
+        eprintln!("Skipping encrypted AAC playback without a system decoder.");
+        return;
+    }
     use cbc::cipher::BlockEncryptMut;
     use std::{
         io::{Read, Write},

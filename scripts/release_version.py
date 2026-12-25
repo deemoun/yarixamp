@@ -1,7 +1,6 @@
 """Resolve a manual build version. Apply it only to the runner's disposable checkout."""
 import argparse
 from pathlib import Path
-import plistlib
 import re
 import tomllib
 
@@ -44,14 +43,6 @@ def configure(root, requested, apply=False):
     manifest.write_text(text.replace(field, f'version = "{version}"'))
     lock.write_text(locked)
 
-    plist = root / "crates/desktop/Info.plist"
-    info = plistlib.loads(plist.read_bytes())
-    numeric = version.split("-")[0]
-    if numeric != info["CFBundleShortVersionString"]:
-        info["CFBundleVersion"] = numeric
-    info["CFBundleShortVersionString"] = numeric
-    info["YarixAmpVersion"] = version
-    plist.write_bytes(plistlib.dumps(info, sort_keys=False))
     return version
 
 

@@ -3,10 +3,7 @@
 # Builds YarixAmp's FFmpeg plug-in (in_ffmpeg): build/plugins/YarixAmp FFmpeg.macampplugin
 #
 # A trimmed, LGPL-only FFmpeg (ffmpeg + ffprobe, universal arm64 + x86_64, shared libraries): demuxers and decoders for
-# MKV/WebM/AVI/WMV/FLV/MPEG and WMA/APE/WavPack/TTA/AC3/DTS/DSF/DFF, muxers for MP4 and FLAC, the Mac's hardware H.264
-# encoder. YarixAmp runs it as a separate program to produce short movie fragments and converted audio.
-# Also the encoders CD Ripping offers with the plug-in installed: MP3 (LAME, LGPL) and Ogg Vorbis (libvorbis + libogg, BSD),
-# built from source and linked in statically.
+# Local VP8, FFV1 and MJPEG video, open audio and subtitle tracks.
 # Only macOS system libraries are linked (no Homebrew): the plug-in runs on any Mac with macOS 14+.
 #
 # Usage: scripts/build_ffmpeg_plugin.sh   (downloads the source once into build/ffmpeg-plugin, ~10 min)
@@ -75,19 +72,14 @@ build_deps() {
 }
 
 join() { local IFS=,; echo "$*"; }
-DEMUXERS=(matroska avi asf flv mov mpegps mpegts ogg ape wv tta ac3 eac3 dts dtshd truehd mlp flac mp3 aac wav w64 aiff caf
-          dsf iff srt ass webvtt mpegvideo m4v h264 hevc amr)
-# Probing H.264 and HEVC needs decoder reorder depth for B-frame timestamps even with stream copy.
-DECODERS=(h264 hevc vp8 mpeg4 msmpeg4v1 msmpeg4v2 msmpeg4v3 wmv1 wmv2 wmv3 vc1 mpeg1video mpeg2video mjpeg theora flv h263 h263p
-          aac aac_latm mp1 mp2 mp3 mp1float mp2float mp3float ac3 eac3 dca truehd mlp opus vorbis flac alac
-          wmav1 wmav2 wmapro wmavoice wmalossless ape wavpack tta amrnb amrwb adpcm_ms adpcm_ima_wav
-          dsd_lsbf dsd_msbf dsd_lsbf_planar dsd_msbf_planar
+DEMUXERS=(matroska avi mov ogg wv tta flac mp3 wav w64 aiff caf srt ass webvtt)
+DECODERS=(vp8 ffv1 mjpeg mp1float mp2float mp3float alac flac vorbis opus wavpack tta
           pcm_s16le pcm_s16be pcm_s24le pcm_s24be pcm_s32le pcm_f32le pcm_u8 pcm_alaw pcm_mulaw
           subrip srt ass ssa webvtt movtext text)
-ENCODERS=(h264_videotoolbox aac flac movtext libmp3lame libvorbis)
-MUXERS=(mp4 mov ipod flac null ogg mp3)
-PARSERS=(h264 hevc vp8 vp9 av1 mpeg4video mpegvideo vc1 aac aac_latm ac3 dca mlp opus vorbis flac mpegaudio)
-BSFS=(aac_adtstoasc h264_mp4toannexb hevc_mp4toannexb extract_extradata vp9_superframe vp9_superframe_split mpeg4_unpack_bframes null)
+ENCODERS=(mjpeg pcm_s16le flac movtext libmp3lame libvorbis)
+MUXERS=(mov flac null ogg mp3)
+PARSERS=(vp8 mjpeg opus vorbis flac mpegaudio)
+BSFS=(null)
 FILTERS=(buffer buffersink abuffer abuffersink format aformat scale aresample null anull setpts asetpts trim atrim fps)
 
 build_arch() {
@@ -102,7 +94,7 @@ build_arch() {
     "$SRC/configure" --arch="$arch" --target-os=darwin --cc="clang -arch $arch" ${extra[@]+"${extra[@]}"} \
         --extra-cflags="-mmacosx-version-min=$MIN_MACOS -I$deps/include" --extra-ldflags="-mmacosx-version-min=$MIN_MACOS -L$deps/lib" \
         --pkg-config=pkg-config --pkg-config-flags=--static \
-        --disable-autodetect --enable-videotoolbox --enable-audiotoolbox --enable-zlib --enable-libmp3lame --enable-libvorbis \
+        --disable-autodetect --disable-videotoolbox --disable-audiotoolbox --enable-zlib --enable-libmp3lame --enable-libvorbis \
         --enable-shared --disable-static --install-name-dir='@executable_path/../Frameworks' --prefix="$dir/install" \
         --enable-small --disable-debug --disable-doc --disable-network \
         --disable-programs --enable-ffmpeg --enable-ffprobe \
@@ -111,6 +103,11 @@ build_arch() {
         --enable-encoder="$(join "${ENCODERS[@]}")" --enable-muxer="$(join "${MUXERS[@]}")" \
         --enable-parser="$(join "${PARSERS[@]}")" --enable-bsf="$(join "${BSFS[@]}")" --enable-filter="$(join "${FILTERS[@]}")" \
         > configure.log
+    grep -Fx '#define FFMPEG_LICENSE "LGPL version 2.1 or later"' config.h
+    if grep -E '^#define CONFIG_(GPL|NONFREE|VERSION3|NETWORK|VIDEOTOOLBOX|AUDIOTOOLBOX|(AAC.*|H26[34].*|HEVC.*|MPEG4|VP9|AV1|E?AC3.*|DCA|WMA.*)_(DECODER|ENCODER)) 1$' config*.h; then exit 1; fi
+    printf '%s\n' "${DECODERS[@]/%/_DECODER}" "${ENCODERS[@]/%/_ENCODER}" | tr '[:lower:]' '[:upper:]' | LC_ALL=C sort > expected-codecs.txt
+    sed -nE 's/^#define CONFIG_([A-Z0-9_]+_(DECODER|ENCODER)) 1$/\1/p' config_components.h | LC_ALL=C sort > actual-codecs.txt
+    diff -u expected-codecs.txt actual-codecs.txt
     make -j"$(sysctl -n hw.ncpu)" > make.log 2>&1
     make install >> make.log 2>&1
 }
@@ -151,16 +148,17 @@ cat > "$PLUGIN/Contents/Info.plist" <<EOF
 <dict>
     <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.ffmpeg</string>
     <key>CFBundleName</key><string>YarixAmp FFmpeg</string>
-    <key>CFBundleShortVersionString</key><string>1.4</string>
+    <key>CFBundleShortVersionString</key><string>1.5</string>
     <key>MacAmpPluginKind</key><string>converter</string>
-    <key>MacAmpPluginTitle</key><string>YarixAmp FFmpeg Decoder 1.4 (FFmpeg $VERSION) [in_ffmpeg]</string>
+    <key>MacAmpPluginTitle</key><string>YarixAmp FFmpeg Decoder 1.5 (FFmpeg $VERSION) [in_ffmpeg]</string>
     <key>MacAmpPluginEncoders</key>
     <array><string>ogg</string><string>mp3</string></array>
     <key>MacAmpPluginAudioExtensions</key>
-    <array><string>wma</string><string>ape</string><string>wv</string><string>tta</string><string>ac3</string><string>dts</string><string>mka</string><string>amr</string><string>dsf</string><string>dff</string></array>
+    <array><string>wv</string><string>tta</string><string>mka</string></array>
+    <key>YarixAmpOpenCodecs</key><true/>
     <key>MacAmpPluginFileDescriptor</key><true/>
     <key>MacAmpPluginVideoExtensions</key>
-    <array><string>mkv</string><string>webm</string><string>avi</string><string>wmv</string><string>asf</string><string>flv</string><string>mpg</string><string>mpeg</string><string>vob</string><string>ts</string><string>m2ts</string><string>mts</string><string>3gp</string><string>ogv</string></array>
+    <array><string>mkv</string><string>webm</string><string>avi</string></array>
 </dict>
 </plist>
 EOF

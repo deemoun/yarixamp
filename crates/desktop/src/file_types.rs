@@ -159,7 +159,7 @@ impl App {
             .ancestors()
             .nth(3)
             .filter(|p| p.extension().is_some_and(|s| s == "app"))
-            .ok_or("Open the packaged YarixAmp Desktop app to configure file types")?
+            .ok_or("Open the packaged YarixAmp app to configure file types")?
             .to_owned();
         let converter = crate::offline::plugin_path(&crate::offline::helper())
             .is_some_and(|p| p.is_absolute() && p.is_dir());

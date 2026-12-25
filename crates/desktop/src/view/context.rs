@@ -30,7 +30,6 @@ enum Item {
     Support,
     Classic,
     Museum,
-    #[cfg(target_os = "macos")]
     Radio,
     #[cfg(target_os = "macos")]
     Art,
@@ -46,7 +45,6 @@ const GROUPS: &[(&str, &[Entry])] = &[
         "Play",
         &[
             ("Open files...         O", Key("o")),
-            #[cfg(target_os = "macos")]
             ("Open radio stream...", Radio),
             ("Add files...", Edit(Action::Add)),
             ("Add folder...", Edit(Action::Folder)),
@@ -395,6 +393,8 @@ impl App {
             Museum => return self.open_museum(el),
             #[cfg(target_os = "macos")]
             Radio => return self.open_radio(""),
+            #[cfg(not(target_os = "macos"))]
+            Radio => return self.open_settings(el, 2),
             Add | Selected => self.bookmark(item == Selected),
             More | Previous | Mark(_) | Back => {
                 self.view.menu = Some(p);

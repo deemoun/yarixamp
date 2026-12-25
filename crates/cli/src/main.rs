@@ -85,7 +85,7 @@ fn main() -> Result<()> {
     }
     if tracks.is_empty() && stream.is_none() {
         println!(
-            "yarixamp --version\nyarixamp --devices\nyarixamp [--device ID] [--check] --stream HTTP(S)_URL\nyarixamp [--device ID] [--fade-in SECONDS] [--fade-out SECONDS] [--crossfade SECONDS] [--check] [--shuffle] [--repeat] FILE...\nLocal MP3, FLAC, WAV, Ogg Vorbis, M3U, PLS, XSPF and CUE.\n--check decodes once without audio output."
+            "yarixamp --version\nyarixamp --devices\nyarixamp [--device ID] [--check] --stream HTTP(S)_URL\nyarixamp [--device ID] [--fade-in SECONDS] [--fade-out SECONDS] [--crossfade SECONDS] [--check] [--shuffle] [--repeat] FILE...\nLocal MP3, MP2, FLAC, WAV, AIFF, AU, M4A, AAC (system decoder), Ogg Vorbis, Opus, MIDI, M3U, PLS, XSPF and CUE.\n--check decodes once without audio output."
         );
         return Ok(());
     }

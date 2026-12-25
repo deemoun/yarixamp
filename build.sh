@@ -13,12 +13,12 @@ case "${1:-release}" in
             scripts/build_desktop.sh
             scripts/check_macos_port.sh
         fi ;;
-    clean) cargo clean; rm -rf "build/YarixAmp Desktop.app" ;;
+    clean) cargo clean; rm -rf "build/YarixAmp.app" ;;
     dmg)
         scripts/build_desktop.sh
         staging=$(mktemp -d)
         trap 'rm -rf "$staging"' EXIT
-        ditto "build/YarixAmp Desktop.app" "$staging/YarixAmp.app"
+        ditto "build/YarixAmp.app" "$staging/YarixAmp.app"
         ln -s /Applications "$staging/Applications"
         hdiutil create -ov -format UDZO -volname YarixAmp -srcfolder "$staging" build/YarixAmp.dmg
         hdiutil verify build/YarixAmp.dmg ;;

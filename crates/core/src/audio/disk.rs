@@ -32,7 +32,6 @@ fn write(
             "wav" | "aiff" => *b"lpcm",
             "flac" => *b"flac",
             "alac" => *b"alac",
-            "aac" => *b"aac ",
             _ => return Err("Unsupported audio encoder".into()),
         };
         let mut entries = vec![
@@ -49,7 +48,6 @@ fn write(
                     NSNumber::new_bool(codec == "aiff"),
                 ),
             ]),
-            "aac" => entries.push((AVEncoderBitRateKey, NSNumber::new_u32(kbps * 1000))),
             _ => entries.push((AVEncoderBitDepthHintKey, NSNumber::new_u32(16))),
         }
         let keys = entries

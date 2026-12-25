@@ -193,5 +193,7 @@ fn web_entries_only() {
             .provider_id,
         "radiobrowser"
     );
+    let aac=br#"{"channels":[{"id":"fm","title":"AAC only","playlists":[{"format":"aac","url":"https://example.org/fm"}]}]}"#;
+    assert_eq!(parse("somafm", u, aac, 1).unwrap()[0].codec, "AAC");
     assert!(parse("icecast", u, b"<directory><entry>", 2).is_none());
 }

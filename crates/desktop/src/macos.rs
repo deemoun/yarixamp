@@ -5,6 +5,26 @@ use std::sync::OnceLock;
 use winit::event_loop::EventLoopProxy;
 use winit::keyboard::{KeyCode, PhysicalKey};
 
+pub fn load_frames(layout: &windows::Geometry) {
+    unsafe extern "C" {
+        fn desktop_load_frames(data: *const c_char);
+    }
+    let json = CString::new(serde_json::to_vec(&layout.native).unwrap()).unwrap();
+    unsafe { desktop_load_frames(json.as_ptr()) };
+}
+
+pub fn save_frames(layout: &mut windows::Geometry) {
+    unsafe extern "C" {
+        fn desktop_saved_frames() -> *const c_char;
+    }
+    let data = unsafe { desktop_saved_frames() };
+    if !data.is_null()
+        && let Ok(frames) = serde_json::from_slice(unsafe { CStr::from_ptr(data) }.to_bytes())
+    {
+        layout.native = frames;
+    }
+}
+
 static EVENTS: OnceLock<EventLoopProxy<Message>> = OnceLock::new();
 
 unsafe extern "C" {
@@ -69,36 +89,7 @@ unsafe extern "C" fn desktop_file(url: *const c_char, mode: i32) {
     }
 }
 
-fn public_label(text: &str) -> &str {
-    if text.contains("://") {
-        "YarixAmp"
-    } else if text.starts_with('/') {
-        text.rsplit('/').next().unwrap_or_default()
-    } else {
-        text
-    }
-}
-
-fn playing_labels(state: &State) -> (&str, &str) {
-    if state.station.is_some() {
-        return (public_label(&state.title), "");
-    }
-    if let Some((_, row)) = &state.playing_row
-        && row.id == state.current
-        && !row.track.title.is_empty()
-    {
-        return (
-            public_label(&row.track.title),
-            public_label(&row.track.artist),
-        );
-    }
-    let label = state
-        .title
-        .split_once(". ")
-        .filter(|(n, _)| n.parse::<usize>().is_ok())
-        .map_or(state.title.as_str(), |(_, title)| title);
-    (public_label(label), "")
-}
+use crate::media::playing_labels;
 
 pub fn output_menu(devices: &[(String, String)], selected: Option<&str>) {
     let json = CString::new(serde_json::to_vec(devices).unwrap()).unwrap();
@@ -572,26 +563,4 @@ impl App {
             }
         }
     }
-}
-
-#[test]
-fn media_center_labels() {
-    let row = crate::list::Row::new(yarixamp_core::playback::Track {
-        path: "/private/song.mp3".into(),
-        title: "A/B".into(),
-        artist: "AC/DC".into(),
-        start: 0.,
-        end: None,
-    });
-    let mut s = State {
-        current: row.id,
-        playing_row: Some((0, std::sync::Arc::new(row))),
-        ..Default::default()
-    };
-    assert_eq!(playing_labels(&s), ("A/B", "AC/DC"));
-    s.playing_row = None;
-    s.title = "2. /private/music/Track.wav".into();
-    assert_eq!(playing_labels(&s), ("Track.wav", ""));
-    s.title = "https://example.invalid/secret?token=123".into();
-    assert_eq!(playing_labels(&s), ("YarixAmp", ""));
 }

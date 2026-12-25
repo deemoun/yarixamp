@@ -26,6 +26,25 @@ fn fixture(root: &Path) -> Result<PathBuf> {
 }
 
 #[test]
+fn legacy_converter_is_rejected() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let bundle = fixture(tmp.path())?;
+    fs::write(
+        bundle.join("Contents/Info.plist"),
+        r#"<plist version="1.0"><dict>
+        <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.ffmpeg</string>
+        <key>MacAmpPluginKind</key><string>converter</string>
+        <key>MacAmpPluginVideoExtensions</key><array><string>mkv</string></array>
+        </dict></plist>"#,
+    )?;
+    let error = package::read(&bundle)
+        .err()
+        .ok_or("Legacy converter accepted")?;
+    assert!(error.to_string().contains("open-codec"));
+    Ok(())
+}
+
+#[test]
 fn profile_lifecycle() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let bundle = fixture(tmp.path())?;
@@ -249,7 +268,7 @@ fn external_decode() -> Result<()> {
         0,
         &s,
     )?;
-    for ext in ["mod", "wma", "wv"] {
+    for ext in ["mod", "wv"] {
         let input = PathBuf::from(format!("../../scripts/fixtures/plugin-test.{ext}"));
         let d = decoder::lookup(&input).ok_or_else(|| format!("No decoder for {ext}"))?;
         if ext == "mod" {

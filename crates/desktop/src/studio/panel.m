@@ -131,7 +131,7 @@ void studio_editor(const char *data) {
     for (NSDictionary *p in editor.params) [editor.fields.menu addItemWithTitle:p[@"name"] action:nil keyEquivalent:@""];
     if (field>=0 && field<editor.fields.numberOfItems) [editor.fields selectItemAtIndex:field];
     [editor fieldChanged:nil];
-    desktop_panel(editor);
+    desktop_panel(editor); desktop_track_window(editor, @"avs-editor");
     [editor makeKeyAndOrderFront:nil];
 }
 

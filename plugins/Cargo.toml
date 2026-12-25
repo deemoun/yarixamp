@@ -40,7 +40,7 @@ version = "2"
 [dependencies.rodio]
 version = "0.22"
 default-features = false
-features = ["mp3","flac","wav","vorbis","mp4","symphonia-aac","symphonia-aiff"]
+features = ["mp3","flac","wav","vorbis","symphonia-isomp4","symphonia-alac","symphonia-aiff"]
 
 [[bin]]
 name = "gen_lyrics"

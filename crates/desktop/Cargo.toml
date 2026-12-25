@@ -13,7 +13,7 @@ benchmark = []
 [dependencies]
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
 aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys"] }
-yarixamp-core = { path = "../core", features = ["local-playback"] }
+yarixamp-core = { path = "../core", features = ["playback"] }
 ab_glyph = "0.2"
 winit = "0.30"
 softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
@@ -29,19 +29,27 @@ lofty = "0.26"
 image = { version = "0.25", default-features = false, features = ["png", "ico"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-yarixamp-core = { path = "../core", features = ["playback"] }
+rodio = { version = "0.22", default-features = false }
 libloading = "0.8"
 roxmltree = "0.21"
-rodio = { version = "0.22", default-features = false, features = ["mp4", "symphonia-alac", "symphonia-aiff", "symphonia-mp2"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSView", "objc2-quartz-core"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGPath", "CGAffineTransform"] }
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["CALayer", "CAShapeLayer", "objc2-core-graphics", "objc2-core-foundation"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Foundation", "Media", "Win32_System_WinRT"] }
+windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_Security", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5"
 x11rb = { version = "0.13", features = ["shape"] }
+rustix = { version = "1", features = ["net", "process"] }
 
 [build-dependencies]
 cc = "1"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+re_mp4 = "0.6"
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+re_mp4 = "0.6"

@@ -56,7 +56,7 @@ static NSImage *cover(NSString *text){
         self.sheet.size=NSMakeSize([bounds[0] doubleValue],[bounds[1] doubleValue]);
     }
     self.playerTitle=[data[@"playerTitle"] boolValue];
-    self.scale=MAX(1,MIN(4,[data[@"scale"] integerValue]));
+    self.scale=MAX(1,MIN(4,[data[@"scale"] doubleValue]));
     NSSize logical=NSMakeSize([size[0] doubleValue],[size[1] doubleValue]);
     [self.window setContentSize:NSMakeSize(logical.width*self.scale,logical.height*self.scale)];
     self.bounds=NSMakeRect(0,0,logical.width,logical.height);

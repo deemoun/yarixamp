@@ -12,15 +12,15 @@ release mode, including local edits. It never pulls changes from Git.
 
 | Platform | Command | Requirements |
 | --- | --- | --- |
-| macOS desktop (default) | `./run.sh song.flac` | Xcode, CMake 3.21+ and macOS 14+ for visualizers |
-| Linux Rust desktop preview | `./run.sh --gui song.flac` | Linux CLI dependencies, X11 or Wayland, libxkbcommon and DejaVu Sans |
-| Windows Rust desktop preview | `run.bat --gui "C:\Music\song.mp3"` | Same build tools as the Windows CLI |
-| Linux CLI | `./run.sh music.m3u` | ALSA development files and pkg-config (`sudo apt install libasound2-dev pkg-config` on Debian or Ubuntu) |
+| macOS desktop (default) | `./run.sh song.flac` | Xcode, CMake 3.21+ and macOS 14 Sonoma or later |
+| Linux desktop | `./run.sh --gui song.flac` | Linux CLI dependencies, X11 or Wayland, libxkbcommon and DejaVu Sans |
+| Windows desktop | `run.bat --gui "C:\Music\song.mp3"` | Same build tools as the Windows CLI |
+| Linux CLI | `./run.sh music.m3u` | ALSA and GStreamer development files and pkg-config (`sudo apt install libasound2-dev libgstreamer-plugins-base1.0-dev pkg-config` on Debian or Ubuntu) |
 | Windows CLI | `run.bat "C:\Music\song.mp3"` | MSVC Rust toolchain and Visual Studio C++ Build Tools |
 | macOS CLI | `./run.sh --cli song.flac` | Apple command line developer tools |
 
 For packaged builds see the [platform downloads](README.md#from-a-packaged-build).
-All desktop builds include Afterglow. On macOS open `build/YarixAmp Desktop.app` after building.
+All desktop builds include Afterglow. On macOS open `build/YarixAmp.app` after building.
 
 ### Choose a skin
 
@@ -95,9 +95,16 @@ together, even with gaps between them. Drag the equalizer or playlist by
 its own title bar to move it independently. Resize the playlist from
 its lower-right corner. Right-click for the menu, **W** to fold the active
 window, **A** to toggle always on top and **1–4** to select a scale.
-New profiles start at **1×**. Existing profiles keep their saved scale.
-About, Settings, the library and the Skin Museum follow the player scale
-within the available screen space.
+Choose **Settings → General → Player size** or press **D** to cycle through
+1×, 1.25×, 1.5×, 1.75×, 2×, 2.5×, 3× and 4×.
+New profiles start at **1.5×**. Existing profiles keep their saved scale.
+About, support and update prompts follow the player size.
+**Settings → General → Interface scale** separately sets the size of
+Settings, Media Library, Skin Museum and themed macOS panels. Choose
+90%, 100%, **110%** (default), 125% or 150%. Windows fit the available
+screen space. Resize or maximize Settings and the Skin
+Museum to enlarge their contents. The layout stays centered. A larger
+library window shows more rows and wider columns.
 
 Press **K** to choose a local WSZ, MSZ or WAL skin, drop one on any window or
 pass it alongside audio files, e.g. `./run.sh --gui my-skin.msz song.flac`.
@@ -105,6 +112,18 @@ The Mac player reads shaped
 window regions and static or animated skin cursors. Afterglow keeps the
 system arrow. Windows retain their logical size when the display scale changes. If a monitor disappears,
 the player tries to bring unreachable title bars back onto a visible screen.
+
+YarixAmp remembers window positions and sizes on clean exit, even when
+playlist restoration is off. Reopening Settings, the library or the Skin
+Museum restores the previous size and position. The player keeps docked
+panels together when the display scale changes. On Windows and X11, drag the main title bar
+to move the whole group. Drag the equalizer or playlist separately to
+detach it. On native Wayland the three panels share a single window.
+Drag a panel title bar to move the stack. Panels can still be hidden
+or rolled up individually. To use separate panels with XWayland, quit
+the player and run it with `env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET ./run.sh --gui`
+in a session with XWayland available. On macOS, **Resize to video dimensions** can override
+the remembered video size when a new movie starts.
 
 On macOS `./run.sh` and `make run` start the Rust player. `--gui` remains an alias.
 Builds target the current Mac architecture. For a universal bundle, use
@@ -138,7 +157,7 @@ appear as selectable text. FFmpeg changes apply to new conversions.
 | Package | What to try |
 | --- | --- |
 | Modules and Chiptune | Open a module or soundtrack. Multi-song files expand into separate playlist entries. Rendering finishes before playback. |
-| FFmpeg | Play WMA and WavPack using a temporary FLAC. |
+| FFmpeg | Play TTA and WavPack using a temporary FLAC. |
 | Enhancer | Change stereo width or bass while playing. Allow about 100 ms for processing. |
 | ReplayGain | Select Track or Album mode. Untagged audio can be measured in the background. |
 | Lyrics | Read embedded text or a matching local LRC. Click a timed line to seek. |
@@ -185,29 +204,30 @@ to reload the list. With no files, projectM displays its idle preset.
 The first source build downloads the pinned projectM archive if missing.
 Playback and preset discovery do not need network access.
 
-### Local audio on macOS
+### Local audio on macOS, Windows and Linux
 
-Play MP3, MP2, WAV, FLAC, PCM AIFF, M4A (AAC-LC, HE-AAC and Apple Lossless),
-ADTS AAC-LC and HE-AAC, Ogg Vorbis, Ogg Opus and Sun AU without a converter.
+Play MP3, MP2, WAV, FLAC, PCM AIFF, M4A (Apple Lossless), Ogg Vorbis, Ogg Opus and Sun AU without a converter.
+Local AAC in ADTS (.aac) or M4A needs an installed system decoder. HE-AAC support varies.
 Standard Opus layouts up to eight channels play through the stereo mixer.
 
-**Settings → Audio → Trim silence** defaults to Off. Try −40 dB to skip
+On macOS, **Settings → Audio → Trim silence** defaults to Off. Try −40 dB to skip
 up to ten seconds at either end of the next local track. This disables gapless
 preloading and leaves CUE ranges, streams and original files untouched.
 
-MIDI and RIFF MIDI use the built-in General MIDI
-instruments. The player renders them to a temporary WAV before playback.
+MID, MIDI, KAR and RMI use General MIDI instruments. Windows and Linux
+use a built-in synthesizer without external sound banks. Instruments can
+sound different from the macOS system bank. The player renders them to a temporary WAV before playback.
 Long sequences can take time to start. The file closes with the track.
 See the [Mac inventory](ROADMAP.md#macos-migration-inventory) for remaining work.
 
 ### macOS menus and shortcuts
 
-Use Finder's **Open With → YarixAmp Desktop** for MP3, MP2, M4A, AIF, AIFF, WAV, FLAC, OGG, OGA, OPUS, AAC, AU, SND, MID, MIDI, RMI, KAR, MP4, M4V, MOV, MKV, AVI,
+Use Finder's **Open With → YarixAmp** for MP3, MP2, M4A, AAC, AIF, AIFF, WAV, FLAC, OGG, OGA, OPUS, AU, SND, MID, MIDI, RMI, KAR, MP4, M4V, MOV, MKV, WebM, AVI,
 M3U, M3U8, PLS, XSPF, CUE, WSZ, MSZ and WAL files. Opening media or playlists
 replaces the queue and starts playback by default. Opening a skin keeps the queue.
 Finder Services also offers **Play in YarixAmp** and **Enqueue in YarixAmp**.
 
-On macOS 12 or later, open **YarixAmp → File Types…** or **Settings → General →
+On macOS, open **YarixAmp → File Types…** or **Settings → General →
 File types and document icons** in the packaged app. It registers as an alternate
 viewer. Check the formats you want or click **All audio**, then **Apply**.
 macOS can ask for confirmation per type. Extensions with the same system type
@@ -258,18 +278,83 @@ keeps the local position. Pick an available output and press Play. Stop
 radio, server streams and converted tracks before switching outputs.
 After a route change, reconnect streams manually.
 
-macOS Now Playing receives title, artist, position, duration and playback
-rate for tracks. Live radio does not advertise seeking.
-Media keys and headphones use the system's active media session.
-For background keyboard control, enable **Playback → Global Shortcuts**.
+### System tray on Windows and Linux
+
+Click the player's minimize button or choose **Windows → Minimize** in the
+player menu to hide the main player, equalizer and playlist together.
+Music keeps playing. Other windows, including the library and video,
+stay independent. Closing the main player still quits YarixAmp.
+
+Click the YarixAmp icon to toggle the player. Right-click for **Show Player**,
+**Minimize to Tray**, playback controls, **Open Files…**, **Media Library**,
+**Settings…** and **Quit YarixAmp**. Some Linux desktops open the menu
+on a single click. On Windows, check the taskbar overflow area if the icon
+is out of sight. Launching YarixAmp again with the same profile also shows
+the player.
+
+Linux needs a StatusNotifierItem host for a tray icon. Without a tray,
+the minimize button uses the desktop's normal minimize action. If the
+tray goes away while the player is hidden, YarixAmp brings it back.
+
+### Media keys and system controls
+
+Use Play, Pause, Play/Pause, Stop, Previous and Next from a keyboard,
+headset or the system media panel. The operating system chooses the active
+player. Select YarixAmp in the panel if another app has taken over.
+
+YarixAmp reports the title, artist, duration, position and playback speed
+to macOS Now Playing, Windows System Media Transport Controls (SMTC)
+or Linux MPRIS. Seek from the system panel when it provides a timeline.
+Live radio has no seek bar. The system may display these labels on the
+lock screen.
+
+Linux desktops with a local D-Bus session can also change volume and
+speed through MPRIS. If you already use playerctl, try
+`playerctl --player=yarixamp play-pause`. System integration is optional
+for playback. Windows and Linux can handle media keys sent directly to a
+focused player window when the system service is unavailable.
+
+On macOS, for background keyboard control, enable **Playback → Global Shortcuts**.
 Hold Control and Option with **Z/X/C/V/B** for previous, play, toggle,
 stop and next. Space toggles playback, left/right skip tracks, up/down
 change volume and **M** toggles mute. This local setting defaults to off.
 
+### Local video on Windows and Linux
+
+Drop a local MOV, MP4, M4V, MKV, WebM or AVI onto the player or press **O**.
+Check the streams inside the container. Try VP8 with Opus or Vorbis in WebM,
+FFV1 with FLAC in MKV or MJPEG with PCM in MOV or AVI. H.264, HEVC and AAC use Windows
+Media Foundation or the installed Linux GStreamer runtime and its local
+demuxers, parsers and decoders. Availability varies, especially for HEVC
+and Windows N. The player never launches an installer or fetches a codec.
+MPEG-4 Part 2, VP9, AV1, AC-3, E-AC-3 and DTS are unsupported
+on all platforms. Renaming a file does not change its codec.
+Video-only files use a silent clock. The window uses the
+current skin's `VIDEO.BMP`, then `MB.BMP`, then the Afterglow frame.
+Drag the title bar to move it or the lower-right corner to resize it.
+The five buttons open fullscreen, set 1× or 2× size, open the library
+and show the track menu.
+
+- **Space** pauses or resumes playback. Drag the seek bar in either window
+  or press **Left** or **Right** to jump five seconds.
+- Double-click the picture or press **F** or **F11** to toggle fullscreen.
+  **Esc** dismisses the menu first, then leaves fullscreen. In a normal
+  window with the menu closed, **Esc** stops playback.
+- Right-click the picture or press **M** to choose audio or subtitles.
+  Scroll long lists. **A** cycles audio tracks. **S** cycles captions and Off.
+- Select embedded MP4 timed text (tx3g) or place `Film.srt` or `Film.ru.srt`
+  next to `Film.mp4`. The profile remembers audio and subtitle languages
+  separately. Unmatched audio defaults to the first supported track. Unmatched
+  subtitles stay off. Select **Subtitles Off** to disable captions.
+
+Place a matching SRT next to the movie. The built-in video path also reads embedded MKV SubRip.
+ASS, image subtitles and HDR tone mapping are not supported. A supported extension alone does not
+guarantee a supported codec.
+
 ### Local video on macOS
 
 Open a local MP4, M4V or MOV file with **⌘O**, Finder or a drop on the
-player. Codec support depends on AVFoundation. The video window follows
+player. AVFoundation handles H.264, HEVC and AAC on supported Macs as well as MJPEG and PCM. Every audio and video track must pass the codec check before playback. The video window follows
 the Rust player. Its audio goes through the selected output, EQ and effects.
 Use **Space** to pause, the left and right arrows to seek five seconds,
 double-click for full screen and **Esc** to leave it. The **Video** menu
@@ -304,25 +389,30 @@ YARIXAMP_FFMPEG_PLUGIN="$PWD/build/plugins/YarixAmp FFmpeg.macampplugin" ./run.s
 Playback starts with the first four-second fragment. Seeking prioritizes
 the requested position, including while paused. The player prepares one
 fragment ahead and keeps the previous one for short backward seeks. Stop
-or select another row to cancel. Use FFmpeg plug-in 1.4 or newer to preserve
-frame timing in H.264 and HEVC movies with B-frames. Versions before 1.3
-can require a full input copy on other volumes.
-Compatible video is copied. Other video uses H.264 via VideoToolbox.
+or select another row to cancel. Use FFmpeg plug-in 1.5 with the open codec manifest.
+It copies H.264, HEVC, AAC and MJPEG without decoding. It converts VP8 and FFV1 to MJPEG and other supported audio to PCM in
+temporary MOV files. High-resolution material may require substantial free space.
 Audio tracks and supported text subtitles are retained. Image subtitles are skipped.
 Playlists, sidecar subtitles and saved sessions refer to the original file.
 
 
 
-### Internet radio on macOS
+### Internet radio
 
-The player starts offline. Choose **File → Open Radio Stream…**
+The player starts offline. On Windows and Linux, open **Settings → Radio
+directory** (F4 in Settings). Type a public stream address in the search
+field and choose **Play URL**, or select a saved station and choose
+**Connect**. Confirm the destination. For a custom directory, select
+**Custom M3U or PLS**, type the list URL and choose **Download list**.
+
+On macOS, choose **File → Open Radio Stream…**
 or **H → Play → Open radio stream…**. Paste an HTTP(S) audio, M3U, PLS or HLS URL
 and click **Connect Once**. Each station needs a new confirmation.
 **Stop** cancels the connection. Pause can continue buffering.
 The local queue stays available. Press Play after stopping to return to it.
 Stop radio before switching output devices.
 
-Choose **File → Radio Directory…** or **Settings → Radio directory**.
+All desktops support **Settings → Radio directory**. On macOS you can also choose **File → Radio Directory…**.
 Select Radio Browser, SomaFM, Icecast / Xiph or a custom M3U/PLS source.
 Confirm **Download list…** once to cache up to 5,000 stations per source.
 Type to search locally by station, genre, country, language or codec.
@@ -332,13 +422,18 @@ and Up/Down selects a station when the list is closed. Press **Enter**
 or **Connect…** to review the URL before connecting. The cache stores
 full station URLs locally. Use public lists without access tokens.
 
-HLS playback supports MPEG-TS audio, packed AAC-LC or MP3, fragmented
-MP4 with AAC-LC, byte ranges and whole-segment AES-128 with identity keys.
+HLS supports packed MP3 and AAC, MPEG transport streams, fragmented MP4
+with AAC, byte ranges and whole-segment AES-128 with identity keys.
+Direct AAC stations must send ADTS. Use mono or stereo AAC-LC for best
+compatibility. HE-AAC support depends on the installed decoder.
+If AAC is unavailable, try an MP3 station. The player uses AudioToolbox
+on macOS, Media Foundation on Windows and GStreamer with an AAC parser
+and decoder on Linux. It never installs components or opens a store.
 SAMPLE-AES and DRM are unsupported. Playlists, segments and keys can use
 different hosts. Live playback starts near the live edge.
 
 The player displays the station and current song when the server sends ICY
-metadata. A supplied genre can trigger EQ AUTO. Use **⌘B** to bookmark a
+metadata. A supplied genre can trigger EQ AUTO. On macOS use **⌘B** to bookmark a
 station and **⌘N** to open it again. Only save public addresses. The app
 rejects embedded credentials and excludes query strings and fragments
 from bookmark storage by refusing to save those addresses. Bookmarks,
@@ -421,8 +516,7 @@ Press **comma** or **⌘,** on macOS to open Settings. The classic menu
 also offers **Options → Settings**. Reopening Settings returns to the last
 page used during this run. **Ctrl+Tab** cycles through pages and
 **Ctrl+Shift+Tab** goes back. Use the sidebar or press **F1** for General
-and **F2** for Audio. On macOS **F4** opens Radio directory
-and **F6** opens Video. **F7** opens Display, including playlist numbering,
+and **F2** for Audio. **F4** opens Radio directory. On macOS **F6** opens Video. **F7** opens Display, including playlist numbering,
 cursor style, analyzer peaks, window snapping and playlist sorting on open.
 Relative playlist export uses paths inside the destination folder where possible.
 Segments and ambiguous paths retain their file URLs. **F8** opens Playback
@@ -442,7 +536,7 @@ Additional macOS pages are available from the sidebar.
 
 Random skin selection uses the current local skin's folder. Hiding the Dock
 icon keeps the menu bar controls available. **General → Open at login**
-requires macOS 13 or newer and explicit confirmation. Login status comes
+requires explicit confirmation. Login status comes
 from macOS. Settings imports leave login, Dock, menu bar, random skins
 and automatic rescanning unchanged.
 
@@ -471,7 +565,8 @@ an automatic notification. Confirm to open the project's GitHub Releases page.
 The player never installs updates. The schedule stays in the current profile
 and is independent of TOML imports and exports.
 
-On clean exit the player saves `settings.toml` and `session.json` locally.
+On clean exit the player saves `settings.toml` and `windows.json` locally.
+With session restore enabled it also saves `session.json`.
 The session contains file paths, playlist labels, cue ranges, shuffle order,
 current track, position and window layout. Reopening stays silent until
 **Play** or **Space**. Opening media explicitly still starts playback.
@@ -504,9 +599,13 @@ cannot be backed up, the app warns and disables saving for that run.
 
 ### Install, update or remove YarixAmp on macOS
 
-1. Verify the [candidate ZIP](#macos-release-candidate), extract it and move
-   **YarixAmp Desktop.app** to a writable application folder. For portable
-   use, keep the marker and data folder beside the app.
+The app requires macOS 14.0 or later. Choose arm64 for Apple Silicon
+or x86_64 for Intel when an Intel download is available.
+
+1. Verify the [download](#verify-a-macos-release), open the DMG and drag
+   **YarixAmp.app** onto **Applications**. If upgrading from **YarixAmp Desktop.app**, quit and remove the old app bundle to avoid two launchers. Your profile stays in place. Eject the disk image
+   and open the app from Applications. For portable use, extract the ZIP
+   to a writable folder and keep the marker and data folder beside the app.
 2. Before an update, quit the player and back up the **whole profile**
    listed above. A settings export omits the session, library and bookmarks.
    Replace the app bundle as a unit. Keep the same profile location and
@@ -526,7 +625,7 @@ cannot be backed up, the app warns and disables saving for that run.
 Press **M** in the player or choose **Media Library** from its menu.
 The lightning bolt opens **About YarixAmp** by default. To open the library instead, choose **Settings → Library → Lightning bolt opens → Library**.
 Use **Add folder** or drop local folders on the library window. Recursive
-scans index MP3, FLAC, Ogg and WAV files plus the [additional Mac audio formats](#local-audio-on-macos), MP4, MOV and M4V on macOS. Use **F5** or **Rescan** after
+scans index [local audio](#local-audio-on-macos-windows-and-linux) on all three platforms. Video files are indexed by supported extension. Use **F5** or **Rescan** after
 adding files or editing tags. Unchanged tracks reuse cached metadata.
 **Cancel** stops an unfinished scan before the database update. Unavailable
 folders keep their entries. **Forget folder** removes its catalog entries
@@ -637,8 +736,7 @@ silent export. Choose the output folder before pressing Play. Stop or Cancel
 discards the unfinished file and keeps completed tracks. Existing names get
 numbered alternatives.
 
-WAV, AIFF, FLAC and Apple Lossless use 16-bit audio. AAC and Apple Lossless
-use M4A containers. For MP3 and Ogg Vorbis install the
+WAV, AIFF, FLAC and Apple Lossless use 16-bit audio. Apple Lossless uses an M4A container. For MP3 and Ogg Vorbis install the
 [offline FFmpeg plug-in](guide/plugins/ffmpeg.md) or use a build that includes it.
 Choose 128–320 kbps for lossy formats. Export uses the decoded source and CUE
 range, without player effects, tags or artwork. Allow space for a temporary
@@ -675,7 +773,7 @@ library results. A file outside the library stays outside it.
 
 ### CLI
 
-The CLI plays local MP3, FLAC, WAV and Ogg Vorbis files, including
+The CLI supports the [desktop audio formats](#local-audio-on-macos-windows-and-linux) and
 M3U/M3U8, PLS, XSPF and CUE lists. Pass multiple paths, `--shuffle` or
 `--repeat`. Type a command followed by Enter during playback. Use `p` to
 pause or resume, `n` for next, `b` for previous, `s 30` to seek to 30 seconds
@@ -729,15 +827,30 @@ adapters for windows, media keys and video presentation.
 Open [Actions → YarixAmp](https://github.com/deemoun/yarixamp/actions/workflows/rust.yml),
 click **Run workflow** and choose a branch. Pushes and pull requests never start a build.
 
+The default version lives in `[workspace.package]` in the root `Cargo.toml`.
+For a permanent bump, change that one value and run `cargo update --workspace --offline`
+to refresh `Cargo.lock`. Commit both files together. Quit any running local copy
+before using `./run.sh` to rebuild. This launches the app in `build/`, which can
+differ from the app in Applications.
+
 - Leave **Release version** empty to use the workspace version from `Cargo.toml`.
   Enter `1.2.3` or `v1.2.3-rc.1` to override it for this run. Build checkouts
-  use that version for Cargo and the Mac bundle. The workflow never commits
+  use that version for About, update checks, the CLI, packages and the draft.
+  The workflow never commits
   those edits. A suffix like `-rc.1` marks the draft as a pre-release.
 - The default builds run on Apple Silicon, Linux x86-64, Linux ARM64 and Windows
   x64. Select **Also build separate macOS Intel** for a fifth, cross-built target.
-- After every requested job succeeds, the workflow creates an **unpublished draft**
-  for the selected commit. Its assets are the macOS ZIP, both Linux AppImages,
-  the standalone Windows EXE, the license and `SHA256SUMS`. CLI archives and the
+- Leave **video_only** off to build a release. The workflow checks the tag
+  before starting the builds and again before creating the draft. Short
+  video sync checks run on Windows and Linux as part of the workspace tests.
+- Select **video_only** for the separate ten-minute 4K checks on both Linux
+  architectures and Windows. This mode accepts an existing version, skips
+  packaging and never creates a draft.
+- Select **clean_build** in either mode to bypass all project cache reads and
+  writes for that run. Existing caches remain available for future runs.
+- After all release builds succeed, the workflow creates an **unpublished draft**
+  for the selected commit. Its assets are the macOS DMG and ZIP, both Linux AppImages,
+  the Windows installer and standalone EXE, corresponding source, notices, the license and `SHA256SUMS`. CLI archives and the
   extra Linux tarballs and Windows ZIP stay in the workflow artifacts.
 - Only the draft job needs write access to repository contents. An existing tag
   or release with the requested version stops draft creation. Inspect any
@@ -746,16 +859,60 @@ click **Run workflow** and choose a branch. Pushes and pull requests never start
 
 ## Build the Linux and Windows desktop
 
+On Windows x64, run the download ending in `-Windows-x86_64-Setup.exe`.
+It installs for the current account under `%LOCALAPPDATA%\Programs\YarixAmp`
+by default, adds YarixAmp to Start and offers a desktop shortcut. Close
+YarixAmp and run a newer installer to update it. To remove the app, open
+**Settings → Apps → Installed apps** and choose **Uninstall** for YarixAmp.
+Your profile stays in `%APPDATA%\YarixAmp Desktop`. The standalone EXE
+shares that profile unless you use portable mode.
+
+On **File types and shortcuts**, select the formats you want to list
+under **Open with**. MP3, WAV, FLAC, OGG, MP2, M4A, AIF, AIFF, OPUS, OGA,
+AU, SND, MID, MIDI, KAR, RMI, M3U, M3U8, PLS, XSPF, CUE, MP4, MOV, M4V, MKV, WebM and AVI
+are all optional and unchecked on first install. Rerun Setup to review
+your previous choices or uncheck formats to remove their registration.
+Playlists must reference local media.
+Opening a track or playlist in File Explorer brings the running player
+for that profile to the front and replaces its queue. Portable copies
+with separate profiles can run independently.
+
+If you selected any formats, you can check **Choose YarixAmp as the default player
+in Windows Settings** on the last setup page and select **Finish**.
+If Windows opens the general **Default apps** page, search for YarixAmp.
+Choose the file types you want and confirm each change in Windows.
+You can do this later under **Settings → Apps → Default apps**.
+Silent installs leave the settings window closed.
+
+To change formats later, open **Settings → File types** (F9) or **More types** (F10).
+Each checkbox updates **Open with** immediately for your Windows account.
+Select **Default apps** to confirm default player changes in Windows.
+Setup reads your current choices on the next upgrade. Standalone copies
+register nothing automatically. If you enable formats from a standalone
+copy, keep that EXE in place or clear the checkboxes before moving it.
+
 To run a downloaded AppImage, check `uname -m` and pick the matching file.
 For example, in a directory with just the desired x86-64 build, run
-`chmod +x YarixAmp-Desktop-*-Linux-x86_64.AppImage` and open it. Use the
+`chmod +x YarixAmp-*-Linux-x86_64.AppImage` and open it. Use the
 `aarch64` file on ARM64. If FUSE is unavailable, pass
 `--appimage-extract-and-run`. Portable mode writes beside the AppImage.
+The AppImage advertises audio, video and playlist types to desktop integration tools.
+Once integrated, use your file manager's **Open With** to select YarixAmp.
+Launching the AppImage alone leaves system associations unchanged.
+Opening local files or playlists again sends the selection to the running
+player for the same profile and replaces its queue. Launching without files
+leaves the queue alone. The desktop controls whether the window gets focus.
+Portable copies in separate directories have independent profiles.
 
-The Linux previews target Ubuntu 24.04 or compatible systems with ALSA,
+Source builds compile the bundled FFmpeg libraries once. Linux needs GNU
+Make, a C compiler, Bash, tar, xz and NASM on x86-64. Windows needs Visual Studio C++ tools
+and MSYS2 with make, diffutils, perl, tar and xz. Set `MSYS2_ROOT` if MSYS2
+is outside `C:\msys64`. Packaged builds include the open codecs. AAC, H.264 and HEVC require system decoders.
+
+The Linux AppImages target Ubuntu 24.04 or compatible systems with ALSA,
 X11 or Wayland, libxkbcommon and DejaVu Sans. Use a desktop session with
 an XDG file chooser portal for file dialogs. Windows uses the x64 MSVC
-toolchain and NASM for building the TLS dependency. The Windows 1.0.0
+toolchain and NASM for TLS and video decoding. The Windows 1.0.0
 download requires the [Microsoft Visual C++ x64 Redistributable](https://aka.ms/vc14/vc_redist.x64.exe)
 if Windows reports a missing `VCRUNTIME140.dll`. New x64 MSVC builds link
 the runtime statically.
@@ -764,13 +921,19 @@ For a source build run `cargo build --locked --release -p yarixamp-desktop`.
 Use Python 3.11+ and `python3 scripts/package_desktop.py` (Windows
 `python scripts/package_desktop.py`) to package the desktop in `build/`
 and test the extracted executable in a disposable profile.
+On Windows x64, install [Inno Setup 6.3 or later](https://jrsoftware.org/isdl.php)
+and run `python scripts/package_windows.py` after packaging to create the
+installer in `build/`. If installed outside the default Inno Setup 6
+directory, add the folder containing `ISCC.exe` to PATH.
 
-On Ubuntu install `libasound2-dev pkg-config libxkbcommon-x11-0 fonts-dejavu-core
+On Ubuntu install `libasound2-dev libgstreamer-plugins-base1.0-dev pkg-config libxkbcommon-x11-0 fonts-dejavu-core
 desktop-file-utils squashfs-tools curl xvfb xauth`. Run
 `xvfb-run -a scripts/build_appimage.sh` on each Linux architecture.
 The script verifies the downloads of appimagetool 1.9.1 and the 20251108
 runtime by SHA-256, then tests the generated AppImage without FUSE.
-No audio device is required for the window checks.
+Both Linux desktop packages include DejaVu Sans and its license. For a
+standalone build, install DejaVu Sans or a compatible font available
+through Fontconfig. No audio device is required for the window checks.
 
 ## Build and verify on macOS
 
@@ -783,32 +946,34 @@ can fetch Cargo dependencies and the pinned projectM source archive.
 ./build.sh dmg
 ```
 
-The release bundle is `build/YarixAmp Desktop.app`. The test command runs
+The release bundle is `build/YarixAmp.app`. The test command runs
 the Rust workspace, native integration tests and a clean build in a temporary
 directory. Run it from a logged-in desktop with a display. The disk image
-uses a local ad-hoc signature. Distribution requires separate signing and
-notarization. Optional plug-ins build independently. See the
+uses a local ad hoc signature. Developer ID signing and notarization
+are separate steps outside this workflow. Optional plug-ins build independently. See the
 [developer kit](plugins/README.md) and [network audit](NETWORK.md).
 
-### macOS release candidate
+### Verify a macOS release
 
-From a clean checkout on a logged-in Mac with Python 3.9+, full Xcode,
-CMake and stable Rust, run the workspace tests above, then run
-`python3 scripts/package_macos.py`. The manual GitHub Actions build runs
+From a clean checkout on a logged-in Mac with Python 3.11+, full Xcode,
+CMake and stable Rust, run the workspace tests above. In a Python virtual
+environment, run `python3 -m pip install --require-hashes -r scripts/dmg-requirements.txt`
+and `python3 scripts/package_macos.py`. The manual GitHub Actions build runs
 the same command. For a separate Intel build on Apple Silicon install the
-`x86_64-apple-darwin` Rust target and add `--intel`. Test that ZIP on Intel.
+`x86_64-apple-darwin` Rust target and add `--intel`. Test both packages on Intel.
 
 The packager uses the locked dependencies and a new staging directory.
 It checks the extracted signatures, helper permissions, architecture and
 resources. On the host architecture it also checks the version, starts the
 app, upgrades earlier settings and recovers damaged settings and session
 files in disposable profiles.
-The ZIP contains the desktop and its built-in engines. Install optional
-plug-ins separately. Verify the downloaded arm64 archive next to its checksum
-with `shasum -a 256 -c YarixAmp-Desktop-1.0.0-macOS-arm64.zip.sha256`.
+Both the DMG and ZIP contain the same verified desktop and built-in engines. Install optional
+plug-ins separately. Download `SHA256SUMS` from the same release.
+Run `shasum -a 256` followed by the path to the DMG or ZIP and compare
+the result with the entry for that exact filename. Stop if they differ.
 
-These are ad-hoc test builds. Build timestamps and signatures can change
-the checksum. Review the [release checklist](ROADMAP.md#phase-9--stable-release)
+The app is ad hoc signed and not notarized. Build timestamps and signatures can change
+the checksum. Review the [release checklist](ROADMAP.md#phase-120--launch)
 before distributing any archive.
 
 ## Visualization

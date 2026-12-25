@@ -1,0 +1,34 @@
+name: Local video codecs
+description: Share the restricted FFmpeg build between native release and video jobs.
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      id: codecs
+      if: env.CLEAN_BUILD != 'true'
+      with:
+        path: |
+          build/video-codecs/complete
+          build/video-codecs/configure.log
+          build/video-codecs/COPYING.LGPLv2.1
+          build/video-codecs/video-codecs.txt
+          build/video-codecs/**/*.h
+          build/video-codecs/**/*.a
+          build/video-codecs/**/*.lib
+        key: codecs-v2-${{ env.NATIVE_TOOLCHAIN }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build_video_codecs.*', 'scripts/video-codecs.txt', 'vendor/FFmpeg/**') }}
+    - name: Build Linux codecs
+      if: runner.os == 'Linux' && steps.codecs.outputs.cache-hit != 'true'
+      shell: bash
+      run: scripts/build_video_codecs.sh
+    - name: Install Windows codec build tools
+      if: runner.os == 'Windows' && steps.codecs.outputs.cache-hit != 'true'
+      shell: pwsh
+      run: C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --needed --noconfirm make diffutils perl tar xz"
+    - name: Build Windows codecs
+      if: runner.os == 'Windows' && steps.codecs.outputs.cache-hit != 'true'
+      shell: cmd
+      run: call scripts\build_video_codecs.bat
+    - name: Recheck cached codec inventory and configuration
+      if: steps.codecs.outputs.cache-hit == 'true'
+      shell: bash
+      run: bash scripts/build_video_codecs.sh --verify-cache

@@ -227,9 +227,9 @@ impl Movie {
                 }
             }
         });
-        let (duration, (choices, index)) = rx
-            .recv_timeout(Duration::from_secs(12))
-            .map_err(|_| "Cannot decode this local movie")?;
+        let (duration, (choices, index)) = rx.recv_timeout(Duration::from_secs(12)).map_err(
+            |_| "Cannot open this movie with AVFoundation. Check the video and audio codecs.",
+        )?;
         let block = blocks.recv()?;
         Ok(Self {
             duration: Duration::try_from_secs_f64(duration)?,
@@ -298,12 +298,20 @@ impl Source for Movie {
 fn local_movie_tracks_and_seek() {
     let track = Track {
         path: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../scripts/fixtures/dual-audio.mp4"),
+            .join("../../scripts/fixtures/open-dual.mov"),
         title: String::new(),
         artist: String::new(),
         start: 0.,
         end: None,
     };
+    for name in ["dual-audio.mp4", "sync-hevc.mp4"] {
+        let file = Track {
+            path: track.path.with_file_name(name),
+            ..track.clone()
+        };
+        let mut movie = Movie::open(&file, None, "en").unwrap();
+        movie.try_seek(Duration::from_millis(250)).unwrap();
+    }
     for (i, hz) in [440, 880].into_iter().enumerate() {
         let mut movie = Movie::open(&track, (i == 0).then_some(0), "en").unwrap();
         assert_eq!(movie.index, i as u32);
@@ -321,7 +329,7 @@ fn local_movie_tracks_and_seek() {
         }
         // Allow for decoder priming at a random access point.
         let pcm = &pcm[BLOCK * 2..];
-        // AAC ringing near zero can produce several sign changes in one cycle.
+        // Count complete cycles, ignoring noise around zero.
         let mut armed = false;
         let mut cycles = 0;
         for sample in pcm.iter().step_by(2) {

@@ -151,6 +151,8 @@ pub fn fetch_directory(
     Err("Could not load stations. Previous list kept.")
 }
 
+mod aac;
+pub const AAC_UNAVAILABLE: &str = aac::UNAVAILABLE;
 mod segments;
 struct Segments {
     cache: segments::Cache,
@@ -275,7 +277,7 @@ pub fn recording(
     Ok((stream, kind, metadata))
 }
 
-fn connect(raw: &str, updates: Updates) -> Result<impl Source + Send + 'static, &'static str> {
+fn connect(raw: &str, updates: Updates) -> Result<Box<dyn Source>, &'static str> {
     let mut target = address(raw)?;
     let mut depth = 0;
     let reader: Box<dyn Read + Send + Sync> = loop {
@@ -329,12 +331,43 @@ fn connect(raw: &str, updates: Updates) -> Result<impl Source + Send + 'static, 
         }
         break Box::new(icy(response, updates)?);
     };
+    let mut reader = io::BufReader::new(reader);
+    let mut start = [0; 3];
+    // ICY headers are often wrong. Identify ADTS after any leading ID3 tag.
+    let mut skipped = 0;
+    loop {
+        reader
+            .read_exact(&mut start)
+            .map_err(|_| "Could not read the audio stream")?;
+        if &start != b"ID3" {
+            break;
+        }
+        let mut tag = [0; 7];
+        reader
+            .read_exact(&mut tag)
+            .map_err(|_| "Incomplete stream metadata")?;
+        let size = tag[3..]
+            .iter()
+            .fold(0usize, |n, b| (n << 7) | usize::from(b & 127))
+            + if tag[2] & 16 != 0 { 10 } else { 0 };
+        skipped += size + 10;
+        if skipped > 1 << 20 {
+            return Err("Stream metadata too large");
+        }
+        io::copy(&mut reader.by_ref().take(size as u64), &mut io::sink())
+            .map_err(|_| "Incomplete stream metadata")?;
+    }
+    let reader = io::Cursor::new(start).chain(reader);
+    if start[0] == 255 && start[1] & 0xf6 == 0xf0 {
+        return Ok(Box::new(aac::Aac::new(reader)?));
+    }
     Decoder::builder()
         .with_data(ReadOnlySource::new(reader))
         .with_seekable(false)
         .with_gapless(false)
         .build()
-        .map_err(|_| "unsupported or invalid stream (use a direct audio URL)")
+        .map(|s| Box::new(s) as Box<dyn Source>)
+        .map_err(|_| "Unsupported stream. Open a direct audio or HLS URL.")
 }
 
 struct Live {
@@ -596,7 +629,7 @@ mod tests {
         let server = thread::spawn(move || {
             for (path, body) in [
                 ("list", &b"#EXT-X-MEDIA-SEQUENCE:4\nold\nnew"[..]),
-                ("new", b"\xff\xf1\x01"),
+                ("new", b"\xff\xfb\x90"),
             ] {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut buf = [0; 4096];
@@ -673,7 +706,37 @@ mod tests {
     }
 
     #[test]
+    fn malformed_aac_is_not_reported_as_a_missing_codec() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/?key=private", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut request = vec![];
+            while !request.ends_with(b"\r\n\r\n") && request.len() < 8192 {
+                let mut b = [0];
+                socket.read_exact(&mut b).unwrap();
+                request.push(b[0]);
+            }
+            socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: audio/aac\r\nContent-Length: 7\r\n\r\n\xff\xf1\x7c\x40\x19\x5f\xfc").unwrap();
+        });
+        assert!(matches!(
+            open(&url),
+            Err("Invalid or incomplete AAC stream.")
+        ));
+        server.join().unwrap();
+    }
+
+    #[test]
     fn station_headers_and_direct_audio() {
+        station(include_bytes!("../../../scripts/fixtures/tone.mp3"), false);
+    }
+
+    #[test]
+    fn aac_radio_with_icy_and_incorrect_mime() {
+        station(include_bytes!("../../../scripts/fixtures/tone.aac"), true);
+    }
+
+    fn station(bytes: &'static [u8], aac: bool) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/start", listener.local_addr().unwrap());
         let server = thread::spawn(move || {
@@ -700,10 +763,7 @@ mod tests {
                 }
                 client.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nicy-name: Test FM\r\nicy-genre: Rock\r\nicy-br: 128\r\nicy-metaint: 137\r\nConnection: close\r\n\r\n").unwrap();
                 let mut body = vec![];
-                for chunk in include_bytes!("../../../scripts/fixtures/tone.mp3")
-                    .repeat(16)
-                    .chunks(137)
-                {
+                for chunk in bytes.repeat(16).chunks(137) {
                     body.extend_from_slice(chunk);
                     if chunk.len() == 137 {
                         body.push(1);
@@ -715,12 +775,23 @@ mod tests {
         });
         let mut tuner = Tuner::start(&url);
         let mut audio = loop {
-            if let Some(source) = tuner.poll().unwrap() {
-                break source;
+            match tuner.poll() {
+                Ok(Some(source)) => break source,
+                Ok(None) => {}
+                Err(AAC_UNAVAILABLE) if aac && aac::optional() => {
+                    eprintln!("System AAC decoder unavailable. Verified the missing-codec error.");
+                    server.join().unwrap();
+                    return;
+                }
+                Err(e) => panic!("{e}"),
             }
             thread::sleep(Duration::from_millis(10));
         };
-        assert_eq!(audio.sample_rate().get(), 8000);
+        if aac {
+            assert!(matches!(audio.sample_rate().get(), 44100 | 48000));
+        } else {
+            assert_eq!(audio.sample_rate().get(), 8000);
+        }
         assert!(audio.by_ref().take(16000).any(|s| s.abs() > 0.0001));
         assert_eq!(
             tuner.info(),

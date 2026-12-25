@@ -5,10 +5,12 @@ if [[ -d /Applications/Xcode.app/Contents/Developer ]]; then
     export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 fi
 export PATH="$PWD/build/tools/cmake/data/bin:$PATH"
-app="${YARIXAMP_STAGE:-build}/YarixAmp Desktop.app"
+MACOSX_DEPLOYMENT_TARGET=$(plutil -extract LSMinimumSystemVersion raw crates/desktop/Info.plist)
+export MACOSX_DEPLOYMENT_TARGET
+app="${YARIXAMP_STAGE:-build}/YarixAmp.app"
 resources="$app/Contents/Resources"
 bin=yarixamp-desktop
-dest="$app/Contents/MacOS/$bin"
+dest="$app/Contents/MacOS/YarixAmp"
 mkdir -p "$resources" "$app/Contents/MacOS"
 # Incremental builds may still contain the old bundled skin.
 rm -f "$resources/base-2.91.wsz"
@@ -36,9 +38,11 @@ case "${1:-}" in
 esac
 # Strip only the staged binary. Keep the Cargo build for diagnostics.
 strip -x "$dest"
-for engine in avs goom projectm; do
-    ARCHS="$helper_archs" "scripts/build_$engine.sh"
-done
+if [[ "${YARIXAMP_CACHED_ENGINES:-}" != true ]]; then
+    for engine in avs goom projectm; do
+        ARCHS="$helper_archs" "scripts/build_$engine.sh"
+    done
+fi
 frameworks="$app/Contents/Frameworks"
 mkdir -p "$frameworks"
 for lib in build/avs/libavs.dylib build/goom/libgoom.dylib build/projectm/install/lib/libprojectM-4.4.dylib; do
@@ -52,14 +56,14 @@ cp build/avs/AVS-LICENSES.txt build/goom/{GOOM-LICENSE.txt,GOOM-source.zip} \
 helper_tmp=$(mktemp -d)
 trap 'rm -rf "$helper_tmp"' EXIT
 SRCROOT="$PWD" TARGET_BUILD_DIR="$PWD" CONTENTS_FOLDER_PATH="$app/Contents" \
-    TEMP_DIR="$helper_tmp" ARCHS="$helper_archs" MACOSX_DEPLOYMENT_TARGET=11.0 \
+    TEMP_DIR="$helper_tmp" ARCHS="$helper_archs" \
     bash scripts/build_plugin_hosts.sh
 for helper in "$app"/Contents/Helpers/*PluginHost; do
     codesign --verify --strict "$helper"
 done
 # Check every shipped architecture, including the visualizer libraries.
 links=$(otool -arch all -L "$dest" "$app"/Contents/Helpers/*PluginHost "$frameworks"/*.dylib)
-if grep -Eq '/libswift[^/]*\.dylib|/YarixAmp\.app/Contents/' <<<"$links"; then
+if grep -Eq '/libswift[^/]*\.dylib|^[[:space:]]+.*/YarixAmp\.app/Contents/' <<<"$links"; then
     echo "Unexpected Swift or legacy app dependency in the desktop bundle" >&2
     exit 1
 fi
@@ -89,8 +93,15 @@ for name in WinampAudioFile.icns WinampPlaylist.icns; do
     cp "$source_icon" "$resources/$name"
 done
 rsync -a --delete "$docs/Choices/" "$resources/DocumentIconChoices/"
-cp crates/desktop/Info.plist "$app/Contents/"
-plutil -lint "$app/Contents/Info.plist"
+# Derive Finder metadata from the same package Cargo compiled for About.
+pkg=$(cargo pkgid --locked -p "$bin")
+version=${pkg##*[@#]}
+plist="$app/Contents/Info.plist"
+cp crates/desktop/Info.plist "$plist"
+plutil -insert CFBundleShortVersionString -string "${version%%-*}" "$plist"
+plutil -insert CFBundleVersion -string "${version%%-*}" "$plist"
+plutil -insert YarixAmpVersion -string "$version" "$plist"
+plutil -lint "$plist"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 # Let macOS notice resource changes in an existing app bundle.

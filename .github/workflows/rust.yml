@@ -3,9 +3,17 @@ name: YarixAmp
   workflow_dispatch:
     inputs:
       version:
-        description: Release version (e.g. 1.0.0 or 1.0.0-rc.1). Leave blank for Cargo.toml.
+        description: Release version for this run (e.g. 1.2.3 or 1.2.3-rc.1). Leave blank for Cargo.toml.
         type: string
         required: false
+      video_only:
+        description: Run only the Windows and Linux 4K video checks without making a draft
+        type: boolean
+        default: false
+      clean_build:
+        description: Clean build (skip restoring and saving all project caches)
+        type: boolean
+        default: false
       macos_intel:
         description: Also build separate macOS Intel (x86_64) archives
         type: boolean
@@ -14,9 +22,15 @@ name: YarixAmp
 permissions:
   contents: read
 
+env:
+  CLEAN_BUILD: ${{ inputs.clean_build }}
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+
 jobs:
   prepare:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -28,13 +42,28 @@ jobs:
         env:
           REQUESTED: ${{ inputs.version }}
         run: |
+          if grep -Eq '^name = "(aac-decoder|symphonia-codec-aac|gpu-video|rust_h264)"' Cargo.lock; then exit 1; fi
           python3 -m unittest discover -s scripts/tests -p 'test_release*.py'
           version=$(python3 scripts/release_version.py --version="$REQUESTED")
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Building YarixAmp v$version from $GITHUB_SHA"
+      - name: Reject an existing release or tag before starting the matrix
+        if: ${{ !inputs.video_only }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.version.outputs.version }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref' > refs.txt
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name' > releases.txt
+          if grep -Fxq "refs/tags/$TAG" refs.txt || grep -Fxq "$TAG" releases.txt; then
+            echo "::error::$TAG already exists. Check the draft or choose a new version."
+            exit 1
+          fi
 
   build:
     needs: prepare
+    if: ${{ !inputs.video_only }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -54,13 +83,15 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Set the version in this checkout only
-        run: python scripts/release_version.py --apply --version="${{ env.VERSION }}"
+      - uses: ./.github/actions/build-cache
+        with:
+          target: ${{ matrix.intel && 'intel' || 'native' }}
       - name: Install Linux audio and desktop dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libasound2-dev pkg-config libxkbcommon-x11-0 fonts-dejavu-core xvfb xauth desktop-file-utils squashfs-tools
+          sudo apt-get install -y libasound2-dev libgstreamer-plugins-base1.0-dev pkg-config libxkbcommon-x11-0 fonts-dejavu-core xvfb xauth weston dbus-daemon desktop-file-utils squashfs-tools fuse3
+          if [[ "$RUNNER_ARCH" == X64 ]]; then sudo apt-get install -y nasm; fi
       - name: Ensure NASM is on PATH for the Windows TLS dependency
         if: runner.os == 'Windows'
         shell: pwsh
@@ -70,10 +101,66 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             "$env:ProgramFiles\NASM" >> $env:GITHUB_PATH
           }
-      - run: rustup update stable --no-self-update
-      - run: rustup default stable
-      - run: cargo test --locked --workspace
+      - name: Prepare Windows installer tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") -and !(Get-Command ISCC.exe -ErrorAction SilentlyContinue)) {
+            choco install innosetup --version=6.4.3 -y --no-progress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - uses: ./.github/actions/video-codecs
+        if: runner.os != 'macOS'
+      - name: Test playback, offline radio fixtures, video frames and docking
         if: ${{ !matrix.intel }}
+        shell: bash
+        run: |
+          cargo test --locked --workspace -- --format pretty --color never | tee workspace-tests.log
+          if [[ "$RUNNER_OS" != macOS ]]; then
+            grep -F '::movie_codec_sync ... ok' workspace-tests.log
+          fi
+        env:
+          YARIXAMP_EXPECTED_VERSION: ${{ needs.prepare.outputs.version }}
+      - name: Exercise MPRIS on a private session bus
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          YARIXAMP_TEST_MPRIS: "1"
+        run: |
+          timeout 90 dbus-run-session -- cargo test --locked -p yarixamp-desktop --bin yarixamp-desktop media::mpris::isolated_session -- --ignored --exact | tee build/mpris.log
+          grep -F 'test result: ok. 1 passed' build/mpris.log
+      - name: Check tray registration, menu actions and watcher loss
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          YARIXAMP_TEST_TRAY: "1"
+        run: |
+          timeout 90 dbus-run-session -- cargo test --locked -p yarixamp-desktop --bin yarixamp-desktop tray::linux::isolated_tray -- --ignored --exact | tee build/tray.log
+          grep -F 'test result: ok. 1 passed' build/tray.log
+      - name: Render the video frame, track picker and fullscreen captions
+        if: runner.os != 'macOS'
+        shell: bash
+        run: |
+          mkdir -p build/movie-previews
+          YARIXAMP_SNAPSHOT_DIR="$GITHUB_WORKSPACE/build/movie-previews" cargo test --locked -p yarixamp-desktop skinned_movie_controls
+      - uses: actions/upload-artifact@v4
+        if: runner.os != 'macOS'
+        with:
+          name: Movie-previews-${{ matrix.os }}
+          path: build/movie-previews/*.png
+          if-no-files-found: error
+      - name: Render native system font samples
+        if: runner.os != 'Linux' && !matrix.intel
+        shell: bash
+        run: |
+          mkdir -p build/font-previews
+          YARIXAMP_SNAPSHOT_DIR="$GITHUB_WORKSPACE/build/font-previews" cargo test --locked -p yarixamp-desktop system_font_previews
+      - uses: actions/upload-artifact@v4
+        if: runner.os != 'Linux' && !matrix.intel
+        with:
+          name: Font-previews-${{ runner.os }}
+          path: build/font-previews/*.png
+          if-no-files-found: error
       - name: Check macOS menus, services and accessibility
         if: runner.os == 'macOS' && !matrix.intel
         run: |
@@ -87,13 +174,57 @@ jobs:
         if: runner.os == 'Windows'
         shell: cmd
         run: call run.bat --check scripts/fixtures/tone.flac scripts/fixtures/tone.mp3 scripts/fixtures/tone.ogg
-      - name: Build and smoke-test Linux desktop and AppImage
+      - name: Decode extended local audio without an output device
+        if: ${{ !matrix.intel }}
+        shell: bash
+        run: |
+          target/release/yarixamp --check scripts/fixtures/{tone.mp2,tone.aiff,tone.au,tone.m4a,tone.opus,surround.opus,tune.mid,tune.rmi}
+      - name: Verify portable movie audio and silent playback clocks
+        if: runner.os != 'macOS'
+        shell: bash
+        run: target/release/yarixamp --check scripts/fixtures/{open-dual.mov,open-dual.mkv,sync-open.mkv,sync-open.avi}
+      - name: Archive corresponding source and relinking instructions
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          src="build/YarixAmp-$VERSION-sources.tar.gz"
+          git ls-files -z -- .cargo .gitattributes Cargo.lock Cargo.toml LICENSE MANUAL.md DISTRIBUTION.md run.sh run.bat scripts crates plugins resources assets vendor | tar -czf "$src" --null -T -
+          tar -xOzf "$src" vendor/FFmpeg/ffmpeg-9.0.2.tar.xz | cmp - vendor/FFmpeg/ffmpeg-9.0.2.tar.xz
+          tar -xOzf "$src" Cargo.toml | cmp - Cargo.toml
+      - name: Build Linux desktop and verify video in the archive and AppImage
         if: runner.os == 'Linux'
         run: |
           ./run.sh --gui --version
+          if readelf -d target/release/yarixamp-desktop | grep -E 'NEEDED.*lib(gst|avcodec|avformat)'; then
+            echo "::error::Linux media runtimes must remain optional"
+            exit 1
+          fi
           xvfb-run -a python scripts/package_desktop.py
           xvfb-run -a scripts/build_appimage.sh
-      - name: Build and smoke-test Windows desktop
+      - name: Verify the AppImage on native Wayland at 1x and 2x
+        if: runner.os == 'Linux'
+        run: |
+          unset DISPLAY
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          image="build/YarixAmp-$VERSION-Linux-$(uname -m).AppImage"
+          for scale in 1 2; do
+            export WAYLAND_DISPLAY="yarixamp-$scale"
+            weston --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" --idle-time=0 \
+              --width=1440 --height=900 --scale="$scale" &
+            pid=$!
+            trap 'kill "$pid" 2>/dev/null || true' EXIT
+            for attempt in {1..100}; do
+              test ! -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" || break
+              kill -0 "$pid"
+              sleep 0.1
+            done
+            test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+            timeout 60 "$image" --appimage-extract-and-run --smoke-test | tee "build/wayland-$scale.log"
+            grep -F "Verified Wayland player stack at ${scale}x" "build/wayland-$scale.log"
+            kill "$pid"
+            wait "$pid" || true
+            trap - EXIT
+          done
+      - name: Build Windows and verify packaged video and docking
         if: runner.os == 'Windows'
         shell: cmd
         run: |
@@ -106,14 +237,22 @@ jobs:
         run: |
           rustup component add llvm-tools-preview
           objdump="$(rustc --print sysroot)/lib/rustlib/x86_64-pc-windows-msvc/bin/llvm-objdump.exe"
-          for exe in "build/YarixAmp-Desktop-$VERSION-Windows-x86_64.exe" target/release/yarixamp.exe; do
+          for exe in "build/YarixAmp-$VERSION-Windows-x86_64.exe" target/release/yarixamp.exe; do
             echo "Checking $exe"
             imports=$("$objdump" -p "$exe" | grep -i 'DLL Name:')
-            if grep -Ei 'DLL Name: +(vcruntime|msvcp|concrt|vcomp)[0-9]' <<< "$imports"; then
-              echo "::error::$exe requires the Visual C++ Redistributable"
+            if grep -Ei 'DLL Name: +((vcruntime|msvcp|concrt|vcomp)[0-9]|avcodec|avformat|avutil|swscale|swresample|mfplat|mfreadwrite)' <<< "$imports"; then
+              echo "::error::$exe has a mandatory Visual C++, FFmpeg or Media Foundation dependency"
               exit 1
             fi
           done
+      - name: Build and verify the Windows x64 installer
+        if: runner.os == 'Windows'
+        shell: cmd
+        env:
+          INSTALLER_TEST_RUNNER: ${{ runner.environment }}
+        run: |
+          python scripts/package_windows.py || exit /b 1
+          python scripts/tests/windows_installer.py || exit /b 1
       - name: Cross-compile Intel CLI
         if: matrix.intel
         run: |
@@ -126,24 +265,100 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then bin=yarixamp.exe; fi
           mkdir -p dist build
           cp "target/${{ matrix.intel && 'x86_64-apple-darwin/' || '' }}release/$bin" LICENSE dist/
+          if [[ "${{ matrix.intel }}" != true ]]; then
+            test "$("dist/$bin" --version)" = "YarixAmp $VERSION"
+          fi
+          if [[ "$RUNNER_OS" != macOS ]]; then cp build/CLI-notices.txt dist/Rust-notices.txt; fi
           tar -czf "build/YarixAmp-CLI-$VERSION-$RUNNER_OS-${{ matrix.intel && 'X64' || runner.arch }}.tar.gz" -C dist .
           tar -xOzf build/YarixAmp-CLI-*.tar.gz ./LICENSE | cmp - LICENSE
+      - name: Cache macOS visualizers and matching source archives
+        if: runner.os == 'macOS' && !inputs.clean_build
+        id: engines
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/avs
+            build/goom
+            build/projectm
+          key: engines-v2-${{ env.NATIVE_TOOLCHAIN }}-${{ matrix.os }}-${{ matrix.intel }}-${{ hashFiles('scripts/build_avs.sh', 'scripts/build_goom.sh', 'scripts/build_projectm.sh', 'scripts/build_desktop.sh', 'crates/desktop/Info.plist', 'vendor/AVS/**', 'vendor/GOOM/**') }}
       - name: Package macOS app
         if: runner.os == 'macOS'
+        env:
+          YARIXAMP_CACHED_ENGINES: ${{ steps.engines.outputs.cache-hit }}
         run: |
           test "$(lipo -archs dist/yarixamp)" = "${{ matrix.intel && 'x86_64' || 'arm64' }}"
+          python -m pip install --require-hashes -r scripts/dmg-requirements.txt
           python scripts/package_macos.py ${{ matrix.intel && '--intel' || '' }}
       - uses: actions/upload-artifact@v4
         with:
-          name: YarixAmp-${{ runner.os }}-${{ matrix.intel && 'X64' || runner.arch }}
+          name: YarixAmp-${{ env.VERSION }}-${{ runner.os }}-${{ matrix.intel && 'X64' || runner.arch }}
+          compression-level: 0
           path: |
             build/YarixAmp-CLI-*.tar.gz
-            build/YarixAmp-Desktop-*
+            build/YarixAmp-${{ env.VERSION }}-*
             build/LICENSE
           if-no-files-found: error
 
+  uhd:
+    needs: prepare
+    if: inputs.video_only
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install Linux build tools and fixture generator
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libgstreamer-plugins-base1.0-dev pkg-config ffmpeg
+          if [[ "$RUNNER_ARCH" == X64 ]]; then sudo apt-get install -y nasm; fi
+      - name: Install Windows build tools and fixture generator
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install nasm ffmpeg -y --no-progress
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "$env:ProgramFiles\NASM" >> $env:GITHUB_PATH
+      - uses: ./.github/actions/build-cache
+        with:
+          target: uhd
+      - uses: ./.github/actions/video-codecs
+      - name: Generate a local ten-minute VP8 movie
+        shell: bash
+        run: bash scripts/tests/movie_soak.sh
+      - name: Verify decoded timestamps and 4K30 throughput
+        shell: bash
+        run: |
+          cargo test --locked --release -p yarixamp-core --features local-playback --lib movie_codec_sync -- --nocapture | tee build/movie-sync.log
+          grep -F 'test result: ok. 1 passed' build/movie-sync.log
+          YARIXAMP_PACE_VIDEO=1 cargo test --locked --release -p yarixamp-core --features local-playback --lib movie_uhd_soak -- --ignored --nocapture 2>&1 | tee build/movie-uhd.log
+          grep -F 'test result: ok. 1 passed' build/movie-uhd.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Video-checks-${{ matrix.os }}
+          path: |
+            build/movie-*.log
+            build/video-codecs/config.h
+            build/video-codecs/config_components.h
+            build/video-codecs/configure.log
+            build/video-codecs/video-codecs.txt
+
   draft:
     needs: [prepare, build]
+    if: ${{ !inputs.video_only }}
+    timeout-minutes: 15
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -153,6 +368,12 @@ jobs:
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
+      - name: Read the release notes from the build commit
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/release-notes.md
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v5
         with:
           pattern: YarixAmp-*
@@ -167,14 +388,15 @@ jobs:
         run: |
           set -euo pipefail
           tag="v$VERSION"
-          prefix="YarixAmp-Desktop-$VERSION"
-          assets=("$prefix-macOS-arm64.zip" "$prefix-Linux-x86_64.AppImage"
-                  "$prefix-Linux-aarch64.AppImage" "$prefix-Windows-x86_64.exe" LICENSE)
-          if [[ "$INTEL" == true ]]; then assets+=("$prefix-macOS-x86_64.zip"); fi
+          prefix="YarixAmp-$VERSION"
+          assets=("$prefix-macOS-arm64.dmg" "$prefix-macOS-arm64.zip" "$prefix-Linux-x86_64.AppImage"
+                  "$prefix-Linux-aarch64.AppImage" "$prefix-Windows-x86_64-Setup.exe"
+                  "$prefix-Windows-x86_64.exe" "$prefix-Windows-x86_64.notices.txt" "$prefix-sources.tar.gz" LICENSE)
+          if [[ "$INTEL" == true ]]; then assets+=("$prefix-macOS-x86_64.dmg" "$prefix-macOS-x86_64.zip"); fi
           for file in "${assets[@]}"; do
             test -s "$file" || { echo "::error::Missing $file"; exit 1; }
           done
-          sha256sum --check --strict "$prefix"-macOS-*.zip.sha256
+          sha256sum --check --strict "$prefix"-macOS-*.zip.sha256 "$prefix"-macOS-*.dmg.sha256
           sha256sum "${assets[@]}" > SHA256SUMS
           gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name' > tags.txt
           if grep -Fxq "$tag" tags.txt; then
@@ -188,6 +410,22 @@ jobs:
           fi
           options=(--draft)
           if [[ "$VERSION" == *-* ]]; then options+=(--prerelease); fi
-          gh release create "$tag" --target "$GITHUB_SHA" --title "YarixAmp $VERSION" \
-            --notes "Test builds from $GITHUB_SHA. macOS is ad hoc signed. Linux and Windows are previews. On Linux, mark the AppImage executable before launching." \
+          repo="$GITHUB_SERVER_URL/$GH_REPO"
+          download="$repo/releases/download/$tag"
+          sed -e "s|{{VERSION}}|$VERSION|g" -e "s|{{REPO}}|$repo|g" \
+              -e "s|{{ASSET}}|$download/$prefix|g" \
+              ../.github/release-notes.md > release-notes.md
+          if [[ "$INTEL" != true ]]; then
+            sed -i '/-macOS-x86_64\./d' release-notes.md
+          fi
+          test -s release-notes.md
+          if grep -Fq '{{' release-notes.md; then
+            echo "::error::Unresolved release notes placeholder"
+            exit 1
+          fi
+          for file in "${assets[@]}" SHA256SUMS; do
+            [[ "$file" == LICENSE ]] || grep -Fq "($download/$file)" release-notes.md
+          done
+          gh release create "$tag" --target "$GITHUB_SHA" --title "YarixAmp $VERSION — The Cross-Platform Release" \
+            --notes-file release-notes.md \
             "${options[@]}" "${assets[@]}" SHA256SUMS

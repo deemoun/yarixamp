@@ -769,7 +769,7 @@ plug-in's own entry, and YarixAmp asks for the real address each time the entry 
   short reason shown to the user. YarixAmp waits up to 10 s (a track still playing goes on meanwhile); then, or when the
   plug-in isn't running, the entry doesn't play and the main window says why. An answer YarixAmp no longer waits for (too
   late, or the user picked another track) returns `not_found`; ignore it.
-- A file in a format macOS plays (MP3, AAC / M4A, FLAC, WAV, AIFF, CAF) on a server that takes `Range` requests plays
+- A file in a format macOS plays (MP3, Apple Lossless / M4A, FLAC, WAV, AIFF, CAF) on a server that takes `Range` requests plays
   like a file: its length, seeking, crossfade and an end. Anything else plays like a radio station: no length, no
   seeking, and YarixAmp connects again when the connection ends, so a song would start over.
 - YarixAmp asks once per play, not on a seek or after a pause: give an address that outlives the track. No headers can be

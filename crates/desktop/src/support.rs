@@ -104,7 +104,16 @@ impl App {
             .with_decorations(false)
             .with_resizable(false);
         self.dialog = Some(Dialog {
-            display: self.panel(el, attrs, W, H),
+            display: self.panel(
+                el,
+                attrs,
+                (W, H),
+                match kind {
+                    Kind::About => "about",
+                    Kind::Invite => "support",
+                    Kind::Updates => "updates",
+                },
+            ),
             kind,
             font,
             icon,
@@ -158,14 +167,14 @@ impl App {
             assert_eq!(width(&dialog.window), width(self.win(Panel::Main)));
             if kind == Kind::About {
                 let previous = self.scale;
-                self.set_zoom(1);
-                assert_eq!(width(&self.dialog.as_ref().unwrap().display.window), 275);
-                self.dialog_event(WindowEvent::RedrawRequested);
-                self.set_zoom(previous);
-                assert_eq!(
-                    width(&self.dialog.as_ref().unwrap().display.window),
-                    275 * previous as u32
-                );
+                for scale in [1., 1.25, 1.5, 1.75, previous] {
+                    self.set_zoom(scale);
+                    assert_eq!(
+                        width(&self.dialog.as_ref().unwrap().display.window),
+                        width(self.win(Panel::Main))
+                    );
+                    self.dialog_event(WindowEvent::RedrawRequested);
+                }
             }
             self.dialog_event(WindowEvent::RedrawRequested);
             self.dialog.as_ref().unwrap().display.verify_access();
@@ -342,6 +351,17 @@ impl Kind {
                 }
             }
         }
+        #[cfg(not(target_os = "macos"))]
+        if self == Self::About {
+            p.sized_label(
+                14.,
+                147,
+                157,
+                380,
+                "© FFmpeg developers · LGPL 2.1+ · See notices",
+                ink,
+            );
+        }
         let lines = self.lines();
         for (i, (size, y)) in [(27., 44), (20., 80), (20., 105), (18., 136)]
             .into_iter()
@@ -416,6 +436,13 @@ fn invitation_is_once_per_writable_profile() {
         assert!(!first_offer(dir));
         assert!(!first_offer(&dir.join("missing")));
     }
+}
+
+#[test]
+fn about_matches_release_version() {
+    let version = std::env::var("YARIXAMP_EXPECTED_VERSION")
+        .unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_owned());
+    assert_eq!(Kind::About.lines()[0], format!("YarixAmp {version}"));
 }
 
 #[test]

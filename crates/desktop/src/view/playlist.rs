@@ -16,7 +16,11 @@ impl Canvas {
             let item = &list.rows[row];
             let selected_row = list.selected[row] != 0;
             let paper = if selected_row { selected } else { bg };
-            let ink = if s.station.is_none() && item.id == s.current {
+            let playing = match &ed.opening {
+                Some((id, _)) => item.id == *id,
+                None => s.station.is_none() && item.id == s.current,
+            };
+            let ink = if playing {
                 if selected_row {
                     t.selected_text
                 } else {

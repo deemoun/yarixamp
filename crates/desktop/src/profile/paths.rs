@@ -98,8 +98,8 @@ mod tests {
         let temp = tempfile::tempdir()?;
         let root = temp.path();
         let mount = root.join("mount");
-        let exe = mount.join("usr/bin/yarixamp-desktop");
-        let image = root.join("YarixAmp Desktop.AppImage");
+        let exe = mount.join("usr/bin/YarixAmp");
+        let image = root.join("YarixAmp.AppImage");
         for invalid in [
             PathBuf::new(),
             root.join("other"),

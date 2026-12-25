@@ -1,13 +1,13 @@
 # FFmpeg (in_ffmpeg)
 
-**Version 1.4** (FFmpeg 9.0.2 with LAME and libvorbis, LGPL) · input and converter plug-in
+**Version 1.5** (FFmpeg 9.0.2 with LAME and libvorbis, LGPL) · input and converter plug-in
 
 Build with `scripts/build_ffmpeg_plugin.sh`
 
 Formats macOS can't play by itself.
 
-- **Video:** MKV, WebM, AVI, WMV, FLV, MPEG, TS, 3GP
-- **Audio:** WMA, APE, WavPack, TTA, AC-3, DTS, MKA, AMR, DSF, DFF (DSD)
+- **Video:** MKV, WebM and AVI with MJPEG, VP8 or FFV1, plus compatible H.264 and HEVC tracks for stream copy
+- **Audio:** WavPack, TTA and MKA with supported tracks
 - **CD Ripping and Disk Writer** gain Ogg Vorbis and MP3.
 
 ## Desktop audio export
@@ -20,11 +20,10 @@ lookup order and helper permissions match movie conversion.
 ## Rust desktop movies
 
 Open a local movie through Finder, the file picker or the playlist. The player
-prepares short MP4 fragments on demand. Seeking cancels obsolete work.
-Since version 1.3 the converter reads a read-only file descriptor. Older
-versions clone or copy the input first. Version 1.4 preserves H.264 and
-HEVC frame presentation order when copying video with B-frames. Other picture
-tracks use H.264 and other sound tracks use AAC. Select audio and text
+prepares short MOV fragments on demand. Seeking cancels obsolete work.
+The converter reads a read-only file descriptor, copies MJPEG, H.264, HEVC and AAC for system playback or converts
+VP8 and FFV1 to MJPEG and emits PCM audio. Earlier plug-ins without the open
+codec manifest are rejected. Select audio and text
 subtitles in the Video menu. External SRT files stay beside the original.
 The player keeps the current, previous and next fragments in its working
 window. Stop clears the temporary files. Slow encoding may cause buffering.
@@ -45,12 +44,12 @@ Keep the converter's libraries, source information and license notices together.
 ```sh
 scripts/build_desktop.sh
 out="$(mktemp -d "$PWD/build/ff-package.XXXXXX")"
-app="$out/YarixAmp Desktop.app"
-ditto "build/YarixAmp Desktop.app" "$app"
+app="$out/YarixAmp.app"
+ditto "build/YarixAmp.app" "$app"
 ditto "build/plugins/YarixAmp FFmpeg.macampplugin" "$app/Contents/Resources/YarixAmp FFmpeg.macampplugin"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
-ditto -c -k --keepParent "$app" "build/YarixAmp-Desktop-FFmpeg-macOS-$(uname -m).zip"
+ditto -c -k --keepParent "$app" "build/YarixAmp-FFmpeg-macOS-$(uname -m).zip"
 ```
 
 This ad hoc signature is for local testing. Leave the helper signatures

@@ -36,12 +36,15 @@ fn controls_and_preview() {
     for (page, name) in [
         "general",
         "audio",
-        #[cfg(target_os = "macos")]
         "radio",
         #[cfg(target_os = "macos")]
         "video",
         "display",
         "playback",
+        #[cfg(windows)]
+        "file-types",
+        #[cfg(windows)]
+        "midi-lists",
         #[cfg(target_os = "macos")]
         "library-options",
         #[cfg(target_os = "macos")]
@@ -55,7 +58,6 @@ fn controls_and_preview() {
     .enumerate()
     {
         setup.page = page;
-        #[cfg(target_os = "macos")]
         if page == 2 {
             setup.radio.edit("Рок");
             setup.radio.caret.tick(std::time::Instant::now(), true);
@@ -67,7 +69,7 @@ fn controls_and_preview() {
             WIDTH,
             HEIGHT,
             |p| {
-                setup.render(p, &state, &View::default(), 1);
+                setup.render(p, &state, &View::default(), 1.5);
                 assert!(p.pixels.contains(&theme.accent));
             },
         );

@@ -1,5 +1,5 @@
 //! Desktop coordinates in macOS points or physical pixels elsewhere. Skin coordinates are local to each window.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Rect {
     pub x: i32,
     pub y: i32,
@@ -39,9 +39,10 @@ pub fn drag(
     let moves = |i| index == 0 || i == index;
     let mut result = start;
     let mut snap = [None::<i32>; 2];
-    let mut consider = |axis: usize, d: i32| {
-        if d.abs() <= threshold && snap[axis].is_none_or(|old| d.abs() < old.abs()) {
-            snap[axis] = Some(d);
+    let mut edge = [None::<i32>; 2];
+    let consider = |slot: &mut Option<i32>, d: i32| {
+        if d.abs() <= threshold && slot.is_none_or(|old| d.abs() < old.abs()) {
+            *slot = Some(d);
         }
     };
     for (i, a) in result.iter_mut().enumerate() {
@@ -52,10 +53,10 @@ pub fn drag(
         a.x += delta.0;
         a.y += delta.1;
         if let Some(s) = screen {
-            consider(0, s.x - a.x);
-            consider(0, s.right() - a.right());
-            consider(1, s.y - a.y);
-            consider(1, s.bottom() - a.bottom());
+            consider(&mut edge[0], s.x - a.x);
+            consider(&mut edge[0], s.right() - a.right());
+            consider(&mut edge[1], s.y - a.y);
+            consider(&mut edge[1], s.bottom() - a.bottom());
         }
         for (j, b) in start.iter().enumerate() {
             let Some(b) = b else { continue };
@@ -65,24 +66,25 @@ pub fn drag(
             let (gx, gy) = a.gaps(*b);
             if gy <= threshold {
                 for x in [b.x, b.right()] {
-                    consider(0, x - a.x);
-                    consider(0, x - a.right());
+                    consider(&mut snap[0], x - a.x);
+                    consider(&mut snap[0], x - a.right());
                 }
             }
             if gx <= threshold {
                 for y in [b.y, b.bottom()] {
-                    consider(1, y - a.y);
-                    consider(1, y - a.bottom());
+                    consider(&mut snap[1], y - a.y);
+                    consider(&mut snap[1], y - a.bottom());
                 }
             }
         }
     }
+    // A nearby screen edge must not pull an auxiliary panel off a player seam.
     for (i, a) in result.iter_mut().enumerate() {
         if moves(i)
             && let Some(a) = a
         {
-            a.x += snap[0].unwrap_or(0);
-            a.y += snap[1].unwrap_or(0);
+            a.x += snap[0].or(edge[0]).unwrap_or(0);
+            a.y += snap[1].or(edge[1]).unwrap_or(0);
         }
     }
     result
@@ -373,4 +375,144 @@ fn drag_across_gap_and_release_above_work_area() {
     let saved = recover(lost, &screens);
     assert_ne!(lost, saved);
     assert_eq!(recover(saved, &screens), saved);
+}
+
+#[test]
+fn panel_seam_wins_over_nearby_monitor_edge() {
+    for dpi in [1., 1.25, 1.5, 2.] {
+        let scale = |n: i32| (n as f64 * 1.5 * dpi).round() as i32;
+        let screen = Some(Rect {
+            x: -1920,
+            y: 0,
+            w: 1920,
+            h: 1080,
+        });
+        let main = Rect {
+            x: -1920 + scale(6),
+            y: 100,
+            w: scale(275),
+            h: scale(116),
+        };
+        let eq = Rect {
+            x: -1920,
+            y: main.bottom() + scale(4),
+            ..main
+        };
+        let start = [Some(main), Some(eq), None];
+        let docked = drag(start, 1, (0, 0), scale(10), screen);
+        assert_eq!(
+            docked[1],
+            Some(Rect {
+                x: main.x,
+                y: main.bottom(),
+                ..eq
+            })
+        );
+        assert_eq!(drag(start, 1, (0, 0), 0, screen), start);
+        let moved = drag(docked, 0, (100, 20), scale(10), screen);
+        assert!(moved[1].unwrap().touches(moved[0].unwrap()));
+    }
+}
+
+/// Round shared boundaries once, including at fractional output scales.
+pub fn stack(sizes: [(f64, f64); 3], width: u32, height: u32) -> Frames {
+    let widest = sizes.iter().map(|s| s.0).fold(0., f64::max);
+    let total = sizes.iter().map(|s| s.1).sum::<f64>();
+    let mut y = 0;
+    let mut cumulative = 0.;
+    sizes.map(|(w, h)| {
+        if h == 0. {
+            return None;
+        }
+        cumulative += h;
+        let bottom = (cumulative / total * height as f64).round() as i32;
+        let rect = Rect {
+            x: 0,
+            y,
+            w: (w / widest * width as f64).round() as i32,
+            h: bottom - y,
+        };
+        y = bottom;
+        Some(rect)
+    })
+}
+
+#[test]
+fn fractional_stack_has_no_gaps() {
+    for height in [435, 653, 871, 1044] {
+        let [Some(main), Some(eq), Some(list)] =
+            stack([(412.5, 174.), (275., 14.), (600., 348.)], 750, height)
+        else {
+            panic!()
+        };
+        assert_eq!(main.bottom(), eq.y);
+        assert_eq!(eq.bottom(), list.y);
+        assert_eq!(list.bottom(), height as i32);
+        assert_eq!((main.w, eq.w, list.w), (516, 344, 750));
+    }
+    let frames = stack([(275., 116.), (0., 0.), (275., 116.)], 413, 349);
+    assert_eq!(frames[1], None);
+    assert_eq!(frames[2].unwrap().y, 175);
+}
+
+/// Rebuild from the mouse-down seams even when each panel gets its DPI event separately.
+pub fn drag_dpi(start: Frames, index: usize, sizes: [(i32, i32); 3], cursor: (f64, f64)) -> Frames {
+    let mut next = start;
+    for (frame, (w, h)) in next.iter_mut().zip(sizes) {
+        if let Some(r) = frame {
+            r.w = w;
+            r.h = h;
+        }
+    }
+    if index == 0 {
+        next = reflow(start, next);
+    }
+    if let (Some(old), Some(new)) = (start[index], next[index]) {
+        let adjust = |pointer: f64, origin: i32, before: i32, after: i32| {
+            ((pointer - origin as f64) * (1. - after as f64 / before.max(1) as f64)).round() as i32
+        };
+        let dx = adjust(cursor.0, old.x, old.w, new.w);
+        let dy = adjust(cursor.1, old.y, old.h, new.h);
+        for (i, r) in next.iter_mut().enumerate() {
+            if (index == 0 || i == index)
+                && let Some(r) = r
+            {
+                r.x += dx;
+                r.y += dy;
+            }
+        }
+    }
+    next
+}
+
+#[test]
+fn dpi_events_during_drag_preserve_pointer_and_seams() {
+    let start = [0, 116, 232].map(|y| {
+        Some(Rect {
+            x: -275,
+            y,
+            w: 275,
+            h: 116,
+        })
+    });
+    for sizes in [
+        [(413, 174), (275, 116), (275, 116)],
+        [(413, 174), (413, 174), (275, 116)],
+        [(413, 174); 3],
+    ] {
+        let frames = drag_dpi(start, 0, sizes, (-175., 8.));
+        let [Some(main), Some(eq), Some(list)] = drag(frames, 0, (400, 20), 0, None) else {
+            panic!()
+        };
+        assert_eq!((main.x, main.y), (75, 16));
+        assert_eq!(eq.y, main.bottom());
+        assert_eq!(list.y, eq.bottom());
+    }
+    let detached = drag_dpi(
+        start,
+        1,
+        [(275, 116), (550, 232), (275, 116)],
+        (-175., 124.),
+    );
+    assert_eq!((detached[0], detached[2]), (start[0], start[2]));
 }

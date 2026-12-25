@@ -1,4 +1,61 @@
 #import "theme.h"
+#import <objc/runtime.h>
+
+// AppKit frames are in points. Use the same top-left desktop origin as the player.
+static NSMutableDictionary *windowFrames;
+static char windowKey;
+static void rememberFrame(NSWindow *window) {
+    NSString *key = objc_getAssociatedObject(window, &windowKey);
+    if (!key || window.miniaturized || (window.styleMask & NSWindowStyleMaskFullScreen)) return;
+    NSRect r = window.frame;
+    if (NSWidth(r)<1 || NSHeight(r)<1) return;
+    windowFrames[key] = @[@(lround(NSMinX(r))), @(lround(CGDisplayBounds(CGMainDisplayID()).size.height - NSMaxY(r))),
+                          @(lround(NSWidth(r))), @(lround(NSHeight(r)))];
+}
+
+void desktop_load_frames(const char *json) {
+    NSData *data = [NSData dataWithBytes:json length:strlen(json)];
+    windowFrames = [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers error:nil];
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        for (NSString *name in @[NSWindowDidMoveNotification, NSWindowDidResizeNotification, NSWindowWillCloseNotification]) {
+            [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) {
+                rememberFrame(note.object);
+            }];
+        }
+    });
+}
+
+const char *desktop_saved_frames(void) {
+    static NSString *snapshot;
+    NSData *data = [NSJSONSerialization dataWithJSONObject:windowFrames options:0 error:nil];
+    snapshot = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    return snapshot.UTF8String;
+}
+
+void desktop_track_window(NSWindow *window, NSString *key) {
+    if (!windowFrames || objc_getAssociatedObject(window, &windowKey)) return;
+    NSArray *saved = windowFrames[key];
+    if (saved.count == 4) {
+        NSRect frame = window.frame;
+        CGFloat top = CGDisplayBounds(CGMainDisplayID()).size.height - [saved[1] doubleValue];
+        NSPoint origin = NSMakePoint([saved[0] doubleValue], top - 1);
+        NSScreen *target = NSScreen.mainScreen;
+        for (NSScreen *screen in NSScreen.screens) {
+            if (NSPointInRect(origin,screen.frame)) { target = screen; break; }
+        }
+        NSRect area = target.visibleFrame;
+        if (window.styleMask & NSWindowStyleMaskResizable) {
+            frame.size.width = MIN(area.size.width, MAX(window.minSize.width,[saved[2] doubleValue]));
+            frame.size.height = MIN(area.size.height, MAX(window.minSize.height,[saved[3] doubleValue]));
+        }
+        frame.origin.x = MAX(NSMinX(area), MIN(origin.x, NSMaxX(area)-frame.size.width));
+        frame.origin.y = MAX(NSMinY(area), MIN(top, NSMaxY(area))-frame.size.height);
+        [window setFrame:frame display:NO];
+    }
+    objc_setAssociatedObject(window, &windowKey, key, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    rememberFrame(window);
+}
 
 static NSColor *faceColor, *fieldColor, *inkColor, *accentColor, *buttonColor, *buttonInk;
 static NSAppearance *panelAppearance;

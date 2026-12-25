@@ -1,19 +1,44 @@
 use ab_glyph::{Font, FontVec, ScaleFont, point};
 use std::path::PathBuf;
-pub fn font() -> Option<FontVec> {
+#[cfg(any(target_os = "macos", windows))]
+fn system_fonts() -> [PathBuf; 3] {
     #[cfg(target_os = "macos")]
     let paths = [
         "/System/Library/Fonts/Helvetica.ttc",
         "/System/Library/Fonts/HelveticaNeue.ttc",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
     ]
     .map(PathBuf::from);
     #[cfg(windows)]
-    let paths = ["segoeui.ttf", "arial.ttf"].map(|file| {
+    let paths = ["segoeui.ttf", "arial.ttf", "tahoma.ttf"].map(|file| {
         PathBuf::from(std::env::var_os("WINDIR").unwrap_or("C:\\Windows".into()))
             .join("Fonts")
             .join(file)
     });
-    #[cfg(target_os = "linux")]
+    paths
+}
+
+#[cfg(any(target_os = "macos", windows))]
+const UI_CHARS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя©·—•…";
+
+fn load_font(path: &std::path::Path) -> Option<FontVec> {
+    FontVec::try_from_vec(std::fs::read(path).ok()?).ok()
+}
+
+#[cfg(any(target_os = "macos", windows))]
+pub fn font() -> Option<FontVec> {
+    let mut first = None;
+    for candidate in system_fonts().iter().filter_map(|path| load_font(path)) {
+        if UI_CHARS.chars().all(|c| candidate.glyph_id(c).0 != 0) {
+            return Some(candidate);
+        }
+        first.get_or_insert(candidate);
+    }
+    first
+}
+
+#[cfg(target_os = "linux")]
+pub fn font() -> Option<FontVec> {
     let paths = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         "/usr/share/fonts/dejavu/DejaVuSans.ttf",
@@ -21,9 +46,23 @@ pub fn font() -> Option<FontVec> {
         "/usr/share/fonts/TTF/DejaVuSans.ttf",
     ]
     .map(PathBuf::from);
-    paths
-        .iter()
-        .find_map(|p| FontVec::try_from_vec(std::fs::read(p).ok()?).ok())
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(font) = load_font(&exe.with_file_name("DejaVuSans.ttf"))
+    {
+        return Some(font);
+    }
+    let font = paths.iter().find_map(|path| load_font(path));
+    if font.is_none() {
+        use std::os::unix::ffi::OsStringExt;
+        let matched = std::process::Command::new("fc-match")
+            .args(["-f", "%{file}", "sans-serif:lang=ru"])
+            .output()
+            .ok()?;
+        if matched.status.success() {
+            return load_font(&PathBuf::from(std::ffi::OsString::from_vec(matched.stdout)));
+        }
+    }
+    font
 }
 
 pub struct Paint<'a> {
@@ -354,8 +393,34 @@ impl Paint<'_> {
     pub fn clipped_label(
         &mut self,
         size: f32,
-        [x, y, w]: [usize; 3],
+        bounds: [usize; 3],
         s: &str,
+        color: u32,
+        clip: std::ops::Range<usize>,
+    ) {
+        let [x, _, w] = bounds;
+        let font = self.font.as_scaled(size * self.dpi);
+        let right = self.px(x + w) as f32;
+        let mut end = self.px(x) as f32;
+        let dots = font.h_advance(font.glyph_id('…'));
+        let mut keep = 0;
+        for (i, ch) in s.char_indices().filter(|(_, c)| !c.is_control()) {
+            end += font.h_advance(font.glyph_id(ch));
+            if end > right {
+                let short = s[..keep].trim_end().chars().chain(['…']);
+                return self.draw_label(size, bounds, short, color, clip);
+            }
+            if end + dots <= right {
+                keep = i + ch.len_utf8();
+            }
+        }
+        self.draw_label(size, bounds, s.chars(), color, clip);
+    }
+    pub fn draw_label(
+        &mut self,
+        size: f32,
+        [x, y, w]: [usize; 3],
+        chars: impl Iterator<Item = char>,
         color: u32,
         clip: std::ops::Range<usize>,
     ) {
@@ -365,7 +430,7 @@ impl Paint<'_> {
         let top = self.px(y + 4) as i32;
         let mut pos = point(self.px(x) as f32, font.ascent());
         let right = self.px(x + w) as f32;
-        for ch in s.chars().filter(|c| !c.is_control()) {
+        for ch in chars.filter(|c| !c.is_control()) {
             let mut g = font.scaled_glyph(ch);
             g.position = pos;
             pos.x += font.h_advance(g.id);
@@ -428,6 +493,73 @@ impl Paint<'_> {
     }
 }
 
+#[cfg(all(test, any(target_os = "macos", windows)))]
+#[test]
+fn system_font_previews() {
+    let theme = crate::Canvas::preview().theme;
+    let active = font().expect("No readable desktop font");
+    for c in UI_CHARS.chars() {
+        assert_ne!(active.glyph_id(c).0, 0, "Missing {c}");
+        assert!(
+            active
+                .outline_glyph(active.as_scaled(16.).scaled_glyph(c))
+                .is_some(),
+            "Blank {c}"
+        );
+    }
+    for path in system_fonts() {
+        if !path.exists() {
+            continue;
+        }
+        let face = load_font(&path).unwrap();
+        let name = path.file_stem().unwrap().to_string_lossy();
+        panel_preview(&format!("font-{name}"), theme, &face, 390, 100, |p| {
+            p.pixels.fill(theme.bg);
+            p.label(8, 0, 375, "YarixAmp • Music Library — 01:23", theme.ink);
+            p.label(8, 24, 375, "Кино — Звезда по имени Солнце", theme.ink);
+            p.label(
+                8,
+                48,
+                375,
+                "Ёжик, Щука, Йога • 0123456789 • 110%",
+                theme.label,
+            );
+            p.button(8, 73, 102, "Reset effects");
+            p.button(118, 73, 140, "Открыть…");
+            p.button(266, 73, 112, "Settings…");
+            for y in [0, 24, 48] {
+                assert!(
+                    p.pixels[p.px(y) * p.width..p.px(y + 24) * p.width]
+                        .iter()
+                        .any(|&v| v != theme.bg),
+                    "{name} at {}",
+                    p.dpi
+                );
+            }
+        });
+    }
+}
+
+#[test]
+fn long_labels_keep_whole_characters_and_an_ellipsis() {
+    let Some(font) = font() else { return };
+    let theme = crate::Canvas::preview().theme;
+    panel_preview("narrow-label", theme, &font, 200, 26, |p| {
+        let scaled = font.as_scaled(16. * p.dpi);
+        let expected = "Рок…";
+        let width = expected
+            .chars()
+            .map(|c| scaled.h_advance(scaled.glyph_id(c)))
+            .sum::<f32>();
+        let w = (width / p.dpi).ceil() as usize + 2;
+        p.label(0, 0, w, "Рок — любимые песни", theme.ink);
+        let actual = p.pixels.to_vec();
+        p.pixels.fill(0);
+        p.label(0, 0, 200, expected, theme.ink);
+        assert!(p.pixels == actual, "dpi={}", p.dpi);
+    });
+}
+
 #[cfg(test)]
 pub fn panel_preview(
     name: &str,
@@ -437,7 +569,9 @@ pub fn panel_preview(
     h: usize,
     mut draw: impl FnMut(&mut Paint),
 ) {
-    for dpi in [0.5, 1., 2.] {
+    for dpi in [
+        0.5, 0.625, 0.75, 0.875, 0.9, 1., 1.1, 1.25, 1.5, 1.75, 1.8, 2., 2.2, 2.5, 3.,
+    ] {
         let width = (w as f32 * dpi).round() as usize;
         let height = (h as f32 * dpi).round() as usize;
         let mut pixels = vec![0; width * height];
@@ -452,9 +586,10 @@ pub fn panel_preview(
         });
         if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
             let suffix = match dpi {
-                0.5 => "-half",
-                1. => "",
-                _ => "-double",
+                0.5 => "-half".into(),
+                1. => String::new(),
+                2. => "-double".into(),
+                _ => format!("-{dpi}"),
             };
             image::RgbImage::from_fn(width as u32, height as u32, |x, y| {
                 let [_, r, g, b] = pixels[y as usize * width + x as usize].to_be_bytes();

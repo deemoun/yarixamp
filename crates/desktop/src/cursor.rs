@@ -177,7 +177,7 @@ impl App {
             return;
         }
         let pt = self.point(p);
-        let d = self.displays[p as usize].as_ref().unwrap();
+        let d = self.displays[self.display_index(p)].as_ref().unwrap();
         let (name, icon) = if self.view.menu == Some(p) || !d.mask.contains(pt) {
             ("", CursorIcon::Default)
         } else {
@@ -223,7 +223,7 @@ impl App {
             && let Some(next) = c.next
             && Instant::now() >= next
             && let Some(Some(anim)) = c.cache.get(name)
-            && let Some(d) = &self.displays[p as usize]
+            && let Some(d) = &self.displays[if self.stacked { 0 } else { p as usize }]
         {
             c.step = (c.step + 1) % anim.steps.len();
             let (idx, time) = anim.steps[c.step];

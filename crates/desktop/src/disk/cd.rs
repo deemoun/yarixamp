@@ -263,6 +263,7 @@ impl Disc {
             .iter()
             .map(|s| {
                 Arc::new(list::Row {
+                    audio_info: None,
                     song: None,
                     #[cfg(target_os = "macos")]
                     remote: None,

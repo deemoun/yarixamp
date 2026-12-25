@@ -29,7 +29,23 @@ pub(super) fn refresh(manager: &Manager) {
             return;
         }
         for ext in &p.extensions {
-            if !crate::list::MEDIA_EXTENSIONS.contains(&ext.as_str()) {
+            if !matches!(
+                ext.as_str(),
+                "aac"
+                    | "ac3"
+                    | "eac3"
+                    | "dts"
+                    | "wma"
+                    | "amr"
+                    | "hevc"
+                    | "h264"
+                    | "h265"
+                    | "av1"
+                    | "vp9"
+                    | "wmv"
+            ) && !crate::list::AUDIO_EXTENSIONS.contains(&ext.as_str())
+                && !crate::list::VIDEO_EXTENSIONS.contains(&ext.as_str())
+            {
                 active.entry(ext.clone()).or_insert_with(|| Decoder {
                     bundle: bundle.into(),
                     tool: p.renderer.clone(),

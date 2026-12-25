@@ -7,7 +7,8 @@ pub(super) const SOURCES: [(&str, &str); 4] = [
     ("icecast", "Icecast / Xiph"),
     ("custom", "Custom M3U or PLS"),
 ];
-const ROWS: usize = 11;
+const ROWS: usize = 15;
+const LIST_END: usize = 132 + ROWS * 23;
 const SEARCH: [usize; 4] = [75, 99, 417, 24];
 
 impl Setup {
@@ -48,7 +49,7 @@ impl Directory {
         }
     }
     pub(super) fn edit(&mut self, text: &str) {
-        if self.query.len() < 120 {
+        if self.query.len() + text.len() <= 8192 && !text.contains(char::is_control) {
             self.query.push_str(text);
         }
         self.caret.reset();
@@ -111,7 +112,7 @@ impl Directory {
         self.caret.draw(
             p,
             SEARCH,
-            ["Search stations", "Type a name, genre or country"],
+            ["Search stations", "Type a station name or stream URL"],
             &self.query,
             false,
             !self.query.is_empty(),
@@ -120,6 +121,7 @@ impl Directory {
         for (i, &idx) in self.matches.iter().enumerate().skip(self.top()).take(ROWS) {
             let s = &self.rows[idx];
             let y = 132 + (i - self.top()) * 23;
+            #[cfg(target_os = "macos")]
             if let Some(tree) = p.access.as_deref_mut() {
                 tree.click(
                     &format!(
@@ -161,11 +163,11 @@ impl Directory {
             );
         }
         if let Some(e) = &self.error {
-            p.label(15, 397, 470, e, p.theme.highlight);
+            p.label(15, LIST_END + 12, 470, e, p.theme.highlight);
         } else {
             p.label(
                 15,
-                397,
+                LIST_END + 12,
                 470,
                 &format!(
                     "{} stations   •   Left / Right: source   •   Up / Down: station",
@@ -174,16 +176,27 @@ impl Directory {
                 p.theme.label,
             );
         }
-        p.button(14, 440, 40, "<");
+        p.button(14, FOOTER, 40, "<");
+        #[cfg(target_os = "macos")]
         if let Some(tree) = p.access.as_deref_mut() {
             tree.describe_last("Previous page".into());
         }
-        p.button(57, 440, 40, ">");
+        p.button(57, FOOTER, 40, ">");
+        #[cfg(target_os = "macos")]
         if let Some(tree) = p.access.as_deref_mut() {
             tree.describe_last("Next page".into());
         }
-        p.button(105, 440, 144, "Connect...");
-        p.button(257, 440, 140, "Open URL...");
+        p.button(105, FOOTER, 144, "Connect...");
+        p.button(
+            257,
+            FOOTER,
+            140,
+            if cfg!(target_os = "macos") {
+                "Open URL..."
+            } else {
+                "Play URL"
+            },
+        );
     }
 }
 
@@ -259,7 +272,11 @@ impl App {
         }
         let (id, name) = SOURCES[r.provider];
         if id == "custom" {
-            if let Some(url) = Self::radio_url("", true) {
+            #[cfg(target_os = "macos")]
+            let url = Self::radio_url("", true);
+            #[cfg(not(target_os = "macos"))]
+            let url = self.confirm_url(&r.query, "Download this station list and store it locally");
+            if let Some(url) = url {
                 self.load_stations(Some(url.into()));
             }
         } else if profile::confirm(format!(
@@ -268,9 +285,33 @@ impl App {
             self.load_stations(Some(String::new()));
         }
     }
+    #[cfg(not(target_os = "macos"))]
+    fn confirm_url(&self, raw: &str, action: &str) -> Option<url::Url> {
+        match yarixamp_core::live::address(raw.trim()) {
+            Ok(url) => profile::confirm(format!(
+                "{action} from {}?",
+                url.origin().ascii_serialization()
+            ))
+            .then_some(url),
+            Err(_) => {
+                profile::warn(
+                    "Enter an HTTP or HTTPS URL without credentials in the search field.",
+                );
+                None
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) fn open_radio(&self, raw: &str) {
+        if let Some(url) = self.confirm_url(raw, "Play this radio stream") {
+            self.send(Command::Tune(url));
+        }
+    }
     fn tune_selected(&self) {
         let r = &self.setup.radio;
-        if let Some(&idx) = r.matches.get(r.selected) {
+        if r.query.contains("://") {
+            self.open_radio(&r.query);
+        } else if let Some(&idx) = r.matches.get(r.selected) {
             self.open_radio(&r.rows[idx].url_resolved);
         }
     }
@@ -281,16 +322,23 @@ impl App {
             (14..294, 65..89) => self.open_dropdown(0),
             (308..492, 65..89) => self.download(),
             (75..492, 99..123) => r.click_search(x),
-            (14..492, 132..385) => {
+            (14..492, 132..LIST_END) => {
                 let i = r.top() + (y - 132) / 23;
                 if i < r.matches.len() {
                     r.selected = i;
                 }
             }
-            (14..54, 440..464) => r.step(-(ROWS as isize)),
-            (57..97, 440..464) => r.step(ROWS as isize),
-            (105..249, 440..464) => self.tune_selected(),
-            (257..397, 440..464) => self.open_radio(""),
+            (14..54, FOOTER..FOOTER_END) => r.step(-(ROWS as isize)),
+            (57..97, FOOTER..FOOTER_END) => r.step(ROWS as isize),
+            (105..249, FOOTER..FOOTER_END) => self.tune_selected(),
+            (257..397, FOOTER..FOOTER_END) => {
+                let input = &self.setup.radio.query;
+                self.open_radio(if cfg!(target_os = "macos") && !input.contains("://") {
+                    ""
+                } else {
+                    input
+                });
+            }
             _ => {}
         }
     }

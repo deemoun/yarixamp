@@ -31,11 +31,14 @@ impl Browser {
     pub(super) fn row_height(&self) -> usize {
         if self.compact { 18 } else { ROW }
     }
-    pub fn draw(&mut self, canvas: &Canvas) -> Result<()> {
-        let mut d = self.display.take().unwrap();
-        let result = self.paint(&mut d, canvas);
+    pub(super) fn present(&mut self, canvas: &Canvas) {
+        let Some(mut d) = self.display.take() else {
+            return;
+        };
+        if let Err(e) = self.paint(&mut d, canvas) {
+            eprintln!("Library draw failed: {e}");
+        }
         self.display = Some(d);
-        result
     }
     fn paint(&self, d: &mut Display, canvas: &Canvas) -> Result<()> {
         let size = d.window.inner_size();
@@ -262,7 +265,7 @@ impl Browser {
                 .enumerate()
             {
                 p.clipped_label(
-                    if self.compact {
+                    if self.compact || (j < 4 && cols[j + 1] - cols[j] < 90) {
                         12.
                     } else if cols[j + 1] - cols[j] < 120 {
                         14.

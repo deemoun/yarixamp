@@ -1,84 +1,104 @@
 <img align="right" src="assets/macos/AppIcon.appiconset/icon_128x128@1x.png" width="84" alt="YarixAmp icon">
 
-# YarixAmp
+# YarixAmp 1.0
 
-A Winamp-style music player written in Rust. Drop in your music, build a playlist and tune the sound with a ten-band equalizer. Local playback works offline, with no telemetry. Automatic update checks are off by default.
+A Winamp-style music player for **macOS, Windows and Linux**, written in Rust. Drop an album onto the player, queue your next track and tune the sound with a ten-band equalizer. Your music plays offline. No account, no telemetry.
 
-**macOS** · 1.0.0 release candidate &nbsp; **Linux and Windows** · desktop previews
-
-[Get started](#get-started) · [Manual](MANUAL.md) · [Plug-ins](guide/README.md) · [What's new](CHANGELOG.md) · [♥ Support YarixAmp](https://yarygintech.com/support-work/)
+**[Download YarixAmp](https://github.com/deemoun/yarixamp/releases)** · [Installation](#from-a-packaged-build) · [Manual](MANUAL.md) · [What's new](CHANGELOG.md) · [Report a bug](https://github.com/deemoun/yarixamp/issues/new?template=bug_report.md)
 
 <p align="center">
-  <img src="guide/images/afterglow.png" width="412" alt="Afterglow player, equalizer and playlist with cyan meters and pink accents">
+  <img src="guide/images/afterglow.png" width="375" alt="YarixAmp with the Afterglow skin, spectrum display, ten-band equalizer and playlist">
 </p>
-
-**Afterglow is the default.** It works offline and comes with every build. [Get the standalone skin](resources/Afterglow.wsz)
-
-Explore more skins from **Skins → Skin Museum**. It opens offline. Choose **Classic online** or **WAL online** to browse, click a preview to enlarge it, then choose **Install & apply**. Find saved skins under **Installed**.
-
-Prefer Classic? Right-click the player and choose **Skins → Get Classic (Museum)**. YarixAmp downloads [Classic 2.91](https://skins.webamp.org/skin/2f245e741b6bd4e1a122a28489f0c7b7) once, verifies it and applies it. After that, press **0** for Classic or **9** for Afterglow, even offline. Press **K** to open your own WSZ, MSZ or WAL. [Modern skin compatibility](MANUAL.md#choose-a-skin) adapts artwork to the player’s layout.
 
 ## Get started
 
 ### From a packaged build
 
-Choose a [published release](https://github.com/deemoun/yarixamp/releases) when available, or unzip your platform artifact from a successful [manual build](https://github.com/deemoun/yarixamp/actions/workflows/rust.yml).
+Open [GitHub Releases](https://github.com/deemoun/yarixamp/releases), choose the latest stable version and find your file under **Assets**.
 
-| Platform | Desktop download |
+| System | File to choose | Installation |
+| --- | --- | --- |
+| macOS 14 Sonoma or later · Apple Silicon | `…-macOS-arm64.dmg` | Open the disk image and drag YarixAmp to Applications. [Install or update](MANUAL.md#install-update-or-remove-yarixamp-on-macos) |
+| Windows · x64 | `…-Windows-x86_64-Setup.exe` | Run the installer for your account. Select only the formats you want to open with YarixAmp. Choose defaults in Windows Settings. |
+| Linux · Intel or AMD 64-bit | `…-Linux-x86_64.AppImage` | Allow the file to run as a program in its properties, then open it. |
+| Linux · ARM64 | `…-Linux-aarch64.AppImage` | Mark the AppImage executable and open it on an ARM64 desktop. |
+
+For Windows without installation, keep `…-Windows-x86_64.exe` and its matching `.notices.txt` together. Linux builds target Ubuntu 24.04 or compatible systems. [System requirements](MANUAL.md#build-the-linux-and-windows-desktop)
+
+The Mac app is ad hoc signed and not notarized. Windows downloads are unsigned. Your system may show a warning. Compare the SHA-256 of your file with its entry in **SHA256SUMS** from the same release before opening it.
+
+### Troubleshooting
+
+- **macOS won't open the app.** Check your macOS version and processor in **About This Mac**. Quit the old copy, drag YarixAmp to Applications and launch it from there. If the download is damaged or its checksum differs, discard it and download a fresh copy.
+- **Windows opens a different player.** In YarixAmp, open **Settings → File types** or **More types** and check the extensions you want. Then choose YarixAmp for those extensions in **Windows Settings → Apps → Default apps**. Setup remembers your selections on upgrade.
+- **Linux reports a FUSE error.** Open a terminal in the download folder and run `./YarixAmp.AppImage --appimage-extract-and-run`, replacing `YarixAmp.AppImage` with the exact filename. For a permission error, first run `chmod +x YarixAmp.AppImage` with the same filename. [Linux and Windows help](MANUAL.md#build-the-linux-and-windows-desktop)
+
+### Play your first album
+
+1. Drag music onto the player or press **O** to open files.
+2. Press **P** to toggle the playlist or **E** for the equalizer. Drag the top bar to move the player group. Right-click for the full menu.
+3. Choose [gapless playback or crossfade](MANUAL.md#audio-settings) and [save an EQ preset](MANUAL.md#equalizer-presets). Use your keyboard's media keys to control playback from another app.
+
+| Player shortcut | Action |
 | --- | --- |
-| macOS Apple Silicon | Extract the arm64 ZIP and open `YarixAmp Desktop.app` · [Install or update](MANUAL.md#install-update-or-remove-yarixamp-on-macos) |
-| Linux x86-64 or ARM64 | Choose the `x86_64` or `aarch64` AppImage, mark it executable and open it · [Linux instructions](MANUAL.md#build-the-linux-and-windows-desktop) |
-| Windows x64 | Open the standalone `Windows-x86_64.exe`. No installer is needed. |
+| **Space** | Play or pause |
+| **Z** / **B** | Previous / next track |
+| **←** / **→** | Seek backward / forward |
+| **↑** / **↓** | Volume up / down |
+| **S** / **R** | Shuffle / repeat |
+| **D** | Change player size |
 
-The builds are for testing. The Mac app is ad hoc signed. See the [release checks](MANUAL.md#macos-release-candidate) for details.
+On Windows and Linux, minimize to the system tray and right-click its icon for playback controls. Without a tray, the player minimizes normally. Closing the main window quits the player.
 
-### From source
+## Find a track
 
-Install stable Rust and the [build tools for your platform](MANUAL.md#build-and-run). Run the command from the repository folder. The launcher builds the current checkout and opens the player.
+Press **M**, choose **Add folder** and search by artist, album or title. Choose **Play** to listen now or **Enqueue** to add a selection to the [playlist](MANUAL.md#playlist-editor). Save searches you use often as [smart views](MANUAL.md#media-library).
+
+![Media library showing a saved year filter, demo tracks and playback controls](guide/images/desktop-library-1x.png)
+
+## Make it yours
+
+**Afterglow** comes with every build. Press **K** to open a local WSZ, MSZ or WAL file. [Modern skins](MANUAL.md#choose-a-skin) adapt static artwork to the player layout. [Download Afterglow separately](resources/Afterglow.wsz).
+
+Right-click and choose **Skins → Skin Museum**. It opens offline. Select **Classic online** or **WAL online**, search, preview a skin and choose **Install & apply**. Manage saved skins under **Installed**.
+
+For [Classic 2.91](https://skins.webamp.org/skin/2f245e741b6bd4e1a122a28489f0c7b7), choose **Skins → Get Classic (Museum)**. After the optional download, press **0** for Classic or **9** for Afterglow, even offline.
+
+## Music, radio and video
+
+- **Local audio** — Play MP3, MP2, WAV, FLAC, PCM AIFF, Apple Lossless, Ogg Vorbis, Opus, AU and MIDI on all three platforms. [Format guide](MANUAL.md#local-audio-on-macos-windows-and-linux)
+- **Internet radio** — Open **Settings → Radio directory**. Search saved stations offline and confirm a station to connect. [Radio and HLS](MANUAL.md#internet-radio)
+- **Video** — Right-click the picture to choose audio and subtitles. Double-click for fullscreen. On [Windows and Linux](MANUAL.md#local-video-on-windows-and-linux), try VP8 with Vorbis in WebM or FFV1 with FLAC in MKV. On [macOS](MANUAL.md#local-video-on-macos), MKV, WebM and AVI need the [offline converter](guide/plugins/ffmpeg.md).
+- **macOS extras** — Explore [visualizers](MANUAL.md#visualizers-on-macos) and [optional plug-ins](guide/README.md).
+
+AAC, H.264 and HEVC rely on installed system decoders. Support depends on the OS, container and codec profile. YarixAmp never downloads these codecs. MPEG-4 Part 2, VP9, AV1, AC-3, E-AC-3 and DTS are disabled.
+
+## Privacy and updates
+
+Automatic checks are off by default. Choose **Keep offline** or **Check weekly** on first launch. Change the schedule in **Settings → General → Automatic update checks**. For a manual check, right-click the player and choose **Windows → Check for Updates**. On macOS, use the **YarixAmp** menu. You decide when to download a new version from GitHub.
+
+[Network behavior](NETWORK.md) · [Settings and portable mode](MANUAL.md#desktop-settings-and-sessions)
+
+## From source
+
+Install stable Rust and the [build tools for your platform](MANUAL.md#build-and-run). Run the launcher from the repository folder.
 
 | macOS | Linux | Windows |
 | --- | --- | --- |
 | `./run.sh` | `./run.sh --gui` | `run.bat --gui` |
 
-On Linux and Windows, leaving out `--gui` starts the [command-line player](MANUAL.md#cli). To build all three platforms on GitHub, choose **Actions → YarixAmp → Run workflow**. [Manual build options](MANUAL.md#manual-builds)
+On Linux and Windows, omit `--gui` for the [command-line player](MANUAL.md#cli). [Manual build options](MANUAL.md#manual-builds)
 
-## Play your music
+## Feedback and support
 
-Drag files onto the player or press **O** to open a new queue. Drag the top bar to move the three windows together. Right-click for the full menu.
+[Report a bug](https://github.com/deemoun/yarixamp/issues/new?template=bug_report.md) with the version from About, your OS and steps to reproduce it. Remove private paths and credentials. [Report security issues privately](SECURITY.md).
 
-| To do this | Press |
-| --- | --- |
-| Play or pause | **Space** |
-| Previous or next track | **Z** / **B** |
-| Seek or change volume | **←** **→** / **↑** **↓** |
-| Show the equalizer or playlist | **E** / **P** |
-| Shuffle or repeat | **S** / **R** |
-| Change the player size | **D** |
-
-### Find a track
-
-Press **M**, choose **Add folder**, then type an artist, album or song title. Choose **Play** to listen now or **Enqueue** to add your selection to the playlist. Save searches you use often as [smart views](MANUAL.md#media-library).
-
-![Media library with a saved year filter, demo tracks and playback controls](guide/images/desktop-library-1x.png)
-
-## Explore more
-
-Choose **Settings → General → Player skin** to switch skins, or **Browse skins** to open the Museum.
-
-On first launch, choose **Keep offline** or **Check weekly**. Change the schedule in **Settings → General → Automatic update checks**. To check for a new stable version manually, right-click the player and choose
-**Windows → Check for Updates**. On macOS you can also use the **YarixAmp** menu.
-If an update is available, you can open [GitHub Releases](https://github.com/deemoun/yarixamp/releases) to download it.
-
-- [Edit playlists](MANUAL.md#playlist-editor), [save EQ presets](MANUAL.md#equalizer-presets) and [set up crossfade](MANUAL.md#audio-settings).
-- [Keep your settings on a portable drive](MANUAL.md#desktop-settings-and-sessions).
-- On macOS, try [internet radio](MANUAL.md#internet-radio-on-macos), [video](MANUAL.md#local-video-on-macos), [visualizers](MANUAL.md#visualizers-on-macos) and [plug-ins](MANUAL.md#plug-ins-on-macos). [Network access](NETWORK.md) starts off.
-
-## Contributing
-
-See [how to contribute](CONTRIBUTING.md) for local checks, artwork sources and bug reports. Please [report security issues privately](SECURITY.md).
+[Suggest a feature](https://github.com/deemoun/yarixamp/issues/new?template=feature_request.md) · [Contribute](CONTRIBUTING.md) · [Roadmap](ROADMAP.md) · [♥ Support YarixAmp](https://yarygintech.com/support-work/)
 
 ## Credits and license
 
-[YarixAmp](https://github.com/deemoun/yarixamp) is an independent fork of [MacAmp](https://github.com/alexrel/macamp) by AlexReL.
+YarixAmp is an independent fork of [MacAmp](https://github.com/alexrel/macamp) by AlexReL.
 
-© 2026 [Dmitry Yarygin](https://github.com/deemoun) for YarixAmp contributions. Original MacAmp code © 2026 AlexReL. Both are covered by the [MIT License](LICENSE). Third-party artwork and components have separate terms. See the [distribution audit](DISTRIBUTION.md) and [roadmap](ROADMAP.md).
+© 2026 [Dmitry Yarygin](https://github.com/deemoun) for YarixAmp contributions. Original MacAmp code © 2026 AlexReL. Both are covered by the [MIT License](LICENSE). Third-party artwork and components have [separate terms](DISTRIBUTION.md).
+
+Windows and Linux builds use [FFmpeg](https://ffmpeg.org/) under LGPL 2.1 or later. See the matching sources archive in the release and the [rebuild instructions](DISTRIBUTION.md#windows-and-linux-video).

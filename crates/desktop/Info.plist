@@ -3,13 +3,12 @@
 <plist version="1.0">
 <dict>
     <key>NSHumanReadableCopyright</key><string>© 2026 Dmitry Yarygin</string>
-    <key>CFBundleExecutable</key><string>yarixamp-desktop</string>
+    <key>CFBundleExecutable</key><string>YarixAmp</string>
     <key>CFBundleIdentifier</key><string>com.deemoun.YarixAmp.desktop</string>
-    <key>CFBundleName</key><string>YarixAmp Desktop</string>
+    <key>CFBundleName</key><string>YarixAmp</string>
     <key>CFBundlePackageType</key><string>APPL</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
-    <key>CFBundleShortVersionString</key><string>1.0.0</string>
-    <key>CFBundleVersion</key><string>10000</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSLocalNetworkUsageDescription</key><string>Find and play music from media servers when you choose Discover or Connect.</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
@@ -28,14 +27,14 @@
             <key>CFBundleTypeRole</key><string>Viewer</string>
             <key>LSHandlerRank</key><string>Alternate</string>
             <key>CFBundleTypeExtensions</key>
-            <array><string>mp3</string><string>wav</string><string>flac</string><string>ogg</string><string>mp2</string><string>m4a</string><string>aif</string><string>aiff</string><string>opus</string><string>oga</string><string>au</string><string>snd</string><string>aac</string><string>mid</string><string>midi</string><string>kar</string><string>rmi</string></array>
+            <array><string>mp3</string><string>wav</string><string>flac</string><string>ogg</string><string>mp2</string><string>m4a</string><string>aac</string><string>aif</string><string>aiff</string><string>opus</string><string>oga</string><string>au</string><string>snd</string><string>mid</string><string>midi</string><string>kar</string><string>rmi</string></array>
         </dict>
         <dict>
             <key>CFBundleTypeName</key><string>Movie</string>
             <key>CFBundleTypeRole</key><string>Viewer</string>
             <key>LSHandlerRank</key><string>Alternate</string>
             <key>CFBundleTypeExtensions</key>
-            <array><string>mp4</string><string>m4v</string><string>mov</string><string>mkv</string><string>webm</string><string>avi</string><string>wmv</string><string>asf</string><string>flv</string><string>mpg</string><string>mpeg</string><string>vob</string><string>ts</string><string>m2ts</string><string>mts</string><string>3gp</string><string>ogv</string></array>
+            <array><string>mp4</string><string>m4v</string><string>mov</string><string>mkv</string><string>webm</string><string>avi</string></array>
         </dict>
         <dict>
             <key>CFBundleTypeName</key><string>Playlist</string>
@@ -81,7 +80,7 @@
             <key>NSMessage</key>
             <string>playFiles</string>
             <key>NSPortName</key>
-            <string>YarixAmp Desktop</string>
+            <string>YarixAmp</string>
             <key>NSRequiredContext</key>
             <dict/>
             <key>NSSendFileTypes</key>
@@ -104,7 +103,7 @@
             <key>NSMessage</key>
             <string>enqueueFiles</string>
             <key>NSPortName</key>
-            <string>YarixAmp Desktop</string>
+            <string>YarixAmp</string>
             <key>NSRequiredContext</key>
             <dict/>
             <key>NSSendFileTypes</key>

@@ -19,7 +19,11 @@ impl Prepare {
         }
     }
 }
-pub(crate) fn request(path: &Path, audio: &Arc<External>, queued: bool) {
+pub(crate) fn request(
+    path: &Path,
+    audio: &Arc<External>,
+    cancelled: Option<&std::sync::atomic::AtomicBool>,
+) {
     let (tx, rx) = mpsc::channel();
     macos::dispatch(Message::Prepare(Prepare {
         path: path.into(),
@@ -27,8 +31,20 @@ pub(crate) fn request(path: &Path, audio: &Arc<External>, queued: bool) {
         ready: Some(tx),
         answers: BTreeMap::new(),
     }));
-    if !queued {
-        let _ = rx.recv_timeout(std::time::Duration::from_millis(300));
+    if let Some(cancelled) = cancelled {
+        use std::time::{Duration, Instant};
+        let deadline = Instant::now() + Duration::from_millis(300);
+        while !cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero()
+                || !matches!(
+                    rx.recv_timeout(left.min(Duration::from_millis(2))),
+                    Err(mpsc::RecvTimeoutError::Timeout)
+                )
+            {
+                break;
+            }
+        }
     }
 }
 impl Manager {

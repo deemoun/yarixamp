@@ -26,6 +26,10 @@ impl Native {
         let url = NSURL::from_file_path(path)?;
         autoreleasepool(|_| unsafe {
             let file = AVAudioFile::initForReading_error(AVAudioFile::alloc(), &url).ok()?;
+            let id = file.fileFormat().streamDescription().as_ref().mFormatID;
+            if !matches!(&id.to_be_bytes(), b"aac " | b"aach" | b"aacp") {
+                return None;
+            }
             let format = file.processingFormat();
             let n = format.channelCount();
             let hz = format.sampleRate();
@@ -106,8 +110,12 @@ impl Source for Native {
     }
 }
 
-#[cfg(feature = "local-playback")]
-pub(crate) fn edges(source: &mut dyn Source, db: f64, seconds: f64) -> Option<(u64, u64)> {
+pub(crate) fn edges(
+    source: &mut dyn Source,
+    db: f64,
+    seconds: f64,
+    cancelled: &std::sync::atomic::AtomicBool,
+) -> Option<(u64, u64)> {
     if !(-48.0..=0.).contains(&db) || !(0.0..=10.).contains(&seconds) {
         return None;
     }
@@ -123,7 +131,10 @@ pub(crate) fn edges(source: &mut dyn Source, db: f64, seconds: f64) -> Option<(u
                 .ok()?;
         }
         let mut quiet = 0;
-        for _ in 0..count {
+        for frame in 0..count {
+            if frame % 1024 == 0 && cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+                return None;
+            }
             let mut silent = true;
             for _ in 0..channels {
                 silent &= source.next()?.abs() <= cutoff;

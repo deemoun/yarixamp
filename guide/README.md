@@ -29,7 +29,7 @@ Afterglow. The [skin guide](../MANUAL.md#choose-a-skin) explains how to get Clas
 
 | Plug-in | What it adds | Version |
 |---|---|---|
-| [FFmpeg](plugins/ffmpeg.md) | MKV, WebM, AVI, WMV, WMA, APE, WavPack, AC-3, DTS and more; Ogg Vorbis and MP3 for CD Ripping and Disk Writer | 1.4 |
+| [FFmpeg](plugins/ffmpeg.md) | VP8, FFV1, MJPEG, WavPack and TTA. Ogg Vorbis and MP3 for CD Ripping and Disk Writer | 1.5 |
 | [Modules](plugins/modules.md) | Tracker music: MOD, XM, S3M, IT and more | libopenmpt 0.8.10 |
 | [Chiptune](plugins/chiptune.md) | Game console music: NSF, SPC, GBS, VGM and more | Game_Music_Emu 0.6.5 |
 | [Lyrics](plugins/lyrics.md) | The playing track's lyrics in a skinned window, synced lines | 1.1 |

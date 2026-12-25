@@ -95,7 +95,7 @@ impl App {
         let attrs = Window::default_attributes()
             .with_title("YarixAmp Media Library")
             .with_resizable(true);
-        let d = self.panel(el, attrs, 920, 510);
+        let d = self.panel(el, attrs, (920, 510), "library");
         d.window.set_ime_allowed(true);
         self.library.display = Some(d);
         self.library.compact = self.setup.library.compact;
@@ -113,6 +113,18 @@ impl App {
         if self.view.editor.busy {
             profile::warn("Wait for the playlist import to finish.");
             return;
+        }
+        // Reuse an unchanged whole-query queue, including its stable shuffle IDs.
+        if let Some(i) = start
+            && self
+                .library
+                .queued_hits
+                .upgrade()
+                .is_some_and(|rows| Arc::ptr_eq(&rows, &self.view.editor.list.rows))
+        {
+            self.view.editor.list.select(i, false, false);
+            self.reveal_focus();
+            return self.play_row(i);
         }
         let tracks = self.library.tracks(all);
         #[cfg(target_os = "macos")]
@@ -134,7 +146,11 @@ impl App {
             return;
         }
         if !tracks.is_empty() {
-            self.insert_tracks(tracks, replace, start);
+            let index = start.or_else(|| (replace && tracks.len() == 1).then_some(0));
+            self.insert_tracks(tracks, replace, index);
+            if all && replace {
+                self.library.queued_hits = Arc::downgrade(&self.view.editor.list.rows);
+            }
         }
     }
     fn forget(&mut self) {
@@ -182,7 +198,6 @@ impl App {
         let (w, h) = (size.width.max(640) as usize, size.height.max(200) as usize);
         self.library.last = None;
         self.library_click(x, y, w, h, (h - TOP - FOOT) / self.library.row_height());
-        self.library.redraw();
     }
     fn library_click(&mut self, x: usize, y: usize, w: usize, h: usize, rows: usize) {
         #[cfg(target_os = "macos")]
@@ -192,6 +207,35 @@ impl App {
         let b = &mut self.library;
         b.select_text = false;
         b.caret.focused = false;
+        if (TOP..h - FOOT).contains(&y) && x >= SIDE {
+            if x >= w - 12 {
+                b.drag_scroll = true;
+                b.scroll
+                    .set((y - TOP) * b.hits.len().saturating_sub(rows) / (h - FOOT - TOP - 1));
+                return b.redraw();
+            }
+            let n = b.scroll.at(y - TOP, b.row_height());
+            if n >= b.hits.len() {
+                return b.redraw();
+            }
+            let double = b
+                .last
+                .is_some_and(|(j, t)| n == j && t.elapsed().as_millis() < 400);
+            let ctrl = b.mods.control_key() || b.mods.super_key();
+            let shift = b.mods.shift_key();
+            if double && !ctrl && !shift && b.selected.len() == 1 && b.selected.contains(&n) {
+                b.last = None;
+                return self.activate_library(false);
+            }
+            b.select(n, ctrl, shift, None);
+            b.last = (!double).then(|| (n, std::time::Instant::now()));
+            b.present(&self.canvas);
+            if double {
+                self.activate_library(false);
+            }
+            return;
+        }
+        b.redraw();
         let rect = render::search_rect(w);
         if (8..32).contains(&y) {
             if (7..95).contains(&x) && b.job.is_none() {
@@ -313,31 +357,6 @@ impl App {
             b.filter.reverse = b.filter.column == i && !b.filter.reverse;
             b.filter.column = i;
             self.search()
-        } else if (TOP..h - FOOT).contains(&y) && x >= SIDE {
-            if x >= w - 12 {
-                b.drag_scroll = true;
-                b.scroll
-                    .set((y - TOP) * b.hits.len().saturating_sub(rows) / (h - FOOT - TOP - 1));
-                return;
-            }
-            let n = b.scroll.at(y - TOP, b.row_height());
-            if n >= b.hits.len() {
-                return;
-            }
-            let double = b
-                .last
-                .is_some_and(|(j, t)| n == j && t.elapsed().as_millis() < 400);
-            b.select(
-                n,
-                b.mods.control_key() || b.mods.super_key(),
-                b.mods.shift_key(),
-                None,
-            );
-            b.last = Some((n, std::time::Instant::now()));
-            if double {
-                b.last = None;
-                self.activate_library(false)
-            }
         }
     }
 
@@ -354,12 +373,7 @@ impl App {
         let ctrl = b.mods.control_key() || b.mods.super_key();
         match event {
             WindowEvent::Occluded(hidden) => d.hidden = hidden,
-            WindowEvent::RedrawRequested => {
-                if let Err(e) = b.draw(&self.canvas) {
-                    eprintln!("Library draw failed: {e}");
-                }
-                return;
-            }
+            WindowEvent::RedrawRequested => return b.present(&self.canvas),
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 b.scroll.limit(b.hits.len().saturating_sub(rows));
                 b.sidebar
@@ -416,14 +430,15 @@ impl App {
                 state: ElementState::Pressed,
                 button: MouseButton::Left,
                 ..
-            } => self.library_click(x, y, w, h, rows),
+            } => return self.library_click(x, y, w, h, rows),
             WindowEvent::MouseInput {
                 state: ElementState::Released,
                 button: MouseButton::Left,
                 ..
             } => {
                 b.drag_scroll = false;
-                b.resize = None
+                b.resize = None;
+                return;
             }
             WindowEvent::DroppedFile(path) => b.dropped.push(path),
             WindowEvent::Ime(Ime::Commit(text)) => {
@@ -459,7 +474,9 @@ impl App {
                             Home => 0,
                             _ => last,
                         };
+                        b.last = None;
                         b.select(n.min(last), false, b.mods.shift_key(), Some(rows));
+                        return b.present(&self.canvas);
                     }
                     Key::Character("a" | "A") if ctrl => {
                         b.selected.extend(0..b.hits.len());

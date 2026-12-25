@@ -4,12 +4,12 @@ use std::{
     ffi::{CString, c_char},
     time::{Duration, Instant},
 };
-use yarixamp_core::video::{Cue, seek as should_seek, size as movie_size_for_screen, subtitles};
+use yarixamp_core::video::{Cue, seek as should_seek, size as movie_size_for_screen};
 pub mod convert;
 mod names;
 pub mod probe;
 pub mod source;
-mod tracks;
+use crate::tracks;
 use std::path::Path;
 use tracks::*;
 
@@ -38,38 +38,9 @@ pub struct Clip {
     external: Vec<Vec<Cue>>,
 }
 impl Clip {
-    fn subtitle_index(&self, enabled: bool, language: &str) -> usize {
-        if !enabled || self.choices.subtitles.is_empty() {
-            0
-        } else if language.is_empty() {
-            1
-        } else {
-            preferred(&self.choices.subtitles, language).map_or(0, |i| i + 1)
-        }
-    }
-
     pub fn new(track: &yarixamp_core::playback::Track, mut choices: Choices, index: u32) -> Self {
         let path = &track.path;
-        let mut external = vec![];
-        let paths = yarixamp_core::video::subtitle_files(path);
-        let mut budget = 8 << 20;
-        for file in paths {
-            use std::io::Read;
-            let mut bytes = vec![];
-            if let Ok(f) = std::fs::File::open(&file)
-                && f.take(budget + 1).read_to_end(&mut bytes).is_ok()
-                && bytes.len() as u64 <= budget
-            {
-                budget -= bytes.len() as u64;
-                let cues = subtitles(&bytes);
-                if !cues.is_empty() {
-                    choices
-                        .subtitles
-                        .insert(external.len(), Choice::sidecar(&file, path));
-                    external.push(cues);
-                }
-            }
-        }
+        let external = choices.sidecars(path);
         Self {
             path: path.clone(),
             window: None,
@@ -104,7 +75,8 @@ impl App {
         if i == 7 {
             self.video.last_cue = None;
             self.video.pending_subtitle = self.state.clip.as_ref().map(|clip| {
-                clip.subtitle_index(self.view.video.captions, &self.view.languages.subtitles)
+                clip.choices
+                    .subtitle_index(self.view.video.captions, &self.view.languages.subtitles)
             });
             unsafe {
                 movie_caption(c"".as_ptr());
@@ -166,7 +138,8 @@ impl App {
                 visible: opts.open || screen.visible,
                 zoom: opts.resize.then_some(1.),
                 pending_subtitle: Some(
-                    clip.subtitle_index(opts.captions, &self.view.languages.subtitles),
+                    clip.choices
+                        .subtitle_index(opts.captions, &self.view.languages.subtitles),
                 ),
                 ..Default::default()
             };
@@ -430,8 +403,8 @@ fn sidecar_language_recall() {
     }
     let clip = Clip::new(&track, Choices::default(), 0);
     assert_eq!(clip.external.len(), 2);
-    assert_eq!(clip.subtitle_index(true, "rus"), 2);
-    assert_eq!(clip.subtitle_index(true, "en-US"), 1);
-    assert_eq!(clip.subtitle_index(true, "de"), 0);
-    assert_eq!(clip.subtitle_index(false, "ru"), 0);
+    assert_eq!(clip.choices.subtitle_index(true, "rus"), 2);
+    assert_eq!(clip.choices.subtitle_index(true, "en-US"), 1);
+    assert_eq!(clip.choices.subtitle_index(true, "de"), 0);
+    assert_eq!(clip.choices.subtitle_index(false, "ru"), 0);
 }

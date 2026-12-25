@@ -8,11 +8,12 @@ use yarixamp_core::playback;
 mod advanced;
 mod choices;
 mod pages;
-#[cfg(target_os = "macos")]
 mod radio;
 const SIDE: usize = 146;
 const WIDTH: usize = 506 + SIDE;
-const HEIGHT: usize = 476;
+const HEIGHT: usize = 560;
+const FOOTER: usize = HEIGHT - 36;
+const FOOTER_END: usize = FOOTER + 24;
 const VISUALS: [&str; 3] = ["Spectrum", "Waveform", "Off"];
 const ROOMS: [&str; 7] = [
     "Small room",
@@ -37,22 +38,24 @@ const NAMES: [&str; 10] = [
 ];
 const Y: &[usize] = &[
     38,
-    121,
-    156,
-    191,
-    226,
-    261,
-    322,
-    349,
-    376,
+    130,
+    171,
+    212,
+    253,
+    294,
+    365,
+    406,
+    447,
     #[cfg(target_os = "macos")]
-    403,
+    488,
 ];
 const LEFT: usize = 152;
 const RIGHT: usize = 372;
 
 #[derive(Default)]
 pub struct Setup {
+    #[cfg(windows)]
+    formats: windows::file_types::Selection,
     pub updates: updates::Schedule,
     pub skin_name: Option<String>,
     dropdown: Option<choices::Dropdown>,
@@ -62,7 +65,6 @@ pub struct Setup {
     login: i32,
     page: usize,
     mods: winit::keyboard::ModifiersState,
-    #[cfg(target_os = "macos")]
     pub radio: radio::Directory,
     font: Option<ab_glyph::FontVec>,
     pub(crate) devices: Vec<(String, String)>,
@@ -177,7 +179,7 @@ impl Setup {
         theme: Palette,
         state: &State,
         view: &View,
-        scale: usize,
+        scale: f64,
     ) -> Result<(), Box<dyn Error>> {
         let mut d = self.display.take().unwrap();
         let result = self.paint(&mut d, theme, state, view, scale);
@@ -190,7 +192,7 @@ impl Setup {
         theme: Palette,
         state: &State,
         view: &View,
-        scale: usize,
+        scale: f64,
     ) -> Result<(), Box<dyn Error>> {
         let size = d.window.inner_size();
         if size.width == 0 || size.height == 0 {
@@ -202,8 +204,9 @@ impl Setup {
         }
         d.surface
             .resize(size.width.try_into()?, size.height.try_into()?)?;
-        let dpi = d.panel_dpi() as f32;
+        let fit = crate::windows::PanelFit::new(size, WIDTH, HEIGHT);
         let mut pixels = d.surface.buffer_mut()?;
+        pixels.fill(theme.face);
         #[cfg(target_os = "macos")]
         let mut tree = crate::accessibility::Tree::new(WIDTH, HEIGHT);
         #[cfg(target_os = "macos")]
@@ -216,9 +219,9 @@ impl Setup {
                 #[cfg(target_os = "macos")]
                 access: Some(&mut tree),
                 font: self.font.as_ref().unwrap(),
-                pixels: &mut pixels,
+                pixels: &mut pixels[fit.top * size.width as usize + fit.left..],
                 width: size.width as usize,
-                dpi,
+                dpi: fit.dpi,
             },
             state,
             view,
@@ -226,15 +229,18 @@ impl Setup {
         );
         pixels.present()?;
         #[cfg(target_os = "macos")]
-        d.accessible(tree);
+        {
+            tree.fit(&fit, size);
+            d.accessible(tree);
+        }
         d.painted = true;
         Ok(())
     }
     fn audio(&self, p: &mut Paint, state: &State) {
         for (y, name) in [
             (7, "Playback device"),
-            (91, "Display and effects"),
-            (296, "Track transitions"),
+            (98, "Display and effects"),
+            (334, "Track transitions"),
         ] {
             p.section(y, name);
         }
@@ -303,16 +309,16 @@ impl Setup {
                 p.theme.label,
             );
         }
-        p.rect(10, 430, WIDTH - SIDE - 20, 1, p.theme.edge);
+        p.rect(10, FOOTER - 10, WIDTH - SIDE - 20, 1, p.theme.edge);
         p.label(
             13,
-            441,
+            FOOTER + 1,
             295,
             "Tab selects, arrows adjust, Enter sets.",
             p.theme.label,
         );
-        p.button(310, 440, 102, "Reset effects");
-        p.button(418, 440, 78, "Close");
+        p.button(310, FOOTER, 102, "Reset effects");
+        p.button(418, FOOTER, 78, "Close");
     }
 }
 
@@ -341,8 +347,8 @@ impl App {
         }
         let attrs = Window::default_attributes()
             .with_title("YarixAmp Settings")
-            .with_resizable(false);
-        self.setup.display = Some(self.panel(el, attrs, WIDTH, HEIGHT));
+            .with_resizable(true);
+        self.setup.display = Some(self.panel(el, attrs, (WIDTH, HEIGHT), "settings"));
         self.refresh_outputs();
     }
     pub(crate) fn refresh_outputs(&mut self) {
@@ -387,7 +393,7 @@ impl App {
         )));
     }
     fn audio_click(&mut self, x: usize, y: usize) {
-        if (440..464).contains(&y) {
+        if (FOOTER..FOOTER_END).contains(&y) {
             if (310..412).contains(&x) {
                 self.send(Command::Effects(Sound {
                     visual: self.state.sound.visual,
@@ -422,8 +428,7 @@ impl App {
     }
     pub fn setup_event(&mut self, event: WindowEvent) {
         let d = self.setup.display.as_mut().unwrap();
-        let dpi = d.panel_dpi();
-        let pos = d.cursor.to_logical::<f64>(dpi);
+        let fit = windows::PanelFit::new(d.window.inner_size(), WIDTH, HEIGHT);
         match event {
             WindowEvent::Occluded(hidden) => d.hidden = hidden,
             WindowEvent::RedrawRequested => {
@@ -437,11 +442,13 @@ impl App {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 d.cursor = position;
-                let point = position.to_logical::<f64>(dpi);
+                let Some((x, y)) = fit.point(position) else {
+                    return;
+                };
                 if let Some(menu) = &mut self.setup.dropdown {
-                    menu.hover(point.x as usize, point.y as usize, &d.window);
+                    menu.hover(x, y, &d.window);
                 } else if self.setup.dragging {
-                    self.slide_effect((point.x as usize).saturating_sub(SIDE));
+                    self.slide_effect(x.saturating_sub(SIDE));
                 }
                 return;
             }
@@ -449,7 +456,14 @@ impl App {
                 button: MouseButton::Left,
                 state: ElementState::Pressed,
                 ..
-            } => self.setup_click(pos.x as usize, pos.y as usize),
+            } => {
+                if let Some((x, y)) = fit.point(d.cursor)
+                    && x < WIDTH
+                    && y < HEIGHT
+                {
+                    self.setup_click(x, y);
+                }
+            }
             WindowEvent::MouseInput {
                 button: MouseButton::Left,
                 state: ElementState::Released,
@@ -477,7 +491,6 @@ impl App {
                         .step(if dy > 0. { -1 } else { 1 });
                 }
             }
-            #[cfg(target_os = "macos")]
             WindowEvent::MouseWheel { delta, .. } if self.setup.page == 2 => {
                 let dy = match delta {
                     winit::event::MouseScrollDelta::LineDelta(_, y) => y,
@@ -504,7 +517,6 @@ impl App {
                 }
                 match key {
                     Key::Named(Escape) => self.setup.close(),
-                    #[cfg(target_os = "macos")]
                     key if self.setup.page == 2 => self.radio_key(key, event.repeat),
                     Key::Named(key) if self.setup.move_focus(key) => {}
                     Key::Named(Enter | Space) if !event.repeat => {

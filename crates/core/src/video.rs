@@ -157,7 +157,7 @@ pub extern "C" fn yarixamp_video_tiles(
     });
 }
 
-fn frame(
+pub fn frame(
     w: u32,
     h: u32,
     active: bool,
@@ -217,3 +217,6 @@ fn movie_frame_covers_only_the_border() {
         assert_eq!(last, Some((9 + 15 * button as u32, 203, 15, 18)));
     }
 }
+
+#[cfg(movie_codecs)]
+pub mod reader;

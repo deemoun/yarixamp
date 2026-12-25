@@ -197,7 +197,6 @@ impl Metadata {
 /// Include the rendered instrument release in playlist and library timing.
 pub fn read_for_playback(file: File, artwork: bool) -> Option<Metadata> {
     let info = read(file, artwork)?;
-    #[cfg(target_os = "macos")]
     if info.format == "MIDI" {
         return Some(Metadata {
             duration: info.duration + crate::audio::midi::TAIL,
@@ -210,24 +209,7 @@ pub fn read_for_playback(file: File, artwork: bool) -> Option<Metadata> {
 }
 
 pub fn read_local(path: &std::path::Path, artwork: bool) -> Option<Metadata> {
-    let info = read_for_playback(File::open(path).ok()?, artwork)?;
-    #[cfg(target_os = "macos")]
-    if matches!(info.format.as_str(), "AAC" | "MPEG-4 AAC")
-        && let Some(native) = crate::audio::native::Native::open(path)
-    {
-        use rodio::Source;
-        let rate = native.sample_rate().get();
-        let channels = native.channels().get() as u8;
-        if rate != info.sample_rate || channels != info.channels || info.format == "AAC" {
-            return Some(Metadata {
-                sample_rate: rate,
-                channels,
-                duration: native.total_duration()?.as_secs_f64(),
-                ..info
-            });
-        }
-    }
-    Some(info)
+    read_for_playback(File::open(path).ok()?, artwork)
 }
 
 pub fn read(file: File, artwork: bool) -> Option<Metadata> {

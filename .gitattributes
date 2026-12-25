@@ -1,0 +1,4 @@
+*.sh text eol=lf
+vendor/FFmpeg/COPYING.LGPLv2.1 text eol=lf
+vendor/FFmpeg/*.tar.xz binary
+scripts/video-codecs.txt text eol=lf

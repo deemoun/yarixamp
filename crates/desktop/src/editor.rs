@@ -35,6 +35,7 @@ pub struct Editor {
     pub append_drop: bool,
     pub mods: ModifiersState,
     last: Option<(u64, Instant)>,
+    pub opening: Option<(u64, String)>,
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum Action {
@@ -163,13 +164,15 @@ impl App {
         ed.list.insert(rows, replace);
         if let Some(index) = start {
             ed.list.select(index, false, false);
-            self.changed(false);
-            self.send(Command::Select(index));
+            self.view.editor.opening = None;
+            self.reveal_focus();
+            self.request_row(index, Some(self.view.editor.list.rows.clone()));
         } else {
             self.changed(replace);
         }
     }
     pub(crate) fn changed(&mut self, replace: bool) {
+        self.view.editor.opening = None;
         self.send(Command::List(self.view.editor.list.rows.clone(), replace));
         self.reveal_focus();
     }
@@ -310,6 +313,31 @@ impl App {
             self.redraw();
         }
     }
+    fn paint_selection(&mut self) {
+        // Present the click before queued playback events can delay the next redraw.
+        if self.view.visible[2]
+            && self.displays[self.display_index(Panel::Playlist)]
+                .as_ref()
+                .is_some_and(|d| !d.hidden)
+        {
+            self.paint_panel(Panel::Playlist);
+        }
+    }
+    pub(crate) fn play_row(&mut self, i: usize) {
+        self.request_row(i, None);
+    }
+    fn request_row(&mut self, i: usize, rows: Option<list::Rows>) {
+        if let Some(row) = self.view.editor.list.rows.get(i)
+            && self.dispatch(Command::Select(i, rows))
+        {
+            // Preview the request without publishing a false playback state to plug-ins.
+            self.view.editor.opening = Some((row.id, format!("{}. {}", i + 1, row.label())));
+            self.paint_selection();
+            if let Some(display) = &self.displays[Panel::Main as usize] {
+                display.window.request_redraw();
+            }
+        }
+    }
     fn play_focus(&mut self) {
         let ed = &mut self.view.editor;
         let i = if let Some(Dialog::Jump(query)) = &ed.dialog {
@@ -321,7 +349,7 @@ impl App {
             ed.list.focus
         };
         ed.dialog = None;
-        self.send(Command::Select(i));
+        self.play_row(i);
         self.redraw();
     }
     pub fn playlist_key(&mut self, p: Panel, key: &Key) -> bool {
@@ -416,7 +444,7 @@ impl App {
             if self.view.shade[2] {
                 self.shade(Panel::Playlist)
             }
-            if let Some(d) = &self.displays[2] {
+            if let Some(d) = &self.displays[self.display_index(Panel::Playlist)] {
                 d.window.focus_window();
             }
             self.action(Action::Jump);
@@ -590,17 +618,20 @@ impl App {
                 })
             {
                 ed.last = None;
-                self.send(Command::Select(i));
+                self.play_row(i);
             } else {
-                ed.last = Some((id, Instant::now()));
+                ed.last = (!ctrl && !shift).then(|| (id, Instant::now()));
                 if ctrl || shift || ed.list.selected[i] == 0 {
                     ed.list.select(i, shift, ctrl);
+                } else {
+                    // Preserve the group until release so it can still be dragged.
+                    ed.list.focus = i;
                 }
                 if !ctrl && !shift {
                     self.drag = Some(Drag::Rows(i, y));
                 }
+                self.paint_selection();
             }
-            self.redraw();
             return true;
         }
         false
@@ -643,6 +674,6 @@ impl App {
                 ed.list.select(i, false, false);
             }
         }
-        self.redraw();
+        self.win(Panel::Playlist).request_redraw();
     }
 }

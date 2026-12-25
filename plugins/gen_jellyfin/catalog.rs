@@ -36,7 +36,6 @@ pub fn convert(ext: &str) -> bool {
             | "m4a"
             | "m4b"
             | "mp4"
-            | "aac"
             | "wav"
             | "flac"
             | "aif"

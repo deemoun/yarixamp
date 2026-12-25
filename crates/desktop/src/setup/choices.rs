@@ -4,14 +4,13 @@ use updates::Frequency;
 fn position(page: usize, row: usize) -> (usize, usize) {
     match page {
         1 => (if row == 0 { 80 } else { 118 }, Y[row]),
-        #[cfg(target_os = "macos")]
         2 => (14, 65),
         _ => (210, 70 + row * pages::STEP),
     }
 }
 const WIDTH: usize = 280;
 const ROW: usize = 24;
-const VISIBLE: usize = 7;
+const VISIBLE: usize = 8;
 
 enum Choice {
     Skin(Option<PathBuf>),
@@ -126,12 +125,19 @@ impl Setup {
         row: usize,
         state: &State,
         view: &View,
-        scale: usize,
+        scale: f64,
     ) -> Option<(&'static [&'static str], usize)> {
-        #[cfg(not(target_os = "macos"))]
-        let _ = view;
         Some(match (self.page, row) {
-            (0, 4) => (&["1x", "2x", "3x", "4x"], scale - 1),
+            (0, 4) => (
+                &["1x", "1.25x", "1.5x", "1.75x", "2x", "2.5x", "3x", "4x"],
+                SCALES.iter().position(|&value| value == scale)?,
+            ),
+            (0, 5) => (
+                &["90%", "100%", "110%", "125%", "150%"],
+                INTERFACE_SCALES
+                    .iter()
+                    .position(|&v| v == view.display.interface_scale)?,
+            ),
             (1, 1) => (&VISUALS, value(state.sound, 1) as usize),
             (1, 4) => (&ROOMS, value(state.sound, 4) as usize),
             #[cfg(target_os = "macos")]
@@ -162,10 +168,13 @@ impl App {
     fn select_option(&mut self, index: usize) {
         let row = self.setup.focus;
         match (self.setup.page, row) {
-            (0, 4) => self.set_zoom(index + 1),
+            (0, 4) => self.set_zoom(SCALES[index]),
+            (0, 5) => {
+                self.view.display.interface_scale = INTERFACE_SCALES[index];
+                self.scale_panels();
+            }
             (1, 0) => self.setup.selected = index,
             (1, 1 | 4) => self.send(Command::Effects(set(self.state.sound, row, index as i32))),
-            #[cfg(target_os = "macos")]
             (2, _) => self.set_provider(index),
             #[cfg(target_os = "macos")]
             _ => self.advanced_choice(row, index),
@@ -199,21 +208,18 @@ impl App {
                     Choice::Value(i + 1),
                 ));
             }
-        } else if cfg!(target_os = "macos") && page == 2 {
-            #[cfg(target_os = "macos")]
-            {
-                if self.setup.radio.busy {
-                    return;
-                }
-                selected = self.setup.radio.provider;
-                items.extend(
-                    radio::SOURCES
-                        .iter()
-                        .enumerate()
-                        .map(|(i, (_, name))| (name.to_string(), Choice::Value(i))),
-                );
+        } else if page == 2 {
+            if self.setup.radio.busy {
+                return;
             }
-        } else if row == 5 {
+            selected = self.setup.radio.provider;
+            items.extend(
+                radio::SOURCES
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (_, name))| (name.to_string(), Choice::Value(i))),
+            );
+        } else if row == 6 {
             let skins = match self
                 .profile
                 .as_ref()
@@ -331,10 +337,21 @@ impl App {
 impl App {
     pub(crate) fn verify_dropdowns(&mut self) {
         assert!(self.smoke);
+        let window = self.setup.display.as_ref().unwrap().window.clone();
+        assert!(window.is_resizable());
+        let original = window.inner_size();
+        let _ = window.request_inner_size(LogicalSize::new(920., HEIGHT as f64 + 60.));
+        let fit = windows::PanelFit::new(window.inner_size(), super::WIDTH, HEIGHT);
+        assert!(fit.dpi > window.scale_factor() as f32);
+        self.select_page(0);
+        self.setup_event(WindowEvent::RedrawRequested);
+        self.setup.display.as_ref().unwrap().verify_access();
+        let _ = window.request_inner_size(original);
         for (page, row) in [
             (0, 4),
             (0, 5),
-            (0, 7),
+            (0, 6),
+            (0, 8),
             (1, 0),
             (1, 1),
             (1, 4),
@@ -349,7 +366,16 @@ impl App {
             assert!(self.setup.dropdown.is_some(), "page {page}, row {row}");
             self.setup_event(WindowEvent::RedrawRequested);
             self.setup.display.as_ref().unwrap().verify_access();
-            if (page, row) != (0, 7) {
+            if (page, row) == (0, 5) {
+                let player = self.scale;
+                let prior = self.view.display.interface_scale;
+                let index = INTERFACE_SCALES.iter().position(|&v| v == prior).unwrap();
+                self.dropdown_key(Key::Named(NamedKey::Home), false);
+                self.dropdown_key(Key::Named(NamedKey::Enter), false);
+                assert_eq!(self.view.display.interface_scale, 90);
+                assert_eq!(self.scale, player);
+                self.select_option(index);
+            } else if (page, row) != (0, 8) {
                 self.dropdown_key(Key::Named(NamedKey::Escape), false);
             } else {
                 self.dropdown_key(Key::Named(NamedKey::ArrowDown), false);
@@ -385,20 +411,20 @@ fn dropdown_navigation_stays_on_valid_items() {
     let mut menu = Dropdown {
         left: 210,
         top: 234,
-        items: (0..16).map(|i| (i.to_string(), Choice::File)).collect(),
+        items: (0..18).map(|i| (i.to_string(), Choice::File)).collect(),
         selected: 0,
     };
     assert_eq!(menu.hit(SIDE + 210, 234), Some(0));
     assert_eq!(menu.hit(SIDE + 210, 233), None);
-    assert_eq!(menu.hit(SIDE + 210, 234 + 7 * ROW), None);
+    assert_eq!(menu.hit(SIDE + 210, 234 + VISIBLE * ROW), None);
     menu.step(-1);
     assert_eq!(menu.selected, 0);
-    menu.step(7);
-    assert_eq!(menu.start(), 7);
+    menu.step(VISIBLE as isize);
+    assert_eq!(menu.start(), VISIBLE);
     menu.step(20);
-    assert_eq!((menu.start(), menu.selected), (14, 15));
-    assert_eq!(menu.hit(SIDE + 211, 234 + ROW), Some(15));
+    assert_eq!((menu.start(), menu.selected), (16, 17));
+    assert_eq!(menu.hit(SIDE + 211, 234 + ROW), Some(17));
     assert_eq!(menu.hit(SIDE + 211, 234 + 2 * ROW), None);
-    menu.step(-7);
-    assert_eq!(menu.start(), 7);
+    menu.step(-(VISIBLE as isize));
+    assert_eq!(menu.start(), VISIBLE);
 }

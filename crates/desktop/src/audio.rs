@@ -1,17 +1,20 @@
-#[cfg(target_os = "macos")]
 mod radio;
 mod sound;
 pub use sound::{Sound, Visual};
 use std::{
     fs::File,
-    sync::{Arc, mpsc},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     time::{Duration, SystemTime},
 };
 use winit::event_loop::EventLoopProxy;
 use yarixamp_core::{
     audio::presets::{Preset, for_genre},
     metadata,
-    playback::{self, MixerDeviceSink, Session},
+    playback::{self, MixerDeviceSink, PreparedTrack, Session},
     player::{Event, Queue, Status},
 };
 
@@ -23,16 +26,12 @@ pub enum Command {
     #[cfg(target_os = "macos")]
     Route(u8),
     CycleVisual,
-    #[cfg(target_os = "macos")]
     Tune(url::Url),
-    #[cfg(target_os = "macos")]
     AudioTrack(u64, u32),
     Restore(Rows, usize, f64, Vec<usize>),
     Snapshot(mpsc::Sender<(State, Vec<usize>)>),
     List(Rows, bool),
-    #[cfg(target_os = "macos")]
     RemotePlay,
-    #[cfg(target_os = "macos")]
     RemotePause,
     #[cfg(target_os = "macos")]
     PluginStopAfter(bool),
@@ -40,7 +39,6 @@ pub enum Command {
     PluginGain(bool),
     #[cfg(target_os = "macos")]
     PluginFade,
-    #[cfg(target_os = "macos")]
     Toggle,
     #[cfg(target_os = "macos")]
     Mute,
@@ -50,7 +48,7 @@ pub enum Command {
     #[cfg(target_os = "macos")]
     ReleaseDisc(mpsc::Sender<()>),
     Step(bool),
-    Select(usize),
+    Select(usize, Option<Rows>),
     Seek(f64),
     Scrub(u64, f64),
     Volume(f32),
@@ -71,7 +69,6 @@ pub struct State {
     pub scope: Option<Arc<yarixamp_core::playback::Scope>>,
     #[cfg(target_os = "macos")]
     pub clip: Option<Arc<crate::video::Clip>>,
-    #[cfg(target_os = "macos")]
     pub playing_row: Option<(usize, Arc<crate::list::Row>)>,
     #[cfg(target_os = "macos")]
     pub external: Option<Arc<playback::external::External>>,
@@ -110,7 +107,6 @@ impl Default for State {
             scope: None,
             #[cfg(target_os = "macos")]
             clip: None,
-            #[cfg(target_os = "macos")]
             playing_row: None,
             #[cfg(target_os = "macos")]
             external: None,
@@ -145,10 +141,14 @@ impl Default for State {
     }
 }
 
+type OpenJob = Box<dyn FnOnce() + Send>;
+
 #[derive(Default)]
 struct Audio {
     session: Session,
-    #[cfg(target_os = "macos")]
+    opening: [Option<mpsc::SyncSender<OpenJob>>; 4],
+    isolated: Option<playback::isolated::Decoder>,
+    pending_info: Option<mpsc::Receiver<metadata::Metadata>>,
     radio: Option<yarixamp_core::live::Tuner>,
     output: Option<MixerDeviceSink>,
     tracks: Rows,
@@ -164,6 +164,8 @@ struct Audio {
     before_mute: Option<f32>,
     #[cfg(target_os = "macos")]
     audio_language: String,
+    #[cfg(not(target_os = "macos"))]
+    movie_audio: Option<u32>,
     #[cfg(target_os = "macos")]
     conversion: Option<crate::video::convert::Job>,
     #[cfg(target_os = "macos")]
@@ -187,20 +189,29 @@ fn seed() -> u64 {
 impl Audio {
     fn ensure_output(&mut self) -> Result<()> {
         if self.output.is_none() {
-            let mut sink = playback::open_output(self.ui.output.as_deref())?;
+            let mut sink = playback::open_interactive_output(self.ui.output.as_deref())?;
             sink.log_on_drop(false);
             self.output = Some(sink);
         }
         Ok(())
     }
     fn start(&mut self, overlap: f64) -> Result<()> {
-        self.start_track(overlap, None)
+        self.start_track(overlap, None, None)
     }
-    fn start_track(&mut self, overlap: f64, _index: Option<u32>) -> Result<()> {
+    fn start_track(
+        &mut self,
+        overlap: f64,
+        _index: Option<u32>,
+        prepared: Option<PreparedTrack>,
+    ) -> Result<()> {
         let i = self.queue.current().ok_or("Open a file first")?;
+        if prepared.is_none() {
+            self.pending_info = None;
+            self.isolated = None;
+        }
+        self.close_radio();
         #[cfg(target_os = "macos")]
         {
-            self.close_radio();
             let row = &self.tracks[i];
             if self.render.as_ref().is_some_and(|j| j.id != row.id) {
                 self.render = None;
@@ -282,36 +293,51 @@ impl Audio {
         #[cfg(target_os = "macos")]
         {
             self.ui.clip = None;
-            if let Some(job) = &mut self.render {
-                let Some(path) = job.poll()? else {
-                    return Ok(());
-                };
-                let mut decoded = track.clone();
-                decoded.path = path;
-                self.session.load_track(bus, &decoded, overlap)?;
-            } else if crate::list::movie(&track.path) {
-                let window = self.conversion.as_ref().map(|j| j.window.clone());
-                let mut source = crate::video::source::Movie::buffered(
-                    track,
-                    _index,
-                    &self.audio_language,
-                    window.clone(),
-                    self.resume.unwrap_or_default(),
-                )?;
-                let mut clip = crate::video::Clip::new(
-                    track,
-                    std::mem::take(&mut source.choices),
-                    source.index,
-                );
-                clip.window = window;
-                self.ui.clip = Some(Arc::new(clip));
-                self.session.load(bus, Box::new(source), false, overlap)?;
-            } else {
-                self.session.load_track(bus, track, overlap)?;
+        }
+        if let Some(ready) = prepared {
+            self.session.play_prepared(bus, ready, overlap)?;
+        } else {
+            #[cfg(target_os = "macos")]
+            {
+                if let Some(job) = &mut self.render {
+                    let Some(path) = job.poll()? else {
+                        return Ok(());
+                    };
+                    let mut decoded = track.clone();
+                    decoded.path = path;
+                    self.session.load_track(bus, &decoded, overlap)?;
+                } else if crate::list::movie(&track.path) {
+                    let window = self.conversion.as_ref().map(|j| j.window.clone());
+                    let mut source = crate::video::source::Movie::buffered(
+                        track,
+                        _index,
+                        &self.audio_language,
+                        window.clone(),
+                        self.resume.unwrap_or_default(),
+                    )?;
+                    let mut clip = crate::video::Clip::new(
+                        track,
+                        std::mem::take(&mut source.choices),
+                        source.index,
+                    );
+                    clip.window = window;
+                    self.ui.clip = Some(Arc::new(clip));
+                    self.session.load(bus, Box::new(source), false, overlap)?;
+                } else {
+                    self.session.load_track(bus, track, overlap)?;
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                if let Some(id) = _index {
+                    self.session
+                        .load(bus, track.movie_audio(id)?, false, overlap)?;
+                } else {
+                    self.session.load_track(bus, track, overlap)?;
+                }
+                self.movie_audio = _index;
             }
         }
-        #[cfg(not(target_os = "macos"))]
-        self.session.load_track(bus, track, overlap)?;
         if let Some(position) = self.resume.take()
             && position > 0.
             && position < self.session.player().duration()
@@ -320,16 +346,38 @@ impl Audio {
             eprintln!("Could not resume track: {err}");
         }
         self.ui.current = self.tracks[i].id;
-        self.ui.title = format!("{}. {}", i + 1, track.display_name());
-        let info = File::open(&track.path)
-            .ok()
-            .and_then(|f| metadata::read(f, false))
-            .unwrap_or_default();
+        let row = &self.tracks[i];
+        self.ui.title = format!("{}. {}", i + 1, row.label());
+        let info = if self.isolated.is_some() {
+            row.audio_info.as_deref()
+        } else {
+            row.cached_audio_info()
+        };
+        if let Some(info) = info {
+            self.ui.channels = info.channels;
+            self.ui.bitrate = info.bitrate;
+            self.ui.rate = info.rate;
+            self.genre.clone_from(&info.genre);
+        } else if self.isolated.is_some() || self.pending_info.is_some() {
+            self.ui.channels = 0;
+            self.ui.bitrate = 0;
+            self.ui.rate = 0;
+            self.genre.clear();
+        } else {
+            let info = File::open(&track.path)
+                .ok()
+                .and_then(|f| metadata::read(f, false))
+                .unwrap_or_default();
+            self.audio_info(info);
+        }
+        self.apply_auto_eq()
+    }
+
+    fn audio_info(&mut self, info: metadata::Metadata) {
         self.ui.channels = info.channels;
         self.ui.bitrate = info.bitrate;
         self.ui.rate = info.sample_rate / 1000;
         self.genre = info.genre().to_owned();
-        self.apply_auto_eq()
     }
 
     fn apply_auto_eq(&mut self) -> Result<()> {
@@ -354,12 +402,18 @@ impl Audio {
         self.queue.peek().map(|i| self.tracks[i].id)
     }
     fn handle(&mut self, command: Command) -> Result<()> {
+        self.handle_prepared(command, None)
+    }
+
+    fn handle_prepared(&mut self, command: Command, prepared: Option<PreparedTrack>) -> Result<()> {
         #[cfg(target_os = "macos")]
         if matches!(
             &command,
             Command::Stop | Command::Tune(_) | Command::List(_, true) | Command::Restore(..)
         ) {
             self.render = None;
+            self.pending_info = None;
+            self.isolated = None;
         }
         let next = self.next_id();
         use Command::*;
@@ -376,7 +430,7 @@ impl Audio {
                 | Pause
                 | RemotePause
                 | Step(_)
-                | Select(_)
+                | Select(..)
                 | Volume(_)
                 | Toggle
                 | Tune(_)
@@ -422,10 +476,14 @@ impl Audio {
             }
         }
         match command {
-            #[cfg(target_os = "macos")]
             Tune(url) => {
-                self.conversion = None;
-                self.ui.clip = None;
+                self.pending_info = None;
+                self.isolated = None;
+                #[cfg(target_os = "macos")]
+                {
+                    self.conversion = None;
+                    self.ui.clip = None;
+                }
                 self.tune(url);
             }
             #[cfg(target_os = "macos")]
@@ -441,7 +499,23 @@ impl Audio {
                     }
                     let paused = p.status() == Status::Paused;
                     self.resume = Some(self.session.position());
-                    self.start_track(0., Some(index))?;
+                    self.start_track(0., Some(index), None)?;
+                    if paused {
+                        self.session.player().pause();
+                    }
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            AudioTrack(id, index) => {
+                if self.ui.current == id
+                    && p.status() != Status::Stopped
+                    && self.queue.current().is_some_and(|i| {
+                        self.tracks[i].id == id && crate::list::movie(&self.tracks[i].track.path)
+                    })
+                {
+                    let paused = p.status() == Status::Paused;
+                    self.resume = Some(self.session.position());
+                    self.start_track(0., Some(index), None)?;
                     if paused {
                         self.session.player().pause();
                     }
@@ -549,9 +623,11 @@ impl Audio {
                     return Ok(());
                 }
                 if current.is_none() || replace {
+                    self.pending_info = None;
+                    self.isolated = None;
+                    self.close_radio();
                     #[cfg(target_os = "macos")]
                     {
-                        self.close_radio();
                         self.server = None;
                         self.auto_resume = false;
                         self.buffering = None;
@@ -586,18 +662,15 @@ impl Audio {
                     self.ui.title = State::default().title;
                 }
             }
-            #[cfg(target_os = "macos")]
             RemotePlay
                 if p.status() != Status::Playing
                     && (!self.tracks.is_empty() || self.ui.station.is_some()) =>
             {
                 self.handle(Play)?
             }
-            #[cfg(target_os = "macos")]
             RemotePause if p.status() == Status::Playing => {
                 p.pause();
             }
-            #[cfg(target_os = "macos")]
             Toggle if !self.tracks.is_empty() || self.ui.station.is_some() => {
                 let action = if p.status() == Status::Stopped {
                     Play
@@ -606,7 +679,6 @@ impl Audio {
                 };
                 self.handle(action)?;
             }
-            #[cfg(target_os = "macos")]
             RemotePlay | RemotePause | Toggle => {}
             #[cfg(target_os = "macos")]
             Mute => {
@@ -637,6 +709,8 @@ impl Audio {
                 let _ = done.send(());
             }
             Stop => {
+                self.pending_info = None;
+                self.isolated = None;
                 #[cfg(target_os = "macos")]
                 if self.conversion.take().is_some()
                     && let Some(i) = self.queue.current()
@@ -647,15 +721,14 @@ impl Audio {
                 if self.ui.station.is_none() {
                     self.resume = None;
                 }
-                #[cfg(target_os = "macos")]
                 self.close_radio();
             }
-            Select(i) if i < self.tracks.len() => {
+            Select(i, _) if i < self.tracks.len() => {
                 self.resume = None;
                 self.queue.select(i);
-                self.start(0.)?;
+                self.start_track(0., None, prepared)?;
             }
-            Select(_) => {}
+            Select(..) => {}
             Step(back) => {
                 self.resume = None;
                 if self.queue.advance(back, 1., seed()).is_some() {
@@ -717,6 +790,16 @@ impl Audio {
     }
 
     fn tick(&mut self) -> Result<()> {
+        if let Some(rx) = self.pending_info.take() {
+            match rx.try_recv() {
+                Ok(info) => {
+                    self.audio_info(info);
+                    self.apply_auto_eq()?;
+                }
+                Err(mpsc::TryRecvError::Empty) => self.pending_info = Some(rx),
+                Err(mpsc::TryRecvError::Disconnected) => {}
+            }
+        }
         #[cfg(target_os = "macos")]
         if let Some(job) = &mut self.render
             && job.waiting()
@@ -824,7 +907,6 @@ impl Audio {
                 self.ui.title = format!("{}. {}", i + 1, track.display_name());
             }
         }
-        #[cfg(target_os = "macos")]
         if self.radio.is_some() {
             return self.tick_radio();
         }
@@ -844,7 +926,11 @@ impl Audio {
                 }
             }
         }
-        if !self.stop_after
+        if self.session.player().status() == Status::Stopped {
+            self.isolated = None;
+        }
+        if self.isolated.is_none()
+            && !self.stop_after
             && !self.ui.manual
             && self.ui.sound.crossfade == 0.
             && let Some(i) = self.queue.peek()
@@ -859,12 +945,361 @@ impl Audio {
     }
 }
 
+impl Audio {
+    // No decoder queue: a busy worker must never accept a superseded click.
+    fn dispatch_open(&mut self, mut job: OpenJob) -> Result<Option<OpenJob>> {
+        for slot in &mut self.opening {
+            if let Some(worker) = slot {
+                match worker.try_send(job) {
+                    Ok(()) => return Ok(None),
+                    Err(mpsc::TrySendError::Full(unsent)) => {
+                        job = unsent;
+                        continue;
+                    }
+                    Err(mpsc::TrySendError::Disconnected(unsent)) => job = unsent,
+                }
+            }
+            let (tx, rx) = mpsc::sync_channel::<OpenJob>(0);
+            std::thread::Builder::new().spawn(move || {
+                job();
+                for open in rx {
+                    open();
+                }
+            })?;
+            *slot = Some(tx);
+            return Ok(None);
+        }
+        Ok(Some(job))
+    }
+
+    fn select_latest(
+        &mut self,
+        index: &mut usize,
+        mut rows: Option<Rows>,
+        rx: &mpsc::Receiver<Command>,
+        pending: &mut Option<Command>,
+    ) -> Result<()> {
+        loop {
+            (*index, *pending) = latest_selection(*index, rx, &mut rows);
+            if let Some(replacement) = rows.take() {
+                // Every library row is new. Avoid inserting into the old shuffle history.
+                self.queue = Queue::default();
+                self.queue.repeat = self.ui.repeat;
+                self.handle(Command::List(replacement, false))?;
+            }
+            if matches!(pending, Some(Command::Stop)) {
+                return self.handle(pending.take().unwrap());
+            }
+            let Some(row) = self.tracks.get(*index) else {
+                return Ok(());
+            };
+            if !row.local() || row.song.is_some() || !crate::list::can_preload(&row.track.path) {
+                return self.handle(Command::Select(*index, None));
+            }
+
+            let cancelled = Arc::new(AtomicBool::new(false));
+            let flag = cancelled.clone();
+            let (tx, ready) = mpsc::channel();
+            let reply = tx.clone();
+            let prepare = self.session.prepare_track(row.track.clone());
+            let mut info = None;
+            let lookup = row.audio_info.is_none().then(|| {
+                let (tx, rx) = mpsc::channel();
+                info = Some(rx);
+                (tx, row.track.path.clone())
+            });
+            let job = Box::new(move || {
+                let source = prepare(&flag).map_err(|err| err.to_string());
+                let opened = source.is_ok();
+                // Library rows lack format details. Hand off the audio before reading tags.
+                if reply.send(source).is_ok()
+                    && opened
+                    && !flag.load(Ordering::Relaxed)
+                    && let Some((tx, path)) = lookup
+                    && let Some(tags) = File::open(path).ok().and_then(|f| metadata::read(f, false))
+                {
+                    let _ = tx.send(tags);
+                }
+            });
+            // A saturated pool cannot safely interrupt an OS call. Replace a child instead.
+            self.isolated = None;
+            let isolated = if self.dispatch_open(job)?.is_some() {
+                #[cfg(all(test, target_os = "macos"))]
+                let exe = crate::offline::test_app().join("Contents/MacOS/YarixAmp");
+                #[cfg(all(test, not(target_os = "macos")))]
+                let exe = std::env::current_exe()?
+                    .parent()
+                    .unwrap()
+                    .parent()
+                    .unwrap()
+                    .join(format!("yarixamp-desktop{}", std::env::consts::EXE_SUFFIX));
+                #[cfg(not(test))]
+                let exe = std::env::current_exe()?;
+                Some(playback::isolated::start(
+                    &self.session,
+                    &exe,
+                    self.tracks[*index].track.clone(),
+                    tx,
+                )?)
+            } else {
+                drop(tx);
+                None
+            };
+            if let Err(error) = self.ensure_output() {
+                cancelled.store(true, Ordering::Relaxed);
+                return Err(error);
+            }
+            loop {
+                let result = ready.recv_timeout(Duration::from_millis(1));
+                if pending.is_none() {
+                    *pending = rx.try_recv().ok();
+                }
+                if matches!(pending, Some(Command::Select(..) | Command::Stop)) {
+                    cancelled.store(true, Ordering::Relaxed);
+                }
+                match pending {
+                    Some(Command::Select(i, replacement)) => {
+                        *index = *i;
+                        rows = replacement.take();
+                        break;
+                    }
+                    Some(Command::Stop) => return self.handle(pending.take().unwrap()),
+                    _ => {}
+                }
+                match result {
+                    Ok(source) => {
+                        let source = source?;
+                        self.isolated = isolated;
+                        self.pending_info = info;
+                        return self.handle_prepared(Command::Select(*index, None), Some(source));
+                    }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => {
+                        return Err("Decoder stopped".into());
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                }
+            }
+        }
+    }
+}
+
+// Only adjacent row requests supersede each other. Keep transport and list edits ordered.
+fn latest_selection(
+    mut index: usize,
+    rx: &mpsc::Receiver<Command>,
+    rows: &mut Option<Rows>,
+) -> (usize, Option<Command>) {
+    while let Ok(next) = rx.try_recv() {
+        match next {
+            Command::Select(i, replacement) => {
+                index = i;
+                if replacement.is_some() {
+                    *rows = replacement;
+                }
+            }
+            other => return (index, Some(other)),
+        }
+    }
+    (index, None)
+}
+
+#[test]
+#[ignore = "Requires an audio output and at least two silent local tracks"]
+fn switch_on_device() -> Result<()> {
+    let paths = std::env::var_os("YARIXAMP_SWITCH_AUDIO").unwrap();
+    let rows = crate::list::load(std::env::split_paths(&paths).collect())?;
+    assert!(rows.len() >= 2);
+    let mut a = Audio::default();
+    a.handle(Command::Volume(0.))?;
+    a.handle(Command::List(rows.into(), false))?;
+    let mut times = vec![];
+    for n in 0..31 {
+        std::thread::sleep(Duration::from_millis(45 + (n * 17 % 37) as u64));
+        let i = n % a.tracks.len();
+        let start = std::time::Instant::now();
+        let (_tx, rx) = mpsc::channel();
+        let mut index = i;
+        a.select_latest(&mut index, None, &rx, &mut None)?;
+        assert_eq!(a.ui.current, a.tracks[i].id);
+        while a.session.position() == 0. {
+            assert!(start.elapsed() < Duration::from_secs(2));
+            std::thread::sleep(Duration::from_micros(100));
+        }
+        let ms = start.elapsed().as_secs_f64() * 1000.;
+        if n == 0 {
+            println!(
+                "Cold start {ms:.2} ms, {:?}",
+                a.output.as_ref().unwrap().config()
+            );
+        } else {
+            times.push(ms);
+        }
+    }
+    times.sort_by(f64::total_cmp);
+    println!(
+        "30 switches to first mixer progress, ms: median {:.2}, p95 {:.2}, max {:.2}",
+        (times[14] + times[15]) / 2.,
+        times[28],
+        times[29]
+    );
+
+    // Keep the entire pool blocked through playback, seek, replacement and Stop.
+    type Gate = (
+        usize,
+        mpsc::Sender<Command>,
+        mpsc::Receiver<()>,
+        mpsc::Sender<bool>,
+    );
+    static GATES: std::sync::Mutex<Vec<Gate>> = std::sync::Mutex::new(Vec::new());
+    a.session.set_gain_preparation(Some(|_, _, cancelled| {
+        let gate = GATES.lock().unwrap().pop();
+        if let Some((next, tx, wait, ack)) = gate {
+            tx.send(Command::Select(next, None)).unwrap();
+            wait.recv_timeout(Duration::from_secs(2)).unwrap();
+            ack.send(cancelled.unwrap().load(Ordering::Relaxed))
+                .unwrap();
+        }
+    }));
+    let (tx, rx) = mpsc::channel();
+    let mut releases = Vec::new();
+    let (ack, cancelled) = mpsc::channel();
+    let last = 4 % a.tracks.len();
+    for i in (1..=4).rev() {
+        let (release, wait) = mpsc::channel();
+        GATES
+            .lock()
+            .unwrap()
+            .push((i % a.tracks.len(), tx.clone(), wait, ack.clone()));
+        releases.push(release);
+    }
+    let mut index = 0;
+    let start = std::time::Instant::now();
+    a.select_latest(&mut index, None, &rx, &mut None)?;
+    assert_eq!(index, last);
+    while a.session.position() == 0. {
+        assert!(start.elapsed() < Duration::from_secs(2));
+        std::thread::sleep(Duration::from_micros(100));
+    }
+    println!(
+        "Fifth selection with four blocked loads: {:?}",
+        start.elapsed()
+    );
+    assert!(a.isolated.is_some());
+    a.session.seek(1.)?;
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(a.session.position() > 1.);
+    for i in 1..=3 {
+        index = i % a.tracks.len();
+        let start = std::time::Instant::now();
+        a.select_latest(&mut index, None, &rx, &mut None)?;
+        assert!(a.isolated.is_some());
+        assert_eq!(a.ui.current, a.tracks[index].id);
+        while a.session.position() == 0. {
+            assert!(start.elapsed() < Duration::from_secs(2));
+            std::thread::sleep(Duration::from_micros(100));
+        }
+        println!("Isolated replacement: {:?}", start.elapsed());
+    }
+    a.handle(Command::Stop)?;
+    assert!(a.isolated.is_none());
+    for release in releases {
+        release
+            .send(())
+            .expect("replacement waited for a blocked decoder");
+    }
+    for _ in 0..4 {
+        assert!(cancelled.recv_timeout(Duration::from_secs(2)).unwrap());
+    }
+    assert_eq!(a.ui.current, a.tracks[index].id);
+    Ok(())
+}
+
+#[test]
+fn blocked_opens_reuse_the_reserve_without_growing_a_queue() -> Result<()> {
+    let mut audio = Audio::default();
+    let (tx, started) = mpsc::channel();
+    let mut releases = Vec::new();
+    for _ in 0..4 {
+        let (release, wait) = mpsc::channel();
+        let tx = tx.clone();
+        let job = Box::new(move || {
+            tx.send(std::thread::current().id()).unwrap();
+            let _ = wait.recv_timeout(Duration::from_secs(5));
+        });
+        assert!(audio.dispatch_open(job)?.is_none());
+        releases.push(release);
+    }
+    let mut ids = Vec::new();
+    for _ in 0..4 {
+        ids.push(started.recv_timeout(Duration::from_secs(2))?);
+    }
+    for _ in 0..100 {
+        let tx = tx.clone();
+        let stale = Box::new(move || tx.send(std::thread::current().id()).unwrap());
+        assert!(audio.dispatch_open(stale)?.is_some());
+    }
+    releases.pop().unwrap().send(())?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    let mut latest: OpenJob = Box::new(move || tx.send(std::thread::current().id()).unwrap());
+    while let Some(job) = audio.dispatch_open(latest)? {
+        assert!(std::time::Instant::now() < deadline);
+        latest = job;
+        std::thread::yield_now();
+    }
+    assert!(ids.contains(&started.recv_timeout(Duration::from_secs(2))?));
+    Ok(())
+}
+
+#[test]
+fn rapid_selection_preserves_command_order() {
+    let (tx, rx) = mpsc::channel();
+    for c in [
+        Command::Select(2, None),
+        Command::Select(3, None),
+        Command::Stop,
+        Command::Select(4, None),
+    ] {
+        tx.send(c).unwrap();
+    }
+    assert!(matches!(
+        latest_selection(1, &rx, &mut None),
+        (3, Some(Command::Stop))
+    ));
+    assert!(matches!(rx.try_recv(), Ok(Command::Select(4, None))));
+    assert!(matches!(latest_selection(5, &rx, &mut None), (5, None)));
+
+    let mut audio = Audio::default();
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../scripts/fixtures/tone.flac"
+    );
+    let first: Rows = crate::list::load(vec![path.into()]).unwrap().into();
+    let latest: Rows = crate::list::load(vec![path.into(), path.into()])
+        .unwrap()
+        .into();
+    let mut index = 0;
+    let (tags, rx_info) = mpsc::channel();
+    audio.pending_info = Some(rx_info);
+    tx.send(Command::Select(0, Some(latest.clone()))).unwrap();
+    tx.send(Command::Select(1, None)).unwrap();
+    tx.send(Command::Stop).unwrap();
+    audio
+        .select_latest(&mut index, Some(first), &rx, &mut None)
+        .unwrap();
+    assert!(audio.output.is_none());
+    assert!(audio.opening.iter().all(Option::is_none));
+    assert_eq!(index, 1);
+    assert!(Arc::ptr_eq(&audio.tracks, &latest));
+    assert!(tags.send(metadata::Metadata::default()).is_err());
+}
+
 pub fn spawn(proxy: EventLoopProxy<Message>) -> mpsc::Sender<Command> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let mut a = Audio::default();
         a.session.enable_scope();
         a.session.player().set_volume(a.ui.volume);
+        let mut pending = None;
         loop {
             #[cfg(target_os = "macos")]
             let converting = a.render.as_ref().is_some_and(|j| j.waiting())
@@ -875,7 +1310,9 @@ pub fn spawn(proxy: EventLoopProxy<Message>) -> mpsc::Sender<Command> {
                     .is_some_and(|j| j.initial || j.pending.is_some());
             #[cfg(not(target_os = "macos"))]
             let converting = false;
-            let cmd = if converting
+            let cmd = if pending.is_some() {
+                pending.take()
+            } else if converting
                 || a.ui.status == Status::Playing
                 || (a.ui.station.is_some() && a.ui.status == Status::Stopped)
             {
@@ -894,11 +1331,22 @@ pub fn spawn(proxy: EventLoopProxy<Message>) -> mpsc::Sender<Command> {
                 Some(Command::Scrub(_, fraction)) => Some(*fraction),
                 _ => None,
             };
-            let result = cmd.map_or(Ok(()), |c| a.handle(c)).and_then(|_| a.tick());
+            let mut selected = None;
+            let result = match cmd {
+                Some(Command::Select(mut index, rows)) => {
+                    let result = a.select_latest(&mut index, rows, &rx, &mut pending);
+                    selected = a.tracks.get(index).map(|row| row.id);
+                    result
+                }
+                Some(c) => a.handle(c),
+                None => Ok(()),
+            }
+            .and_then(|_| a.tick());
             if let Err(err) = result {
+                a.isolated = None;
+                a.close_radio();
                 #[cfg(target_os = "macos")]
                 {
-                    a.close_radio();
                     a.server = None;
                     a.buffering = None;
                     a.auto_resume = false;
@@ -909,13 +1357,10 @@ pub fn spawn(proxy: EventLoopProxy<Message>) -> mpsc::Sender<Command> {
                 a.session.player().stop();
                 a.session.tick(0.);
             }
-            #[cfg(target_os = "macos")]
-            {
-                a.ui.playing_row = a
-                    .queue
-                    .current()
-                    .and_then(|i| a.tracks.get(i).map(|row| (i, row.clone())));
-            }
+            a.ui.playing_row = a
+                .queue
+                .current()
+                .and_then(|i| a.tracks.get(i).map(|row| (i, row.clone())));
             #[cfg(target_os = "macos")]
             {
                 a.ui.external = a.session.external();
@@ -963,7 +1408,7 @@ pub fn spawn(proxy: EventLoopProxy<Message>) -> mpsc::Sender<Command> {
                 a.output = None;
             }
             if proxy
-                .send_event(Message::Player(Box::new(a.ui.clone()), scrubbed))
+                .send_event(Message::Player(Box::new(a.ui.clone()), scrubbed, selected))
                 .is_err()
             {
                 break;
@@ -977,6 +1422,9 @@ pub fn spawn(proxy: EventLoopProxy<Message>) -> mpsc::Sender<Command> {
 fn controls_and_queue_without_output() {
     let mut a = Audio::default();
     for cmd in [
+        Command::RemotePause,
+        Command::RemotePlay,
+        Command::Toggle,
         Command::Manual,
         Command::Volume(2.),
         Command::Balance(-2.),
@@ -1077,7 +1525,6 @@ fn resume_on_device() {
         a.tick().unwrap();
         if a.session.position() > 42. {
             assert!(a.session.position() < 44.);
-            #[cfg(target_os = "macos")]
             {
                 a.handle(Command::RemotePause).unwrap();
                 a.handle(Command::RemotePause).unwrap();

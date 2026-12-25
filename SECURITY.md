@@ -16,6 +16,5 @@ data. Remove credentials, private paths and personal media from examples.
 
 ## Supported versions
 
-During the 1.0.0 candidate period, fixes target the current main branch.
-Identify any affected packaged builds so the maintainer can assess whether
-the fix also needs a new test build.
+Report issues affecting the latest stable 1.0 release or the main branch.
+Include the exact version from About and identify the package you installed.

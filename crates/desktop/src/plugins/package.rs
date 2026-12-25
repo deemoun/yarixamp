@@ -122,6 +122,12 @@ pub(super) fn read(bundle: &Path) -> Result<Package> {
             Some(g)
         }
         "converter" if id == FFMPEG && info.get("MacAmpPluginRenderer").is_none() => {
+            if info
+                .get("YarixAmpOpenCodecs")
+                .is_none_or(|flag| flag != true)
+            {
+                return Err("Install the open-codec FFmpeg plug-in 1.5 or later".into());
+            }
             executable(bundle, "ffmpeg")?;
             executable(bundle, "ffprobe")?;
             None

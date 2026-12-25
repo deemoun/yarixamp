@@ -1,8 +1,128 @@
-# macOS distribution audit
+# Desktop distribution audit
 
-This inventory covers the 1.0.0 candidate. The [MIT notice](LICENSE) covers
+This inventory covers the YarixAmp 1.0 release line. The [MIT notice](LICENSE) covers
 project code. Third-party notices travel with their components. Opening the
 source repository and publishing downloadable binaries are separate decisions.
+
+## macOS disk image
+
+The DMG uses the same signed app as the ZIP and a link to /Applications.
+Both packages require macOS 14.0 or later, matching the bundled visualizers.
+The original Afterglow background is in `assets/macos/Install.png` and
+`Install@2x.png`. The packaging tools pinned in `scripts/dmg-requirements.txt`
+run only at build time. Verify both checksums and check the Finder layout
+on a Mac before publishing. To regenerate the artwork, run
+`clang -fobjc-arc -framework Cocoa scripts/build_install_background.m -o build/installer-art && build/installer-art`
+from the repository root. Keep the light label areas aligned with Finder's
+icon positions in scripts/package_macos.py.
+
+## Windows x64 installer
+
+The manual Windows job uses Inno Setup to package the tested standalone
+desktop executable, the project LICENSE and an ICO containing the original
+YarixAmp PNGs from `assets/macos/AppIcon.appiconset`. Keep both the installer
+and standalone executable in the draft and checksum list. The installer
+registers only the file types selected by the current user. The player can
+change those selections in Settings → File types. It can open
+Windows Default apps on request. Installation and removal leave the user's
+defaults and profile alone. No dependencies are downloaded during setup.
+Windows packages are unsigned.
+
+## Windows and Linux video
+
+The desktop reads MP4 timed text with re_mp4. The former Rust H.264
+decoder and Vulkan Video path have been removed. The CLI and desktop
+ship separate inventories. See the codec policy below.
+
+The Windows and Linux executable and CLI statically link a restricted build of
+[FFmpeg 9.0.2](https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz) under the
+[LGPL 2.1 or later](vendor/FFmpeg/COPYING.LGPLv2.1). The unchanged archive
+under vendor/FFmpeg is pinned by SHA-256 in scripts/build_video_codecs.sh.
+The build disables automatic dependency discovery, networking, protocols,
+programs, devices, filters, muxers and encoders. It checks the license,
+decoder and demuxer flags before compilation. Packaging includes the license
+in both notice inventories. The standalone Windows executable has a matching
+notices download.
+
+### Rebuilding and relinking
+
+Keep `YarixAmp-<version>-sources.tar.gz` beside every corresponding release.
+It contains the versioned workspace, Cargo.lock, FFmpeg archive, flags,
+adapter, assets and launch scripts. See MANUAL.md for platform prerequisites.
+From a fresh extraction, run `scripts/build_video_codecs.sh` on Linux or
+`scripts\build_video_codecs.bat` in a Windows command prompt. To change
+FFmpeg, edit the extracted sources in build/video-codecs and rebuild with
+`make -j4` there using the same environment (MSYS2 with the x64 MSVC tools
+on Windows). Update the complete marker's modification time. From the
+workspace root run `cargo clean -p yarixamp-core` and
+`cargo build --locked --release -p yarixamp-desktop -p yarixamp` to relink.
+Do not rerun the extraction script over modified library sources.
+
+### Public release review for Windows and Linux
+
+Keep the draft private until these checks have an owner and recorded results.
+The player code remains MIT. [FFmpeg's checklist](https://ffmpeg.org/legal.html)
+recommends shared libraries. Our static build instead targets section 6(a)
+of the [LGPL 2.1](vendor/FFmpeg/COPYING.LGPLv2.1). Verify that recipients
+can modify the library, rebuild both executables from the matching source
+archive and debug those changes. Test from a clean extraction on each target.
+Retain the notice, license, download link and instructions with every copy,
+including the portable EXE. Cargo fetches the versions pinned by Cargo.lock.
+Review these materials and third-party dependency sources before publication.
+
+### Codec policy for all platforms
+
+Use the explicit [portable inventory](scripts/video-codecs.txt) and the
+[Mac converter lists](scripts/build_ffmpeg_plugin.sh). Both builds compare
+enabled codecs with their lists. The Apple movie reader checks every audio
+and video format description before creating a player item or PCM reader.
+The Mac converter requires the open codec manifest. Only use trusted
+plug-ins. A manifest cannot attest to arbitrary third-party binary contents.
+
+- Bundled video decoders cover MJPEG, VP8 or FFV1. See the [WebM patent grant](https://www.webmproject.org/license/bitstream/)
+  and [FFV1 specification](https://www.rfc-editor.org/rfc/rfc9043.html).
+- Keep PCM, FLAC, Vorbis, [Opus](https://opus-codec.org/license/), Apple
+  Lossless and MPEG audio. The [Vectis Opus program](https://www.vectis.com/media/vectis-ip-launches-patent-pool-for-the-opus-codec)
+  describes a hardware focus and excludes standalone applications from
+  its stated scope. The [Fraunhofer MP3 program](https://www.iis.fraunhofer.de/en/ff/amm/consumer-electronics/mp3.html)
+  ended in 2017. This does not guarantee clearance for every implementation.
+- Use only installed system decoders for [HEVC](https://accessadvance.com/faq/), [AVC](https://www.via-la.com/licensing-programs/avc-h-264/),
+  [AAC](https://www.via-la.com/licensing-programs/aac/) in local files.
+  Live AAC and HLS follow the same rule. Use only AudioToolbox, the
+  Windows Media Foundation AAC transform or an installed GStreamer pipeline.
+  GStreamer headers are build inputs. No plug-in pack ships in the AppImage.
+  Do not distribute, install or fetch these decoders. AVFoundation and
+  AVAudioFile, Windows Media Foundation and GStreamer on Linux are the
+  only playback paths for these tracks. Parsing ADTS and copying compressed
+  tracks into MOV require no bundled decoder. Keep encoding disabled.
+- Exclude MPEG-4 Part 2,
+  AC-3, E-AC-3, DTS, WMA and AMR. Also omit [VP9 and AV1](https://www.sisvel.com/licensing-programmes/audio-and-video-coding-decoding/video-coding-platform/)
+  as a precaution in view of third-party patent claims.
+- The unchanged FFmpeg source tarball contains disabled code. Local
+  samples exercise installed decoders, metadata and rejection tests. They are not bundled
+  decoders. The system fixture generator runs only during tests.
+
+No distribution rights are inferred from VLC or mpv. This policy limits
+exposure without making a worldwide patent clearance claim. Review the
+territories, distribution model and exact shipped artifacts before release.
+
+## Windows and Linux audio
+
+The local player uses rumpl for sample-free
+General MIDI synthesis on both platforms. Include Rust-notices.txt with
+the Windows installation and the Linux desktop packages. Keep the versioned
+notices file alongside the standalone Windows EXE in the draft. The locked
+Cargo inventory includes these packages and their upstream license texts.
+No instrument bank or FFmpeg binary is required for these audio formats.
+
+## Linux desktop font
+
+Both Linux desktop packages copy DejaVuSans.ttf from the Ubuntu
+`fonts-dejavu-core` package installed on the build runner. Ship its
+`/usr/share/doc/fonts-dejavu-core/copyright` unchanged as
+`usr/share/doc/yarixamp/DejaVuSans-LICENSE` in the AppImage and
+`YarixAmp/copyright` in the desktop tarball. Both packagers compare
+the extracted font and notice with the installed files.
 
 ## Source artwork and presets
 
@@ -27,8 +147,8 @@ and does not establish permission for earlier copies.
 - Confirm the private reporting channel in [SECURITY.md](SECURITY.md) works
   for this repository. Check the manual workflow on the intended revision.
 - For binaries, inspect the extracted archive, verify notices and source
-  correspondence below, and record the architectures tested. Keep ad hoc
-  macOS builds labeled as test builds.
+  correspondence below, and record the architectures tested. Disclose ad hoc
+  signing and the absence of notarization for macOS downloads.
 
 ## Dependencies and notices
 

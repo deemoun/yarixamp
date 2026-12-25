@@ -87,7 +87,7 @@ static ServerBrowser *browser;
     [self button:@"Open" x:406 y:12 width:90];
     [self button:@"Play" x:497 y:12 width:90];
     [self button:@"Enqueue" x:588 y:12 width:128];
-    desktop_panel(panel);
+    desktop_panel(panel); desktop_track_window(panel, @"servers");
     [self update:@{@"rows":@[], @"status":@"Offline"}];
     return self;
 }

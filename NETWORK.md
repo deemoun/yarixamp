@@ -2,6 +2,36 @@
 
 ## Default behavior
 
+The Windows tray uses the local notification area. The Linux tray registers
+a StatusNotifierItem and DBusMenu on the local Unix session bus. The icon
+and menu are bundled data. Tray clients can invoke the fixed menu commands,
+including Quit. Open Files displays a local picker and accepts no path or
+URL from the client. The tray does not publish track or profile details.
+
+System media controls use macOS Now Playing, Windows SMTC or the Linux
+user's local D-Bus session. No IP listener or external service is required.
+Other clients of the session bus can read playback metadata and send
+transport requests. The system may show the title and artist on a lock
+screen. YarixAmp does not provide the file location, radio URL or artwork
+URL to the system. The MPRIS OpenUri method rejects all requests. Use
+the file manager or the player to open media.
+
+The Linux desktop uses a local abstract Unix socket for file manager
+requests. It opens no IP port. Both peers check the effective user ID.
+Each profile accepts batches of local paths up to 256 KiB. Empty requests
+activate the player without changing the queue. Smoke tests, benchmarks
+and isolated decoders do not start this listener.
+
+Windows and Linux local movie playback passes a file handle to a restricted
+FFmpeg build through custom read and seek callbacks. The build has networking
+and all URL protocols disabled. The reader rejects nested opens and checks
+the linked protocol list before decoding. For local H.264, HEVC and AAC, Windows
+opens a file byte stream with Media Foundation. Linux uses an installed
+GStreamer pipeline with a numeric descriptor path, explicit demuxer and
+local appsink. macOS uses local Apple media APIs. No OS decoder receives
+a stream URL. YarixAmp never fetches codecs or invokes an installer.
+Sidecar subtitles use the existing local file policy.
+
 **Support YarixAmp** is a local invitation shown once per desktop profile.
 An empty `support-prompt-answered` file prevents repeats regardless of the choice.
 Only choosing support in the invitation, menu or About opens
@@ -65,8 +95,8 @@ already in flight and explicitly started installations can finish.
 About displays the project URL locally. Choosing **GitHub** opens the
 project page in the default browser.
 
-Media playback starts offline on every launch. On macOS, **Connect Once**
-allows one HTTP(S) stream, including linked M3U/PLS and HLS playlists,
+Media playback starts offline on every launch. Every desktop asks before
+connecting to one HTTP(S) stream, including linked M3U/PLS and HLS playlists,
 live playlist reloads, initialization maps, audio segments, byte ranges
 and AES-128 key requests. These may use other hosts. The Rust player keeps
 the current 16-byte identity key in memory only. Playlist, initialization
@@ -76,6 +106,10 @@ rejects embedded credentials and HTTPS downgrades. The station receives
 the URL request and `Icy-MetaData: 1`. Prefer HTTPS. ICY station, genre,
 bitrate and song information come from the same response. There is no
 automatic directory refresh, artwork lookup, automatic reconnect or URL history.
+Only encoded audio frames go to the installed AAC decoder. It receives
+no station URL, playlist, credentials or HLS key. Radio playback does not
+write temporary audio files or request codecs. The separate Radio Recorder
+requires an explicit grant and recording action.
 Pause can still fill the audio buffer. Stop drops the tuner and blocks
 further reads and redirects. An in-flight operation can finish or time out.
 
@@ -110,7 +144,7 @@ Explicit bookmark creation or import stores station URLs in plaintext
 in `bookmarks.json`. URLs containing queries or fragments cannot be saved.
 Avoid tokens in URL paths. Loading, importing or displaying radio bookmarks
 never requests their URLs. Opening one still requires **Connect Once**.
-The Linux and Windows desktop builds use `local-playback`. Skin changes read WSZ, MSZ
+All desktops share the live playback code. Skin changes read WSZ, MSZ
 and WAL assets directly through the core archive loader. Online browsing is opt-in. Settings
 and sessions reject remote URLs and UNC paths. Startup reads the selected
 skin locally and restores queue metadata without opening audio files.
@@ -135,7 +169,7 @@ these on the lock screen or connected accessories. Stop clears the entry.
 Global shortcuts are opt-in and use Carbon to register specific combinations.
 Neither feature adds an application network endpoint or keyboard monitor.
 
-Local movies on the Rust desktop use file URLs and AVFoundation assets with
+Local movies on macOS use file URLs and AVFoundation assets with
 external references forbidden for both audio and picture. SubRip discovery
 only considers adjacent regular files with the movie's name. No online
 subtitle search, artwork requests or codec downloads are added.
@@ -231,7 +265,7 @@ PIDs, loopback and physical interfaces, and verify a positive control.
 
 ## Desktop offline conversion
 
-Disk Writer and CD ripping use system codecs for WAV, AIFF, FLAC, ALAC and AAC. An explicit
+Disk Writer and CD ripping use system codecs for WAV, AIFF, FLAC and ALAC. An explicit
 MP3 or Ogg Vorbis export checks the installed or bundled FFmpeg encoder manifest
 and runs FFmpeg under the same offline PluginHost (role 0) as movie conversion.
 It inherits a staged WAV on stdin and a new output file on stdout. Only the
@@ -244,13 +278,12 @@ rejected helper fails the export. There is no network or system FFmpeg fallback.
 On macOS only, playing a supported non-native movie invokes the installed or
 bundled FFmpeg converter. The desktop validates its converter manifest, stages
 the offline helper, tools and libraries in a temporary folder. With plug-in
-1.3 or later it passes a read-only local file on stdin and permits only the fd input
-protocol. Legacy builds receive a local clone or copy and only the file
-protocol. No local server is started. Both ffprobe and ffmpeg
+1.5 it passes a read-only local file on stdin and permits only the fd input
+protocol. Older converters without the open codec marker are rejected. No local server is started. Both ffprobe and ffmpeg
 require PluginHost role 0 even during radio playback. There is no system
 FFmpeg fallback, automatic installation or download. The helper retains its
 existing Music and cache entitlements. A single probe precedes on-demand conversion to
-private four-second MP4 fragments under `~/Library/Caches/YarixAmp/Converted/`. Normal stop, cancellation,
+private four-second MOV fragments under `~/Library/Caches/YarixAmp/Converted/`. Normal stop, cancellation,
 failure and exit release the temporary files. A crash can leave files behind.
 
 ## App Sandbox prototype
@@ -368,7 +401,7 @@ a renderer from the installation directory and wrote to both cache roots.
 Remote could not open a listener under the local role even when told it
 was online. A Release child process failed to send a UDP datagram locally
 without a grant and delivered it with the network role. Release also ran
-the Modules, Chiptune and FFmpeg tools on MOD, NSF and WMA inputs using
+the Modules, Chiptune and FFmpeg tools on MOD, NSF and WavPack inputs using
 the local role.
 
 Before treating this as a security boundary, separate outbound and listening

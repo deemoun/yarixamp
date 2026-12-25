@@ -43,6 +43,8 @@ static void checkPanelStack(void) {
     for (NSWindow *w in windows) [w orderOut:nil];
 }
 
+static const double zooms[] = {0.5, 0.625, 0.75, 0.875, 0.9, 1, 1.1, 1.125, 1.25, 1.5};
+
 static void checkPluginLayout(void) {
     PluginLines *list = [PluginLines new];
     list.lines = @[@"One", @"Two"];
@@ -51,7 +53,8 @@ static void checkPluginLayout(void) {
         @{@"id":@"add", @"type":@"button", @"text":@"Add"},
         @{@"id":@"all", @"type":@"check", @"text":@"All", @"bar":@"bottom"}
     ];
-    for (int scale = 1; scale <= 2; scale++) {
+    for (size_t i = 0; i < sizeof(zooms)/sizeof(*zooms); ++i) {
+        double scale = zooms[i] * 2;
         desktop_panel_scale(scale * 0.5);
         [list setContentSize:NSMakeSize(230 * scale, 150 * scale)];
         [list controls:controls];
@@ -74,6 +77,18 @@ int main(void) {
         checkPanelStack();
         desktop_theme(0x191e39, 0x070c1d, 0xbbc7ef, 0x4cfff2, 0x343b5b, 0xbbc7ef, true);
         checkPluginLayout();
+        desktop_load_frames("{}");
+        NSPanel *original = [[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,462,278)
+            styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
+        [original center];
+        desktop_track_window(original, @"test");
+        [original setContentSize:NSMakeSize(510,302)];
+        [NSNotificationCenter.defaultCenter postNotificationName:NSWindowDidResizeNotification object:original];
+        desktop_load_frames(desktop_saved_frames());
+        NSPanel *restored = [[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,250,240)
+            styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
+        desktop_track_window(restored, @"test");
+        assert(NSEqualRects(restored.frame, original.frame));
         NSPanel *panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,400,200)
             styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
         YarixCheck *check = [YarixCheck checkboxWithTitle:@"Enabled" target:nil action:nil];
@@ -96,10 +111,13 @@ int main(void) {
             NSString *file=[@(getenv("YARIXAMP_SNAPSHOT_DIR")) stringByAppendingPathComponent:@"native-panel.png"];
             assert([[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:file atomically:YES]);
         }
-        desktop_panel_scale(0.5);
-        assert(panel.contentView.bounds.size.width == 400 && panel.contentView.frame.size.width == 200);
-        NSPoint point=[check convertPoint:NSMakePoint(40,12) toView:panel.contentView.superview];
-        assert([panel.contentView hitTest:point] == check);
+        for (size_t i = 0; i < sizeof(zooms)/sizeof(*zooms); ++i) {
+            double scale = zooms[i];
+            desktop_panel_scale(scale);
+            assert(panel.contentView.bounds.size.width == 400 && panel.contentView.frame.size.width == round(400 * scale));
+            NSPoint point=[check convertPoint:NSMakePoint(40,12) toView:panel.contentView.superview];
+            assert([panel.contentView hitTest:point] == check);
+        }
         desktop_panel_scale(1.);
         assert(panel.contentView.frame.size.width == 400 && check.frame.size.width == 170);
         assert([popup.titleOfSelectedItem isEqual:@"Second"]);

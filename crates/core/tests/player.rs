@@ -273,6 +273,51 @@ fn id3v2_versions_and_invalid_lengths() {
 
 #[cfg(feature = "local-playback")]
 #[test]
+fn only_latest_prepared_track_can_start_on_its_own_player() {
+    use yarixamp_core::playback::{Session, add};
+    let mut tracks = Vec::new();
+    add(
+        &mut tracks,
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../scripts/fixtures/tone.flac"
+        )
+        .into(),
+    )
+    .unwrap();
+    let track = tracks.pop().unwrap();
+    let source = track.decode().unwrap();
+    let (bus, mut output) = rodio::mixer::mixer(source.channels(), source.sample_rate());
+    let mut session = Session::default();
+    let other = Session::default();
+    use std::sync::atomic::AtomicBool;
+    let active = &AtomicBool::new(false);
+    let foreign = other.prepare_track(track.clone());
+    let slow = session.prepare_track(track.clone());
+    assert!(
+        session
+            .play_prepared(&bus, foreign(active).unwrap(), 0.)
+            .is_err()
+    );
+    let cancelled = session.prepare_track(track.clone());
+    assert!(cancelled(&AtomicBool::new(true)).is_err());
+    let latest = session.prepare_track(track);
+    session
+        .play_prepared(&bus, latest(active).unwrap(), 0.)
+        .unwrap();
+    let id = session.player().track().id;
+    assert!(
+        session
+            .play_prepared(&bus, slow(active).unwrap(), 0.)
+            .is_err()
+    );
+    assert_eq!(session.player().track().id, id);
+    assert!(output.next().is_some());
+    assert!(session.position() > 0.);
+}
+
+#[cfg(feature = "local-playback")]
+#[test]
 fn gapless_cue_preserves_every_sample_and_adopts_once() {
     use yarixamp_core::{
         playback::{Session, add},

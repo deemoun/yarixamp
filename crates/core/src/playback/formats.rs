@@ -1,12 +1,11 @@
-//! Local macOS sources. Keep decoding on the feed producer.
+//! Local audio sources. Keep decoding on the feed producer.
 use super::Result;
 use ausnd::{AuReader, Sample};
 use opus_pure::OpusMSDecoder;
 use rodio::{ChannelCount, SampleRate, Source, source::SeekError};
 use std::{
     fs::File,
-    io::{BufReader, Seek},
-    os::unix::fs::FileExt,
+    io::{BufReader, Read, Seek, SeekFrom},
     time::Duration,
 };
 use symphonia::core::{
@@ -15,13 +14,17 @@ use symphonia::core::{
     probe::Hint,
 };
 
-pub(super) fn decode(file: File, ext: &str) -> Result<Box<dyn Source + Send>> {
+pub(super) fn decode(
+    file: File,
+    ext: &str,
+    cancelled: &super::AtomicBool,
+) -> Result<Box<dyn Source + Send>> {
     match ext {
         "aiff" | "aif" => Ok(Box::new(super::aiff::decode(file)?)),
         "au" | "snd" => Ok(Box::new(Au::open(file)?)),
         "mid" | "midi" | "kar" | "rmi" => {
             let mut pcm = tempfile::tempfile()?;
-            crate::audio::midi::render(file, pcm.try_clone()?)?;
+            crate::audio::midi::render(file, pcm.try_clone()?, cancelled)?;
             pcm.rewind()?;
             Ok(Box::new(crate::audio::decode(pcm)?))
         }
@@ -31,11 +34,13 @@ pub(super) fn decode(file: File, ext: &str) -> Result<Box<dyn Source + Send>> {
     }
 }
 
-fn is_opus(file: &File) -> Result<bool> {
+fn is_opus(mut file: &File) -> Result<bool> {
     let mut header = [0; 27];
-    file.read_exact_at(&mut header, 0)?;
+    file.read_exact(&mut header)?;
     let mut magic = [0; 8];
-    file.read_exact_at(&mut magic, 27 + header[26] as u64)?;
+    file.seek(SeekFrom::Current(header[26] as i64))?;
+    file.read_exact(&mut magic)?;
+    file.rewind()?;
     Ok(&header[..4] == b"OggS" && &magic == b"OpusHead")
 }
 
@@ -345,15 +350,19 @@ fn stereo(s: &[f32]) -> [f32; 2] {
     [(l + both) / n, (r + both) / n]
 }
 
+#[cfg(target_os = "macos")]
 pub(super) fn trim(
     track: &super::Track,
     mut source: Box<dyn Source + Send>,
     db: f64,
+    cancelled: &super::AtomicBool,
 ) -> Result<Box<dyn Source + Send>> {
     let rate = source.sample_rate().get() as f64;
-    let (head, tail) = crate::audio::native::edges(&mut source, db, 10.).unwrap_or_default();
+    let (head, tail) =
+        crate::audio::native::edges(&mut source, db, 10., cancelled).unwrap_or_default();
+    super::check_load(cancelled)?;
     if source.try_seek(Duration::ZERO).is_err() {
-        source = track.decode()?
+        source = track.decode_until_cancelled(cancelled)?
     }
     if head + tail == 0 {
         return Ok(source);
@@ -382,12 +391,30 @@ mod tests {
         }
     }
     #[test]
-    fn he_aac_and_opus() {
-        for (file, rate, seconds) in [
-            ("test-he.aac", 44100, 2.),
-            ("test-he.m4a", 44100, 2.),
-            ("surround.opus", 48000, 1.),
-        ] {
+    fn system_aac() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut renamed = track("tone.aac");
+        let path = dir.path().join("wrong.mp3");
+        std::fs::copy(&renamed.path, &path).unwrap();
+        renamed.path = path;
+        assert!(renamed.decode().is_err());
+        for file in ["test-he.aac", "test-he.m4a", "lyrics-m4a.m4a", "tone.aac"] {
+            let decoded = track(file).decode();
+            if cfg!(target_os = "macos")
+                || std::env::var_os("YARIXAMP_TEST_SYSTEM_CODECS").is_some() && file == "tone.aac"
+                || decoded.is_ok()
+            {
+                assert!(
+                    decoded.unwrap().take(48000).any(|x| x.abs() > 0.001),
+                    "{file}"
+                );
+            }
+        }
+    }
+    #[test]
+    fn surround_opus() {
+        let (file, rate, seconds) = ("surround.opus", 48000, 1.);
+        {
             let t = track(file);
             let mut s = t.decode().unwrap();
             let samples = s.by_ref().collect::<Vec<_>>();
@@ -419,6 +446,7 @@ mod tests {
             }
         }
     }
+    #[cfg(target_os = "macos")]
     #[test]
     fn trim_edges_and_seek() {
         let dir = tempfile::tempdir().unwrap();
@@ -444,12 +472,23 @@ mod tests {
             .unwrap();
         }
         w.finalize().unwrap();
-        let mut native = crate::audio::native::Native::open(&t.path).unwrap();
+        let mut native = t.decode().unwrap();
         assert_eq!(
-            crate::audio::native::edges(&mut native, -40., 10.),
+            crate::audio::native::edges(
+                &mut *native,
+                -40.,
+                10.,
+                &std::sync::atomic::AtomicBool::new(false)
+            ),
             Some((44100, 22050))
         );
-        let mut s = trim(&t, t.decode().unwrap(), -40.).unwrap();
+        let mut s = trim(
+            &t,
+            t.decode().unwrap(),
+            -40.,
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .unwrap();
         assert_eq!(s.total_duration(), Some(Duration::from_secs(2)));
         assert_eq!(s.next(), Some(0.));
         assert!(s.next().unwrap() > 0.2);

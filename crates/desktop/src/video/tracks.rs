@@ -1,5 +1,11 @@
-use super::*;
 use serde::Deserialize;
+use std::path::Path;
+use yarixamp_core::video::{Cue, subtitles};
+#[cfg(target_os = "macos")]
+use {
+    crate::video::Clip,
+    std::ffi::{CString, c_char},
+};
 #[derive(Default, Deserialize)]
 pub struct Choices {
     pub audio: Vec<Choice>,
@@ -81,7 +87,7 @@ impl Choice {
                 .into_owned(),
         }
     }
-    pub(super) fn label(&self, i: usize) -> String {
+    pub fn label(&self, i: usize) -> String {
         let title = self.title.trim();
         let name = if self.name.is_empty() {
             &self.language
@@ -110,9 +116,45 @@ impl Choice {
         )
     }
 }
+impl Choices {
+    pub fn subtitle_index(&self, enabled: bool, language: &str) -> usize {
+        if !enabled || self.subtitles.is_empty() {
+            0
+        } else if language.is_empty() {
+            1
+        } else {
+            preferred(&self.subtitles, language).map_or(0, |i| i + 1)
+        }
+    }
+
+    pub fn sidecars(&mut self, path: &Path) -> Vec<Vec<Cue>> {
+        let mut external = vec![];
+        let paths = yarixamp_core::video::subtitle_files(path);
+        let mut budget = 8 << 20;
+        for file in paths {
+            use std::io::Read;
+            let mut bytes = vec![];
+            if let Ok(f) = std::fs::File::open(&file)
+                && f.take(budget + 1).read_to_end(&mut bytes).is_ok()
+                && bytes.len() as u64 <= budget
+            {
+                budget -= bytes.len() as u64;
+                let cues = subtitles(&bytes);
+                if !cues.is_empty() {
+                    self.subtitles
+                        .insert(external.len(), Choice::sidecar(&file, path));
+                    external.push(cues);
+                }
+            }
+        }
+        external
+    }
+}
+#[cfg(target_os = "macos")]
 unsafe extern "C" {
     fn desktop_movie_choices(audio: bool, json: *const c_char, selected: i32);
 }
+#[cfg(target_os = "macos")]
 pub fn menus(clip: Option<&Clip>, subtitle: usize) {
     for audio in [true, false] {
         let Some(clip) = clip else {

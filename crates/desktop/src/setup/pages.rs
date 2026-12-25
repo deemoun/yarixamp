@@ -1,20 +1,32 @@
 use super::*;
 
+#[cfg(windows)]
+use crate::windows::file_types;
+#[cfg(windows)]
+const FILE_TYPES: usize = PLAYBACK + 1;
+#[cfg(windows)]
+const MORE_TYPES: usize = FILE_TYPES + 1;
+#[cfg(windows)]
+const MIDI_START: usize = 13;
+
 #[cfg(target_os = "macos")]
 unsafe extern "C" {
     fn desktop_login(toggle: bool) -> i32;
     fn desktop_login_settings();
 }
-pub(super) const STEP: usize = 28;
+pub(super) const STEP: usize = 32;
 const PAGES: &[(&str, NamedKey)] = &[
     ("General", NamedKey::F1),
     ("Audio", NamedKey::F2),
-    #[cfg(target_os = "macos")]
     ("Radio directory", NamedKey::F4),
     #[cfg(target_os = "macos")]
     ("Video", NamedKey::F6),
     ("Display", NamedKey::F7),
     ("Playback", NamedKey::F8),
+    #[cfg(windows)]
+    ("File types", NamedKey::F9),
+    #[cfg(windows)]
+    ("More types", NamedKey::F10),
     #[cfg(target_os = "macos")]
     ("Library", NamedKey::F9),
     #[cfg(target_os = "macos")]
@@ -24,7 +36,7 @@ const PAGES: &[(&str, NamedKey)] = &[
     #[cfg(target_os = "macos")]
     ("Radio filters", NamedKey::F12),
 ];
-pub(super) const DISPLAY: usize = if cfg!(target_os = "macos") { 4 } else { 2 };
+pub(super) const DISPLAY: usize = if cfg!(target_os = "macos") { 4 } else { 3 };
 pub(super) const PLAYBACK: usize = DISPLAY + 1;
 const LOOK: &[&str] = &[
     "Show playlist numbers",
@@ -68,6 +80,7 @@ const GENERAL: &[&str] = &[
     "Show remaining time",
     "Always on top",
     "Player size",
+    "Interface scale",
     "Player skin",
     "Skin Museum",
     "Automatic update checks",
@@ -99,6 +112,22 @@ fn checkbox(p: &mut Paint, y: usize, _name: &str, checked: bool) {
 }
 
 impl Setup {
+    fn row_step(&self) -> usize {
+        #[cfg(windows)]
+        if self.page == MORE_TYPES {
+            return 28;
+        }
+        STEP
+    }
+    #[cfg(windows)]
+    fn format_index(&self, i: usize) -> Option<usize> {
+        (i + 1 < self.options().len()).then_some(if self.page == MORE_TYPES {
+            MIDI_START + i
+        } else {
+            i
+        })
+    }
+
     fn toggle_state(&self, i: usize, state: &State, view: &View) -> Option<bool> {
         let d = view.display;
         Some(match (self.page, i) {
@@ -106,9 +135,13 @@ impl Setup {
             (0, 1) => view.resume_position,
             (0, 2) => view.remaining,
             (0, 3) => view.pinned,
-            (0, 10) => view.global_shortcuts,
+            (0, 11) => view.global_shortcuts,
             #[cfg(target_os = "macos")]
-            (0, 12) if matches!(self.login, 0 | 1) => self.login == 1,
+            (0, 13) if matches!(self.login, 0 | 1) => self.login == 1,
+            #[cfg(windows)]
+            (FILE_TYPES | MORE_TYPES, _) => {
+                return self.format_index(i).map(|idx| self.formats[idx]);
+            }
             (DISPLAY, _) => *{ d }.flag(i),
             (PLAYBACK, _) => [
                 state.shuffle,
@@ -222,12 +255,48 @@ impl Setup {
             0 => GENERAL,
             DISPLAY => LOOK,
             PLAYBACK => PLAY,
+            #[cfg(windows)]
+            FILE_TYPES => &[
+                "MP3 audio",
+                "WAV audio",
+                "FLAC audio",
+                "OGG audio (Vorbis or Opus)",
+                "MP2 audio",
+                "M4A audio (ALAC or system AAC)",
+                "AAC audio (system decoder)",
+                "AIF audio",
+                "AIFF audio",
+                "Opus audio",
+                "OGA audio (Vorbis or Opus)",
+                "AU audio",
+                "SND audio",
+                "Choose your default player",
+            ],
+            #[cfg(windows)]
+            MORE_TYPES => &[
+                "MID sequence",
+                "MIDI sequence",
+                "KAR karaoke sequence",
+                "RMI sequence",
+                "M3U playlist",
+                "M3U8 playlist",
+                "PLS playlist",
+                "XSPF playlist",
+                "CUE sheet",
+                "MP4 video",
+                "MOV video",
+                "M4V video",
+                "MKV video",
+                "AVI video",
+                "WebM video (VP8)",
+                "Choose your default player",
+            ],
             #[cfg(target_os = "macos")]
             3 => VIDEO,
             _ => &[],
         }
     }
-    pub(super) fn render(&self, p: &mut Paint, state: &State, view: &View, scale: usize) {
+    pub(super) fn render(&self, p: &mut Paint, state: &State, view: &View, scale: f64) {
         p.pixels.fill(p.theme.face);
         p.rect(7, 7, SIDE - 10, HEIGHT - 14, p.theme.bg);
         for (i, &(name, _)) in PAGES.iter().enumerate() {
@@ -277,13 +346,12 @@ impl Setup {
             menu.paint(p);
         }
     }
-    fn render_page(&self, p: &mut Paint, state: &State, view: &View, scale: usize) {
+    fn render_page(&self, p: &mut Paint, state: &State, view: &View, scale: f64) {
         if self.page == 1 {
             return self.audio(p, state);
         }
         p.section(7, PAGES[self.page].0);
-        p.button(418, 440, 78, "Close");
-        #[cfg(target_os = "macos")]
+        p.button(418, FOOTER, 78, "Close");
         if self.page == 2 {
             return self.radio.render(p);
         }
@@ -298,6 +366,8 @@ impl Setup {
                 8 => "Shift or Command selects files. Radio opens separately.",
                 #[cfg(target_os = "macos")]
                 9 => "Filters use the local cache. Downloads are always manual.",
+                #[cfg(windows)]
+                FILE_TYPES | MORE_TYPES => "Show in Open with. Set defaults in Windows Settings.",
                 PLAYBACK => "Manual advance stops at the end of each track.",
                 #[cfg(target_os = "macos")]
                 3 => "Use the Video menu for size, audio tracks and subtitles.",
@@ -306,7 +376,7 @@ impl Setup {
             p.theme.label,
         );
         for (i, name) in self.options().iter().enumerate() {
-            let y = 70 + i * STEP;
+            let y = 70 + i * self.row_step();
             if self.focus == i {
                 p.rect(10, y, 3, 24, p.theme.accent);
             }
@@ -315,8 +385,8 @@ impl Setup {
                 choices::field(p, self.page, i, name, labels[index]);
                 continue;
             }
-            if self.page == 0 && matches!(i, 5 | 7) {
-                let v = if i == 5 {
+            if self.page == 0 && matches!(i, 6 | 8) {
+                let v = if i == 6 {
                     self.skin_name.as_deref().unwrap_or("Afterglow")
                 } else {
                     self.updates
@@ -332,13 +402,15 @@ impl Setup {
                 continue;
             }
             let action: String = match (self.page, i) {
-                (0, 6) => "Browse skins...".into(),
-                (0, 8) => "Import...".into(),
-                (0, 9) => "Export...".into(),
+                #[cfg(windows)]
+                (FILE_TYPES | MORE_TYPES, _) => "Default apps...".into(),
+                (0, 7) => "Browse skins...".into(),
+                (0, 9) => "Import...".into(),
+                (0, 10) => "Export...".into(),
                 #[cfg(target_os = "macos")]
-                (0, 11) => "Configure...".into(),
+                (0, 12) => "Configure...".into(),
                 #[cfg(target_os = "macos")]
-                (0, 12) => if self.login == 2 {
+                (0, 13) => if self.login == 2 {
                     "Needs approval"
                 } else {
                     "Unavailable"
@@ -388,7 +460,7 @@ impl Setup {
         }
         p.label(
             16,
-            441,
+            FOOTER + 1,
             396,
             "Tab or Shift+Tab to select, Enter to change.",
             p.theme.label,
@@ -404,7 +476,19 @@ impl App {
             self.setup.redraw();
         }
     }
+    #[cfg(windows)]
+    fn refresh_formats(&mut self) {
+        match file_types::load() {
+            Ok(formats) => self.setup.formats = formats,
+            Err(e) => profile::warn(format!("Cannot read file types.\n{e}")),
+        }
+    }
+
     pub(super) fn select_page(&mut self, page: usize) {
+        #[cfg(windows)]
+        if matches!(page, FILE_TYPES | MORE_TYPES) && !self.smoke {
+            self.refresh_formats();
+        }
         #[cfg(target_os = "macos")]
         if page == 0 && !self.smoke {
             self.setup.login = unsafe { desktop_login(false) }
@@ -413,7 +497,6 @@ impl App {
         self.setup.page = page;
         self.setup.dragging = false;
         self.setup.focus = 0;
-        #[cfg(target_os = "macos")]
         if page == 2 && !self.setup.radio.busy {
             self.load_stations(None);
         }
@@ -432,19 +515,19 @@ impl App {
             return;
         }
         let x = x - SIDE;
-        if (440..464).contains(&y) && (418..496).contains(&x) {
+        if (FOOTER..FOOTER_END).contains(&y) && (418..496).contains(&x) {
             self.setup.close();
             return;
         }
         if self.setup.page == 1 {
             return self.audio_click(x, y);
         }
-        #[cfg(target_os = "macos")]
         if self.setup.page == 2 {
             return self.radio_click(x, y);
         }
-        if y >= 70 && (y - 70) % STEP < 24 && (15..490).contains(&x) {
-            let i = (y - 70) / STEP;
+        let step = self.setup.row_step();
+        if y >= 70 && (y - 70) % step < 24 && (15..490).contains(&x) {
+            let i = (y - 70) / step;
             if i < self.setup.options().len() {
                 self.setup.focus = i;
                 self.apply_option();
@@ -463,6 +546,23 @@ impl App {
         match self.setup.page {
             #[cfg(target_os = "macos")]
             6..=9 => return self.advanced_option(i),
+            #[cfg(windows)]
+            FILE_TYPES | MORE_TYPES => {
+                if self.smoke {
+                    return;
+                }
+                if let Some(i) = self.setup.format_index(i) {
+                    if let Err(e) = file_types::set_format(i, !self.setup.formats[i]) {
+                        profile::warn(format!("Cannot update file types.\n{e}"));
+                    }
+                    self.refresh_formats();
+                } else if self.setup.formats.contains(&true) {
+                    open_browser("ms-settings:defaultapps?registeredAppUser=YarixAmp");
+                } else {
+                    open_browser("ms-settings:defaultapps");
+                }
+                return;
+            }
             DISPLAY => {
                 *self.view.display.flag(i) ^= true;
                 if i == 3 {
@@ -498,24 +598,24 @@ impl App {
             _ => {}
         }
         let result = match i {
-            0 | 1 | 8 | 9 => self.preference(match i {
+            0 | 1 | 9 | 10 => self.preference(match i {
                 0 => "s",
                 1 => "r",
-                8 => "i",
+                9 => "i",
                 _ => "e",
             }),
             _ => {
                 match i {
                     2 => self.view.remaining ^= true,
                     3 => self.pin(),
-                    5 | 7 => self.open_dropdown(i),
-                    6 => {
+                    6 | 8 => self.open_dropdown(i),
+                    7 => {
                         let _ = self.proxy.send_event(Message::OpenMuseum);
                     }
                     #[cfg(target_os = "macos")]
-                    11 => self.file_types(),
+                    12 => self.file_types(),
                     #[cfg(target_os = "macos")]
-                    12 if !self.smoke => {
+                    13 if !self.smoke => {
                         if self.setup.login < 0 {
                             profile::warn("Login items require macOS 13 or newer.")
                         } else if profile::confirm(if matches!(self.setup.login, 1 | 2) {
@@ -534,7 +634,7 @@ impl App {
                         }
                     }
                     #[cfg(target_os = "macos")]
-                    10 => {
+                    11 => {
                         self.view.global_shortcuts ^= true;
                         self.register_shortcuts();
                     }
@@ -557,6 +657,27 @@ fn settings_keyboard_navigation() {
     let mut settings = Setup::default();
     for (i, &(_, key)) in PAGES.iter().enumerate() {
         assert_eq!(settings.page_key(key), Some(i));
+    }
+    #[cfg(windows)]
+    {
+        let mut formats = file_types::formats().enumerate();
+        for page in [FILE_TYPES, MORE_TYPES] {
+            settings.page = page;
+            let rows = settings.options();
+            for (i, name) in rows[..rows.len() - 1].iter().enumerate() {
+                let (idx, ext) = formats.next().unwrap();
+                assert_eq!(settings.format_index(i), Some(idx));
+                assert_eq!(
+                    name.split_whitespace().next().unwrap().to_ascii_lowercase(),
+                    ext
+                );
+                assert!(70 + i * settings.row_step() + 24 < FOOTER);
+            }
+            assert!(70 + (rows.len() - 1) * settings.row_step() + 24 < FOOTER);
+            assert_eq!(settings.format_index(rows.len() - 1), None);
+        }
+        assert!(formats.next().is_none());
+        settings.page = 0;
     }
     assert_eq!(settings.page_key(F5), None);
     assert_eq!(settings.page_key(Tab), None);

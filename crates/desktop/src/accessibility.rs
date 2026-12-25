@@ -43,6 +43,15 @@ impl Tree {
             description: String::new(),
         });
     }
+    pub fn fit(&mut self, fit: &windows::PanelFit, size: winit::dpi::PhysicalSize<u32>) {
+        self.width = size.width as usize;
+        self.height = size.height as usize;
+        let px = |v: usize| (v as f32 * fit.dpi).round() as usize;
+        for control in &mut self.controls {
+            let [x, y, w, h] = control.rect;
+            control.rect = [fit.left + px(x), fit.top + px(y), px(w), px(h)];
+        }
+    }
     pub fn describe_last(&mut self, label: String) {
         if let Some(control) = self.controls.last_mut() {
             control.label = label;
@@ -387,7 +396,7 @@ impl App {
                     .position(|r| Some(r.id as usize) == index)
                 {
                     self.view.editor.list.select(i, false, false);
-                    self.send(Command::Select(i));
+                    self.play_row(i);
                 }
             }
             _ if key.starts_with("ax-transport-") => {

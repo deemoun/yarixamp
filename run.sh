@@ -7,15 +7,19 @@ if [[ "$(uname -s)" == Darwin ]]; then
     fi
     if [[ "${1:-}" != --cli ]]; then
         if [[ "${1:-}" == --gui ]]; then shift; fi
-        app="$root/build/YarixAmp Desktop.app"
+        app="$root/build/YarixAmp.app"
         # Do not overwrite a running app's memory-mapped engines.
-        if [[ $# == 0 && -d "$app" ]] && ps -axww -o comm= | grep -Fx "$app/Contents/MacOS/yarixamp-desktop" >/dev/null; then
+        if [[ $# == 0 && -d "$app" ]] && ps -axww -o comm= | grep -Fx "$app/Contents/MacOS/YarixAmp" >/dev/null; then
+            echo "Reusing local build at $app. Quit it before rebuilding."
             exec open "$app"
         fi
         "$root/scripts/build_desktop.sh"
         # Let Launch Services reactivate the profile owner on repeated launches.
-        if [[ $# == 0 ]]; then exec open -W "$app"; fi
-        exec "$app/Contents/MacOS/yarixamp-desktop" "$@"
+        if [[ $# == 0 ]]; then
+            echo "Launching local YarixAmp $(plutil -extract YarixAmpVersion raw "$app/Contents/Info.plist") from $app"
+            exec open -W "$app"
+        fi
+        exec "$app/Contents/MacOS/YarixAmp" "$@"
     fi
 fi
 if [[ "${1:-}" == --gui ]]; then

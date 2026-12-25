@@ -15,7 +15,7 @@ zip = { version = "9.10", default-features = false, features = ["deflate-flate2-
 encoding_rs = "0.8"
 unicode-normalization = "0.1"
 walkdir = "2"
-symphonia = { version = "0.5.5", default-features = false, features = ["aac", "mp3", "vorbis"] }
+symphonia = { version = "0.5.5", default-features = false, features = ["mp3", "vorbis"] }
 symphonia-core = "0.5.5"
 symphonia-metadata = "0.5.5"
 rand = { version = "0.9", default-features = false, features = ["small_rng"] }
@@ -32,11 +32,16 @@ lofty = "0.26.0"
 midly = { version = "0.5.3", default-features = false, features = ["std"] }
 rustfft = "6.4.1"
 
+ausnd = { version = "0.7", optional = true }
+opus-pure = { version = "0.2.6", optional = true }
+hound = { version = "3.5", optional = true }
+
 [features]
 playback = ["local-playback", "symphonia/isomp4", "dep:ureq", "dep:aes", "dep:cbc"]
 local-playback = [
     "dep:percent-encoding", "rodio/playback",
-    "dep:ausnd", "dep:opus-pure", "dep:hound", "dep:objc2-audio-toolbox",
+    "rodio/symphonia-isomp4", "rodio/symphonia-alac", "rodio/symphonia-aiff", "rodio/symphonia-mp2",
+    "dep:rumpl", "dep:ausnd", "dep:opus-pure", "dep:hound", "dep:objc2-audio-toolbox",
 ]
 
 [dev-dependencies]
@@ -44,9 +49,6 @@ crc32fast = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 rusqlite = { version = "0.41", features = ["backup", "fallible_uint"] }
-ausnd = { version = "0.7", optional = true }
-opus-pure = { version = "0.2.6", optional = true }
-hound = { version = "3.5", optional = true }
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSValue", "NSData", "NSArray", "NSEnumerator"] }
 objc2-audio-toolbox = { version = "0.3", default-features = false, features = ["AudioComponent"], optional = true }
@@ -57,4 +59,8 @@ objc2-avf-audio = { version = "0.3", default-features = false, features = [
 ] }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
+rumpl = { version = "0.4", default-features = false, optional = true }
 rusqlite = { version = "0.41", features = ["backup", "fallible_uint", "bundled"] }
+
+[build-dependencies]
+cc = "1"

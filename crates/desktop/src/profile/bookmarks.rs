@@ -60,6 +60,7 @@ fn bookmark_row(b: &Bookmark) -> Result<Arc<Row>> {
     };
     let duration = end.map_or(0., |to| to - start);
     Ok(Arc::new(Row {
+        audio_info: None,
         song: playback::song_number(&b.url)?,
         #[cfg(target_os = "macos")]
         remote: None,
@@ -233,13 +234,8 @@ impl App {
         }
         let b = &self.view.bookmarks[index];
         if !b.url.starts_with("file:") {
-            #[cfg(target_os = "macos")]
-            {
-                self.open_radio(&b.url);
-                return Ok(());
-            }
-            #[cfg(not(target_os = "macos"))]
-            return Err("Radio playback is available on macOS.".into());
+            self.open_radio(&b.url);
+            return Ok(());
         }
         let row = bookmark_row(b)?;
         if !row.track.path.is_file() {
@@ -254,12 +250,12 @@ impl App {
                     && r.track.end == row.track.end
             })
         {
-            self.send(Command::Select(i));
+            self.play_row(i);
         } else {
             let i = list.rows.len();
             self.imported(Ok(vec![row]), false);
             if play {
-                self.send(Command::Select(i));
+                self.play_row(i);
             }
         }
         Ok(())

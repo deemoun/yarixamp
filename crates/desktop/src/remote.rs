@@ -222,6 +222,7 @@ fn song(
         0.
     };
     let row = list::Row {
+        audio_info: None,
         song: None,
         id,
         duration,

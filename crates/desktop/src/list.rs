@@ -25,8 +25,23 @@ pub fn next_id() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
+#[derive(Clone)]
+pub struct AudioInfo {
+    stamp: (u64, std::time::SystemTime),
+    pub channels: u8,
+    pub bitrate: u32,
+    pub rate: u32,
+    pub genre: String,
+}
+
+fn stamp(stat: &std::fs::Metadata) -> Option<(u64, std::time::SystemTime)> {
+    Some((stat.len(), stat.modified().ok()?))
+}
+
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Row {
+    #[serde(skip)]
+    pub audio_info: Option<Box<AudioInfo>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub song: Option<std::num::NonZeroU16>,
     #[cfg(target_os = "macos")]
@@ -39,12 +54,24 @@ pub struct Row {
 }
 impl Row {
     pub fn new(mut track: Track) -> Self {
-        let info = track
-            .path
-            .is_file()
-            .then(|| metadata::read_local(&track.path, false))
-            .flatten()
-            .unwrap_or_default();
+        let stat = track.path.metadata().ok().filter(|s| s.is_file());
+        let info = stat
+            .as_ref()
+            .and_then(|_| metadata::read_local(&track.path, false));
+        let audio_info = stat
+            .as_ref()
+            .and_then(stamp)
+            .zip(info.as_ref())
+            .map(|(stamp, m)| {
+                Box::new(AudioInfo {
+                    stamp,
+                    channels: m.channels,
+                    bitrate: m.bitrate,
+                    rate: m.sample_rate / 1000,
+                    genre: m.genre().to_owned(),
+                })
+            });
+        let info = info.unwrap_or_default();
         if track.title.is_empty() {
             (track.title, track.artist) = info.title_artist();
             if track.title.is_empty() {
@@ -58,6 +85,7 @@ impl Row {
         }
         let duration = (track.end.unwrap_or(info.duration) - track.start).max(0.);
         Self {
+            audio_info,
             song: None,
             #[cfg(target_os = "macos")]
             remote: None,
@@ -65,6 +93,10 @@ impl Row {
             track,
             duration,
         }
+    }
+    pub fn cached_audio_info(&self) -> Option<&AudioInfo> {
+        let info = self.audio_info.as_deref()?;
+        (stamp(&self.track.path.metadata().ok()?)? == info.stamp).then_some(info)
     }
     pub fn local(&self) -> bool {
         #[cfg(target_os = "macos")]
@@ -74,6 +106,16 @@ impl Row {
         true
     }
     pub fn label(&self) -> String {
+        // Painting a restored or untagged row must never open a media file.
+        if self.track.title.is_empty() {
+            return self
+                .track
+                .path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+        }
         self.track.display_name()
     }
     pub fn segment(&self) -> bool {
@@ -97,7 +139,7 @@ impl Row {
 #[cfg(target_os = "macos")]
 pub fn needs_converter(path: &Path) -> bool {
     path.extension().is_some_and(|ext| {
-        MEDIA_EXTENSIONS[AUDIO_COUNT + 3..]
+        VIDEO_EXTENSIONS[3..]
             .iter()
             .any(|s| ext.eq_ignore_ascii_case(s))
     })
@@ -110,30 +152,22 @@ pub fn can_preload(path: &Path) -> bool {
     !movie(path)
 }
 pub fn movie(path: &Path) -> bool {
-    cfg!(target_os = "macos")
-        && path.extension().is_some_and(|ext| {
-            MEDIA_EXTENSIONS[AUDIO_COUNT..]
-                .iter()
-                .any(|s| ext.eq_ignore_ascii_case(s))
-        })
+    path.extension()
+        .is_some_and(|ext| VIDEO_EXTENSIONS.iter().any(|s| ext.eq_ignore_ascii_case(s)))
 }
-pub(crate) const AUDIO_COUNT: usize = if cfg!(target_os = "macos") { 17 } else { 4 };
-#[cfg(target_os = "macos")]
-pub const MEDIA_EXTENSIONS: [&str; 34] = [
-    "wav", "mp3", "flac", "ogg", "mp2", "m4a", "aif", "aiff", "opus", "oga", "au", "snd", "aac",
-    "mid", "midi", "kar", "rmi", "mp4", "mov", "m4v", "mkv", "webm", "avi", "wmv", "asf", "flv",
-    "mpg", "mpeg", "vob", "ts", "m2ts", "mts", "3gp", "ogv",
+pub(crate) const AUDIO_EXTENSIONS: [&str; 17] = [
+    "mp3", "wav", "flac", "ogg", "mp2", "m4a", "aac", "aif", "aiff", "opus", "oga", "au", "snd",
+    "mid", "midi", "kar", "rmi",
 ];
-#[cfg(not(target_os = "macos"))]
-pub const MEDIA_EXTENSIONS: [&str; 4] = ["wav", "mp3", "flac", "ogg"];
+pub(crate) const VIDEO_EXTENSIONS: [&str; 6] = ["mp4", "mov", "m4v", "mkv", "avi", "webm"];
 pub fn extensions() -> Vec<String> {
-    let items = MEDIA_EXTENSIONS.map(String::from).to_vec();
-    #[cfg(target_os = "macos")]
-    let items = items
+    let items = AUDIO_EXTENSIONS
         .into_iter()
-        .chain(crate::plugins::decoder::extensions())
-        .collect();
-    items
+        .chain(VIDEO_EXTENSIONS)
+        .map(String::from);
+    #[cfg(target_os = "macos")]
+    let items = items.chain(crate::plugins::decoder::extensions());
+    items.collect()
 }
 pub fn load(paths: Vec<PathBuf>) -> Result<Vec<Arc<Row>>> {
     let mut tracks = vec![];
@@ -382,7 +416,6 @@ mod tests {
     fn fixture(ext: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../scripts/fixtures/tone.{ext}"))
     }
-    #[cfg(target_os = "macos")]
     #[test]
     fn movie_formats_and_original_paths() {
         let dir = tempfile::tempdir().unwrap();
@@ -393,13 +426,30 @@ mod tests {
         assert_eq!(rows.len(), 3);
         for (i, row) in rows.iter().enumerate() {
             assert!(movie(&row.track.path));
+            #[cfg(target_os = "macos")]
             assert_eq!(needs_converter(&row.track.path), i < 2);
+            #[cfg(not(target_os = "macos"))]
+            assert_eq!(
+                row.track.path.file_name().unwrap(),
+                ["A.MKV", "B.avi", "C.mov"][i]
+            );
             assert!(write_tags(row).is_err());
         }
         let file = dir.path().join("movies.m3u");
         export(&rows.into(), &file, true).unwrap();
         let text = std::fs::read_to_string(file).unwrap();
         assert!(text.contains("A.MKV") && text.contains("B.avi"));
+    }
+
+    #[test]
+    fn cached_audio_info_expires_when_the_file_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("audio.flac");
+        fs::copy(fixture("flac"), &path).unwrap();
+        let row = load(vec![path.clone()]).unwrap().pop().unwrap();
+        assert!(row.cached_audio_info().unwrap().rate > 0);
+        fs::write(path, []).unwrap();
+        assert!(row.cached_audio_info().is_none());
     }
 
     #[test]
@@ -483,15 +533,11 @@ mod tests {
         let items = load(vec![moved.join("test.m3u")]).unwrap();
         assert_eq!(items[0].track.path, moved.join("Track 1.flac"));
     }
-    #[cfg(target_os = "macos")]
     #[test]
-    fn mac_audio_formats() {
+    fn local_audio_formats() {
         let dir = tempfile::tempdir().unwrap();
         for (name, target) in [
             ("tone.m4a", "Apple Lossless.M4A"),
-            ("lyrics-m4a.m4a", "AAC.m4a"),
-            ("test-he.aac", "High.aac"),
-            ("test-he.m4a", "High.m4a"),
             ("surround.opus", "Surround.opus"),
             ("tone.aiff", "Track.aif"),
             ("tone.mp2", "Track.mp2"),
@@ -502,7 +548,6 @@ mod tests {
             ("tune.mid", "Song.midi"),
             ("tune.mid", "Song.kar"),
             ("tone.au", "Voice.au"),
-            ("tone.aac", "Voice.aac"),
             ("tune.mid", "Song.mid"),
             ("tune.rmi", "Song.rmi"),
         ] {
@@ -513,7 +558,7 @@ mod tests {
             .unwrap();
         }
         let rows = load(vec![dir.path().into()]).unwrap();
-        assert_eq!(rows.len(), 17);
+        assert_eq!(rows.len(), 13);
         let original = load(vec![fixture("flac")]).unwrap()[0]
             .track
             .decode()
@@ -526,7 +571,9 @@ mod tests {
                 assert!(row.track.decode().unwrap().eq(original.iter().copied()));
             }
             let track = &row.track;
-            assert!(!movie(&track.path) && !needs_converter(&track.path));
+            assert!(!movie(&track.path));
+            #[cfg(target_os = "macos")]
+            assert!(!needs_converter(&track.path));
 
             assert!(row.duration > 0.);
             let mut source = track.decode().unwrap();
@@ -544,9 +591,7 @@ mod tests {
                 pcm.len(),
                 row.duration
             );
-            if track.path.file_stem().unwrap() == "Voice"
-                && track.path.extension().unwrap() != "aac"
-            {
+            if track.path.file_stem().unwrap() == "Voice" {
                 assert_eq!(pcm.len(), rate as usize);
             }
             source
@@ -571,7 +616,6 @@ mod tests {
             ("Track.aif", 120),
             ("Voice.au", 64),
             ("Voice.OPUS", 12),
-            ("Voice.aac", 3),
             ("Song.mid", 8),
             ("Song.rmi", 16),
         ] {
@@ -605,8 +649,6 @@ mod tests {
             "mp2",
             #[cfg(target_os = "macos")]
             "opus",
-            #[cfg(target_os = "macos")]
-            "aac",
         ] {
             let path = dir.path().join(format!("copy.{ext}"));
             if ext == "wav" {

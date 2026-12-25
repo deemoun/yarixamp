@@ -16,7 +16,7 @@ esac
 VERSION=$(python3 scripts/release_version.py)
 export VERSION
 binary=target/release/yarixamp-desktop
-test "$("$binary" --version)" = "YarixAmp Desktop $VERSION"
+test "$("$binary" --version)" = "YarixAmp $VERSION"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 fetch() {
@@ -28,27 +28,49 @@ fetch "appimagetool/releases/download/1.9.1/appimagetool-$ARCH.AppImage" tool "$
 fetch "type2-runtime/releases/download/20251108/runtime-$ARCH" runtime "$runtime_hash"
 chmod +x "$work/tool"
 dir="$work/YarixAmp.AppDir"
-install -Dm755 "$binary" "$dir/usr/bin/yarixamp-desktop"
+install -Dm755 "$binary" "$dir/usr/bin/YarixAmp"
+font=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+notice=/usr/share/doc/fonts-dejavu-core/copyright
+install -Dm644 "$font" "$dir/usr/bin/DejaVuSans.ttf"
+install -Dm644 "$notice" "$dir/usr/share/doc/yarixamp/DejaVuSans-LICENSE"
+install -Dm644 build/Rust-notices.txt "$dir/usr/share/doc/yarixamp/Rust-notices.txt"
 install -Dm644 LICENSE "$dir/usr/share/doc/yarixamp/LICENSE"
 install -Dm644 assets/macos/AppIcon.appiconset/icon_256x256@1x.png "$dir/yarixamp.png"
-ln -s usr/bin/yarixamp-desktop "$dir/AppRun"
+ln -s usr/bin/YarixAmp "$dir/AppRun"
 cat > "$dir/yarixamp.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
 Name=YarixAmp
-Exec=yarixamp-desktop %F
+Exec=YarixAmp %F
 Icon=yarixamp
-Categories=AudioVideo;Audio;Player;
+Categories=AudioVideo;Audio;Video;Player;
+MimeType=video/webm;video/x-matroska;video/x-msvideo;video/mp4;video/quicktime;video/x-m4v;audio/mpeg;audio/mp2;audio/x-mp2;audio/x-wav;audio/wav;audio/flac;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/opus;audio/mp4;audio/aac;audio/x-m4a;audio/x-aiff;audio/basic;audio/midi;audio/x-midi;audio/x-riff-midi;audio/x-mpegurl;application/vnd.apple.mpegurl;audio/x-scpls;application/xspf+xml;application/x-cue;
 Terminal=false
 DESKTOP
+desktop-file-validate "$dir/yarixamp.desktop"
 mkdir -p build
-image="$PWD/build/YarixAmp-Desktop-$VERSION-Linux-$ARCH.AppImage"
-# GitHub-hosted runners do not need FUSE for either packaging or verification.
+image="$PWD/build/YarixAmp-$VERSION-Linux-$ARCH.AppImage"
+# Always verify extraction, even on runners without FUSE.
 "$work/tool" --appimage-extract-and-run --no-appstream --runtime-file "$work/runtime" "$dir" "$image"
 chmod +x "$image"
-cp LICENSE "$work/LICENSE"
+cp LICENSE build/Rust-notices.txt "$work/"
 cd "$work"
 "$image" --appimage-extract >/dev/null
+desktop-file-validate squashfs-root/yarixamp.desktop
+grep '^MimeType=' "$dir/yarixamp.desktop" | cmp - <(grep '^MimeType=' squashfs-root/yarixamp.desktop)
+cmp "$font" squashfs-root/usr/bin/DejaVuSans.ttf
+cmp "$notice" squashfs-root/usr/share/doc/yarixamp/DejaVuSans-LICENSE
+cmp Rust-notices.txt squashfs-root/usr/share/doc/yarixamp/Rust-notices.txt
 cmp LICENSE squashfs-root/usr/share/doc/yarixamp/LICENSE
-test "$("$image" --appimage-extract-and-run --version)" = "YarixAmp Desktop $VERSION"
-"$image" --appimage-extract-and-run --smoke-test
+test "$("$image" --appimage-extract-and-run --version)" = "YarixAmp $VERSION"
+if [[ -c /dev/fuse && -r /dev/fuse && -w /dev/fuse ]]; then
+    echo "Checking normal AppImage launch with FUSE on $ARCH"
+    unset APPIMAGE_EXTRACT_AND_RUN
+    test "$(timeout 30 "$image" --version)" = "YarixAmp $VERSION"
+    timeout 60 "$image" --smoke-test
+else
+    echo "::notice::Normal AppImage launch skipped on $ARCH because /dev/fuse is unavailable"
+fi
+for movie in open-dual.mov sync-open.mkv sync-open.avi; do
+    YARIXAMP_TEST_MOVIE="$OLDPWD/scripts/fixtures/$movie" timeout 60 "$image" --appimage-extract-and-run --smoke-test
+done

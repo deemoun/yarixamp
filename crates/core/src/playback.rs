@@ -48,6 +48,22 @@ pub fn outputs() -> Result<Vec<(String, String)>> {
     Ok(devices)
 }
 
+/// Prefer the device's native callback size over Rodio's conservative playback buffer.
+pub fn open_interactive_output(id: Option<&str>) -> Result<MixerDeviceSink> {
+    let builder = match id {
+        Some(id) => DeviceSinkBuilder::from_device(
+            cpal::default_host()
+                .device_by_id(&id.parse()?)
+                .ok_or("output device unavailable")?,
+        ),
+        None => DeviceSinkBuilder::from_default_device(),
+    };
+    match builder.and_then(|b| b.with_buffer_size(cpal::BufferSize::Default).open_stream()) {
+        Ok(output) => Ok(output),
+        Err(_) => open_output(id),
+    }
+}
+
 pub fn open_output(id: Option<&str>) -> Result<MixerDeviceSink> {
     let Some(id) = id else {
         return Ok(DeviceSinkBuilder::open_default_sink()?);
@@ -91,30 +107,74 @@ impl Track {
     }
 
     pub fn decode(&self) -> Result<Box<dyn Source + Send>> {
+        self.decode_until_cancelled(&AtomicBool::new(false))
+    }
+
+    fn decode_until_cancelled(&self, cancelled: &AtomicBool) -> Result<Box<dyn Source + Send>> {
+        check_load(cancelled)?;
         let file =
             File::open(&self.path).map_err(|error| format!("{}: {error}", self.path.display()))?;
-        #[cfg(target_os = "macos")]
-        {
-            let ext = self
-                .path
-                .extension()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_ascii_lowercase();
-            let decoded = formats::decode(file, &ext);
-            // Preserve AAC-LC timing unless the system decoder restores SBR or stereo.
-            if matches!(ext.as_str(), "aac" | "m4a" | "m4b")
-                && let Some(native) = crate::audio::native::Native::open(&self.path)
-                && !decoded.as_ref().is_ok_and(|s| {
-                    s.sample_rate() == native.sample_rate() && s.channels() == native.channels()
-                })
-            {
-                return self.segment(native);
-            }
-            self.segment(decoded?)
-        }
+        check_load(cancelled)?;
+        let ext = self
+            .path
+            .extension()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_ascii_lowercase();
         #[cfg(not(target_os = "macos"))]
-        self.segment(crate::audio::decode(file)?)
+        if matches!(ext.as_str(), "mp4" | "m4v" | "mov" | "mkv" | "avi" | "webm") {
+            return self.movie_source(None);
+        }
+        let decoded = formats::decode(file, &ext, cancelled);
+        if decoded.is_err() && matches!(ext.as_str(), "aac" | "m4a") {
+            check_load(cancelled)?;
+            #[cfg(target_os = "macos")]
+            return self.segment(
+                crate::audio::native::Native::open(&self.path)
+                    .ok_or("Cannot open AAC with the system decoder")?,
+            );
+            #[cfg(not(target_os = "macos"))]
+            return self.segment(crate::video::reader::Audio::aac(&self.path)?);
+        }
+        check_load(cancelled)?;
+        self.segment(decoded?)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn movie_audio(&self, index: u32) -> Result<Box<dyn Source + Send>> {
+        isolated::buffer(self.movie_source(Some(index))?)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn movie_source(&self, index: Option<u32>) -> Result<Box<dyn Source + Send>> {
+        self.segment(crate::video::reader::Audio::open(&self.path, index)?)
+    }
+
+    fn open_audio(
+        &self,
+        cancelled: &AtomicBool,
+        _cutoff: Option<f64>,
+    ) -> Result<Box<dyn Source + Send>> {
+        let source = self.decode_until_cancelled(cancelled)?;
+        check_load(cancelled)?;
+        #[cfg(not(target_os = "macos"))]
+        if self.path.extension().is_some_and(|ext| {
+            ["mp4", "m4v", "mov", "mkv", "avi", "webm", "aac", "m4a"]
+                .iter()
+                .any(|s| ext.eq_ignore_ascii_case(s))
+        }) {
+            return isolated::buffer(source);
+        }
+        #[cfg(target_os = "macos")]
+        let source = if let Some(db) = _cutoff
+            && self.start == 0.
+            && self.end.is_none()
+        {
+            formats::trim(self, source, db, cancelled)?
+        } else {
+            source
+        };
+        Ok(source)
     }
 
     fn segment(&self, decoder: impl Source + Send + 'static) -> Result<Box<dyn Source + Send>> {
@@ -124,19 +184,17 @@ impl Track {
             let length = Duration::try_from_secs_f64(end)?
                 .checked_sub(start)
                 .ok_or("invalid range")?;
-            #[cfg(target_os = "macos")]
             return Ok(Box::new(formats::clip(source, start, length)?));
-            #[cfg(not(target_os = "macos"))]
-            {
-                // Rodio 0.22 stops when exactly one sample period remains.
-                let limit = length
-                    .checked_add(Duration::from_nanos(1))
-                    .ok_or("invalid range")?;
-                return Ok(Box::new(source.take_duration(limit)));
-            }
         }
         Ok(Box::new(source))
     }
+}
+
+fn check_load(cancelled: &AtomicBool) -> Result<()> {
+    if cancelled.load(Ordering::Relaxed) {
+        return Err("Track load cancelled".into());
+    }
+    Ok(())
 }
 
 pub fn local_path(name: &str) -> Result<PathBuf> {
@@ -494,6 +552,11 @@ pub struct Session {
     format: Option<(rodio::ChannelCount, rodio::SampleRate)>,
 }
 
+pub struct PreparedTrack {
+    request: usize,
+    source: Effects,
+}
+
 struct QueuedTrack {
     clock: Arc<SourceClock>,
     cancelled: Arc<AtomicBool>,
@@ -503,11 +566,10 @@ struct QueuedTrack {
     duration: f64,
 }
 
-#[cfg(target_os = "macos")]
 mod aiff;
 pub mod external;
-#[cfg(target_os = "macos")]
 mod formats;
+pub mod isolated;
 mod scope;
 pub use scope::Scope;
 
@@ -574,7 +636,7 @@ impl Session {
             source.cancelled = Some(cancelled.clone());
             let clock = source.clock.clone();
             if let Some(prepare) = self.prepare_gain {
-                source.prepare_gain(&track.path, prepare, true);
+                source.prepare_gain(&track.path, prepare, None);
             }
             deck.append(source);
             self.queued = Some(QueuedTrack {
@@ -607,17 +669,50 @@ impl Session {
             self.queued = None;
             return Ok(());
         }
-        let source = track.decode()?;
-        #[cfg(target_os = "macos")]
-        let source = if let Some(db) = self.silence_db
-            && track.start == 0.
-            && track.end.is_none()
-        {
-            formats::trim(track, source, db)?
-        } else {
-            source
-        };
-        self.install(bus, source, false, overlap, request, Some(&track.path))
+        let prepared = self.prepare(track, request)(&AtomicBool::new(false))?;
+        self.play_prepared(bus, prepared, overlap)
+    }
+
+    /// Reserve the generation on the control thread before dispatching the decoder.
+    pub fn prepare_track(
+        &self,
+        track: Track,
+    ) -> impl FnOnce(&AtomicBool) -> Result<PreparedTrack> + Send + use<> {
+        let request = self.player.begin_load();
+        self.prepare(track, request)
+    }
+
+    fn prepare<T: std::borrow::Borrow<Track>>(
+        &self,
+        track: T,
+        request: usize,
+    ) -> impl FnOnce(&AtomicBool) -> Result<PreparedTrack> + use<T> {
+        let controls = self.player.controls.clone();
+        let gain = self.prepare_gain;
+        let cutoff = self.silence_db;
+        move |cancelled| {
+            let track = track.borrow();
+            let source = track.open_audio(cancelled, cutoff)?;
+            let source = Effects::new(source, controls)?;
+            if let Some(prepare) = gain {
+                check_load(cancelled)?;
+                source.prepare_gain(&track.path, prepare, Some(cancelled));
+                check_load(cancelled)?;
+            }
+            Ok(PreparedTrack { request, source })
+        }
+    }
+
+    pub fn play_prepared(
+        &mut self,
+        bus: &rodio::mixer::Mixer,
+        prepared: PreparedTrack,
+        overlap: f64,
+    ) -> Result<()> {
+        if !Arc::ptr_eq(&prepared.source.controls, &self.player.controls) {
+            return Err("prepared track belongs to another player".into());
+        }
+        self.install(bus, prepared.source, false, overlap, prepared.request)
     }
 
     pub fn load(
@@ -628,22 +723,18 @@ impl Session {
         overlap: f64,
     ) -> Result<()> {
         let request = self.player.begin_load();
-        self.install(bus, source, live, overlap, request, None)
+        let source = Effects::new(source, self.player.controls.clone())?;
+        self.install(bus, source, live, overlap, request)
     }
 
     fn install(
         &mut self,
         bus: &rodio::mixer::Mixer,
-        source: Box<dyn Source + Send>,
+        mut source: Effects,
         live: bool,
         overlap: f64,
         request: usize,
-        local: Option<&Path>,
     ) -> Result<()> {
-        let mut source = Effects::new(source, self.player.controls.clone())?;
-        if let (Some(path), Some(prepare)) = (local, self.prepare_gain) {
-            source.prepare_gain(path, prepare, false);
-        }
         let duration = source.total_duration().unwrap_or_default().as_secs_f64();
         if !self.player.commit_load(request, duration, live, false) {
             return Err("superseded or invalid track".into());

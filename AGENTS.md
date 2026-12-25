@@ -68,10 +68,12 @@ pull request triggers. Keep [DISTRIBUTION.md](DISTRIBUTION.md) current when
 shipping new assets. For packages without root notices, verify the exact
 upstream revision and update `scripts/notices/index.txt` and its texts.
 Strip the staged desktop only. Keep the Cargo executable available for debugging.
+Install the hashed build tools from scripts/dmg-requirements.txt in a Python 3.11+ virtual environment.
 Run `python3 scripts/package_macos.py` on a logged-in Mac. Use the same
 packager in manual CI. Build the ZIP in fresh staging, validate the extracted
 app, compare both helper entitlements with the checked-in policy and keep
-the SHA-256 file alongside the ZIP. Cross-built Intel archives need a native
+a checksum alongside each ZIP and DMG. Build the DMG from the verified app.
+Check its Applications link, signature and contents after mounting read-only. Cross-built Intel archives need a native
 test. Keep both native smoke launches, including the idle WSZ case.
 After invalidating a skin, request one frame even for covered panels.
 Continue skipping routine redraws while covered. Use YARIXAMP_TEST_APP for signed and network tests of extracted copies.
@@ -134,7 +136,16 @@ Capture the segment generation when scheduling. Reschedule on a seek, stop
 or device restart. Gapless handoff retains the queued segment generation.
 
 Use [playback::Session](crates/core/src/playback.rs) for Rodio playback.
-Keep the output sink alive. Use `load_track` for local files and CUE ranges,
+Keep the output sink alive. For manual desktop selections, reserve with `prepare_track` before dispatch,
+signal cancellation on replacement or Stop and reuse up to four workers
+with unbuffered job channels. If all four workers are busy, run the same
+desktop executable in local decoder mode. Keep a single replaceable child
+and pipe relay. Keep file paths on stdin, PCM bounded and process cleanup
+off the mixer. Never use this path for plug-ins, converters or streams.
+Call `play_prepared`
+only on the control thread for the latest selection. Keep non-selection
+commands ordered. Run the silent `switch_on_device` probe in PERFORMANCE.md.
+Use `load_track` for automatic local playback and CUE handoffs,
 and `load` for an explicitly opened stream. Send controls via `session.player()`.
 Call `tick` and drain `poll_event` on the control thread. Handle completion
 once using the current track ID and overlap. The queue retains at most 64
@@ -155,9 +166,10 @@ sample continuity and fade envelopes. Phase 5 needs native device tests.
 
 Keep Afterglow as the only bundled skin and default (`None`). Accept the
 legacy `builtin:Afterglow` setting. Keep Museum access opt-in in museum.rs and museum/.
-Use App::panel and Display::panel_dpi for drawing and hit testing in auxiliary
-windows. Use YarixCheck and YarixPopup in native panels (theme.m). Preserve
-saved zoom and default new profiles to 1×. Confirm removal and validate the
+Use App::panel for auxiliary windows. Keep Settings and Skin Museum drawing,
+input and accessibility aligned with windows::PanelFit when resizing.
+Use Display::panel_dpi for the library and support dialogs. Use YarixCheck and YarixPopup in native panels (theme.m). Preserve
+saved zoom and default new profiles to 1.5×. Confirm removal and validate the
 download inside the profile's Skins directory before touching the file.
 Open Installed locally. Only explicit online searches, pagination, installation
 and Get Classic may contact the Museum. Build URLs from fixed hosts and validated
@@ -182,9 +194,12 @@ workflow input adds a separate x86_64 job using `--intel`. Verify all executable
 Keep desktop work in `crates/desktop/src`. Route events by window ID in
 `main.rs` and keep one audio worker across panel and skin changes.
 `windows.rs` owns winit windows, surfaces, scale conversion and lifecycle.
-Create secondary windows on demand and drop them on close. Wayland cannot
-reliably hide or position top-level windows. Use compositor dragging when
-global coordinates are unavailable. Keep docking and reflow in `layout.rs`
+Keep profile-local geometry in `windows/geometry.rs` and `windows.json`,
+independent of playlist restore. Use stable keys for native windows in
+`desktop_track_window`. Retain the normal size under maximization, capture
+closed panels and test DPI changes and missing monitors with temporary profiles.
+Create secondary windows on demand and drop them on close. On native
+Wayland keep the three skin panels in a single compositor-managed window. Keep docking and reflow in `layout.rs`
 in macOS desktop points or physical pixels on Windows and X11. Convert only
 at window boundaries. Drag all visible skin panels with the main title bar.
 Only require touching edges for docked reflow. Use logical skin coordinates for input and
@@ -198,13 +213,21 @@ Set `YARIXAMP_SKIN_TEST_DIR` to a local folder of WSZ, MSZ and WAL fixtures to r
 `cargo test --locked -p yarixamp-desktop cursor::skin_archives -- --nocapture`.
 Use a separate output directory for `YARIXAMP_SNAPSHOT_DIR`. Use `YARIXAMP_PREVIEW_SKIN` with `YARIXAMP_SNAPSHOT_DIR` to render the player, menus,
 Settings, Media Library, Skin Museum and support dialogs with one local archive.
-At 1× and 2× player zoom, standard displays use half and normal panel density,
-while Retina uses normal and double. Keep label clipping in logical coordinates. Keep third-party
+Keep About, support and update prompts linked to player zoom. Settings,
+Media Library, Skin Museum and themed Mac panels use the independent
+interface scale (110% by default) before display DPI and screen fitting. Keep label clipping in logical coordinates.
+Check all five interface scales at 1× and 2× backing density in panel_preview.
+Keep long labels ellipsized and scroll proportional track titles by measured width.
+Check Latin and Cyrillic coverage with system_font_previews on macOS and Windows.
+Keep font sample PNGs in separate CI artifacts outside the release. Keep third-party
 archives and rendered images under ignored build paths.
 ### Playlist editor
 
 Keep desktop row identity, scanning and file operations in `list.rs`, input
 and dialogs in `editor.rs` and playlist drawing in `view/playlist.rs`.
+Route direct row playback through `App::play_row`. Keep the pending title
+local to the view until the worker acknowledges the selection. Never read
+tags while drawing playlist labels. Keep cached audio details out of sessions.
 Share immutable row snapshots with `audio.rs`. Preserve IDs through edits,
 sync Queue after structural changes and cancel a stale gapless preload when
 its successor changes. Keep selection independent of transport. Use the
@@ -240,7 +263,9 @@ work off the event loop and audio worker. Reuse core Library, scan::Index,
 Query and the desktop path policy. Keep the library independent of session
 restore. Never remove media files when forgetting a folder. Preserve
 offline roots and overlapping folder coverage. Only replace the queue on
-explicit playback. Keep the decorated library window in `library/ui.rs`
+explicit playback. Pair a library row with its replacement queue in
+Command::Select and acknowledge the stable row ID. Invalidate whole-query
+reuse on a new search or playlist edit. Keep the decorated library window in `library/ui.rs`
 and its DPI-aware renderer in `library/render.rs`. Run desktop library
 tests with disposable databases and set YARIXAMP_SNAPSHOT_DIR for renders.
 Pass one folder of silent WAVs to `./run.sh --gui --smoke-test` to exercise
@@ -270,16 +295,110 @@ Keep frame logging behind the Rust `benchmark` feature. Never package benchmark 
 Recheck the Core Animation layer layout after softbuffer upgrades and
 preserve nearest-neighbor CPU scaling for unsupported surfaces.
 
+### Phase 10.1 — Windows and Linux local audio
+
+Keep AUDIO_EXTENSIONS in desktop list.rs shared across all three desktops.
+Use core playback/formats.rs for the CLI and GUI and audio/midi.rs for bounded offline synthesis. Preserve
+cancellation and release timing. Never download instruments at runtime.
+Keep Windows Setup, the two Settings pages, installer tests, AppImage MIME
+types and Rust notices in sync. Never modify real user defaults in tests.
+Run `cargo test --locked -p yarixamp-desktop local_audio_formats` and
+`cargo test --locked -p yarixamp-core --features local-playback playback::formats`.
+Keep the native CLI fixture step in manual CI and test hardware separately.
+
+### Phase 10.2 — Local video and panel docking
+
+Use desktop movie.rs and movie/screen.rs on Windows and Linux. Decode local
+VP8, FFV1 and MJPEG on the picture worker with core video/reader.rs.
+Follow Session source time and keep only one outstanding request.
+Use the same reader for a supported audio track or a seekable silent clock. Keep MP4, MOV and M4V in VIDEO_EXTENSIONS. Never
+launch external converters or player plug-ins from this path. Keep
+AVFoundation and the signed offline converter role on macOS.
+Run the reordered_frames, local_movies and movie_clock_uses tests and set
+YARIXAMP_TEST_MOVIE to an absolute local fixture only during --smoke-test
+on Windows and Linux. Verify a displayed frame and actual window positions.
+Use the backend selected by winit. Test the physical cursor on Windows and X11.
+Ship YarixAmp.app and YarixAmp executables. Keep the internal Cargo package,
+existing profile paths and application identifiers stable across upgrades.
+
+### Codec policy (supersedes Phase 10.3)
+
+For local H.264, HEVC and AAC, use only installed Apple media APIs,
+Windows Media Foundation or Linux GStreamer. Never bundle, fetch or
+install these codecs. Allow stream copy in the offline Mac converter.
+Keep MPEG-4 Part 2, VP9, AV1, AC-3, E-AC-3 and DTS disabled. Keep the AVFoundation format check for
+every track and require the open codec manifest in both converter paths.
+Allowlist required small synthetic fixtures in .gitignore. Keep long samples under build/.
+The FFmpeg source archive stays unmodified for license compliance.
+
+### Phase 10.4 — Skinned video and tracks
+
+Use movie/catalog.rs for bounded tx3g reads and movie/overlay.rs for skin
+tiles, hit testing and captions. Keep window events in movie/screen.rs and
+use the existing Session and SeekDrag for transport. Audio IDs on Windows
+and Linux are FFmpeg stream indices. Keep language matching and local
+SRT loading in video/tracks.rs. Use scripts/fixtures/open-dual.mp4 for
+named_audio_and_timed_text and skinned_movie_controls. Set YARIXAMP_SNAPSHOT_DIR
+to an existing folder to inspect the video renders. Verify gestures and
+fullscreen on a real desktop separately.
+
+### Phase 10.5 — Extended local video
+
+The Windows and Linux builds use scripts/build_video_codecs.sh and the MSVC
+wrapper scripts/build_video_codecs.bat. Keep the exact FFmpeg archive and
+license in vendor/FFmpeg, and include the matching player source in each
+draft. Rebuild the native libraries after changes to the build flags.
+Use core video/reader.c only for the FFmpeg API. Keep file ownership, time
+conversion, picture requests and PCM in video/reader.rs. Never enable URL
+protocols, external inputs, networking, encoders or a system FFmpeg fallback.
+Keep all movie audio behind the bounded PCM worker during device playback.
+Test with movie_codec_sync and system_aac. Set YARIXAMP_TEST_SYSTEM_CODECS=1
+on equipped Windows and Linux hosts to require H.264 and AAC. Linux builds
+need the gstreamer-app-1.0 headers. Keep runtime loading optional.
+On a Mac run scripts/build_video_codecs.sh, then
+`YARIXAMP_TEST_CODECS=1 cargo test --locked -p yarixamp-core --features playback --lib movie_codec_sync -- --nocapture`.
+Never set this test variable when packaging macOS.
+Keep the three long 4K30 decoder jobs exclusive to video_only dispatches.
+Respect clean_build in both modes. Bypass cache restores and saves together.
+Include the compiler, platform and source inputs in native cache keys.
+Never change file timestamps to force a cache hit. Keep the macOS desktop
+and helper deployment targets aligned with LSMinimumSystemVersion (14.0).
+Check normal AppImage launch when FUSE is accessible and always verify
+extraction. Windows Setup and Settings read `Capabilities\FileAssociations`.
+Apply the resolved version in both modes. Keep movie_codec_sync mandatory
+in the release workspace tests. Check tag availability before the build
+matrix and again before creating a draft. Revalidate cached codec builds
+against the same allowlist as a clean build. Invalidate native caches when
+changing their inputs. Follow PERFORMANCE.md for the generated file.
+Keep scripts/video-codecs.txt aligned with the reviewed codec set and
+check DISTRIBUTION.md before adding any decoder.
+Keep per-format choices
+aligned across list.rs, setup/pages.rs, windows.iss and installer tests.
+
 ### Linux and Windows desktop
 
+Keep Windows Explorer handoff in desktop windows/instance.rs. Route local
+paths through the existing import queue. Keep smoke tests and isolated
+decoders independent of the running player.
 Keep the CLI as the default on Linux and Windows. Use `./run.sh --gui` or
 `run.bat --gui` for the desktop. Embed the Afterglow WSZ in both executables
 and share archive validation with the disk loader. After a native release
 build run `scripts/package_desktop.py` with Python 3.11+ to verify the extracted
-app outside the checkout. Linux CI uses Xvfb. Test Wayland and physical
-audio outputs separately. Keep both native Linux jobs and pinned AppImage
+app outside the checkout. Linux CI uses Xvfb and Weston. Test real desktops and
+physical audio outputs separately. Ship DejaVu Sans and its package notice in both Linux desktop formats.
+On Windows run `python scripts/package_windows.py` after packaging.
+Keep the Inno Setup AppId stable and the per-user install separate from
+the roaming profile. Keep Windows file handlers in `scripts/windows.iss`
+aligned with the desktop loader and crates/desktop/src/windows/file_types.rs.
+Exercise registry edits under a unique test key only. Require per-format opt-in for Open with and let users
+choose defaults in Windows Settings. Run `scripts/tests/windows_installer.py` only on a
+disposable GitHub-hosted Windows runner.
+Keep both native Linux jobs and pinned AppImage
 hashes in sync. Run `python3 -m unittest discover -s scripts/tests -p 'test_release*.py'`
-for version handling. Only apply version changes in a disposable checkout.
+for version handling. Keep the default in the root Cargo.toml workspace
+package and refresh Cargo.lock with `cargo update --workspace --offline`.
+Generate Mac version fields in the staged plist only. Only apply CI
+version overrides in a disposable checkout.
 Keep the final GitHub release a draft and restrict write permissions to that job.
 
 ### macOS desktop
@@ -300,7 +419,7 @@ Recover unreachable title bars after release. Smoke tests move the skin
 group across attached displays and check positions.
 Keep global shortcuts opt-in and exclude the choice from imported settings.
 Smoke tests exercise the Repeat menu shortcut and verify the saved setting.
-Test Finder with two silent WAVs via `open -n -W -a "$PWD/build/YarixAmp Desktop.app" first.wav second.wav --args --smoke-test`.
+Test Finder with two silent WAVs via `open -n -W -a "$PWD/build/YarixAmp.app" first.wav second.wav --args --smoke-test`.
 
 Keep movie transport in the Rust Session. The producer in `video/source.rs`
 reads AVFoundation PCM off the output thread. Keep the picture muted and
@@ -316,11 +435,11 @@ Use fd-only input with descriptor-capable converters. Keep the fragment
 window bounded and translate source time to local time only at the reader
 and picture boundaries. Recheck fast paused seeks and cross-fragment playback.
 After building Desktop and the FFmpeg plug-in, run
-`YARIXAMP_FFMPEG_PLUGIN="$PWD/build/plugins/YarixAmp FFmpeg.macampplugin" cargo test --locked -p yarixamp-desktop sandboxed_movies -- --ignored` on macOS. Test both tracks in `scripts/fixtures/dual-audio.mp4` and use a silent MP4
+`YARIXAMP_FFMPEG_PLUGIN="$PWD/build/plugins/YarixAmp FFmpeg.macampplugin" cargo test --locked -p yarixamp-desktop sandboxed_movies -- --ignored` on macOS. Test both tracks in `scripts/fixtures/open-dual.mov` and use a silent MJPEG MOV
 for GUI smoke tests. Require a displayed frame and a saved position.
 For clock checks use a silent local movie at least one hour long, ideally
 with two audio tracks, embedded captions and a neighboring language-tagged SRT.
-Run `open -n -W -a "$PWD/build/YarixAmp Desktop.app" /path/to/movie.mp4 --args --smoke-test --video-sync`
+Run `open -n -W -a "$PWD/build/YarixAmp.app" /path/to/movie.mov --args --smoke-test --video-sync`
 with stdout and stderr captured. Allow 120 seconds at the start, then 10 seconds
 each at halfway, 30 seconds before the end and back at one minute. Skip the
 first 1.5 seconds of each interval for seek recovery. For MKV and AVI use
@@ -330,8 +449,7 @@ and maximum below 400 ms. For a longer first interval set
 `YARIXAMP_VIDEO_SOAK_SECONDS=600` with a silent file at least 602 seconds
 long. Reject gaps of 500 ms or more between ready playback samples with
 advancing audio. These are clock samples, not physical A/V latency.
-Keep EBML out of the raw audio probe. Keep H.264 and HEVC decoders enabled
-in the plug-in for B-frame timestamp detection even with stream copy.
+Keep EBML out of the raw audio probe. Use MJPEG and PCM for converted tracks and copy H.264, HEVC and AAC into temporary MOV files.
 See PERFORMANCE.md for the 4K and synchronization checks.
 Keep new settings compatible with older profiles. Cover manual advance, relative playlist export
 and read-only movie tags with disposable fixtures.
@@ -340,13 +458,12 @@ and read-only movie tags with disposable fixtures.
 
 Keep migration status in ROADMAP.md only. Do not expose legacy profile
 imports or migration controls in the desktop. Use `tags.rs` for Cyrillic recovery and ICY title parsing.
-Keep Mac audio features in the target-specific Rodio dependency and update
+Keep built-in audio codecs in the core local-playback feature. Update
 `list.rs`, Finder document types, scan tests and tag round trips together.
 The AIFF reader in `playback/aiff.rs` bounds SSND reads for Symphonia 0.5.
 The lossless M4A and AIFF fixtures are transcodes of `scripts/fixtures/tone.flac`.
 Compare decoded samples before removing the boundary check.
-Keep AU and Ogg Opus sources in `playback/formats.rs`. Use Symphonia for
-ADTS AAC-LC. Render MIDI offline in `audio/midi.rs` and use
+Keep AU and Ogg Opus sources in `playback/formats.rs`. Render MIDI offline in `audio/midi.rs` and use
 `metadata::read_for_playback` for release timing in both clients.
 ### Local artwork and File Info
 
@@ -542,11 +659,29 @@ Keep desktop_info JSON aligned with the Rust editor. Use
 JSON booleans for native checkboxes. Never write when copying between
 drafts. Test changes with the desktop file_info tests on temporary copies.
 
+### Phase 10.6 — Live AAC and HLS
+
+Use the core playback feature for every desktop and CLI. Keep HTTP, ICY,
+playlist resolution, cancellation and bounded queues in live.rs. Only
+the producer can call live/aac.rs. Validate ADTS before passing frames
+to AudioToolbox in live/aac.c, the Windows Media Foundation AAC transform
+in video/media_foundation.cpp or the installed GStreamer appsrc pipeline
+in video/gstreamer.c. Never pass station URLs to native decoders, stage
+streams on disk, fetch codecs or bundle an AAC implementation.
+Keep the station cache offline until an explicit list download. Confirm
+each desktop connection, including bookmarks. Keep the missing-codec
+message actionable and free of addresses, query strings and keys.
+
+Run `cargo test --locked -p yarixamp-core --features playback --lib live:: -- --nocapture`
+on loopback. On equipped Windows and Linux hosts set
+`YARIXAMP_TEST_SYSTEM_CODECS=1` to require successful AAC decoding.
+Also test missing components without installing anything.
+
 ### Local audio and HLS
 
-Keep the macOS file decoder and bounded silence scan in audio/native.rs.
-Use metadata::read_local for desktop files. Keep AAC-LC timing and Opus pre-roll intact. Only trim
-whole local tracks on load. Verify with mac_audio_formats and playback::formats.
+Keep the macOS bounded silence scan in audio/native.rs.
+Use metadata::read_local for desktop files. Keep Opus pre-roll intact. Only trim
+whole local tracks on load. Verify with local_audio_formats and playback::formats.
 The HE-AAC fixtures use a synthetic high tone. The surround fixture sends
 a tone to the center channel only. pack.m4s contains three fragments of tone.aac.
 Keep HLS keys in memory, out of serialized playlists and logs. Exercise
@@ -569,6 +704,73 @@ out of the player process. Require isolated crash and network tests. Keep
 online skin browsing opt-in and verify artwork provenance before packaging.
 Recover damaged settings and sessions independently. Preserve the original
 before replacement and never bypass a profile lock.
+
+### Phases 11.1 and 11.2 — Desktop integration
+
+Use layout::drag_dpi with the original mouse-down frames. Avoid rebasing
+a live drag on asynchronous window moves. On Wayland keep only displays[0]
+for the skin panels. Use layout::stack for rendering and input, preserve
+capture through release and leave saved X11 positions alone. Keep the
+Wayland app ID aligned with yarixamp.desktop. Test layout:: locally and
+check both AppImages under Weston and Xvfb in manual CI.
+
+Keep Linux handoff in crates/desktop/src/windows/linux_instance.rs.
+Use an abstract Unix socket per effective UID and canonical profile.
+Check credentials on both ends before sharing paths. Keep requests bounded,
+reject remote paths and route batches through Message::OpenFiles. Keep %F
+in the AppImage entry. Skip the listener for smoke tests, benchmarks and
+isolated decoders. Run the Linux forwards_to_linux_profile_owner test
+with a disposable profile. Never change real file associations in tests.
+
+### Phase 11.3 — System playback controls
+
+Share label filtering and media key mapping in crates/desktop/src/media.rs.
+Keep the macOS bridge in macos.rs and macos.m. Use media/session.rs to
+coalesce Windows and Linux updates. Keep native callbacks on Message::Media
+and send commands through App::send. Preserve RemotePlay and RemotePause
+semantics and check the track ID again on the audio worker for Scrub.
+Never open a path or URL from a media control. Exclude smoke and benchmark
+launches from system registration.
+
+Attach SMTC to the main HWND in media/smtc.rs and release event tokens on
+shutdown. Do not duplicate SMTC presses through focused-window key events.
+Use a local session bus in media/mpris.rs. Never replace another profile's
+bus name. Keep file paths and station URLs out of metadata. Check Linux
+integration only on an isolated bus with
+`YARIXAMP_TEST_MPRIS=1 dbus-run-session -- cargo test --locked -p yarixamp-desktop --bin yarixamp-desktop media::mpris::isolated_session -- --ignored --exact`.
+Run `cargo test --locked -p yarixamp-desktop media::` for shared controls.
+Check headset and lock-screen behavior separately on actual desktops.
+
+### Phase 11.4 — Windows and Linux system tray
+
+Keep the action list and player visibility in crates/desktop/src/tray.rs.
+Post Message::Tray from native callbacks and reuse App::send, the existing
+file picker and normal event-loop exit. Leave the saved panel selection,
+playback worker and auxiliary windows intact. Restore on OpenFiles and on
+tray loss. Without a confirmed icon use normal minimization. Keep Close
+as Quit. Suppress tray registration in smoke tests and benchmarks.
+
+Use tray/win.rs for Shell_NotifyIconW, the main HWND subclass and Explorer
+restarts. Keep the winit icon borrowed. Use tray/linux.rs for StatusNotifierItem
+and DBusMenu on the local session bus. Only hide after watcher registration
+and host confirmation. Remap the Wayland stack from the live view on Show.
+Use `YARIXAMP_TEST_TRAY=1 dbus-run-session -- cargo test --locked -p yarixamp-desktop --bin yarixamp-desktop tray::linux::isolated_tray -- --ignored --exact`
+on Linux. Exercise tray loss and repaint in the disposable desktop smoke test.
+Check real shell menus, focus and media keys separately.
+
+### Phase 12.0 — Launch
+
+Use the [launch checklist](ROADMAP.md#phase-120--launch) for stable 1.0
+builds. Read the default version from workspace.package.version in Cargo.toml.
+Use a new numeric patch version for a new public build. Check About, CLI,
+installers, archive names and the GitHub tag against the resolved version.
+Keep README download instructions and workflow notes aligned with the actual
+assets. Use original Afterglow screenshots and disclose signing and codec
+limits. Keep matching sources and notices next to binary downloads.
+Run release tests and actionlint after changing packaging or workflow notes.
+Keep workflow_dispatch as the only trigger and release creation draft-only.
+Never mark native checks complete from a cross-build. Record actual results
+before publication. Pushing, dispatching CI and publishing need explicit approval.
 
 ## Project map
 

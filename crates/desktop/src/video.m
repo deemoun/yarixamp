@@ -1,20 +1,34 @@
 // AVFoundation handles codecs and presentation. Rust owns timing and transport.
-#import <AppKit/AppKit.h>
+#import "theme.h"
 #import <AVFoundation/AVFoundation.h>
 #import <QuartzCore/QuartzCore.h>
 
 extern void desktop_action(const char *, double);
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
 static AVURLAsset *localAsset(const char *path) {
     NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
-    return [AVURLAsset URLAssetWithURL:url options:@{
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url options:@{
         AVURLAssetReferenceRestrictionsKey: @(AVAssetReferenceRestrictionForbidAll),
         AVURLAssetAllowsCellularAccessKey: @NO
     }];
+    // Check every selectable format before giving this asset to a reader or player.
+    for (AVAssetTrack *track in asset.tracks) {
+        BOOL video = [track.mediaType isEqual:AVMediaTypeVideo];
+        if (!video && ![track.mediaType isEqual:AVMediaTypeAudio]) continue;
+        if (!track.formatDescriptions.count) return nil;
+        for (id item in track.formatDescriptions) {
+            FourCharCode code = CMFormatDescriptionGetMediaSubType((__bridge CMFormatDescriptionRef)item);
+            if (video ? (code != kCMVideoCodecType_JPEG && code != kCMVideoCodecType_H264 &&
+                         code != kCMVideoCodecType_HEVC && code != 'hev1') :
+                (code != kAudioFormatMPEG4AAC && code != kAudioFormatMPEG4AAC_HE &&
+                 code != kAudioFormatMPEG4AAC_HE_V2 &&
+                 code != kAudioFormatLinearPCM && code != kAudioFormatAppleLossless &&
+                 code != kAudioFormatFLAC && code != kAudioFormatMPEGLayer3)) return nil;
+        }
+    }
+    return asset;
 }
-
-// Synchronous track inspection only runs on the movie producer.
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
 @interface MovieAudio : NSObject
 @property AVAsset *asset;
 @property AVAssetTrack *track;
@@ -165,17 +179,21 @@ void movie_show(const char *path, const char *title) {
         view = content((__bridge void *)window);
         picture = view.picture;
         [window center];
+        desktop_track_window(window, @"video");
     }
     view.needsDisplay = YES;
     window.title = [NSString stringWithUTF8String:title];
     standby = nil;
-    [player replaceCurrentItemWithPlayerItem:[AVPlayerItem playerItemWithAsset:localAsset(path)]];
+    AVURLAsset *asset = localAsset(path);
+    if (!asset) { [player replaceCurrentItemWithPlayerItem:nil]; return; }
+    [player replaceCurrentItemWithPlayerItem:[AVPlayerItem playerItemWithAsset:asset]];
     [window makeKeyAndOrderFront:nil];
     [window makeFirstResponder:view];
 }
 // Prepare a muted first frame while the current part is still playing.
 void movie_part(const char *path, bool advance) {
     AVURLAsset *asset = localAsset(path);
+    if (!asset) return;
     if (!advance) {
         AVPlayer *next = mutedPlayer();
         [next replaceCurrentItemWithPlayerItem:[AVPlayerItem playerItemWithAsset:asset]];
@@ -266,7 +284,7 @@ bool desktop_converter(bool audio, const char *bundle, const char *extension, bo
         if (!data || data.length > 1024*1024) return false;
         id info = [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:nil error:nil];
         if (![info isKindOfClass:NSDictionary.class] || ![info[@"MacAmpPluginKind"] isEqual:@"converter"]
-            || info[@"MacAmpPluginRenderer"]) return false;
+            || ![info[@"YarixAmpOpenCodecs"] isEqual:@YES] || info[@"MacAmpPluginRenderer"]) return false;
         *descriptor = [info[@"MacAmpPluginFileDescriptor"] isEqual:@YES];
         id formats = info[audio ? @"MacAmpPluginEncoders" : @"MacAmpPluginVideoExtensions"];
         if (![formats isKindOfClass:NSArray.class]) return false;

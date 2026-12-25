@@ -90,16 +90,22 @@ impl Ring {
         }
     }
 }
-pub type Prepare = fn(&Path, &Arc<External>, bool);
+/// Preloads pass None and never wait. Manual loads can interrupt a pending reply.
+pub type Prepare = fn(&Path, &Arc<External>, Option<&AtomicBool>);
 impl Effects {
-    pub(super) fn prepare_gain(&self, path: &Path, prepare: Prepare, queued: bool) {
+    pub(super) fn prepare_gain(
+        &self,
+        path: &Path,
+        prepare: Prepare,
+        cancelled: Option<&AtomicBool>,
+    ) {
         let audio = self.clock.external.get_or_init(|| {
             Arc::new(External::new(
                 self.sample_rate().get(),
                 self.channels().get() as usize,
             ))
         });
-        prepare(path, audio, queued);
+        prepare(path, audio, cancelled);
     }
 }
 impl Session {
@@ -153,7 +159,7 @@ fn drain_preserves_short_audio_and_seeks_clear_delay() {
                 .enabled
                 .store(true, Ordering::Release)
         },
-        false,
+        Some(&AtomicBool::new(false)),
     );
     assert_eq!(source.next(), Some(0.));
     source.try_seek(Duration::ZERO).unwrap();

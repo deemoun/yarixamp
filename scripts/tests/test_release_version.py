@@ -1,4 +1,3 @@
-import plistlib
 import shutil
 import tempfile
 import tomllib
@@ -20,10 +19,9 @@ class ReleaseVersionTests(unittest.TestCase):
     def test_build_checkout(self):
         workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]
         manifests = [Path(member) / "Cargo.toml" for member in workspace["members"]]
-        plist = Path("crates/desktop/Info.plist")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for file in [Path("Cargo.toml"), Path("Cargo.lock"), plist, *manifests]:
+            for file in [Path("Cargo.toml"), Path("Cargo.lock"), *manifests]:
                 (root / file).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / file, root / file)
             version = "2.4.6-rc.1"
@@ -33,6 +31,6 @@ class ReleaseVersionTests(unittest.TestCase):
             for file in manifests:
                 name = tomllib.loads((root / file).read_text())["package"]["name"]
                 self.assertEqual([p["version"] for p in packages if p["name"] == name], [version])
-            info = plistlib.loads((root / plist).read_bytes())
-            self.assertEqual(info["CFBundleShortVersionString"], "2.4.6")
-            self.assertEqual(info["YarixAmpVersion"], version)
+            self.assertEqual(configure(root, version, apply=True), version)
+            self.assertEqual(configure(root, "v1.0.1", apply=True), "1.0.1")
+            self.assertEqual(configure(root, ""), "1.0.1")

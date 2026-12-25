@@ -3,7 +3,6 @@
 use std::{
     fs::File,
     io::{self, BufReader, Read, Seek, SeekFrom, Take},
-    os::unix::fs::FileExt,
 };
 
 struct SoundFile {
@@ -33,9 +32,9 @@ impl Seek for SoundFile {
     }
 }
 
-pub(super) fn decode(file: File) -> super::Result<impl rodio::Source + Send> {
+pub(super) fn decode(mut file: File) -> super::Result<impl rodio::Source + Send> {
     let mut header = [0; 12];
-    file.read_exact_at(&mut header, 0)?;
+    file.read_exact(&mut header)?;
     if &header[..4] != b"FORM" || !matches!(&header[8..], b"AIFF" | b"AIFC") {
         return Err("Invalid AIFF header".into());
     }
@@ -46,7 +45,8 @@ pub(super) fn decode(file: File) -> super::Result<impl rodio::Source + Send> {
     let mut pos = 12;
     for _ in 0..4096 {
         let mut chunk = [0; 8];
-        file.read_exact_at(&mut chunk, pos)?;
+        file.seek(SeekFrom::Start(pos))?;
+        file.read_exact(&mut chunk)?;
         let len = u32::from_be_bytes(chunk[4..].try_into()?) as u64;
         let end = pos + 8 + len;
         if end > size {
@@ -56,6 +56,7 @@ pub(super) fn decode(file: File) -> super::Result<impl rodio::Source + Send> {
             if len < 8 {
                 return Err("Invalid AIFF sound chunk".into());
             }
+            file.rewind()?;
             let input = SoundFile {
                 file: file.take(end),
                 end,

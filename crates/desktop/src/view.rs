@@ -1,5 +1,6 @@
 mod context;
 use crate::audio::State;
+use ab_glyph::{Font as _, ScaleFont};
 use std::collections::HashMap;
 use yarixamp_core::{
     player::Status,
@@ -180,7 +181,7 @@ impl Canvas {
                 .copied()
                 .unwrap_or(default)
         };
-        if let Some((img, d)) = self.movie_sheet() {
+        if let Some((img, d, _)) = self.movie_sheet() {
             unsafe {
                 movie_skin(
                     img.as_ptr(),
@@ -193,8 +194,7 @@ impl Canvas {
             }
         }
     }
-    #[cfg(target_os = "macos")]
-    fn movie_sheet(&self) -> Option<(&image::RgbaImage, u32)> {
+    pub fn movie_sheet(&self) -> Option<(&image::RgbaImage, u32, bool)> {
         for skin in self.custom.iter().chain([&self.base]) {
             let d = skin.scale;
             for name in ["VIDEO", "MB"] {
@@ -203,7 +203,7 @@ impl Canvas {
                     && img.width() >= 233 * d
                     && img.height() >= 119 * d
                 {
-                    return Some((img, d));
+                    return Some((img, d, name == "MB"));
                 }
             }
         }
@@ -421,7 +421,7 @@ impl Canvas {
         } else {
             position
         } as usize;
-        let scroll = if v.display.marquee {
+        let scroll = if v.display.marquee && v.editor.opening.is_none() {
             (s.position * 4.) as usize
         } else {
             0
@@ -648,7 +648,13 @@ impl Canvas {
                 self.sprite(&format!("DIGIT_{}", n % 10), x, 26);
             }
         }
-        let title = s.error.as_ref().unwrap_or(&s.title);
+        let title = v
+            .editor
+            .opening
+            .as_ref()
+            .map(|(_, title)| title)
+            .or(s.error.as_ref())
+            .unwrap_or(&s.title);
         let title_color = self.theme.display.0;
         if let Some(font) = &self.title_font {
             let mut paint = crate::controls::Paint {
@@ -660,25 +666,27 @@ impl Canvas {
                 width: self.stride,
                 dpi: self.density as f32,
             };
-            let skip = if title.chars().count() > 26 {
-                scroll % (title.chars().count() + 5)
-            } else {
-                0
-            };
-            let visible: String = title
+            let scaled = font.as_scaled(v.display.font_size as f32);
+            let mut width = 0.;
+            let overflow = scroll != 0
+                && title.chars().any(|c| {
+                    width += scaled.h_advance(scaled.glyph_id(c));
+                    width > 150.
+                });
+            let period = title.chars().count() + 5;
+            let skip = if overflow { scroll % period } else { 0 };
+            let visible = title
                 .chars()
                 .chain("     ".chars())
                 .cycle()
                 .skip(skip)
-                .take(50.min(title.chars().count() + 5))
-                .collect();
-            paint.sized_label(
+                .take(period);
+            paint.draw_label(
                 v.display.font_size as f32,
-                112,
-                21,
-                150,
-                &visible,
+                [112, 21, 150],
+                visible,
                 title_color,
+                0..usize::MAX,
             );
         } else {
             self.text(title, 112, 27, 30, scroll);
