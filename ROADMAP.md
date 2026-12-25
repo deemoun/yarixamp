@@ -2,7 +2,7 @@
 
 YarixAmp is an independent MIT-licensed fork of [MacAmp](https://github.com/alexrel/macamp).
 Keep the classic skinned player fast, usable offline and free of telemetry.
-**Current phase — [13.0 · Android core](#phase-130--android-core).**
+**Current phase — [13.1 · Android playback](#phase-131--android-playback).**
 Android development starts from desktop 1.0.4 (`67a2a0d`) on `feature/android`.
 Desktop release work stays on `release/1.0.4`.
 
@@ -490,19 +490,26 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 
 - [x] Build local playback independently of desktop video codecs, radio,
       child processes and SQLite. Keep the desktop library enabled by default.
-- [x] Accept a whole, seekable file from a future Android document picker.
+- [x] Accept a whole, seekable file from the Android document picker.
       Decode on a producer thread and use the shared player, queue, DSP,
       stereo downmix and latest-request checks.
 - [x] Cross-compile the Rust library for Android ARM64 and x86-64 and
       type-check the tests with `scripts/check_android_core.sh`.
-      The output is an rlib. Device playback still needs a host.
-- [ ] Verify the first linked Android app on hardware in phase 13.1.
+
+## Phase 13.1 — Android playback
+
+- [x] Build a Kotlin app with a Rust JNI library for ARM64 and x86-64.
+      Verify the debug APK signature, 16 KB alignment and empty permission list.
+- [x] Play WAV, FLAC and MP3 from the system picker on an Android 17 ARM64
+      emulator with 16 KB pages. Check pause, seek, resume, stop, completion
+      and AAudio teardown when leaving the activity.
+- [x] Add a [repeatable emulator test](android/README.md) for descriptor
+      ownership, PCM activity, clock progress and completion.
+- [ ] Check real sound, latency and routing on an ARM64 phone. Run on an
+      x86-64 emulator. The first emulator run had host audio disabled.
 
 ### Android milestones
 
-- **13.1** — Build a minimal Kotlin app and Rust JNI library with the NDK.
-  Play a user-selected local track, seek, stop and release the output.
-  Test on an ARM64 phone and an emulator without internet permission.
 - **13.2** — Adapt Afterglow, the playlist and equalizer to touch controls.
 - **13.3** — Add MediaStore and document-provider access, persistence,
   saved playlists and the SQLite library. Handle revoked grants and streams.

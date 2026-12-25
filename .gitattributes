@@ -2,3 +2,6 @@
 vendor/FFmpeg/COPYING.LGPLv2.1 text eol=lf
 vendor/FFmpeg/*.tar.xz binary
 scripts/video-codecs.txt text eol=lf
+android/gradlew text eol=lf
+android/gradlew.bat text eol=crlf
+android/gradle/wrapper/gradle-wrapper.jar binary

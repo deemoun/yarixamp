@@ -118,11 +118,14 @@ Preserve bundle IDs and API 1 behavior. Only send stationURL with an active
 network grant and radio.record. Keep credential-bearing URLs private.
 Test file writes on disposable copies and servers on loopback only.
 
-### Android core · Phase 13.0
+### Android core and Kotlin host · Phases 13.0–13.1
 
 Keep Android work on `feature/android`, based on `release/1.0.4` at `67a2a0d`.
 Leave the desktop release branches and workflows unchanged. Keep the core
-an rlib. Put JNI, Android lifecycle and URI grants in the future host.
+an rlib. Keep JNI in `crates/android` and lifecycle, audio focus and document
+grants in the Kotlin activity under `android/`. Use only the application
+context for process-wide CPAL initialization. Keep transport and polling
+on one HandlerThread. Release the session on stop and on activity exit.
 Use `yarixamp-core` with `default-features = false` and `features = ["local-playback"]`.
 The default `library` feature provides SQLite. Desktop `playback` also
 enables the library and network dependencies. Gate native movie readers
@@ -141,6 +144,12 @@ with `play_prepared`. Pass only the extension as a decoder hint.
 Never turn `content://` into a path or reopen a display name. The host
 must handle partial descriptors, pipes and revoked access before handoff.
 Keep the first APK offline and use disposable media for tests.
+
+Build the APK with `android/gradlew -p android assembleDebug`. Read
+[Android build and test steps](android/README.md) before running the
+instrumentation check on a disposable emulator. Validate both ABIs,
+16 KB alignment and the absence of internet and broad storage permissions.
+Keep signing keys, SDK paths, APKs and generated media out of Git.
 
 ### Player API
 
