@@ -170,3 +170,29 @@ internal fun Canvas.equalizer(mix: FloatArray, adjusting: Int?) {
             86f + (i-1)*12.4f, 26 - mix[i+3]*.7f, ink)
     }
 }
+
+// Only the title and time display handle gestures. Sliders keep their own pointer streams.
+internal fun Panel.transportGestures(service: PlaybackService) {
+    val detector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent) = true
+        override fun onDoubleTap(e: MotionEvent): Boolean {
+            if (!service.active || service.radioTitle != null) return false
+            val delta = if (e.x < width / 2) -10f else 10f
+            val seconds = (service.frame[0] + delta).coerceIn(0f, service.frame[1])
+            service.seekTo((seconds * 1000).toInt())
+            return true
+        }
+        override fun onFling(start: MotionEvent?, end: MotionEvent, vx: Float, vy: Float): Boolean {
+            if (start == null || service.radioTitle != null || abs(vx) < 2 * abs(vy)) return false
+            val dx = end.x - start.x
+            if (abs(dx) < width / 5f) return false
+            service.step(dx > 0)
+            return true
+        }
+    })
+    setOnTouchListener { _, event ->
+        if (event.actionMasked == MotionEvent.ACTION_DOWN &&
+            (event.y > height * 43f / 116 || !service.preferences.getBoolean("gestures", true))) false
+        else detector.onTouchEvent(event)
+    }
+}

@@ -118,7 +118,7 @@ Preserve bundle IDs and API 1 behavior. Only send stationURL with an active
 network grant and radio.record. Keep credential-bearing URLs private.
 Test file writes on disposable copies and servers on loopback only.
 
-### Android core and Kotlin host · Phases 13.0–13.6
+### Android core and Kotlin host · Phases 13.0–13.7
 
 Keep Android work on `feature/android`, based on `release/1.0.4` at `67a2a0d`.
 Leave the desktop release branches and workflows unchanged. Keep the core
@@ -155,7 +155,13 @@ type-check tests. Run `cargo test --locked -p yarixamp-core --no-default-feature
 on the host and the full workspace tests for desktop regressions.
 Record device testing separately from cross-compilation.
 
-Pass an owned, seekable regular file to `Session::prepare_file` on the
+Store resume milliseconds only on the working queue in Library.kt. Update
+selection and offset together on the storage executor. Keep restoration
+silent until Play. Stop clears the offset. Keep the title gestures away
+from sliders and avoid moving the playlist during a user scroll or fling.
+Test disabled preferences, rotation, page boundaries and cold restart.
+
+Pass an owned, seekable regular file to `Session::prepare_file_at` on the
 control thread. Run the returned job on a worker and commit the result
 with `play_prepared`. Pass only the extension as a decoder hint.
 Never turn `content://` into a path or reopen a display name. The host

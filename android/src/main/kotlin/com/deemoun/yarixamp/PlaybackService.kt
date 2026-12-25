@@ -35,6 +35,9 @@ internal class PlaybackService : Service() {
     private var nextId = 0L
     private var queueRevision = 0
     var current = 0
+    val preferences by lazy { getSharedPreferences("player", MODE_PRIVATE) }
+    var resumeMs = 0
+        private set
     var shuffle = false
     var repeat = false
     private val thread = HandlerThread("YarixAmp")
@@ -104,13 +107,28 @@ internal class PlaybackService : Service() {
         }
     }
 
-    fun snapshot() = Playlist(tracks.map { it.song }, current)
+    private fun positionMs(): Int {
+        if (!preferences.getBoolean("resume", true) || radioTitle != null) return 0
+        if (!active || frame[1] == 0f) return resumeMs
+        return (frame[0] * 1000).toInt().coerceAtLeast(0)
+    }
+
+    fun checkpoint(position: Int = positionMs()) {
+        if (!canSave || current !in tracks.indices || resumeMs == position) return
+        resumeMs = position
+        val index = current
+        onStorage({ library.select(index, position) }) {}
+        if (!active) changed?.invoke(false)
+    }
+
+    fun snapshot() = Playlist(tracks.map { it.song }, current, positionMs())
 
     fun restore(saved: Playlist, save: Boolean = false) {
         if (save) stop()
         tracks.clear()
         tracks.addAll(saved.songs.map { Track(++nextId, it) })
         current = saved.selected
+        resumeMs = if (preferences.getBoolean("resume", true)) saved.resumeMs else 0
         sync(save)
     }
 
@@ -136,12 +154,13 @@ internal class PlaybackService : Service() {
         }
     }
 
-    fun play(index: Int) {
+    fun play(index: Int, startMs: Int = 0) {
         if (destroyed) return
         val track = tracks.getOrNull(index) ?: return
         radioTitle = null
         current = index
-        if (canSave) onStorage({ library.select(index) }) {}
+        resumeMs = startMs
+        if (canSave) onStorage({ library.select(index, startMs) }) {}
         active = false
         paused = false
         frame = FloatArray(21)
@@ -159,7 +178,7 @@ internal class PlaybackService : Service() {
                     ?: throw java.io.FileNotFoundException()
                 asset.withAudioFile(cacheDir, { id != generation }) {
                     if (id != generation) return@post
-                    Native.open(applicationContext, it.fd, track.song.name.substringAfterLast('.', ""))
+                    Native.open(applicationContext, it.fd, track.song.name.substringAfterLast('.', ""), startMs)
                 }
                 ui.post main@{
                     if (id != generation) return@main
@@ -174,13 +193,16 @@ internal class PlaybackService : Service() {
                     is java.io.FileNotFoundException -> "File unavailable. Rescan or pick it again."
                     else -> "Cannot play this file. Check the format and access."
                 }
-                ui.post main@{ if (id == generation) stop(reason) }
+                ui.post main@{
+                    if (id == generation) stop(reason, clearPosition = startMs > 0)
+                }
             }
         }
     }
 
     fun tune(address: String, name: String) {
         if (destroyed) return
+        checkpoint(0)
         station = name.take(80)
         radioTitle = "Connecting…"
         active = false
@@ -238,6 +260,7 @@ internal class PlaybackService : Service() {
                 val metadataChanged = data[1] != frame[1] || (title != null && title != radioTitle)
                 if (title != null) radioTitle = title
                 frame = data
+                if (!live && kotlin.math.abs(positionMs() - resumeMs) >= 10_000) checkpoint()
                 if (metadataChanged) publish()
                 changed?.invoke(false)
                 poll(id)
@@ -254,6 +277,7 @@ internal class PlaybackService : Service() {
                 ui.post {
                     if (id == generation) {
                         frame[0] = value / 1000f
+                        checkpoint()
                         updateState()
                         changed?.invoke(false)
                     }
@@ -301,7 +325,7 @@ internal class PlaybackService : Service() {
         }
     }
 
-    private val expire = Runnable { if (paused && changed == null) stop() }
+    private val expire = Runnable { if (paused && changed == null) stop(clearPosition = false) }
     private fun scheduleExpiry() {
         ui.removeCallbacks(expire)
         if (paused && changed == null) ui.postDelayed(expire, 600_000)
@@ -419,6 +443,7 @@ internal class PlaybackService : Service() {
         resumeOnGain = transient
         if (!transient) audio.abandonAudioFocusRequest(focus)
         if (paused) return
+        checkpoint()
         paused = true
         generation++
         worker.post { Native.pause(true) }
@@ -437,7 +462,8 @@ internal class PlaybackService : Service() {
         poll(generation)
     }
 
-    fun stop(error: String? = null) {
+    fun stop(error: String? = null, clearPosition: Boolean = error == null) {
+        if (clearPosition) checkpoint(0)
         val wasRadio = radioTitle != null
         radioTitle = null
         station = ""
@@ -461,9 +487,10 @@ internal class PlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        checkpoint()
         destroyed = true
         changed = null
-        stop()
+        stop(clearPosition = false)
         unregisterReceiver(noisy)
         session.release()
         thread.quitSafely()

@@ -2,7 +2,7 @@
 
 YarixAmp is an independent MIT-licensed fork of [MacAmp](https://github.com/alexrel/macamp).
 Keep the classic skinned player fast, usable offline and free of telemetry.
-**Current phase — [13.6 · Android stability and APK builds](#phase-136--android-stability-and-apk-builds).**
+**Current phase — [13.7 · Android controls and resume](#phase-137--android-controls-and-resume).**
 Android development starts from desktop 1.0.4 (`67a2a0d`) on `feature/android`.
 Desktop release work stays on `release/1.0.4`.
 
@@ -575,6 +575,18 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [ ] Dispatch on GitHub once the workflow exists on the default branch.
 - [ ] Compare unplugged idle and playback sessions on physical phones.
       Check real audio output, frame deadlines and thermal behavior over several hours.
+
+## Phase 13.7 — Android controls and resume
+
+- [x] Add persistent [touch and display preferences](android/README.md#settings-and-gestures)
+      and adapt panel sizing to portrait, landscape and hidden panels.
+- [x] Keep manual playlist scrolling independent of transport updates.
+      Debounce library searches and fetch the next page near the end of the list.
+- [x] Migrate the working queue in place. Restore the local position on explicit
+      Play before buffering audio. Keep named playlists and radio free of offsets.
+- [x] Check gestures, disabled options, font size, rotation, upgrade and cold
+      restart on Android 17 ARM64. Exercise 240 library rows and local audio.
+- [ ] Measure scrolling on physical GPUs and check larger system font sizes.
 
 ## Product ideas from [Ferramp](https://github.com/404-persona/ferramp)
 

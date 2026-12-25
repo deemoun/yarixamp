@@ -370,6 +370,14 @@ impl Envelope {
 }
 
 impl Effects {
+    fn set_position(&mut self, pos: Duration) {
+        let rate = self.sample_rate().get();
+        self.frames = (pos.as_secs_f64() * f64::from(rate)).round() as u64;
+        self.clock
+            .position
+            .store(pos.as_secs_f64().to_bits(), Ordering::Relaxed);
+    }
+
     fn set_envelope(&mut self, duration: f64, start: f64, fade_out: f64) {
         let rate = f64::from(self.sample_rate().get());
         let tail = (scheduler::end_fade(duration, fade_out, 0.) * rate).round() as u64;
@@ -493,11 +501,7 @@ impl Source for Effects {
         let channels = self.channels().get() as usize;
         while !self.offset.is_multiple_of(channels) && self.next().is_some() {}
         self.source.try_seek(pos)?;
-        let rate = self.sample_rate().get();
-        self.frames = (pos.as_secs_f64() * f64::from(rate)).round() as u64;
-        self.clock
-            .position
-            .store(pos.as_secs_f64().to_bits(), Ordering::Relaxed);
+        self.set_position(pos);
 
         self.draining = None;
         self.plugin_delay = 0;
@@ -695,7 +699,16 @@ impl Session {
     /// selects a decoder only. Never reopen a display name or a content URI.
     pub fn prepare_file(
         &self,
+        file: File,
+        extension: &str,
+    ) -> impl FnOnce(&AtomicBool) -> Result<PreparedTrack> + Send + use<> {
+        self.prepare_file_at(file, Duration::ZERO, extension)
+    }
+
+    pub fn prepare_file_at(
+        &self,
         mut file: File,
+        mut position: Duration,
         extension: &str,
     ) -> impl FnOnce(&AtomicBool) -> Result<PreparedTrack> + Send + use<> {
         use std::io::Seek;
@@ -710,11 +723,19 @@ impl Session {
             }
             file.rewind()
                 .map_err(|_| "Playback requires a seekable file")?;
-            let source = formats::decode(file, &ext, cancelled)?;
+            let mut source = formats::decode(file, &ext, cancelled)?;
             check_load(cancelled)?;
+            // Seek before filling the PCM buffer so the first callback has real samples.
+            if source.total_duration().is_some_and(|end| position >= end) {
+                position = Duration::ZERO;
+            }
+            if !position.is_zero() {
+                source.try_seek(position)?;
+            }
             let source = isolated::buffer(source)?;
             check_load(cancelled)?;
-            let source = Effects::new(source, controls)?;
+            let mut source = Effects::new(source, controls)?;
+            source.set_position(position);
             Ok(PreparedTrack { request, source })
         }
     }

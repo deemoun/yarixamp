@@ -13,7 +13,26 @@ the Rust playback engine. Local playback and library search work offline.
   Repeat Scan after adding or removing music. Scans never change playlists.
 - Search by filename, title, artist or album. Tap a result to append and play,
   long-press to queue it, or use **Add** to append the displayed results.
-  **Show more** loads the next 200 matches.
+  Scrolling near the end loads another 200 matches automatically.
+  **Show more** also loads the next page.
+
+## Settings and gestures
+
+Tap the gear next to **Skins**. Choose Compact, Standard or Large list text,
+toggle the equalizer and playlist, and choose whether the list follows the
+current track. While scrolling, the list keeps your place. The panel buttons
+also remember visibility between launches.
+
+Swipe left or right on the title or clock to skip to the next or previous
+track. Double-tap the left or right half of this area to seek back or forward
+ten seconds. These shortcuts work on local tracks. Turn off gestures in
+Settings to use just the transport controls.
+
+**Remember playback position** is on by default. Local playback saves the
+position about every ten seconds at normal speed, on pause, on seek and
+when leaving the player. After restart, press **Play** to continue. Tapping
+a playlist row starts it from the beginning. **Stop** or disabling the option
+clears the saved position. Named playlists and live radio never resume.
 
 ## Playlists and playback
 
@@ -146,7 +165,8 @@ This opt-in check changes the selected row. It checks app UID transmit
 counters at startup and through the offline dialogs, exercises a synthetic
 Museum catalog, installs and removes a generated WSZ, previews a static WAL,
 and selects a loopback FLAC station from a fixture directory. It does not
-contact public catalogs. It uses MediaController to pause,
+contact public catalogs. It also scrolls across a page boundary with 240 synthetic library rows.
+It uses MediaController to pause,
 seek and resume, invokes focus and noisy-route callbacks, finishes the activity,
 waits for automatic advance, then tests Previous and Stop. Expect
 `playback=PASS` and code `-1`. Also check the system card, lock-screen buttons

@@ -21,22 +21,25 @@ internal data class Song(val uri: Uri, val name: String, val details: String = "
     override fun toString() = if (details.isBlank()) name else "$name\n$details"
 }
 
-internal data class Playlist(val songs: List<Song>, val selected: Int)
+internal data class Playlist(val songs: List<Song>, val selected: Int, val resumeMs: Int = 0)
 
 // The empty list name is reserved for the last working queue.
 internal class Library(private val app: Context, database: String = "music.db") :
-    SQLiteOpenHelper(app, database, null, 1) {
+    SQLiteOpenHelper(app, database, null, 2) {
     companion object { const val PAGE = 200 }
     private val resolver = app.contentResolver
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE music(uri TEXT PRIMARY KEY, name TEXT, details TEXT, search TEXT)")
-        db.execSQL("CREATE TABLE lists(name TEXT PRIMARY KEY, selected INTEGER)")
+        db.execSQL("CREATE TABLE lists(name TEXT PRIMARY KEY, selected INTEGER, resume_ms INTEGER NOT NULL DEFAULT 0)")
         db.execSQL("""CREATE TABLE entries(list TEXT, position INTEGER, uri TEXT, name TEXT,
             PRIMARY KEY(list, position))""")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = error("Unknown library version")
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
+        check(old == 1 && new == 2)
+        db.execSQL("ALTER TABLE lists ADD COLUMN resume_ms INTEGER NOT NULL DEFAULT 0")
+    }
 
     private fun <T> transaction(block: SQLiteDatabase.() -> T): T {
         val db = writableDatabase
@@ -92,15 +95,16 @@ internal class Library(private val app: Context, database: String = "music.db") 
 
     fun load(name: String): Playlist {
         val db = readableDatabase
-        val selected = db.rawQuery("SELECT selected FROM lists WHERE name=?", arrayOf(name)).use {
-            if (it.moveToFirst()) it.getInt(0) else 0
+        val (selected, resume) = db.rawQuery("SELECT selected,resume_ms FROM lists WHERE name=?", arrayOf(name)).use {
+            if (it.moveToFirst()) it.getInt(0) to it.getInt(1) else 0 to 0
         }
         val songs = db.rawQuery("SELECT uri,name FROM entries WHERE list=? ORDER BY position", arrayOf(name)).use {
             buildList {
                 while (it.moveToNext()) add(Song(Uri.parse(it.getString(0)), it.getString(1)))
             }
         }
-        return Playlist(songs, selected.coerceIn(0, songs.lastIndex.coerceAtLeast(0)))
+        return Playlist(songs, selected.coerceIn(0, songs.lastIndex.coerceAtLeast(0)),
+            if (name.isEmpty() && selected in songs.indices) resume.coerceAtLeast(0) else 0)
     }
 
     private fun SQLiteDatabase.documents(name: String): Set<String> =
@@ -111,7 +115,8 @@ internal class Library(private val app: Context, database: String = "music.db") 
     fun save(name: String, playlist: Playlist) {
         val previous = transaction {
             val old = documents(name)
-            execSQL("INSERT OR REPLACE INTO lists VALUES(?,?)", arrayOf<Any>(name, playlist.selected))
+            execSQL("INSERT OR REPLACE INTO lists VALUES(?,?,?)", arrayOf<Any>(
+                name, playlist.selected, if (name.isEmpty()) playlist.resumeMs else 0))
             delete("entries", "list=?", arrayOf(name))
             compileStatement("INSERT INTO entries VALUES(?,?,?,?)").use { insert ->
                 insert.bindString(1, name)
@@ -128,8 +133,8 @@ internal class Library(private val app: Context, database: String = "music.db") 
         releaseUnused(previous)
     }
 
-    fun select(index: Int) {
-        writableDatabase.execSQL("UPDATE lists SET selected=? WHERE name=''", arrayOf(index))
+    fun select(index: Int, resumeMs: Int = 0) {
+        writableDatabase.execSQL("UPDATE lists SET selected=?,resume_ms=? WHERE name=''", arrayOf(index, resumeMs))
     }
 
     fun remove(name: String) {

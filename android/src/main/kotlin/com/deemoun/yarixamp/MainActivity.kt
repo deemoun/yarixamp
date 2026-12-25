@@ -29,7 +29,7 @@ internal object Native {
     external fun preset(index: Int, gains: FloatArray): String?
     external fun sync(ids: LongArray, current: Int, shuffle: Boolean, repeat: Boolean, seed: Long)
     external fun step(current: Int, back: Boolean, seed: Long): Int
-    external fun open(context: Context, fd: Int, extension: String)
+    external fun open(context: Context, fd: Int, extension: String, resumeMs: Int = 0)
     external fun pause(paused: Boolean)
     external fun stop()
     external fun seek(millis: Int)
@@ -45,6 +45,9 @@ class MainActivity : Activity() {
     private val mix get() = player.mix
     private var adjusting: Int? = null
     private var dragging = false
+    private var followedId: Long? = null
+    private var scrolling = false
+    private val prefs get() = player.preferences
     private var pendingPick: Intent? = null
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -64,18 +67,17 @@ class MainActivity : Activity() {
     private val playlist by lazy { findViewById<LinearLayout>(R.id.playlist) }
     private val list by lazy { findViewById<ListView>(R.id.tracks) }
     private val rows = object : BaseAdapter() {
+        override fun hasStableIds() = true
         override fun getCount() = tracks.size
         override fun getItem(position: Int) = tracks[position]
         override fun getItemId(position: Int) = tracks.getOrNull(position)?.id ?: AdapterView.INVALID_ROW_ID
         override fun getView(position: Int, reuse: View?, parent: ViewGroup): View {
             val row = reuse as? TextView ?: TextView(parent.context).apply {
-                textSize = 16f
                 setSingleLine()
                 ellipsize = TextUtils.TruncateAt.MIDDLE
                 gravity = android.view.Gravity.CENTER_VERTICAL
-                minimumHeight = (52 * resources.displayMetrics.density).toInt()
-                setPaddingRelative(minimumHeight / 4, 0, minimumHeight / 4, 0)
             }
+            row.styleMusicRow(prefs.getInt("rowSize", 1))
             row.text = "${position + 1}.  ${tracks[position].song.name}"
             row.isSelected = player.radioTitle == null && position == current
             row.setBackgroundColor(if (row.isSelected) 0xff54305e.toInt() else 0)
@@ -92,6 +94,12 @@ class MainActivity : Activity() {
     private fun setup() {
         setContentView(R.layout.player)
         list.adapter = rows
+        list.setOnScrollListener(object : AbsListView.OnScrollListener {
+            override fun onScrollStateChanged(view: AbsListView, state: Int) {
+                scrolling = state != AbsListView.OnScrollListener.SCROLL_STATE_IDLE
+            }
+            override fun onScroll(view: AbsListView, first: Int, count: Int, total: Int) {}
+        })
         list.setOnItemClickListener { _, _, i, _ -> player.play(i) }
         list.setOnItemLongClickListener { _, _, i, _ -> edit(i); true }
         findViewById<Button>(R.id.open).setOnClickListener { pick() }
@@ -101,7 +109,7 @@ class MainActivity : Activity() {
         main = Panel(this, 116) {
             player(player.radioTitle ?: tracks.getOrNull(current)?.song?.name ?: "Tap + Files or Library",
                 if (!player.active) "STOP" else if (player.paused) "PAUSE" else "PLAY",
-                if (player.radioTitle != null) (player.frame[0]*1000).toInt() else seek.progress, seek.max, player.frame, mix, player.shuffle, player.repeat, eq.visibility == View.VISIBLE,
+                if (player.radioTitle != null) (player.frame[0]*1000).toInt() else if (!player.active) player.resumeMs else seek.progress, seek.max, player.frame, mix, player.shuffle, player.repeat, eq.visibility == View.VISIBLE,
                 playlist.visibility == View.VISIBLE, player.radioTitle != null)
         }
         eq = Panel(this, 116) { equalizer(mix, adjusting) }
@@ -118,6 +126,10 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.effects).setOnClickListener { effects() }
         findViewById<Button>(R.id.radio).setOnClickListener { radioDialog() }
         findViewById<Button>(R.id.skins).setOnClickListener { museum() }
+        eq.visibility = if (prefs.getBoolean("eq", true)) View.VISIBLE else View.GONE
+        playlist.visibility = if (prefs.getBoolean("playlist", true)) View.VISIBLE else View.GONE
+        findViewById<Button>(R.id.settings).setOnClickListener { settings() }
+        main.transportGestures(player)
         restoreSkin()
         setupPlayer()
         setupEq()
@@ -129,7 +141,10 @@ class MainActivity : Activity() {
             val wide = w > h
             val direction = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             val usable = (h - findViewById<View>(R.id.tools).height).coerceAtLeast(1)
-            val size = if (wide) minOf(w / 2, usable * 275 / 233) else minOf(w, usable * 275 / 400)
+            val panels = if (eq.visibility == View.VISIBLE) 232 else 116
+            val showList = playlist.visibility == View.VISIBLE
+            val size = minOf(if (wide && showList) w / 2 else w,
+                usable * 275 / (panels + if (!wide && showList) 168 else 0))
             if (root.orientation != direction || deck.layoutParams.width != size) {
                 root.orientation = direction
                 deck.layoutParams = LinearLayout.LayoutParams(size, -2)
@@ -139,8 +154,53 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun toggle(panel: View) {
+    private fun settings() {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (20 * resources.displayMetrics.density).roundToInt()
+            setPadding(pad, pad / 2, pad, pad)
+        }
+        fun option(key: String, label: String, enabled: Boolean, change: (Boolean) -> Unit = {}) {
+            content.addView(CheckBox(this).apply {
+                text = label
+                textSize = 16f
+                minHeight = (48 * resources.displayMetrics.density).roundToInt()
+                isChecked = enabled
+                setOnCheckedChangeListener { _, on ->
+                    prefs.edit().putBoolean(key, on).apply()
+                    change(on)
+                }
+            })
+        }
+        option("resume", "Remember playback position", prefs.getBoolean("resume", true)) {
+            if (!it) player.checkpoint(0)
+        }
+        option("follow", "Follow the playing track", prefs.getBoolean("follow", true))
+        option("gestures", "Swipe to skip · double-tap ±10 s", prefs.getBoolean("gestures", true))
+        option("eq", "Show equalizer", eq.visibility == View.VISIBLE) { toggle(eq, false) }
+        option("playlist", "Show playlist", playlist.visibility == View.VISIBLE) { toggle(playlist, false) }
+        content.addView(TextView(this).apply { text = "Playlist and library text"; setTextColor(0xff55fafa.toInt()) })
+        content.addView(Spinner(this).apply {
+            contentDescription = "List text size"
+            adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
+                arrayOf("Compact", "Standard", "Large"))
+            setSelection(prefs.getInt("rowSize", 1))
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>, view: View?, index: Int, id: Long) {
+                    if (index == prefs.getInt("rowSize", 1)) return
+                    prefs.edit().putInt("rowSize", index).apply()
+                    rows.notifyDataSetChanged()
+                }
+                override fun onNothingSelected(parent: AdapterView<*>) {}
+            }
+        })
+        AlertDialog.Builder(this).setTitle("Settings")
+            .setView(ScrollView(this).apply { addView(content) }).setPositiveButton("Done", null).show()
+    }
+
+    private fun toggle(panel: View, save: Boolean = true) {
         panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        if (save) prefs.edit().putBoolean(if (panel === eq) "eq" else "playlist", panel.visibility == View.VISIBLE).apply()
         main.invalidate()
     }
 
@@ -149,7 +209,7 @@ class MainActivity : Activity() {
             when {
                 player.radioTitle != null -> player.resume()
                 tracks.isEmpty() -> pick()
-                !player.active -> player.play(current)
+                !player.active -> player.play(current, player.resumeMs)
                 player.paused -> player.resume()
                 else -> player.seekTo(0)
             }
@@ -232,7 +292,14 @@ class MainActivity : Activity() {
             dragging = false
             rows.notifyDataSetChanged()
             main.contentDescription = player.radioTitle ?: tracks.getOrNull(current)?.song?.name ?: "Local player"
-            if (tracks.isNotEmpty()) list.setSelection(current)
+            val id = tracks.getOrNull(current)?.id
+            if (id != null && id != followedId && !scrolling && prefs.getBoolean("follow", true)) {
+                val first = list.firstVisiblePosition
+                val last = list.lastVisiblePosition
+                if (last < first || current !in (first - 10)..(last + 10)) list.setSelection(current)
+                else if (current !in first..last) list.smoothScrollToPosition(current)
+            }
+            followedId = id
         }
         if (!dragging) {
             seek.max = (player.frame[1] * 1000).toInt()
@@ -300,7 +367,7 @@ class MainActivity : Activity() {
 
     private fun browse() {
         if (!player.ready) return
-        showLibrary({ query, offset, result -> onStorage({ library.search(query, offset) }, done = result) },
+        showLibrary(prefs.getInt("rowSize", 1), { query, offset, result -> onStorage({ library.search(query, offset) }, done = result) },
             { songs, start -> player.append(songs, start) }, {
                 if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) scan()
                 else requestPermissions(arrayOf(permission), 2)
@@ -395,6 +462,7 @@ class MainActivity : Activity() {
     override fun onStop() {
         isStopped = true
         if (::player.isInitialized && player.changed === observer) player.changed = null
+        if (::player.isInitialized) player.checkpoint()
         super.onStop()
     }
 

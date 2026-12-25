@@ -41,15 +41,15 @@ class PlaybackCheck : Instrumentation() {
         try {
             Library(app, database).use { db ->
                 db.save("", saved)
-                db.save("Mix", saved)
-                db.select(1)
+                db.save("Mix", saved.copy(resumeMs = 7000))
+                db.select(1, 32000)
                 check(runCatching {
                     db.save("Mix", Playlist(listOf(b, Song(Uri.EMPTY, "bad")), 0))
                 }.isFailure)
             }
             Library(app, database).use { db ->
                 check(db.names() == listOf("Mix") && db.load("Mix") == saved)
-                check(db.load("") == saved.copy(selected = 1))
+                check(db.load("") == saved.copy(selected = 1, resumeMs = 32000))
                 db.save("", Playlist(emptyList(), 0))
                 check(db.load("").songs.isEmpty() && db.load("Mix") == saved)
                 db.remove("Mix")
@@ -182,6 +182,30 @@ class PlaybackCheck : Instrumentation() {
         val controls = controller.transportControls
         check(player.tracks.take(2).map { it.song.name } == listOf("Yarix.flac", "Yarix.mp3"))
         try {
+            lateinit var dialog: android.app.AlertDialog
+            lateinit var list: android.widget.ListView
+            val pages = mutableListOf<Int>()
+            runOnMainSync {
+                dialog = activity.showLibrary(2, { _, offset, done ->
+                    pages.add(offset)
+                    val page = List(if (offset == 0) Library.PAGE + 1 else 40) {
+                        Song(Uri.parse("content://fixture/${offset + it}"), "Track ${offset + it}")
+                    }
+                    activity.window.decorView.post { done(page) }
+                }, { _, _ -> error("Scrolling must not enqueue tracks") }, {})
+                list = dialog.findViewById(android.R.id.list)
+            }
+            await("first library page") { list.count == Library.PAGE + 1 && list.childCount > 0 }
+            runOnMainSync { list.setSelection(Library.PAGE - 16) }
+            await("library scroll") { list.firstVisiblePosition == Library.PAGE - 16 }
+            runOnMainSync { list.smoothScrollToPosition(Library.PAGE - 1) }
+            await("automatic library paging") {
+                list.count == Library.PAGE + 41 && list.firstVisiblePosition > Library.PAGE - 16
+            }
+            runOnMainSync {
+                check(pages == listOf(0, Library.PAGE))
+                dialog.dismiss()
+            }
             museumCheck(activity)
             check(sent >= 0 && TrafficStats.getUidTxBytes(uid) == sent) { "Unexpected network activity" }
             ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
@@ -217,6 +241,9 @@ class PlaybackCheck : Instrumentation() {
             await("media pause") { player.paused && controller.playbackState?.state == PlaybackState.STATE_PAUSED }
             controls.seekTo(3000)
             await("paused seek") { player.frame[0] == 3f }
+            if (player.preferences.getBoolean("resume", true)) {
+                runOnMainSync { check(player.resumeMs == 3000) }
+            }
             controls.play()
             await("resume") { player.frame[0] > 3.2f }
             runOnMainSync { player.focusChanged(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) }
@@ -242,7 +269,7 @@ class PlaybackCheck : Instrumentation() {
             controls.skipToPrevious()
             await("previous") { player.current == 0 && player.frame[0] > .2f }
             controls.stop()
-            await("service stopped") { !player.active && !player.session.isActive }
+            await("service stopped") { !player.active && !player.session.isActive && player.resumeMs == 0 }
         } finally {
             runOnMainSync {
                 if (player.session.isActive) player.stop()

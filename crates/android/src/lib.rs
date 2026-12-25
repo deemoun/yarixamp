@@ -50,7 +50,13 @@ fn initialize(env: &JNIEnv, context: JObject) -> Result<()> {
     Ok(())
 }
 
-fn open(env: &mut JNIEnv, context: JObject, fd: jint, extension: JString) -> Result<Playback> {
+fn open(
+    env: &mut JNIEnv,
+    context: JObject,
+    fd: jint,
+    extension: JString,
+    resume_ms: jint,
+) -> Result<Playback> {
     initialize(env, context)?;
     if fd < 0 {
         return Err("Invalid audio descriptor".into());
@@ -61,7 +67,8 @@ fn open(env: &mut JNIEnv, context: JObject, fd: jint, extension: JString) -> Res
     let mut session = Session::default();
     session.enable_scope();
     apply_mix(&session);
-    let track = session.prepare_file(file.into(), &ext)(&AtomicBool::new(false))?;
+    let position = std::time::Duration::from_millis(resume_ms.max(0) as u64);
+    let track = session.prepare_file_at(file.into(), position, &ext)(&AtomicBool::new(false))?;
     let sink = open_interactive_output(None)?;
     session.set_output_channels(sink.config().channel_count());
     session.play_prepared(sink.mixer(), track, 0.)?;
@@ -78,11 +85,12 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_open(
     context: JObject,
     fd: jint,
     extension: JString,
+    resume_ms: jint,
 ) {
     PLAYER.with_borrow_mut(|player| {
         *player = None;
         RADIO.set(None);
-        match open(&mut env, context, fd, extension) {
+        match open(&mut env, context, fd, extension, resume_ms) {
             Ok(stream) => *player = Some(stream),
             Err(e) => {
                 let _ = env.throw_new("java/io/IOException", e.to_string());

@@ -291,8 +291,11 @@ fn picker_file_uses_owned_handle_and_latest_request() {
     assert!(session.prepare_file(open(), "flac")(&AtomicBool::new(true)).is_err());
     assert!(session.prepare_file(tempfile::tempfile().unwrap(), "flac")(active).is_err());
     let stale = session.prepare_file(open(), "flac");
-    let ready = session.prepare_file(open(), ".FLAC")(active).unwrap();
+    let ready =
+        session.prepare_file_at(open(), std::time::Duration::from_millis(100), ".FLAC")(active)
+            .unwrap();
     session.play_prepared(&bus, ready, 0.).unwrap();
+    assert!((session.position() - 0.1).abs() < 0.001);
     assert!(
         session
             .play_prepared(&bus, stale(active).unwrap(), 0.)

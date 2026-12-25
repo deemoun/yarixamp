@@ -5,17 +5,29 @@ import android.app.AlertDialog
 import android.view.View
 import android.widget.*
 
+internal fun TextView.styleMusicRow(size: Int) {
+    if (tag == size) return
+    tag = size
+    textSize = 14f + size * 2
+    minimumHeight = ((48 + 6 * size) * resources.displayMetrics.density).toInt()
+    setPaddingRelative(minimumHeight / 4, 0, minimumHeight / 4, 0)
+}
+
 internal fun Activity.showLibrary(
+    size: Int,
     search: (String, Int, (List<Song>) -> Unit) -> Unit,
     append: (List<Song>, Boolean) -> Unit,
     scan: () -> Unit
-) {
+): AlertDialog {
     val query = SearchView(this).apply {
         isIconified = false
         queryHint = "Title, artist or album"
         clearFocus()
     }
-    val list = ListView(this).apply { setBackgroundColor(0xff080b1c.toInt()) }
+    val list = ListView(this).apply {
+        id = android.R.id.list
+        setBackgroundColor(0xff080b1c.toInt())
+    }
     val more = Button(this).apply { text = "Show more"; visibility = View.GONE }
     val empty = TextView(this).apply {
         gravity = android.view.Gravity.CENTER
@@ -27,7 +39,15 @@ internal fun Activity.showLibrary(
         addView(empty)
         addView(list, LinearLayout.LayoutParams(-1, (resources.displayMetrics.heightPixels * .32f).toInt(), 1f))
     }
-    val items = ArrayAdapter<Song>(this, android.R.layout.simple_list_item_1)
+    val items = object : ArrayAdapter<Song>(this, android.R.layout.simple_list_item_1) {
+        override fun getView(position: Int, reuse: View?, parent: android.view.ViewGroup): View {
+            val row = super.getView(position, reuse, parent) as TextView
+            row.styleMusicRow(size)
+            row.maxLines = 2
+            row.ellipsize = android.text.TextUtils.TruncateAt.END
+            return row
+        }
+    }
     list.addFooterView(more)
     list.adapter = items
     val dialog = AlertDialog.Builder(this).setTitle("Music library")
@@ -53,8 +73,25 @@ internal fun Activity.showLibrary(
         }
     }
     more.setOnClickListener { load(items.count) }
+    list.setOnScrollListener(object : AbsListView.OnScrollListener {
+        override fun onScrollStateChanged(view: AbsListView, state: Int) {}
+        override fun onScroll(view: AbsListView, first: Int, count: Int, total: Int) {
+            if (more.isEnabled && more.visibility == View.VISIBLE && first + count >= total - 12)
+                load(items.count)
+        }
+    })
+    val refresh = Runnable { load(0) }
+    dialog.setOnDismissListener { query.removeCallbacks(refresh) }
     query.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
-        override fun onQueryTextChange(value: String): Boolean { load(0); return true }
+        override fun onQueryTextChange(value: String): Boolean {
+            revision++
+            query.removeCallbacks(refresh)
+            more.visibility = View.GONE
+            add.isEnabled = false
+            items.clear()
+            query.postDelayed(refresh, 150)
+            return true
+        }
         override fun onQueryTextSubmit(value: String): Boolean { query.clearFocus(); return true }
     })
     list.setOnItemClickListener { _, _, index, _ ->
@@ -75,4 +112,5 @@ internal fun Activity.showLibrary(
         dialog.dismiss()
     }
     load(0)
+    return dialog
 }
