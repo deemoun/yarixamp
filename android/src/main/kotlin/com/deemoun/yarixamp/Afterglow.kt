@@ -1,0 +1,171 @@
+package com.deemoun.yarixamp
+
+import android.content.Context
+import android.graphics.*
+import android.view.*
+import android.widget.*
+import kotlin.math.*
+
+private val sprites = mutableMapOf<String, Bitmap>()
+private val ink = Paint().apply { isFilterBitmap = false }
+private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+}
+
+internal fun Canvas.sprite(key: String, x: Int, y: Int) {
+    val bitmap = sprites.getOrPut(key) {
+        val p = Native.sprite(key)
+        Bitmap.createBitmap(p, 2, p[0], p[0], p[1], Bitmap.Config.ARGB_8888).apply {
+            density = Bitmap.DENSITY_NONE
+        }
+    }
+    drawBitmap(bitmap, x.toFloat(), y.toFloat(), ink)
+}
+
+internal fun Canvas.label(value: String, x: Int, y: Int, size: Int) {
+    textPaint.textSize = size.toFloat()
+    textPaint.color = 0xff56fafa.toInt()
+    drawText(value, x.toFloat(), y.toFloat(), textPaint)
+}
+
+internal fun Canvas.toggle(key: String, enabled: Boolean, x: Int, y: Int) =
+    sprite(key + if (enabled) "_ON" else "_OFF", x, y)
+
+// Draw in skin pixels. Give each control a separate, larger Android touch and accessibility node.
+internal class Panel(context: Context, private val rows: Int, val drawSkin: Canvas.() -> Unit) :
+    FrameLayout(context) {
+    init { setWillNotDraw(false) }
+
+    override fun onMeasure(w: Int, h: Int) {
+        val width = MeasureSpec.getSize(w)
+        val scale = width / 275f
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            val box = child.tag as Rect
+            val params = child.layoutParams as LayoutParams
+            params.leftMargin = (box.left * scale).roundToInt()
+            params.topMargin = (box.top * scale).roundToInt()
+            params.width = (box.right * scale).roundToInt() - params.leftMargin
+            params.height = (box.bottom * scale).roundToInt() - params.topMargin
+        }
+        super.onMeasure(w, MeasureSpec.makeMeasureSpec((rows * scale).roundToInt(), MeasureSpec.EXACTLY))
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.save()
+        canvas.scale(width / 275f, height.toFloat() / rows)
+        canvas.drawSkin()
+        canvas.restore()
+    }
+
+    fun button(title: String, box: Rect, action: () -> Unit) = Button(context).apply {
+        contentDescription = title
+        tag = box
+        background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x665afaff), null,
+            android.graphics.drawable.ColorDrawable(Color.WHITE))
+        setOnClickListener { action() }
+        this@Panel.addView(this)
+    }
+
+    fun slider(title: String, box: Rect, range: Int, travel: Int,
+               change: (Int, Boolean) -> Unit): SeekBar {
+        val bar = object : SeekBar(context) {
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                if (!isEnabled) return false
+                if (event.actionMasked == MotionEvent.ACTION_UP) performClick()
+                val end = event.actionMasked == MotionEvent.ACTION_UP ||
+                    event.actionMasked == MotionEvent.ACTION_CANCEL
+                parent.requestDisallowInterceptTouchEvent(!end)
+                isPressed = !end
+                val fraction = if (travel < 0) (58.5f - event.y * box.height() / height) / -travel
+                    else (event.x * box.width() / width - (box.width() - travel) / 2f) / travel
+                if (event.actionMasked != MotionEvent.ACTION_CANCEL)
+                    progress = (max * fraction.coerceIn(0f, 1f)).roundToInt()
+                change(progress, end)
+                return true
+            }
+        }
+        bar.contentDescription = title
+        bar.tag = box
+        bar.max = range
+        bar.thumb = null
+        bar.progressDrawable = null
+        bar.background = null
+        bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(b: SeekBar, value: Int, user: Boolean) {
+                if (user) change(value, true)
+            }
+            override fun onStartTrackingTouch(b: SeekBar) {}
+            override fun onStopTrackingTouch(b: SeekBar) {}
+        })
+        addView(bar)
+        return bar
+    }
+
+}
+
+internal val lanes = intArrayOf(21, 78, 96, 114, 132, 150, 168, 186, 204, 222, 240)
+internal val bands = listOf("Preamp", "60 Hz", "170 Hz", "310 Hz", "600 Hz", "1 kHz",
+    "3 kHz", "6 kHz", "12 kHz", "14 kHz", "16 kHz")
+internal val buttons = listOf("PREV", "PLAY", "PAUSE", "STOP", "NEXT", "EJECT")
+
+internal fun Canvas.player(title: String, state: String, position: Int, duration: Int,
+                           frame: FloatArray, mix: FloatArray, shuffle: Boolean, repeat: Boolean,
+                           eq: Boolean, playlist: Boolean) {
+    sprite("MAIN_BG", 0, 0)
+    sprite("TITLEBAR_SEL", 0, 0)
+    buttons.forEachIndexed { i, key ->
+        sprite(key, if (i == 5) 136 else 16 + 23 * i, if (i == 5) 89 else 88)
+    }
+    toggle("SHUF", shuffle, 164, 89)
+    toggle("REP", repeat, 210, 89)
+    toggle("EQ", eq, 219, 58)
+    toggle("PL", playlist, 242, 58)
+    sprite("VOL_BG_" + (mix[0] * 27).roundToInt(), 107, 57)
+    sprite("VOL_THUMB", 107 + (mix[0] * 54).roundToInt(), 58)
+    sprite("BAL_BG_" + (abs(mix[1]) * 27).roundToInt(), 177, 57)
+    sprite("BAL_THUMB", 177 + ((mix[1] + 1) * 12).roundToInt(), 58)
+    sprite("POS_BG", 16, 72)
+    if (duration > 0) sprite("POS_THUMB", 16 + (position * 219f / duration).roundToInt(), 72)
+    sprite("IND_$state", 26, 28)
+    val seconds = position / 1000
+    var digits = seconds / 60 * 100 + seconds % 60
+    for (x in intArrayOf(90, 78, 60, 48)) {
+        sprite("DIGIT_" + (digits % 10), x, 26)
+        digits /= 10
+    }
+    save()
+    clipRect(109, 21, 266, 36)
+    label(title, 110, 33, 10)
+    restore()
+    ink.color = 0xff080b19.toInt()
+    drawRect(109f, 39f, 200f, 51f, ink)
+    label(if (duration == 0) "LOCAL" else "%d:%02d".format(duration / 60000, duration / 1000 % 60), 110, 49, 8)
+    label("VOL " + (100 * mix[0]).roundToInt() + "%", 148, 49, 8)
+    for (i in 0..18) {
+        ink.color = if (i < 12) 0xff55e7f1.toInt() else 0xffff4796.toInt()
+        drawRect(24f + i * 4, 58f - 14 * frame[i + 2].coerceIn(0f, 1f), 27f + i * 4, 59f, ink)
+    }
+}
+
+internal fun Canvas.equalizer(mix: FloatArray, adjusting: Int?) {
+    sprite("EQ_BG", 0, 0)
+    sprite("EQ_TITLE_SEL", 0, 0)
+    toggle("EQ_ON", mix[2] != 0f, 14, 18)
+    label("RESET", 47, 28, 9)
+    sprite("EQ_CLOSE", 264, 3)
+    sprite("EQ_GRAPH_BG", 86, 17)
+    sprite("EQ_PRESETS", 217, 18)
+    if (adjusting != null) {
+        label("${bands[adjusting]}   ${mix[3+adjusting]} dB", 89, 30, 10)
+    }
+    ink.color = 0xff55e7f1.toInt()
+    lanes.forEachIndexed { i, x ->
+        val t = (12 - mix[3+i]) / 24
+        sprite("EQ_SLIDER_BG_" + (27 * t).roundToInt(), x, 38)
+        sprite("EQ_SLID_THUMB", x+1, 38 + (52 * t).roundToInt())
+        if (i > 1 && adjusting == null) drawLine(86f + (i-2)*12.4f, 26 - mix[i+2]*.7f,
+            86f + (i-1)*12.4f, 26 - mix[i+3]*.7f, ink)
+    }
+}

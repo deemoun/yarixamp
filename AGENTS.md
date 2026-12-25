@@ -118,7 +118,7 @@ Preserve bundle IDs and API 1 behavior. Only send stationURL with an active
 network grant and radio.record. Keep credential-bearing URLs private.
 Test file writes on disposable copies and servers on loopback only.
 
-### Android core and Kotlin host · Phases 13.0–13.1
+### Android core and Kotlin host · Phases 13.0–13.2
 
 Keep Android work on `feature/android`, based on `release/1.0.4` at `67a2a0d`.
 Leave the desktop release branches and workflows unchanged. Keep the core
@@ -130,6 +130,12 @@ Use `yarixamp-core` with `default-features = false` and `features = ["local-play
 The default `library` feature provides SQLite. Desktop `playback` also
 enables the library and network dependencies. Gate native movie readers
 on `movie_codecs`. Keep process-based decoders out of Android builds.
+
+Use the shared WSZ reader and sprite catalog for the embedded Afterglow skin.
+Keep panel drawing and touch regions in 275-unit coordinates in Afterglow.kt.
+Keep queue edits keyed by stable row IDs and send the full mix to the worker.
+Apply it before starting each new session. Keep playlist edits in memory and
+never modify a selected document. Test portrait and landscape on an emulator.
 
 Install the Rust targets with
 `rustup target add aarch64-linux-android x86_64-linux-android`.

@@ -1,10 +1,20 @@
 # YarixAmp for Android
 
-This foreground prototype uses Kotlin views and the Rust playback session via
-JNI. It opens one local audio document at a time. The app requests no internet
-or broad storage permissions. Choose **Open audio file** and select a seekable,
-whole local file. Stop releases the device. Leaving the activity also stops
-playback. The current selection is held in memory only.
+The Android app uses the bundled Afterglow skin, Kotlin touch controls and
+the Rust playback engine. It requests no internet or broad storage permissions.
+
+- Tap **+ Add files** or eject. Select a local audio document or long-press
+  one and select several. Choose whole, seekable files.
+- Tap a row to play. Long-press to move or remove it. **Clear** empties
+  the playlist after confirmation. These actions leave the files intact.
+- Drag the progress strip to seek. Use the sliders above it for volume and
+  balance. **Shuffle** and **Loop** change the playback order.
+- Tap **EQ** or **PL** to hide or restore a panel. Drag a band vertically
+  to enable EQ and see the gain. **On** toggles bypass, **Reset** flattens
+  the curve and **Presets** lists the 17 built-in curves.
+- Rotate to landscape for a side-by-side playlist. Leaving the activity,
+  including opening the file picker, stops playback. The playlist and mix
+  last only for the current activity.
 
 ## Build on macOS or Linux
 
@@ -36,11 +46,14 @@ adb -s "$ANDROID_SERIAL" install -r android/build/outputs/apk/androidTest/debug/
 adb -s "$ANDROID_SERIAL" shell am instrument -w com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck
 ```
 
-Expect `playback=PASS` and instrumentation result code `-1`. The test APK
-contains a short FLAC tone. The check closes the caller's descriptor, removes
-the temporary file, then checks playback progress, spectrum and completion.
-It exercises the Android output stream without measuring acoustic output.
+Expect `playback=PASS` and instrumentation result code `-1`. The test verifies
+Afterglow dimensions, preset data, queue boundaries, repeat and shuffle.
+It plays the test APK's FLAC twice, checks descriptor ownership, progress
+and completion, and compares spectrum peaks with EQ bypassed and with
+a −12 dB preamp. This does not measure acoustic output.
 
-For a UI check, copy local WAV, FLAC and MP3 files into Downloads. Select
-each in the picker. Verify the timer and spectrum, pause, seek, resume, stop,
-replay and leave the app. Check that playback stops when the app is hidden.
+For a UI check, copy disposable WAV, FLAC and MP3 files into Downloads.
+Select all three together. Verify pause and resume, drag near the end
+and check that playback advances with the same EQ curve. Rotate during
+playback. Move the current row, remove another and verify that the selected
+track keeps playing. Clear the list and verify that Downloads is unchanged.

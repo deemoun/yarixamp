@@ -508,9 +508,21 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [ ] Check real sound, latency and routing on an ARM64 phone. Run on an
       x86-64 emulator. The first emulator run had host audio disabled.
 
+## Phase 13.2 — Afterglow on Android
+
+- [x] Render the bundled Afterglow sprites in the classic three-panel layout.
+      Support touch transport, seeking, volume, balance and live spectrum.
+      Stack panels in portrait and move the playlist to the right in landscape.
+- [x] Add multiple local documents, tap to play, reorder, remove and clear.
+      Use the Rust queue for previous, next, automatic advance, shuffle and repeat.
+- [x] Connect the preamp, ten EQ bands, bypass, reset and 17 factory presets
+      to Rust playback. Keep the mix across tracks.
+- [x] Exercise WAV, MP3 and FLAC, rotation, queue edits and EQ on the Android 17
+      ARM64 emulator. Compare the spectrum with and without preamp attenuation.
+      Host sound was disabled. Physical routing remains a device check.
+
 ### Android milestones
 
-- **13.2** — Adapt Afterglow, the playlist and equalizer to touch controls.
 - **13.3** — Add MediaStore and document-provider access, persistence,
   saved playlists and the SQLite library. Handle revoked grants and streams.
 - **13.4** — Add background playback, audio focus, media controls,

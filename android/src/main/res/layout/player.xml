@@ -1,32 +1,23 @@
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:fillViewport="true" android:fitsSystemWindows="true">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="vertical" android:gravity="center" android:padding="24dp">
-        <ImageView android:layout_width="88dp" android:layout_height="88dp"
-            android:src="@drawable/yarixamp" android:importantForAccessibility="no"/>
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="YarixAmp" android:textSize="30sp" android:textStyle="bold"/>
-        <TextView android:id="@+id/status" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:gravity="center" android:textColor="#55E7F1" android:textSize="14sp"
-            android:layout_marginTop="12dp" android:accessibilityLiveRegion="polite"/>
-        <com.deemoun.yarixamp.Spectrum android:id="@+id/spectrum"
-            android:layout_width="match_parent" android:layout_height="110dp"
-            android:layout_marginVertical="24dp" android:importantForAccessibility="no"/>
-        <TextView android:id="@+id/track" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:gravity="center" android:maxLines="2" android:ellipsize="end"
-            android:textSize="20sp" android:textStyle="bold" android:text="Choose a local track"/>
-        <TextView android:id="@+id/time" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginTop="10dp" android:fontFamily="monospace" android:textColor="#C1CAED"/>
-        <SeekBar android:id="@+id/seek" android:layout_width="match_parent" android:layout_height="56dp"
-            android:contentDescription="Playback position" android:progressTint="#FF4796"/>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
-            <Button android:id="@+id/play" android:layout_width="0dp" android:layout_weight="1"
-                android:layout_height="wrap_content" android:text="Play"/>
-            <Button android:id="@+id/stop" android:layout_width="0dp" android:layout_weight="1"
-                android:layout_height="wrap_content" android:text="Stop"/>
+    android:fitsSystemWindows="true" android:gravity="center_horizontal"
+    android:orientation="vertical" android:layoutDirection="ltr">
+    <LinearLayout android:id="@+id/deck" android:orientation="vertical"
+        android:layout_width="match_parent" android:layout_height="wrap_content"/>
+    <LinearLayout android:id="@+id/playlist" android:orientation="vertical"
+        android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:background="#1B203D">
+        <ListView android:id="@+id/tracks" android:layout_width="match_parent"
+            android:layout_height="0dp" android:layout_weight="1" android:layout_marginHorizontal="12dp"
+            android:background="#080B1C" android:divider="@null"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:paddingHorizontal="12dp" android:paddingVertical="6dp" android:gravity="center_vertical">
+            <Button android:id="@+id/open" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:text="+ Add files" android:textColor="#55FAFA"/>
+            <TextView android:id="@+id/count" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:gravity="center" android:textColor="#B9BEE6"/>
+            <Button android:id="@+id/clear" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:text="Clear" android:textColor="#FF84B8"/>
         </LinearLayout>
-        <Button android:id="@+id/open" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:backgroundTint="#55E7F1" android:textColor="#0B0F21" android:text="Open audio file"/>
     </LinearLayout>
-</ScrollView>
+</LinearLayout>
