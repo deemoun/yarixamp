@@ -11,6 +11,9 @@ no requests. The player never reconnects automatically on launch.
   Choosing a station or **Play URL** starts the Rust tuner. It requests the
   HTTP(S) stream, redirects and any referenced playlist, HLS segments and
   keys. HTTP is unencrypted. The stream can continue in the background.
+  AAC and HE-AAC decoding uses Android MediaCodec. The tuner sends encoded
+  frames to the decoder and keeps the station URL private. Local transitions
+  only inspect the next queued document. ReplayGain reads local tags.
   Stop cancels the tuner. The queue contains only local documents. Station
   and track titles can appear in system controls. URLs are not saved.
 - **Skins → Search** sends the query, offset and page size to

@@ -356,6 +356,45 @@ fn only_latest_prepared_track_can_start_on_its_own_player() {
 
 #[cfg(feature = "local-playback")]
 #[test]
+fn gapless_picker_files_preserve_the_boundary_and_independent_gain() {
+    use rodio::Source;
+    use std::sync::atomic::AtomicBool;
+    use yarixamp_core::playback::Session;
+    let open = || {
+        std::fs::File::open(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../scripts/fixtures/tone.flac"
+        ))
+        .unwrap()
+    };
+    let source = yarixamp_core::audio::decode(open()).unwrap();
+    let (bus, mut output) = rodio::mixer::mixer(source.channels(), source.sample_rate());
+    let expected: Vec<_> = source.collect();
+    let mut session = Session::default();
+    let prepare =
+        |session: &Session| session.prepare_file(open(), "flac")(&AtomicBool::new(false)).unwrap();
+    session.play_prepared(&bus, prepare(&session), 0.).unwrap();
+    let stale = prepare(&session);
+    let second = prepare(&session);
+    assert!(session.append_file(stale).is_some());
+    second.set_gain_db(-6.020599913);
+    assert!(session.append_file(second).is_none());
+    // Give the bounded producers time to fill both blocks of the one-second fixture.
+    std::thread::sleep(std::time::Duration::from_millis(25));
+    assert_eq!(
+        output.by_ref().take(expected.len()).collect::<Vec<_>>(),
+        expected
+    );
+    for sample in expected.iter().take(64) {
+        assert!((output.next().unwrap() - sample * 0.5).abs() < 1e-6);
+    }
+    assert_eq!(session.tick(0.), Some(0.));
+    assert!(session.advance_file());
+    assert_eq!(session.tick(0.), None);
+}
+
+#[cfg(feature = "local-playback")]
+#[test]
 fn gapless_cue_preserves_every_sample_and_adopts_once() {
     use yarixamp_core::{
         playback::{Session, add},

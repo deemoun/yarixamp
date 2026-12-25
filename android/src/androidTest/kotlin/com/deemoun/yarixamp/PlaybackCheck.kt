@@ -208,29 +208,51 @@ class PlaybackCheck : Instrumentation() {
             }
             museumCheck(activity)
             check(sent >= 0 && TrafficStats.getUidTxBytes(uid) == sent) { "Unexpected network activity" }
-            ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
-                server.soTimeout = 5000
-                runOnMainSync {
-                    activity.radioDialog { url, _ ->
-                        check(url.startsWith("https://de2.api.radio-browser.info/json/stations/search?"))
-                        """[{"name":"Fixture","url_resolved":"http://127.0.0.1:${server.localPort}/live"}]""".toByteArray()
+            for (name in listOf("tone.flac", "tone.aac", "test-he.aac")) {
+                ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+                    server.soTimeout = 5000
+                    runOnMainSync {
+                        activity.radioDialog { url, _ ->
+                            check(url.startsWith("https://de2.api.radio-browser.info/json/stations/search?"))
+                            """[{"name":"Fixture","url_resolved":"http://127.0.0.1:${server.localPort}/live"}]""".toByteArray()
+                        }
                     }
+                    click("Search")
+                    click("Fixture")
+                    server.accept().use { socket ->
+                        socket.soTimeout = 5000
+                        val input = socket.getInputStream().bufferedReader()
+                        while (!input.readLine().isNullOrBlank()) {}
+                        val output = socket.getOutputStream()
+                        output.write("HTTP/1.1 200 OK\r\nContent-Type: audio/${name.substringAfterLast('.')}\r\nicy-name: Test FM\r\nConnection: close\r\n\r\n".toByteArray())
+                        context.assets.open(name).use { it.copyTo(output) }
+                    }
+                    await("$name radio signal") {
+                        player.radioTitle == "Test FM" && player.frame[0] > 0f && player.frame.drop(2).max() > .01f
+                    }
+                    check(controller.playbackState!!.actions and PlaybackState.ACTION_SEEK_TO == 0L)
+                    await("radio end") { !player.active && player.radioTitle == null }
                 }
-                click("Search")
-                click("Fixture")
-                server.accept().use { socket ->
-                    socket.soTimeout = 5000
-                    val input = socket.getInputStream().bufferedReader()
-                    while (!input.readLine().isNullOrBlank()) {}
-                    val output = socket.getOutputStream()
-                    output.write("HTTP/1.1 200 OK\r\nContent-Type: audio/flac\r\nicy-name: Test FM\r\nConnection: close\r\n\r\n".toByteArray())
-                    context.assets.open("tone.flac").use { it.copyTo(output) }
+            }
+            val fade = player.preferences.getInt("crossfade", 0)
+            try {
+                runOnMainSync {
+                    player.preferences.edit().putInt("crossfade", 2).apply()
+                    player.audioOptions()
+                    player.play(0)
                 }
-                await("radio signal") {
-                    player.radioTitle == "Test FM" && player.frame[0] > 0f && player.frame.drop(2).max() > .01f
+                await("first deck") { player.frame[1] > 10f }
+                val start = SystemClock.elapsedRealtime()
+                controls.seekTo((player.frame[1] * 1000).toLong() - 3400)
+                await("crossfade handoff") { player.current == 1 && player.frame[0] > .15f }
+                val elapsed = SystemClock.elapsedRealtime() - start
+                check(elapsed in 1000..2700) { "Expected a two-second overlap, handoff after $elapsed ms" }
+                android.util.Log.i("YarixAudio", "Crossfade handoff after $elapsed ms")
+            } finally {
+                runOnMainSync {
+                    player.preferences.edit().putInt("crossfade", fade).apply()
+                    player.audioOptions()
                 }
-                check(controller.playbackState!!.actions and PlaybackState.ACTION_SEEK_TO == 0L)
-                await("radio end") { !player.active && player.radioTitle == null }
             }
             runOnMainSync { player.play(0) }
             await("playing") { player.frame[0] > .25f && player.frame[1] > 10f }
@@ -302,7 +324,16 @@ class PlaybackCheck : Instrumentation() {
                 val next = Native.step(0, false, 3)
                 check(next in 1..2 && Native.step(next, true, 3) == 0)
 
-                fun peak(eq: Boolean): Float {
+                fun peak(eq: Boolean, name: String = "tone.flac", gain: Int = 0, start: Int = 0): Float {
+                    context.assets.open(name).use { input -> file.outputStream().use { input.copyTo(it) } }
+                    if (gain != 0) {
+                        // Replace one equal-length Vorbis comment on the disposable FLAC.
+                        val comment = "DESCRIPTION=Baseline test fixture"
+                        val tag = "REPLAYGAIN_TRACK_GAIN=-12 dB".padEnd(comment.length)
+                        val bytes = file.readText(Charsets.ISO_8859_1)
+                        check(comment in bytes)
+                        file.writeText(bytes.replaceFirst(comment, tag), Charsets.ISO_8859_1)
+                    }
                     Native.mix(FloatArray(19).apply {
                         this[14] = 1f
                         this[0] = 1f
@@ -310,26 +341,48 @@ class PlaybackCheck : Instrumentation() {
                         this[3] = -12f
                     })
                     ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use {
-                        Native.open(app, it.fd, "flac")
+                        Native.open(app, it.fd, name.substringAfterLast('.'), start, gain)
                     }
                     if (eq) check(file.delete())
                     val frame = FloatArray(21)
                     val deadline = SystemClock.elapsedRealtime() + 5000
                     var peak = 0f
                     var position = 0f
-                    while (Native.poll(frame)) {
+                    while (Native.tick(frame) != -2) {
                         check(SystemClock.elapsedRealtime() < deadline) { "Playback stalled" }
                         if (frame[0] > .15f) peak = maxOf(peak, frame.drop(2).max())
                         position = maxOf(position, frame[0])
                         SystemClock.sleep(25)
                     }
-                    check(position > 0.3f && peak > 0.01f) { "No PCM signal or clock progress" }
+                    android.util.Log.i("YarixAudio", "$name position=$position peak=$peak")
+                    check(position > start / 1000f + 0.3f && peak > 0.01f) { "$name no PCM signal or clock progress" }
                     return peak
                 }
+                for (name in listOf("tone.aac", "test-he.aac", "test-he.m4a")) peak(false, name)
+                context.assets.open("tone.flac").use { input -> file.outputStream().use { input.copyTo(it) } }
+                Native.sync(ids, 0, false, false, 1)
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use {
+                    Native.open(app, it.fd, "flac")
+                    check(Native.peek(0) == 1)
+                    check(Native.preload(1, it.fd, "flac", 0, 0))
+                }
+                val samples = FloatArray(21)
+                val until = SystemClock.elapsedRealtime() + 3000
+                while (true) {
+                    val row = Native.tick(samples)
+                    if (row == 1) break
+                    check(row == -1 && SystemClock.elapsedRealtime() < until) { "No gapless handoff" }
+                    SystemClock.sleep(20)
+                }
+                check(samples[0] < .2f && Native.peek(1) == 2)
+                Native.stop()
                 val flat = peak(false)
+                peak(false, "test-he.m4a", start = 800)
+                val normalized = peak(false, gain = 1)
+                check(normalized < flat - .1f) { "ReplayGain had no effect: $flat -> $normalized" }
                 val reduced = peak(true)
                 check(reduced < flat) { "EQ preamp had no effect: $flat -> $reduced" }
-                "PASS bypass=$flat preamp=$reduced"
+                "PASS bypass=$flat replayGain=$normalized preamp=$reduced"
             } finally {
                 Native.stop()
                 file.delete()

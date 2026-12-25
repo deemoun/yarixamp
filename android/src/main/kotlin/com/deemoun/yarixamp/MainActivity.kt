@@ -29,11 +29,14 @@ internal object Native {
     external fun preset(index: Int, gains: FloatArray): String?
     external fun sync(ids: LongArray, current: Int, shuffle: Boolean, repeat: Boolean, seed: Long)
     external fun step(current: Int, back: Boolean, seed: Long): Int
-    external fun open(context: Context, fd: Int, extension: String, resumeMs: Int = 0)
+    external fun open(context: Context, fd: Int, extension: String, resumeMs: Int = 0, gain: Int = 0)
     external fun pause(paused: Boolean)
     external fun stop()
     external fun seek(millis: Int)
-    external fun poll(snapshot: FloatArray): Boolean
+    external fun peek(current: Int): Int
+    external fun preload(index: Int, fd: Int, extension: String, gain: Int, seconds: Int): Boolean
+    // -2 ended, -1 unchanged, otherwise the new queue row on the existing output.
+    external fun tick(snapshot: FloatArray): Int
 }
 
 class MainActivity : Activity() {

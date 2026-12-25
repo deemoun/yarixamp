@@ -564,20 +564,27 @@ pub struct PreparedTrack {
     source: Effects,
 }
 
+impl PreparedTrack {
+    pub fn set_gain_db(&self, db: f64) {
+        self.source.external().gain_db(db);
+    }
+}
+
 struct QueuedTrack {
     clock: Arc<SourceClock>,
     cancelled: Arc<AtomicBool>,
-    path: PathBuf,
-    start: f64,
-    end: Option<f64>,
+    identity: Option<(PathBuf, f64, Option<f64>)>,
     duration: f64,
 }
 
 mod aiff;
+#[cfg(all(target_os = "android", feature = "radio"))]
+mod android_aac;
 mod downmix;
 pub mod external;
 mod formats;
 pub mod isolated;
+pub mod replaygain;
 mod scope;
 pub use scope::Scope;
 
@@ -624,10 +631,8 @@ impl Session {
 
     /// Append to the playing deck before EOF. Failure leaves the current song intact.
     pub fn prepare_next(&mut self, track: &Track) -> Result<()> {
-        let Some(deck) = &self.current else {
-            return Ok(());
-        };
-        if self.queued.is_some()
+        if self.current.is_none()
+            || self.queued.is_some()
             || self.silence_db.is_some()
             || self.outgoing.is_some()
             || self.fade_in > 0.
@@ -640,28 +645,67 @@ impl Session {
         {
             return Ok(());
         }
-        let mut source = Effects::new(track.decode()?, self.player.controls.clone())?;
+        let source = Effects::new(track.decode()?, self.player.controls.clone())?;
+        let _ = self.append_source(source, Some(track));
+        Ok(())
+    }
+
+    /// Keep incompatible formats prepared for a normal switch on the same output.
+    pub fn append_file(&mut self, prepared: PreparedTrack) -> Option<PreparedTrack> {
+        let request = prepared.request;
+        if !self.player.load_pending(request) {
+            return Some(prepared);
+        }
+        self.append_source(prepared.source, None)
+            .map(|source| PreparedTrack { request, source })
+    }
+
+    fn append_source(&mut self, mut source: Effects, track: Option<&Track>) -> Option<Effects> {
+        let Some(deck) = &self.current else {
+            return Some(source);
+        };
+        if self.queued.is_some()
+            || deck.empty()
+            || !Arc::ptr_eq(&source.controls, &self.player.controls)
+            || self.format != Some((source.channels(), source.sample_rate()))
+        {
+            return Some(source);
+        }
         source.scope = self.scope.clone();
         let duration = source.total_duration().unwrap_or_default().as_secs_f64();
         source.set_envelope(duration, 0., 0.);
-        if !deck.empty() && self.format == Some((source.channels(), source.sample_rate())) {
-            let cancelled = Arc::new(AtomicBool::new(false));
-            source.cancelled = Some(cancelled.clone());
-            let clock = source.clock.clone();
-            if let Some(prepare) = self.prepare_gain {
-                source.prepare_gain(&track.path, prepare, None);
-            }
-            deck.append(source.output(self.output_channels));
-            self.queued = Some(QueuedTrack {
-                clock,
-                cancelled,
-                path: track.path.clone(),
-                start: track.start,
-                end: track.end,
-                duration,
-            });
+        let cancelled = Arc::new(AtomicBool::new(false));
+        source.cancelled = Some(cancelled.clone());
+        let clock = source.clock.clone();
+        if let (Some(prepare), Some(track)) = (self.prepare_gain, track) {
+            source.prepare_gain(&track.path, prepare, None);
         }
-        Ok(())
+        deck.append(source.output(self.output_channels));
+        self.queued = Some(QueuedTrack {
+            clock,
+            cancelled,
+            duration,
+            identity: track.map(|t| (t.path.clone(), t.start, t.end)),
+        });
+        None
+    }
+
+    pub fn advance_file(&mut self) -> bool {
+        self.commit_queued(self.player.begin_load(), None)
+    }
+
+    fn commit_queued(&mut self, request: usize, track: Option<&Track>) -> bool {
+        if let Some(next) = &self.queued
+            && self.current.as_ref().is_some_and(|deck| deck.len() < 2)
+            && next.identity.as_ref().map(|(p, s, e)| (p, *s, *e))
+                == track.map(|t| (&t.path, t.start, t.end))
+            && self.player.commit_load(request, next.duration, false, true)
+        {
+            self.clock = next.clock.clone();
+            self.queued = None;
+            return true;
+        }
+        false
     }
 
     pub fn load_track(
@@ -671,15 +715,7 @@ impl Session {
         overlap: f64,
     ) -> Result<()> {
         let request = self.player.begin_load();
-        if let Some(next) = &self.queued
-            && self.current.as_ref().is_some_and(|deck| deck.len() < 2)
-            && next.path == track.path
-            && next.start == track.start
-            && next.end == track.end
-            && self.player.commit_load(request, next.duration, false, true)
-        {
-            self.clock = next.clock.clone();
-            self.queued = None;
+        if self.commit_queued(request, Some(track)) {
             return Ok(());
         }
         let prepared = self.prepare(track, request)(&AtomicBool::new(false))?;

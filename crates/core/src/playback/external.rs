@@ -93,19 +93,22 @@ impl Ring {
 /// Preloads pass None and never wait. Manual loads can interrupt a pending reply.
 pub type Prepare = fn(&Path, &Arc<External>, Option<&AtomicBool>);
 impl Effects {
+    pub(super) fn external(&self) -> &Arc<External> {
+        self.clock.external.get_or_init(|| {
+            Arc::new(External::new(
+                self.sample_rate().get(),
+                self.channels().get() as usize,
+            ))
+        })
+    }
+
     pub(super) fn prepare_gain(
         &self,
         path: &Path,
         prepare: Prepare,
         cancelled: Option<&AtomicBool>,
     ) {
-        let audio = self.clock.external.get_or_init(|| {
-            Arc::new(External::new(
-                self.sample_rate().get(),
-                self.channels().get() as usize,
-            ))
-        });
-        prepare(path, audio, cancelled);
+        prepare(path, self.external(), cancelled);
     }
 }
 impl Session {

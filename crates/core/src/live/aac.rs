@@ -7,7 +7,10 @@ pub(super) const UNAVAILABLE: &str =
     "AAC unavailable. Apple AudioToolbox could not decode this station. Try an MP3 stream.";
 #[cfg(windows)]
 pub(super) const UNAVAILABLE: &str = "AAC unavailable. Check Windows Media Foundation and the Media Feature Pack on Windows N, or try MP3.";
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "android")]
+pub(super) const UNAVAILABLE: &str =
+    "AAC radio is unavailable. Android could not decode this stream.";
+#[cfg(not(any(windows, target_os = "macos", target_os = "android")))]
 pub(super) const UNAVAILABLE: &str =
     "AAC unavailable. Check GStreamer and its AAC decoder, or try an MP3 stream.";
 const INVALID: &str = "Invalid or incomplete AAC stream.";

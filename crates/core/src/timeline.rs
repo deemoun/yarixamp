@@ -57,6 +57,12 @@ impl Player {
         t.request
     }
 
+    #[cfg(feature = "local-playback")]
+    pub(crate) fn load_pending(&self, token: usize) -> bool {
+        let timeline = self.timeline.lock().unwrap();
+        token == timeline.request && token != timeline.track.id
+    }
+
     /// A gapless handoff retains the generation of the already scheduled segment.
     pub fn commit_load(&self, token: usize, duration: f64, live: bool, gapless: bool) -> bool {
         let mut t = self.timeline.lock().unwrap();

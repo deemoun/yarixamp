@@ -50,14 +50,33 @@ clears the saved position. Named playlists and live radio never resume.
 - Rotate to landscape for a side-by-side playlist. The mix stays with the
   playback service while you switch apps, lock the phone or open the picker.
 
+## Local audio and transitions
+
+AAC-LC and HE-AAC playback uses the device's installed Android decoder.
+The app does not include or download AAC codecs. Support depends on the
+device and file. Use **Effects** to change the following settings.
+
+- **Gapless** is the default. The player appends compatible tracks with the
+  same sample rate and channel count before the first one ends. A format
+  change may introduce a short pause. **Sequential** disables preloading.
+- **Crossfade** overlaps the end of a local track with the next one for
+  1–12 seconds. Tracks no longer than twice the selected overlap use the
+  gapless path instead. Manual skips start the selected track directly.
+  An unpredictable shuffle boundary or unavailable next file can prevent
+  preloading.
+- **ReplayGain** defaults to **Off**. Select **Track** or **Album** for
+  the next local load. If the preferred tag is absent the player tries
+  the other mode. Peak tags limit boosts. With no peak the player only
+  attenuates. Untagged music plays at its original level.
+
 ## Effects, radio and skins
 
 - **Effects** changes playback speed for local files, pitch in semitones,
   reverb level and room, and the LFE contribution to stereo downmix.
   Changes apply immediately. Close to keep the settings or use **Reset**.
 - **Radio** accepts a direct HTTP(S) URL or a station name. Tap **Search**
-  to query Radio Browser, then tap a result to play. Prefer HTTPS and MP3
-  or Vorbis streams. Android AAC radio is currently unavailable. Live audio
+  to query Radio Browser, then tap a result to play. Prefer HTTPS. MP3,
+  Vorbis and system-supported AAC streams are available. Live audio
   runs at normal speed with seeking disabled. **Stop** disconnects. Tap a
   playlist row to switch back to local music.
 - **Skins** opens the installed collection offline. Tap a skin to apply it
@@ -134,9 +153,9 @@ Expect `playback=PASS` and instrumentation result code `-1`. The test verifies
 Afterglow dimensions, preset data, queue boundaries, repeat and shuffle.
 It also reopens a disposable database, checks duplicate order, selection,
 rollback and deletion, and exercises a file slice and a pipe.
-It plays the test APK's FLAC twice, checks descriptor ownership, progress
-and completion, and compares spectrum peaks with EQ bypassed and with
-a −12 dB preamp. This does not measure acoustic output.
+It plays local AAC-LC and HE-AAC fixtures, seeks into HE-AAC M4A,
+checks a gapless FLAC handoff and compares the spectrum with a −12 dB
+ReplayGain tag and a −12 dB EQ preamp. This does not measure acoustic output.
 
 For a UI check, copy disposable WAV, FLAC and MP3 files into Downloads.
 Select all three together. Verify pause and resume, drag near the end
@@ -164,7 +183,8 @@ adb -s "$ANDROID_SERIAL" shell am instrument -w -e media true com.deemoun.yarixa
 This opt-in check changes the selected row. It checks app UID transmit
 counters at startup and through the offline dialogs, exercises a synthetic
 Museum catalog, installs and removes a generated WSZ, previews a static WAL,
-and selects a loopback FLAC station from a fixture directory. It does not
+and selects loopback FLAC, AAC-LC and HE-AAC stations from a fixture
+directory. It also times a two-second crossfade and restores the saved duration. It does not
 contact public catalogs. It also scrolls across a page boundary with 240 synthetic library rows.
 It uses MediaController to pause,
 seek and resume, invokes focus and noisy-route callbacks, finishes the activity,

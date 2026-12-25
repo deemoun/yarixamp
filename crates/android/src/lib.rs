@@ -14,14 +14,23 @@ use std::{
 use yarixamp_core::{
     audio::presets,
     live,
-    playback::{MixerDeviceSink, Session, open_interactive_output},
+    playback::{
+        MixerDeviceSink, PreparedTrack, Session, open_interactive_output, replaygain::tagged_gain,
+    },
     queue::Queue,
     skin,
 };
 
 struct Playback {
     session: Session,
-    _sink: MixerDeviceSink,
+    sink: MixerDeviceSink,
+    next: Option<Next>,
+}
+
+struct Next {
+    index: jint,
+    prepared: Option<PreparedTrack>,
+    overlap: f64,
 }
 
 thread_local! {
@@ -50,31 +59,108 @@ fn initialize(env: &JNIEnv, context: JObject) -> Result<()> {
     Ok(())
 }
 
+fn prepare(
+    env: &mut JNIEnv,
+    session: &Session,
+    fd: jint,
+    extension: JString,
+    resume_ms: jint,
+    gain: jint,
+) -> Result<PreparedTrack> {
+    if fd < 0 {
+        return Err("Invalid audio descriptor".into());
+    }
+    // Kotlin owns the descriptor until this call returns.
+    let mut file = std::fs::File::from(unsafe { BorrowedFd::borrow_raw(fd) }.try_clone_to_owned()?);
+    let ext: String = env.get_string(&extension)?.into();
+    let db = if gain == 0 {
+        None
+    } else {
+        tagged_gain(&mut file, gain == 2)
+    };
+    let position = std::time::Duration::from_millis(resume_ms.max(0) as u64);
+    let track = session.prepare_file_at(file, position, &ext)(&AtomicBool::new(false))?;
+    if let Some(db) = db {
+        track.set_gain_db(db);
+    }
+    Ok(track)
+}
+
+fn cancel_next() {
+    PLAYER.with_borrow_mut(|player| {
+        if let Some(p) = player {
+            p.next = None;
+            p.session.cancel_preload();
+        }
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_deemoun_yarixamp_Native_peek(
+    _: JNIEnv,
+    _: JObject,
+    current: jint,
+) -> jint {
+    QUEUE.with_borrow_mut(|q| {
+        q.select(current as usize);
+        q.peek().map_or(-1, |i| i as jint)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_deemoun_yarixamp_Native_preload(
+    mut env: JNIEnv,
+    _: JObject,
+    index: jint,
+    fd: jint,
+    extension: JString,
+    gain: jint,
+    seconds: jint,
+) -> jboolean {
+    PLAYER.with_borrow_mut(|player| {
+        let Some(p) = player else { return 0 };
+        if p.next.is_some() || index < 0 || QUEUE.with_borrow(|q| q.peek()) != Some(index as usize)
+        {
+            return 0;
+        }
+        let Ok(track) = prepare(&mut env, &p.session, fd, extension, 0, gain) else {
+            return 0;
+        };
+        let overlap = f64::from(seconds.clamp(0, 12));
+        let prepared = if overlap == 0. || p.session.player().duration() <= 2. * overlap {
+            p.session.append_file(track)
+        } else {
+            Some(track)
+        };
+        p.next = Some(Next {
+            index,
+            prepared,
+            overlap,
+        });
+        1
+    })
+}
+
 fn open(
     env: &mut JNIEnv,
     context: JObject,
     fd: jint,
     extension: JString,
     resume_ms: jint,
+    gain: jint,
 ) -> Result<Playback> {
     initialize(env, context)?;
-    if fd < 0 {
-        return Err("Invalid audio descriptor".into());
-    }
-    // Kotlin holds the ParcelFileDescriptor open through this call. Only Rust owns the duplicate.
-    let file = unsafe { BorrowedFd::borrow_raw(fd) }.try_clone_to_owned()?;
-    let ext: String = env.get_string(&extension)?.into();
     let mut session = Session::default();
     session.enable_scope();
     apply_mix(&session);
-    let position = std::time::Duration::from_millis(resume_ms.max(0) as u64);
-    let track = session.prepare_file_at(file.into(), position, &ext)(&AtomicBool::new(false))?;
+    let track = prepare(env, &session, fd, extension, resume_ms, gain)?;
     let sink = open_interactive_output(None)?;
     session.set_output_channels(sink.config().channel_count());
     session.play_prepared(sink.mixer(), track, 0.)?;
     Ok(Playback {
         session,
-        _sink: sink,
+        sink,
+        next: None,
     })
 }
 
@@ -86,11 +172,12 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_open(
     fd: jint,
     extension: JString,
     resume_ms: jint,
+    gain: jint,
 ) {
     PLAYER.with_borrow_mut(|player| {
         *player = None;
         RADIO.set(None);
-        match open(&mut env, context, fd, extension, resume_ms) {
+        match open(&mut env, context, fd, extension, resume_ms, gain) {
             Ok(stream) => *player = Some(stream),
             Err(e) => {
                 let _ = env.throw_new("java/io/IOException", e.to_string());
@@ -123,6 +210,7 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_seek(
     _: JObject,
     millis: jint,
 ) {
+    cancel_next();
     PLAYER.with_borrow_mut(|player| {
         if let Some(p) = player
             && let Err(e) = p.session.seek(f64::from(millis) / 1000.)
@@ -139,24 +227,44 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_stop(_: JNIEnv, _: JObje
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_deemoun_yarixamp_Native_poll(
+pub extern "system" fn Java_com_deemoun_yarixamp_Native_tick(
     env: JNIEnv,
     _: JObject,
     snapshot: JFloatArray,
-) -> jboolean {
+) -> jint {
     PLAYER.with_borrow_mut(|player| {
-        let Some(p) = player else { return 0 };
+        let Some(p) = player else { return -2 };
         let session = &mut p.session;
-        if session.tick(0.).is_some() {
-            *player = None;
-            return 0;
+        let mut row = -1;
+        let fade = p.next.as_ref().map_or(0., |n| n.overlap);
+        if let Some(overlap) = session.tick(fade) {
+            let Some(next) = p.next.take() else {
+                *player = None;
+                return -2;
+            };
+            let started = match next.prepared {
+                Some(track) => session
+                    .play_prepared(p.sink.mixer(), track, overlap)
+                    .is_ok(),
+                None => session.advance_file(),
+            };
+            if !started {
+                *player = None;
+                return -2;
+            }
+            QUEUE.with_borrow_mut(|q| q.advance(false, 1., 0));
+            row = next.index;
         }
         while session.player().poll_event().is_some() {}
         let mut data = [0.; 21];
         data[0] = session.position() as f32;
         data[1] = session.player().duration() as f32;
         data[2..].copy_from_slice(&session.spectrum());
-        env.set_float_array_region(&snapshot, 0, &data).is_ok() as jboolean
+        if env.set_float_array_region(&snapshot, 0, &data).is_ok() {
+            row
+        } else {
+            -2
+        }
     })
 }
 
@@ -236,6 +344,7 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_sync(
     if env.get_long_array_region(&ids, 0, &mut rows).is_err() {
         return;
     }
+    cancel_next();
     let keys: Vec<_> = rows.iter().map(|&id| (id as u128).to_le_bytes()).collect();
     QUEUE.with_borrow_mut(|q| {
         q.repeat = repeat != 0;
@@ -395,7 +504,8 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_ready(
         session.load(sink.mixer(), source, true, 0.)?;
         PLAYER.set(Some(Playback {
             session,
-            _sink: sink,
+            sink,
+            next: None,
         }));
         Ok(true)
     });

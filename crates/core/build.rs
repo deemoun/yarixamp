@@ -4,6 +4,13 @@ fn main() {
     println!("cargo:rerun-if-env-changed=YARIXAMP_TEST_CODECS");
     println!("cargo:rustc-check-cfg=cfg(movie_codecs)");
     let os = env::var("CARGO_CFG_TARGET_OS").unwrap();
+    if os == "android" && env::var_os("CARGO_FEATURE_RADIO").is_some() {
+        println!("cargo:rerun-if-changed=src/playback/android_aac.c");
+        cc::Build::new()
+            .file("src/playback/android_aac.c")
+            .compile("android_aac");
+        println!("cargo:rustc-link-lib=mediandk");
+    }
     if os == "macos" && env::var_os("CARGO_FEATURE_PLAYBACK").is_some() {
         println!("cargo:rerun-if-changed=src/live/aac.c");
         println!("cargo:rustc-link-lib=framework=AudioToolbox");

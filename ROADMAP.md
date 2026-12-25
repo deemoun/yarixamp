@@ -2,7 +2,7 @@
 
 YarixAmp is an independent MIT-licensed fork of [MacAmp](https://github.com/alexrel/macamp).
 Keep the classic skinned player fast, usable offline and free of telemetry.
-**Current phase — [13.7 · Android controls and resume](#phase-137--android-controls-and-resume).**
+**Current phase — [13.8 · Android audio and transitions](#phase-138--android-audio-and-transitions).**
 Android development starts from desktop 1.0.4 (`67a2a0d`) on `feature/android`.
 Desktop release work stays on `release/1.0.4`.
 
@@ -560,8 +560,7 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       static assets and keep Afterglow bundled.
 - [x] Test on Android 17 ARM64 with a synthetic Museum catalog, WSZ install,
       WAL preview, loopback radio, media controls and UID traffic counters.
-- [ ] Check public service compatibility and physical devices. Android AAC
-      radio still needs a system decoder bridge.
+- [ ] Check public service compatibility and physical devices.
 
 ## Phase 13.6 — Android stability and APK builds
 
@@ -587,6 +586,21 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [x] Check gestures, disabled options, font size, rotation, upgrade and cold
       restart on Android 17 ARM64. Exercise 240 library rows and local audio.
 - [ ] Measure scrolling on physical GPUs and check larger system font sizes.
+
+## Phase 13.8 — Android audio and transitions
+
+- [x] Use installed Android MediaCodec decoders for AAC-LC and HE-AAC in
+      local ADTS and M4A files and for AAC radio. Keep codecs out of the APK.
+- [x] Reuse the Rust session and output across automatic transitions.
+      Preload a predictable next row and cancel on seek or queue changes.
+      Offer sequential playback, gapless and a 1–12 second crossfade.
+- [x] Read ReplayGain track and album tags with peak protection per deck.
+      Leave untagged tracks unchanged.
+- [x] Exercise HE-AAC seek, loopback AAC radio, adjacent FLAC tracks,
+      crossfade timing and a tagged FLAC on Android 17 ARM64. Check the
+      PCM boundary and gain independently in the Rust mixer.
+- [ ] Check other vendors' decoders, Bluetooth output, physical gapless
+      playback and sustained background power with crossfade enabled.
 
 ## Product ideas from [Ferramp](https://github.com/404-persona/ferramp)
 

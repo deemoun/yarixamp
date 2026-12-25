@@ -33,7 +33,18 @@ internal class PlaybackService : Service() {
     private var canSave = false
     val tracks = mutableListOf<Track>()
     private var nextId = 0L
-    private var queueRevision = 0
+    @Volatile private var queueRevision = 0
+    private var preloaded = false
+    private var fade = 0
+    private var fadingIn = false
+    private var gapless = true
+    private var gain = 0
+    fun audioOptions() {
+        fade = preferences.getInt("crossfade", 0).coerceIn(0, 12)
+        gapless = preferences.getBoolean("gapless", true)
+        gain = preferences.getInt("gain", 0).coerceIn(0, 2)
+        if (ready) sync(false)
+    }
     var current = 0
     val preferences by lazy { getSharedPreferences("player", MODE_PRIVATE) }
     var resumeMs = 0
@@ -61,6 +72,7 @@ internal class PlaybackService : Service() {
         worker = Handler(thread.looper)
         val settings = getSharedPreferences("effects", MODE_PRIVATE)
         for (i in 14..18) mix[i] = settings.getFloat(i.toString(), mix[i])
+        audioOptions()
         setupMedia()
         updateMix()
         onStorage({ library.load("") }, { ready = true }) {
@@ -78,6 +90,7 @@ internal class PlaybackService : Service() {
 
     fun sync(save: Boolean = true) {
         queueRevision++
+        preloaded = false
         if (session.isActive && tracks.isNotEmpty()) publish()
         changed?.invoke(true)
         if (save && canSave) {
@@ -159,6 +172,9 @@ internal class PlaybackService : Service() {
         val track = tracks.getOrNull(index) ?: return
         radioTitle = null
         current = index
+        preloaded = false
+        fadingIn = false
+        val replayGain = gain
         resumeMs = startMs
         if (canSave) onStorage({ library.select(index, startMs) }) {}
         active = false
@@ -178,7 +194,7 @@ internal class PlaybackService : Service() {
                     ?: throw java.io.FileNotFoundException()
                 asset.withAudioFile(cacheDir, { id != generation }) {
                     if (id != generation) return@post
-                    Native.open(applicationContext, it.fd, track.song.name.substringAfterLast('.', ""), startMs)
+                    Native.open(applicationContext, it.fd, track.song.name.substringAfterLast('.', ""), startMs, replayGain)
                 }
                 ui.post main@{
                     if (id != generation) return@main
@@ -191,6 +207,7 @@ internal class PlaybackService : Service() {
                 val reason = when (e) {
                     is SecurityException -> "Access lost. Scan the library or pick the file again."
                     is java.io.FileNotFoundException -> "File unavailable. Rescan or pick it again."
+                    is IOException if e.message?.startsWith("Android AAC") == true -> "Android could not decode this AAC file. Check system codec support."
                     else -> "Cannot play this file. Check the format and access."
                 }
                 ui.post main@{
@@ -245,31 +262,93 @@ internal class PlaybackService : Service() {
         }, 80L)
     }
 
+    private fun prepareNext(id: Int) {
+        if (preloaded || (!gapless && fade == 0) || frame[1] <= 0f ||
+            frame[1] - frame[0] > fade + 4f) return
+        preloaded = true
+        val revision = queueRevision
+        val index = current
+        worker.post {
+            if (id != generation || revision != queueRevision) return@post
+            val next = Native.peek(index)
+            ui.post main@{
+                if (id != generation || revision != queueRevision || !preloaded) return@main
+                val song = tracks.getOrNull(next)?.song ?: return@main
+                val seconds = fade
+                val mode = gain
+                storage.execute prepare@{
+                    fun stale() = id != generation || revision != queueRevision
+                    if (stale() || song.uri.scheme != "content") return@prepare
+                    try {
+                        val asset = contentResolver.openAssetFileDescriptor(song.uri, "r") ?: return@prepare
+                        asset.withAudioFile(cacheDir, ::stale) {
+                            if (stale()) return@withAudioFile
+                            val copy = ParcelFileDescriptor.dup(it.fileDescriptor)
+                            if (!worker.post {
+                                copy.use { fd ->
+                                    if (!stale()) Native.preload(next, fd.fd, song.name.substringAfterLast('.', ""), mode, seconds)
+                                }
+                            }) copy.close()
+                        }
+                    } catch (_: IOException) {
+                        // Ordinary queue advance will report a missing track at the boundary.
+                    } catch (_: RuntimeException) {
+                        // Providers can reject speculative opens. Never prompt during preloading.
+                    }
+                }
+            }
+        }
+    }
+
     private fun poll(id: Int) {
         if (id != generation || paused) return
         val live = radioTitle != null
+        val revision = queueRevision
+        val left = frame[1] - frame[0]
+        val delay = when {
+            !live && (fadingIn || (fade > 0 && preloaded && left <= fade + .5f)) -> 20L
+            changed == null && (live || left > 1f) -> 350L
+            else -> 80L
+        }
         worker.postDelayed({
             if (id != generation) return@postDelayed
             val data = FloatArray(21)
-            val running = Native.poll(data)
+            if (revision != queueRevision) {
+                ui.post { poll(id) }
+                return@postDelayed
+            }
+            val row = Native.tick(data)
             val title = if (live) Native.nowPlaying()?.take(128)?.takeUnless { "://" in it || it.isBlank() } else null
             ui.post main@{
                 if (id != generation) return@main
-                if (!running) return@main if (live) stop("Station ended.") else step(false, true)
+                if (row == -2) return@main if (live) stop("Station ended.") else step(false, true)
+                if (row >= 0) {
+                    if (revision != queueRevision || row !in tracks.indices) return@main step(false, true)
+                    fadingIn = fade > 0 && frame[1] > 2 * fade
+                    current = row
+                    preloaded = false
+                    resumeMs = 0
+                    if (canSave) onStorage({ library.select(row) }) {}
+                }
                 if (data[0] > frame[0]) keepAwake()
                 val metadataChanged = data[1] != frame[1] || (title != null && title != radioTitle)
                 if (title != null) radioTitle = title
                 frame = data
+                if (frame[0] >= fade) fadingIn = false
                 if (!live && kotlin.math.abs(positionMs() - resumeMs) >= 10_000) checkpoint()
-                if (metadataChanged) publish()
-                changed?.invoke(false)
+                if (!live) prepareNext(id)
+                if (metadataChanged || row >= 0) publish()
+                changed?.invoke(row >= 0)
                 poll(id)
             }
-        }, if (changed == null && (live || frame[1] - frame[0] > 1f)) 350L else 80L)
+        }, delay)
     }
 
     fun seekTo(value: Int) {
         if (radioTitle != null) return
+        fadingIn = false
+        queueRevision++
+        preloaded = false
         val id = generation
         worker.post {
             try {
@@ -445,6 +524,7 @@ internal class PlaybackService : Service() {
         if (paused) return
         checkpoint()
         paused = true
+        preloaded = false
         generation++
         worker.post { Native.pause(true) }
         if (wake.isHeld) wake.release()

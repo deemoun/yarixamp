@@ -12,6 +12,21 @@ internal fun MainActivity.effects() {
         val pad = (20 * resources.displayMetrics.density).toInt()
         setPadding(pad, pad / 2, pad, pad)
     }
+    val prefs = player.preferences
+    fun choice(name: String, choices: List<String>, selected: Int): Spinner {
+        panel.addView(TextView(this).apply { text = name; setTextColor(0xff55fafa.toInt()) })
+        return Spinner(this).apply {
+            contentDescription = name
+            adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, choices)
+            setSelection(selected.coerceIn(choices.indices))
+            panel.addView(this)
+        }
+    }
+    val fade = prefs.getInt("crossfade", 0)
+    val transition = choice("Local track transitions",
+        listOf("Sequential", "Gapless") + (1..12).map { "Crossfade · $it s" },
+        if (fade > 0) fade + 1 else if (prefs.getBoolean("gapless", true)) 1 else 0)
+    val gain = choice("ReplayGain · next local track", listOf("Off", "Track", "Album"), prefs.getInt("gain", 0))
     val mix = player.mix
     fun slider(index: Int, name: String, min: Int, max: Int, units: String, scale: Int = 1) {
         val label = TextView(this).apply { textSize = 16f }
@@ -58,11 +73,21 @@ internal fun MainActivity.effects() {
     AlertDialog.Builder(this).setTitle("Audio effects")
         .setView(ScrollView(this).apply { addView(panel) })
         .setNeutralButton("Reset") { _, _ ->
+            transition.setSelection(1)
+            gain.setSelection(0)
             floatArrayOf(1f, 0f, 0f, 0f, 50f).copyInto(mix, 14)
             player.updateMix()
         }.setPositiveButton("Done", null).setOnDismissListener {
-            val prefs = getSharedPreferences("effects", Context.MODE_PRIVATE).edit()
-            for (i in 14..18) prefs.putFloat(i.toString(), mix[i])
-            prefs.apply()
+            val mode = transition.selectedItemPosition
+            val seconds = (mode - 1).coerceAtLeast(0)
+            if (seconds != fade || (mode > 0) != prefs.getBoolean("gapless", true) ||
+                gain.selectedItemPosition != prefs.getInt("gain", 0)) {
+                prefs.edit().putInt("crossfade", seconds).putBoolean("gapless", mode > 0)
+                    .putInt("gain", gain.selectedItemPosition).apply()
+                player.audioOptions()
+            }
+            val effects = getSharedPreferences("effects", Context.MODE_PRIVATE).edit()
+            for (i in 14..18) effects.putFloat(i.toString(), mix[i])
+            effects.apply()
         }.show()
 }
