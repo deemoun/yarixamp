@@ -121,7 +121,7 @@ internal class PlaybackService : Service() {
                 if (destroyed) return@post
                 complete()
                 result.fold(done) {
-                    message(if (it is SecurityException) "Access denied. Try Scan or + Files."
+                    message(if (it is PlaylistError) it.message!! else if (it is SecurityException) "Access denied. Try Scan or + Files."
                         else "Could not read or update local music. Check access and free space.")
                 }
             }
@@ -203,7 +203,7 @@ internal class PlaybackService : Service() {
                     ?: throw java.io.FileNotFoundException()
                 asset.withAudioFile(cacheDir, { id != generation }) {
                     if (id != generation) return@post
-                    Native.open(applicationContext, it.fd, track.song.name.substringAfterLast('.', ""), startMs, replayGain)
+                    Native.open(applicationContext, it.fd, track.song.extension, startMs, replayGain, track.song.start, track.song.end)
                 }
                 ui.post main@{
                     if (id != generation) return@main
@@ -214,6 +214,7 @@ internal class PlaybackService : Service() {
                 }
             } catch (e: Exception) {
                 val reason = when (e) {
+                    is IOException if track.song.extension == "ape" -> "Monkey’s Audio (APE) is not supported. Use FLAC or WAV."
                     is SecurityException -> "Access lost. Scan the library or pick the file again."
                     is java.io.FileNotFoundException -> "File unavailable. Rescan or pick it again."
                     is IOException if e.message?.startsWith("Android AAC") == true -> "Android could not decode this AAC file. Check system codec support."
@@ -296,7 +297,7 @@ internal class PlaybackService : Service() {
                             val copy = ParcelFileDescriptor.dup(it.fileDescriptor)
                             if (!worker.post {
                                 copy.use { fd ->
-                                    if (!stale()) Native.preload(next, fd.fd, song.name.substringAfterLast('.', ""), mode, seconds)
+                                    if (!stale()) Native.preload(next, fd.fd, song.extension, mode, seconds, song.start, song.end)
                                 }
                             }) copy.close()
                         }
@@ -388,7 +389,7 @@ internal class PlaybackService : Service() {
         val id = generation
         onStorage(query) { song ->
             if (id != generation || song == null) return@onStorage
-            val index = tracks.indexOfFirst { it.song.uri == song.uri }
+            val index = tracks.indexOfFirst { it.song.uri == song.uri && it.song.start == song.start && it.song.end == song.end }
             if (index >= 0) play(index) else append(listOf(song), true)
         }
     }
@@ -574,8 +575,9 @@ internal class PlaybackService : Service() {
                 }
             }
         }
-        val title = radioTitle ?: artwork?.title ?: row?.song?.name ?: "YarixAmp"
-        val subtitle = if (radioTitle != null) "YarixAmp · Live radio" else artwork?.artist ?: "YarixAmp · ${current + 1} / ${tracks.size}"
+        val explicit = row?.song?.takeIf { it.segment || it.name != it.source.substringAfterLast('/') }
+        val title = radioTitle ?: explicit?.name ?: artwork?.title ?: row?.song?.name ?: "YarixAmp"
+        val subtitle = if (radioTitle != null) "YarixAmp · Live radio" else explicit?.details?.takeIf { it.isNotBlank() } ?: artwork?.artist ?: "YarixAmp · ${current + 1} / ${tracks.size}"
         session.setMetadata(MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, subtitle)

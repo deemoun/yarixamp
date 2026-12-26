@@ -11,13 +11,19 @@ import android.system.StructPollfd
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
+import android.provider.DocumentsContract as Docs
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import java.io.IOException
 import java.io.File
 import java.io.RandomAccessFile
 
-internal data class Song(val uri: Uri, val name: String, val details: String = "") {
+internal data class Song(val uri: Uri, val name: String, val details: String = "",
+    val source: String = name, val start: Double = 0.0, val end: Double = -1.0,
+    val folderId: Long? = null) {
+    val extension get() = source.substringAfterLast('.', "").lowercase()
+    val segment get() = start > 0 || end >= 0
+
     override fun toString() = if (details.isBlank()) name else "$name\n$details"
 }
 
@@ -25,7 +31,7 @@ internal data class Playlist(val songs: List<Song>, val selected: Int, val resum
 
 // The empty list name is reserved for the last working queue.
 internal class Library(private val app: Context, database: String = "music.db") :
-    SQLiteOpenHelper(app, database, null, 2) {
+    SQLiteOpenHelper(app, database, null, 3) {
     companion object { const val PAGE = 200 }
     private val resolver = app.contentResolver
 
@@ -34,11 +40,19 @@ internal class Library(private val app: Context, database: String = "music.db") 
         db.execSQL("CREATE TABLE lists(name TEXT PRIMARY KEY, selected INTEGER, resume_ms INTEGER NOT NULL DEFAULT 0)")
         db.execSQL("""CREATE TABLE entries(list TEXT, position INTEGER, uri TEXT, name TEXT,
             PRIMARY KEY(list, position))""")
+        onUpgrade(db, 2, 3)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
-        check(old == 1 && new == 2)
-        db.execSQL("ALTER TABLE lists ADD COLUMN resume_ms INTEGER NOT NULL DEFAULT 0")
+        if (old < 2) db.execSQL("ALTER TABLE lists ADD COLUMN resume_ms INTEGER NOT NULL DEFAULT 0")
+        if (old < 3) {
+            db.execSQL("ALTER TABLE entries ADD COLUMN source TEXT")
+            db.execSQL("ALTER TABLE entries ADD COLUMN begin REAL NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE entries ADD COLUMN finish REAL NOT NULL DEFAULT -1")
+            db.execSQL("ALTER TABLE entries ADD COLUMN details TEXT NOT NULL DEFAULT ''")
+            db.execSQL("""CREATE TABLE folder_music(id INTEGER PRIMARY KEY AUTOINCREMENT, tree TEXT,
+                uri TEXT,name TEXT,details TEXT,source TEXT,begin REAL,finish REAL,search TEXT)""")
+        }
     }
 
     private fun <T> transaction(block: SQLiteDatabase.() -> T): T {
@@ -80,16 +94,43 @@ internal class Library(private val app: Context, database: String = "music.db") 
         }
     }
 
+    fun indexFolder(tree: Uri, songs: List<Song>) = transaction {
+        delete("folder_music", "tree=?", arrayOf(tree.toString()))
+        compileStatement("INSERT INTO folder_music VALUES(NULL,?,?,?,?,?,?,?,?)").use { insert ->
+            insert.bindString(1, tree.toString())
+            for (song in songs) {
+                insert.bindString(2, song.uri.toString())
+                insert.bindString(3, song.name)
+                insert.bindString(4, song.details)
+                insert.bindString(5, song.source)
+                insert.bindDouble(6, song.start)
+                insert.bindDouble(7, song.end)
+                insert.bindString(8, "${song.name} ${song.details} ${song.source}".lowercase())
+                insert.executeInsert()
+            }
+        }
+    }.also {
+        if (songs.isEmpty()) releaseUnused(setOf(tree.toString()))
+    }
+
+    private fun android.database.Cursor.song() = Song(Uri.parse(getString(0)), getString(1),
+        getString(2), getString(3), getDouble(4), getDouble(5), if (isNull(6)) null else getLong(6))
+
     fun search(query: String, offset: Int): List<Song> = readableDatabase.rawQuery(
-        """SELECT uri,name,details FROM music WHERE instr(search,?) > 0
-           ORDER BY search,uri LIMIT ${PAGE + 1} OFFSET ?""", arrayOf(query.trim().lowercase(), offset.toString())
+        """SELECT * FROM (
+           SELECT uri,name,details,name AS source,0 AS begin,-1 AS finish,NULL AS folder_id,search FROM music
+           UNION ALL SELECT uri,name,details,source,begin,finish,-id,search FROM folder_music
+           ) WHERE instr(search,?) > 0 ORDER BY search,uri,begin LIMIT ${PAGE + 1} OFFSET ?""", arrayOf(query.trim().lowercase(), offset.toString())
     ).use { rows ->
         buildList {
-            while (rows.moveToNext()) add(Song(Uri.parse(rows.getString(0)), rows.getString(1), rows.getString(2)))
+            while (rows.moveToNext()) add(rows.song())
         }
     }
 
     fun indexed(id: Long): Song? {
+        if (id < 0) return readableDatabase.rawQuery(
+            "SELECT uri,name,details,source,begin,finish,-id FROM folder_music WHERE id=?",
+            arrayOf((-id).toString())).use { if (it.moveToFirst()) it.song() else null }
         val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
         return readableDatabase.rawQuery("SELECT name,details FROM music WHERE uri=?", arrayOf(uri.toString())).use {
             if (it.moveToFirst()) Song(uri, it.getString(0), it.getString(1)) else null
@@ -105,9 +146,9 @@ internal class Library(private val app: Context, database: String = "music.db") 
         val (selected, resume) = db.rawQuery("SELECT selected,resume_ms FROM lists WHERE name=?", arrayOf(name)).use {
             if (it.moveToFirst()) it.getInt(0) to it.getInt(1) else 0 to 0
         }
-        val songs = db.rawQuery("SELECT uri,name FROM entries WHERE list=? ORDER BY position", arrayOf(name)).use {
+        val songs = db.rawQuery("SELECT uri,name,details,coalesce(source,name),begin,finish,NULL FROM entries WHERE list=? ORDER BY position", arrayOf(name)).use {
             buildList {
-                while (it.moveToNext()) add(Song(Uri.parse(it.getString(0)), it.getString(1)))
+                while (it.moveToNext()) add(it.song())
             }
         }
         return Playlist(songs, selected.coerceIn(0, songs.lastIndex.coerceAtLeast(0)),
@@ -125,13 +166,17 @@ internal class Library(private val app: Context, database: String = "music.db") 
             execSQL("INSERT OR REPLACE INTO lists VALUES(?,?,?)", arrayOf<Any>(
                 name, playlist.selected, if (name.isEmpty()) playlist.resumeMs else 0))
             delete("entries", "list=?", arrayOf(name))
-            compileStatement("INSERT INTO entries VALUES(?,?,?,?)").use { insert ->
+            compileStatement("INSERT INTO entries VALUES(?,?,?,?,?,?,?,?)").use { insert ->
                 insert.bindString(1, name)
                 playlist.songs.forEachIndexed { index, song ->
                     require(song.uri.scheme == "content")
                     insert.bindLong(2, index.toLong())
                     insert.bindString(3, song.uri.toString())
                     insert.bindString(4, song.name)
+                    insert.bindString(5, song.source)
+                    insert.bindDouble(6, song.start)
+                    insert.bindDouble(7, song.end)
+                    insert.bindString(8, song.details)
                     insert.executeInsert()
                 }
             }
@@ -155,15 +200,22 @@ internal class Library(private val app: Context, database: String = "music.db") 
         releaseUnused(previous)
     }
 
+    private fun grantKey(document: String): String {
+        val uri = Uri.parse(document)
+        return if (Docs.isTreeUri(uri)) Docs.buildTreeDocumentUri(uri.authority!!, Docs.getTreeDocumentId(uri)).toString()
+        else document
+    }
+
     private fun releaseUnused(previous: Set<String>) {
         if (previous.isEmpty()) return
         val grants = resolver.persistedUriPermissions
         if (grants.isEmpty()) return
-        val used = readableDatabase.rawQuery("SELECT DISTINCT uri FROM entries", null).use {
-            buildSet { while (it.moveToNext()) add(it.getString(0)) }
+        val old = previous.mapTo(mutableSetOf(), ::grantKey)
+        val used = readableDatabase.rawQuery("SELECT uri FROM entries UNION SELECT tree FROM folder_music", null).use {
+            buildSet { while (it.moveToNext()) add(grantKey(it.getString(0))) }
         }
         for (grant in grants) {
-            if (grant.uri.toString() in previous && grant.uri.toString() !in used) {
+            if (grant.uri.toString() in old && grant.uri.toString() !in used) {
                 try {
                     resolver.releasePersistableUriPermission(grant.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 } catch (_: SecurityException) { /* Already revoked. */ }

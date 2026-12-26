@@ -743,9 +743,21 @@ impl Session {
 
     pub fn prepare_file_at(
         &self,
+        file: File,
+        position: Duration,
+        extension: &str,
+    ) -> impl FnOnce(&AtomicBool) -> Result<PreparedTrack> + Send + use<> {
+        self.prepare_file_range(file, position, extension, Duration::ZERO, None)
+    }
+
+    /// The resume position and subsequent seeks are relative to the selected track.
+    pub fn prepare_file_range(
+        &self,
         mut file: File,
         mut position: Duration,
         extension: &str,
+        start: Duration,
+        end: Option<Duration>,
     ) -> impl FnOnce(&AtomicBool) -> Result<PreparedTrack> + Send + use<> {
         use std::io::Seek;
         let request = self.player.begin_load();
@@ -761,6 +773,9 @@ impl Session {
                 .map_err(|_| "Playback requires a seekable file")?;
             let mut source = formats::decode(file, &ext, cancelled)?;
             check_load(cancelled)?;
+            if !start.is_zero() || end.is_some() {
+                source = formats::file_segment(source, start, end)?;
+            }
             // Seek before filling the PCM buffer so the first callback has real samples.
             if source.total_duration().is_some_and(|end| position >= end) {
                 position = Duration::ZERO;

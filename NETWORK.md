@@ -6,6 +6,11 @@ The app declares INTERNET. Launch, session restore, local playback, effects,
 MediaStore scans, opening Radio or Skins and applying installed skins require
 no requests. The player never reconnects automatically on launch.
 
+Playlist import and folder scans resolve local entries only against selected
+documents. A playlist cannot initiate a stream or grant access to another
+content provider. Exports contain relative paths. Android document providers
+manage their own storage and may sync files independently of the player.
+
 The Android Auto browser returns local display metadata and opaque queue
 or index IDs to approved clients. It never publishes document URIs.
 Android voice queries are matched against the local index. The operating

@@ -3,7 +3,7 @@
 YarixAmp is an independent MIT-licensed fork of [MacAmp](https://github.com/alexrel/macamp).
 Keep the classic skinned player fast, usable offline and free of telemetry.
 
-**Android — [13.9 · Android system integration](#phase-139--android-system-integration).**
+**Android — [13.10 · CUE and playlists](#phase-1310--cue-and-playlists).**
 
 **Desktop — 12.3 · Linux file associations and batch tag editing (1.0.4, in development).**
 
@@ -642,6 +642,20 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       the Android 17 ARM64 emulator.
 - [ ] Verify the Android Auto dashboard on a head unit or Desktop Head Unit,
       test real wired and Bluetooth controls and check other launchers.
+
+## Phase 13.10 — CUE and playlists
+
+- [x] Import local CUE, M3U, M3U8, PLS and XSPF through the document picker
+      and compatible Open with handlers. Export the queue with relative paths.
+- [x] Scan selected folders for CUE albums, index individual tracks and keep
+      source names, ranges and resume positions across queue restoration.
+- [x] Verify legacy Cyrillic input, multi-file sheets, all five round trips,
+      SQLite migration, seeking and gapless FLAC playback on the ARM64 API 37
+      emulator. Compare split FLAC samples with uninterrupted playback on host.
+- [x] Check Monkey's Audio availability. Neither the current Rust decoder set
+      nor the test emulator offers APE playback. Report skipped APE entries.
+- [ ] Verify on physical devices with removable storage. APE playback remains
+      unsupported pending a suitable decoder and real-file tests.
 
 ## Product ideas from [Ferramp](https://github.com/404-persona/ferramp)
 

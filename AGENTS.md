@@ -118,7 +118,7 @@ Preserve bundle IDs and API 1 behavior. Only send stationURL with an active
 network grant and radio.record. Keep credential-bearing URLs private.
 Test file writes on disposable copies and servers on loopback only.
 
-### Android core and Kotlin host · Phases 13.0–13.9
+### Android core and Kotlin host · Phases 13.0–13.10
 
 Keep Android work on `feature/android`, based on `release/1.0.4` at `67a2a0d`.
 Leave the desktop release branches and workflows unchanged. Keep the core
@@ -149,6 +149,11 @@ Reserve the empty list name for silent queue restoration. Preserve row order,
 duplicates and references to unavailable documents. Never modify media files.
 Request audio access only on Scan. Keep + Files usable without library access.
 Retain read grants only for referenced documents and bound temporary stream copies.
+Resolve playlist paths only against picked documents or a granted tree in
+PlaylistFiles.kt. Keep folder scans separate from MediaStore. Use the shared
+Rust playlist parser and preserve source names independently of titles.
+Pass CUE ranges to both decks and keep seeks relative to the track. Check
+PlaylistCheck.kt through PlaybackCheck and compare PCM in the core player tests.
 
 Install the Rust targets with
 `rustup target add aarch64-linux-android x86_64-linux-android`.
