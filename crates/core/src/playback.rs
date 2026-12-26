@@ -580,6 +580,8 @@ struct QueuedTrack {
 mod aiff;
 #[cfg(all(target_os = "android", feature = "radio"))]
 mod android_aac;
+#[cfg(feature = "ape")]
+mod ape;
 mod downmix;
 pub mod external;
 mod formats;

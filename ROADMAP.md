@@ -3,7 +3,7 @@
 YarixAmp is an independent MIT-licensed fork of [MacAmp](https://github.com/alexrel/macamp).
 Keep the classic skinned player fast, usable offline and free of telemetry.
 
-**Android — [13.10 · CUE and playlists](#phase-1310--cue-and-playlists).**
+**Android — [13.11 · Monkey's Audio](#phase-1311--monkeys-audio).**
 
 **Desktop — 12.3 · Linux file associations and batch tag editing (1.0.4, in development).**
 
@@ -652,10 +652,19 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [x] Verify legacy Cyrillic input, multi-file sheets, all five round trips,
       SQLite migration, seeking and gapless FLAC playback on the ARM64 API 37
       emulator. Compare split FLAC samples with uninterrupted playback on host.
-- [x] Check Monkey's Audio availability. Neither the current Rust decoder set
-      nor the test emulator offers APE playback. Report skipped APE entries.
-- [ ] Verify on physical devices with removable storage. APE playback remains
-      unsupported pending a suitable decoder and real-file tests.
+- [x] Check platform APE availability. The emulator has no system decoder.
+- [ ] Verify on physical devices with removable storage.
+
+## Phase 13.11 — Monkey's Audio
+
+- [x] Decode local integer PCM APE files (3.93 and later) frame by frame
+      with the Android-only Rust feature. Keep the decoder offline.
+- [x] Resolve APE references during CUE and playlist import and folder scans.
+      Use the same seek, resume and gapless paths as FLAC.
+- [x] Compare 16-bit stereo samples and seeks with reference PCM, validate
+      24-bit mono and stereo frame checksums and reject damaged test data.
+- [x] Exercise standalone APE and CUE transitions on the ARM64 API 37 emulator.
+- [ ] Check long albums on physical devices, including high compression levels.
 
 ## Product ideas from [Ferramp](https://github.com/404-persona/ferramp)
 

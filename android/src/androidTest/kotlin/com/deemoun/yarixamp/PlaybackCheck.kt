@@ -25,9 +25,11 @@ import java.util.zip.ZipOutputStream
 class PlaybackCheck : Instrumentation() {
     private var soak: String? = null
     private var checkMedia = false
+    private var externalApe = false
 
     override fun onCreate(arguments: Bundle?) {
         soak = arguments?.getString("soak")
+        externalApe = arguments?.getString("ape") == "true"
         checkMedia = arguments?.getString("media") == "true"
         super.onCreate(arguments)
         start()
@@ -360,6 +362,9 @@ class PlaybackCheck : Instrumentation() {
                     check(position > start / 1000f + 0.3f && peak > 0.01f) { "$name no PCM signal or clock progress" }
                     return peak
                 }
+                peak(false, "tone.ape")
+                checkApe(app, file, 1f)
+                if (externalApe) checkExternalApe(app)
                 for (name in listOf("tone.aac", "test-he.aac", "test-he.m4a")) peak(false, name)
                 context.assets.open("tone.flac").use { input -> file.outputStream().use { input.copyTo(it) } }
                 Native.sync(ids, 0, false, false, 1)

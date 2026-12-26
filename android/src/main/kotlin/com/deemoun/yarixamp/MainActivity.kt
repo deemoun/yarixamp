@@ -463,7 +463,9 @@ class MainActivity : Activity() {
         if (!player.ready) return
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = if (playlist) "*/*" else "audio/*"
+            type = "*/*"
+            // Some document providers classify Monkey’s Audio as binary data.
+            if (!playlist) putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "application/octet-stream"))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
             putExtra(Intent.EXTRA_LOCAL_ONLY, true)
             putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
@@ -575,7 +577,7 @@ class MainActivity : Activity() {
             if (added.isEmpty()) return@onStorage
             val (lists, audio) = added.partition { it.extension in playlistFormats }
             when {
-                lists.isEmpty() && playlist -> player.message("Choose CUE, M3U, M3U8, PLS or XSPF.")
+                lists.isEmpty() && playlist && audio.any { it.extension != "ape" } -> player.message("Choose APE, CUE, M3U, M3U8, PLS or XSPF.")
                 lists.isEmpty() -> addSongs(audio, true)
                 audio.isEmpty() -> confirm("Choose the music folder referenced by the playlist. Only local files inside it will be matched.",
                     "Choose folder") { folder(lists) }

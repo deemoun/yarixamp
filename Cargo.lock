@@ -2078,6 +2078,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxideav-ape"
+version = "0.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "31838b15e94d1ff02366b4a907eb3d1d39ceb8a811ca965e6d1e06f5bd182969"
+dependencies = [
+ "oxideav-core",
+]
+
+[[package]]
+name = "oxideav-core"
+version = "0.1.44"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c7b2a6947a75b82bf8acc0e04caf64d3a7d97a77475bc79f7ea58e810e4c10da"
+dependencies = [
+ "bytemuck",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "parking"
 version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4013,6 +4033,8 @@ dependencies = [
  "objc2-core-audio-types",
  "objc2-foundation 0.3.2",
  "opus-pure",
+ "oxideav-ape",
+ "oxideav-core",
  "percent-encoding",
  "rand",
  "rodio",

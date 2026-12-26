@@ -35,10 +35,17 @@ the Rust playback engine. Local playback and library search work offline.
   formats use `#t=start,end` for track ranges. Other players may ignore these
   ranges and play the full file.
 
-Import skips remote links, unavailable files and unsupported Monkey's Audio
-(`.ape`). Convert APE to FLAC separately and update the CUE file reference
-before importing. Limits are 2 MiB per list, 16 MiB of lists per import,
+Import skips remote links and unavailable files. Limits are 2 MiB per list, 16 MiB of lists per import,
 20,000 folder items and 10,000 tracks per import or export.
+
+### Monkey's Audio
+
+Use **+ Files** to open an `.ape` file. For an album, select both `album.cue`
+and `album.ape` in **Import playlist or CUE…**. If Android's music index
+misses the album, use **Scan music folder…**. No codec download or conversion
+is required. The Rust decoder supports integer PCM starting with APE 3.93.
+Older files, floating-point audio and frames over 4,194,304 interleaved
+samples are unsupported.
 
 ## Settings and gestures
 
@@ -206,8 +213,29 @@ Afterglow dimensions, preset data, queue boundaries, repeat and shuffle.
 It also reopens a disposable database, checks duplicate order, selection,
 rollback and deletion, and exercises a file slice and a pipe.
 It plays local AAC-LC and HE-AAC fixtures, seeks into HE-AAC M4A,
-checks a gapless FLAC handoff and compares the spectrum with a −12 dB
+checks gapless FLAC and APE handoffs and compares the spectrum with a −12 dB
 ReplayGain tag and a −12 dB EQ preamp. This does not measure acoustic output.
+
+For optional real-file checks, use a disposable emulator. Keep
+[`sh3.ape`](https://samples.ffmpeg.org/monkeyaudio/sh3.ape) and the
+[FATE samples](https://fate-suite.ffmpeg.org/lossless-audio/)
+`sine-24bit-mono-mac1326-c5000.ape`, `sine-24bit-mac1326-c5000.ape` and
+`luckynight-mac392b2-c2000.ape` (rename to `legacy.ape`) in `build/ape-test`.
+After installing both APKs, run from the repository root with ANDROID_SERIAL set.
+
+```sh
+export YARIXAMP_APE_TEST_DIR="$PWD/build/ape-test"
+ffmpeg -v error -i "$YARIXAMP_APE_TEST_DIR/sh3.ape" -f f32le "$YARIXAMP_APE_TEST_DIR/sh3.ape.raw"
+cargo test --locked -p yarixamp-core --features ape --lib playback::ape
+adb shell run-as com.deemoun.yarixamp mkdir -p cache
+for name in sh3.ape sine-24bit-mono-mac1326-c5000.ape sine-24bit-mac1326-c5000.ape legacy.ape; do
+  adb shell -T "run-as com.deemoun.yarixamp sh -c 'cat > cache/$name'" < "$YARIXAMP_APE_TEST_DIR/$name"
+done
+adb shell am instrument -w -e ape true com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck
+```
+
+The 16-bit check compares every sample after seeks. The 24-bit checks use
+the stored frame CRCs and sample counts. The legacy file must be rejected.
 
 For a UI check, copy disposable WAV, FLAC and MP3 files into Downloads.
 Select all three together. Verify pause and resume, drag near the end

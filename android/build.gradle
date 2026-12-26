@@ -31,7 +31,7 @@ android {
 }
 
 def testAudio = tasks.register('copyTestAudio', Copy) {
-    from '../scripts/fixtures/tone.flac', '../scripts/fixtures/tone.aac', '../scripts/fixtures/test-he.aac', '../scripts/fixtures/test-he.m4a'
+    from '../scripts/fixtures/tone.ape', '../scripts/fixtures/tone.flac', '../scripts/fixtures/tone.aac', '../scripts/fixtures/test-he.aac', '../scripts/fixtures/test-he.m4a'
     into layout.buildDirectory.dir('testAudio')
 }
 tasks.matching { it.name == 'preDebugAndroidTestBuild' }.configureEach { dependsOn testAudio }

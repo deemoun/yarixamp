@@ -20,6 +20,8 @@ pub(super) fn decode(
     cancelled: &super::AtomicBool,
 ) -> Result<Box<dyn Source + Send>> {
     match ext {
+        #[cfg(feature = "ape")]
+        "ape" => Ok(Box::new(super::ape::Ape::open(file)?)),
         "aiff" | "aif" => Ok(Box::new(super::aiff::decode(file)?)),
         "au" | "snd" => Ok(Box::new(Au::open(file)?)),
         "mid" | "midi" | "kar" | "rmi" => {

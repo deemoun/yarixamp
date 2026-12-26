@@ -98,6 +98,7 @@ plugins/*/build/
 !/scripts/fixtures/test-he.m4a
 !/scripts/fixtures/tone.aac
 !/scripts/fixtures/tone.aiff
+!/scripts/fixtures/tone.ape
 !/scripts/fixtures/tone.au
 !/scripts/fixtures/tone.flac
 !/scripts/fixtures/tone.lrc

@@ -11,7 +11,7 @@ import java.io.StringWriter
 
 internal class PlaylistError(message: String) : Exception(message)
 internal val playlistFormats = listOf("m3u8", "m3u", "pls", "xspf", "cue")
-private val audioTypes = setOf("mp3", "mp2", "flac", "wav", "ogg", "oga", "opus", "aac", "m4a",
+private val audioTypes = setOf("ape", "mp3", "mp2", "flac", "wav", "ogg", "oga", "opus", "aac", "m4a",
     "m4b", "alac", "aif", "aiff", "au", "snd", "mid", "midi", "kar", "rmi", "adts", "3gp")
 private const val LIMIT = 2 * 1024 * 1024
 
@@ -47,13 +47,11 @@ internal fun ContentResolver.folderFiles(tree: Uri): List<Song> {
 internal class Imported {
     val songs = mutableListOf<Song>()
     var missing = 0
-    var ape = 0
     var invalid = 0
     fun report(): String = buildString {
         append("${songs.size} tracks")
         if (missing > 0) append(" · $missing missing or inaccessible")
         if (invalid > 0) append(" · $invalid invalid or non-local")
-        if (ape > 0) append(" · $ape unsupported APE (use FLAC or WAV)")
     }
     fun add(song: Song) {
         if (songs.size >= 10000) throw PlaylistError("Choose a smaller list (up to 10,000 tracks).")
@@ -90,7 +88,6 @@ internal class PlaylistFiles(files: List<Song>) {
                 result.invalid++
                 continue
             }
-            if (path.endsWith(".ape", true)) { result.ape++; continue }
             val file = resolve(base, path)
             if (file == null) { result.missing++; continue }
             if (file.extension !in audioTypes) { result.invalid++; continue }
@@ -127,7 +124,6 @@ internal fun ContentResolver.importLists(lists: List<Song>, files: List<Song>, s
     }
     if (scan) {
         val covered = result.songs.mapTo(mutableSetOf()) { it.uri }
-        if (result.ape == 0) result.ape = files.count { it.extension == "ape" }
         for (file in files) {
             if (file.extension in audioTypes && file.uri !in covered) result.add(file)
         }
