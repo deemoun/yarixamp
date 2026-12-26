@@ -4,36 +4,45 @@
     android:orientation="vertical" android:layoutDirection="ltr">
     <LinearLayout android:id="@+id/deck" android:orientation="vertical"
         android:layout_width="match_parent" android:layout_height="wrap_content">
+        <com.deemoun.yarixamp.Panel android:id="@+id/player_panel"
+            android:layout_width="match_parent" android:layout_height="wrap_content"/>
         <LinearLayout android:id="@+id/tools" android:layout_width="match_parent"
             android:layout_height="50dp" android:background="#1B203D">
             <ImageButton android:id="@+id/art" android:layout_width="48dp" android:layout_height="match_parent"
-                android:visibility="gone" android:scaleType="centerCrop" android:contentDescription="Album artwork"
+                android:visibility="gone" android:scaleType="centerCrop" android:contentDescription="@string/album_art"
                 android:background="@android:color/transparent" android:padding="2dp"/>
             <Button android:id="@+id/effects" android:layout_width="0dp" android:layout_weight="1"
-                android:layout_height="match_parent" android:text="Effects" android:textColor="#55FAFA"/>
+                android:layout_height="match_parent" android:text="@string/effects" android:textColor="#55FAFA"/>
             <Button android:id="@+id/radio" android:layout_width="0dp" android:layout_weight="1"
-                android:layout_height="match_parent" android:text="Radio" android:textColor="#FF84B8"/>
+                android:layout_height="match_parent" android:text="@string/radio" android:textColor="#FF84B8"/>
             <Button android:id="@+id/skins" android:layout_width="0dp" android:layout_weight="1"
-                android:layout_height="match_parent" android:text="Skins" android:textColor="#55FAFA"/>
+                android:layout_height="match_parent" android:text="@string/skins" android:textColor="#55FAFA"/>
             <Button android:id="@+id/settings" android:layout_width="48dp" android:layout_height="match_parent"
-                android:padding="0dp" android:text="⚙︎" android:textSize="23sp" android:textColor="#FF84B8"
-                android:contentDescription="Settings"/>
+                android:padding="0dp" android:text="@string/gear" android:textSize="23sp" android:textColor="#FF84B8"
+                android:contentDescription="@string/settings"/>
         </LinearLayout>
+        <com.deemoun.yarixamp.Panel android:id="@+id/equalizer_panel"
+            android:layout_width="match_parent" android:layout_height="wrap_content"/>
     </LinearLayout>
-    <LinearLayout android:id="@+id/playlist" android:orientation="vertical"
+    <RelativeLayout android:id="@+id/playlist"
         android:layout_width="match_parent" android:layout_height="0dp"
         android:layout_weight="1" android:background="#1B203D">
+        <com.deemoun.yarixamp.Panel android:id="@+id/playlist_header"
+            android:layout_width="match_parent" android:layout_height="wrap_content"/>
         <ListView android:id="@+id/tracks" android:layout_width="match_parent"
-            android:layout_height="0dp" android:layout_weight="1" android:layout_marginHorizontal="12dp"
+            android:layout_height="match_parent" android:layout_below="@id/playlist_header"
+            android:layout_above="@+id/playlist_actions" android:layout_marginHorizontal="12dp"
             android:background="#080B1C" android:divider="@null"/>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        <LinearLayout android:id="@id/playlist_actions" android:layout_alignParentBottom="true"
+            style="?android:attr/buttonBarStyle"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
             android:paddingHorizontal="12dp" android:paddingVertical="6dp" android:gravity="center_vertical">
-            <Button android:id="@+id/open" android:layout_width="0dp" android:layout_weight="1"
-                android:layout_height="wrap_content" android:text="+ Files" android:textColor="#55FAFA"/>
-            <Button android:id="@+id/library" android:layout_width="0dp" android:layout_weight="1"
-                android:layout_height="wrap_content" android:text="Library" android:textColor="#55FAFA"/>
-            <Button android:id="@+id/lists" android:layout_width="0dp" android:layout_weight="1"
-                android:layout_height="wrap_content" android:text="Playlists" android:textColor="#FF84B8"/>
+            <Button android:id="@+id/open" style="?android:attr/buttonBarButtonStyle" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:text="@string/files" android:textColor="#55FAFA"/>
+            <Button android:id="@+id/library" style="?android:attr/buttonBarButtonStyle" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:text="@string/library" android:textColor="#55FAFA"/>
+            <Button android:id="@+id/lists" style="?android:attr/buttonBarButtonStyle" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:text="@string/playlists" android:textColor="#FF84B8"/>
         </LinearLayout>
-    </LinearLayout>
+    </RelativeLayout>
 </LinearLayout>

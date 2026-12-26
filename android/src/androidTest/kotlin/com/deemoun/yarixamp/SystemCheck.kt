@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.media.browse.MediaBrowser
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -12,6 +13,31 @@ import android.widget.TextView
 internal fun Instrumentation.systemCheck(activity: MainActivity, await: (String, () -> Boolean) -> Unit) {
     val player = activity.player
     val controller = activity.mediaController!!
+    runOnMainSync {
+        val tracks = activity.findViewById<View>(R.id.tracks)
+        if (tracks.isShown) {
+            check(tracks.height > 0 && tracks.top >= activity.findViewById<View>(R.id.playlist_header).bottom)
+            check(tracks.bottom <= activity.findViewById<View>(R.id.playlist_actions).top)
+        }
+        var commits = 0
+        var clicks = 0
+        val slider = Panel(activity, null).slider("Test", android.graphics.Rect(0, 0, 275, 20), 100, 275) {
+            _, end -> if (end) commits++
+        }
+        slider.layout(0, 0, 550, 40)
+        slider.setOnClickListener { clicks++ }
+        fun touch(action: Int, x: Float) {
+            val event = MotionEvent.obtain(0, 0, action, x, 20f, 0)
+            try { slider.onTouchEvent(event) } finally { event.recycle() }
+        }
+        touch(MotionEvent.ACTION_DOWN, 275f)
+        touch(MotionEvent.ACTION_UP, 275f)
+        check(commits == 1 && clicks == 1 && slider.progress == 50)
+        touch(MotionEvent.ACTION_DOWN, 275f)
+        touch(MotionEvent.ACTION_MOVE, 495f)
+        touch(MotionEvent.ACTION_UP, 495f)
+        check(commits == 2 && clicks == 1 && slider.progress == 90)
+    }
     check(!activity.allowBrowser("untrusted.player", 12345))
     check(!activity.allowBrowser("com.google.android.projection.gearhead", 12345))
     val auto = "com.google.android.projection.gearhead"

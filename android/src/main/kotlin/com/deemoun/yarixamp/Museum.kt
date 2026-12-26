@@ -82,7 +82,7 @@ private fun MainActivity.applySkin(key: String, bytes: ByteArray? = null, name: 
             findViewById<LinearLayout>(R.id.deck).let { deck ->
                 for (i in 0 until deck.childCount) deck.getChildAt(i).invalidate()
             }
-            findViewById<LinearLayout>(R.id.playlist).getChildAt(0).invalidate()
+            findViewById<Panel>(R.id.playlist_header).invalidate()
         }
     }
 }

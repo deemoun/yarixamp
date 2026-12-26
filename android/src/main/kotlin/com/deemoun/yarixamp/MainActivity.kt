@@ -69,7 +69,7 @@ class MainActivity : Activity() {
     private lateinit var seek: SeekBar
     private lateinit var sliders: List<SeekBar>
     private val art by lazy { findViewById<ImageButton>(R.id.art) }
-    private val playlist by lazy { findViewById<LinearLayout>(R.id.playlist) }
+    private val playlist by lazy { findViewById<RelativeLayout>(R.id.playlist) }
     private val list by lazy { findViewById<ListView>(R.id.tracks) }
     private val rows = object : BaseAdapter() {
         override fun hasStableIds() = true
@@ -83,7 +83,7 @@ class MainActivity : Activity() {
                 gravity = android.view.Gravity.CENTER_VERTICAL
             }
             row.styleMusicRow(prefs.getInt("rowSize", 1))
-            row.text = "${position + 1}.  ${tracks[position].song.name}"
+            row.text = getString(R.string.track_row, position + 1, tracks[position].song.name)
             row.isSelected = player.radioTitle == null && position == current
             row.setBackgroundColor(if (row.isSelected) 0xff54305e.toInt() else 0)
             row.setTextColor(if (row.isSelected) 0xff55fafa.toInt() else 0xffbcc2ed.toInt())
@@ -131,22 +131,22 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.library).setOnClickListener { browse() }
         findViewById<Button>(R.id.lists).setOnClickListener { playlists() }
         val deck = findViewById<LinearLayout>(R.id.deck)
-        main = Panel(this, 116) {
+        main = findViewById(R.id.player_panel)
+        main.bind {
             player(player.radioTitle ?: tracks.getOrNull(current)?.song?.name ?: "Tap + Files or Library",
                 if (!player.active) "STOP" else if (player.paused) "PAUSE" else "PLAY",
                 if (player.radioTitle != null) (player.frame[0]*1000).toInt() else if (!player.active) player.resumeMs else seek.progress, seek.max, player.frame, mix, player.shuffle, player.repeat, eq.visibility == View.VISIBLE,
                 playlist.visibility == View.VISIBLE, player.radioTitle != null)
         }
-        eq = Panel(this, 116) { equalizer(mix, adjusting) }
-        deck.addView(main, 0)
-        deck.addView(eq)
-        val header = Panel(this, 20) {
+        eq = findViewById(R.id.equalizer_panel)
+        eq.bind { equalizer(mix, adjusting) }
+        val header = findViewById<Panel>(R.id.playlist_header)
+        header.bind(20) {
             for (x in 25..225 step 25) sprite("PL_TOP_TILE_S", x, 0)
             sprite("PL_TOP_LEFT_S", 0, 0)
             sprite("PL_TOP_TITLE_S", 87, 0)
             sprite("PL_TOP_RIGHT_S", 250, 0)
         }
-        playlist.addView(header, 0)
         header.button("Hide playlist", Rect(245,0,275,20)) { toggle(playlist) }
         findViewById<Button>(R.id.effects).setOnClickListener { effects() }
         findViewById<Button>(R.id.radio).setOnClickListener { radioDialog() }
@@ -204,7 +204,7 @@ class MainActivity : Activity() {
         option("gestures", "Swipe to skip · double-tap ±10 s", prefs.getBoolean("gestures", true))
         option("eq", "Show equalizer", eq.visibility == View.VISIBLE) { toggle(eq, false) }
         option("playlist", "Show playlist", playlist.visibility == View.VISIBLE) { toggle(playlist, false) }
-        content.addView(TextView(this).apply { text = "Playlist and library text"; setTextColor(0xff55fafa.toInt()) })
+        content.addView(TextView(this).apply { setText(R.string.list_text); setTextColor(0xff55fafa.toInt()) })
         content.addView(Spinner(this).apply {
             contentDescription = "List text size"
             adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,

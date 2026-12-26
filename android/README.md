@@ -148,7 +148,9 @@ android/gradlew -p android assembleDebug
 
 The Gradle build invokes Cargo with the workspace lockfile and packages both
 64-bit libraries into `android/build/outputs/apk/debug/YarixAmp-debug.apk`.
-The app requires Android 9 (API 28) or newer. This APK uses a local debug key.
+The app targets Android 16 (API 36) and requires Android 9 (API 28) or newer.
+This APK uses a local debug key. Run `android/gradlew -p android lintDebug`
+to check the Android resources and code locally.
 
 ## Manual APK build
 

@@ -28,7 +28,7 @@ internal fun Activity.showLibrary(
         id = android.R.id.list
         setBackgroundColor(0xff080b1c.toInt())
     }
-    val more = Button(this).apply { text = "Show more"; visibility = View.GONE }
+    val more = Button(this).apply { setText(R.string.show_more); visibility = View.GONE }
     val empty = TextView(this).apply {
         gravity = android.view.Gravity.CENTER
         setTextColor(0xff55fafa.toInt())

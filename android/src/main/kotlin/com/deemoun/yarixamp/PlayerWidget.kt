@@ -34,7 +34,7 @@ class PlayerWidget : AppWidgetProvider() {
                 if (cover == null) setImageViewResource(R.id.art, R.drawable.yarixamp)
                 else setImageViewBitmap(R.id.art, cover)
                 setImageViewResource(R.id.play_pause, if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
-                setContentDescription(R.id.play_pause, if (playing) "Pause" else "Play")
+                setContentDescription(R.id.play_pause, context.getString(if (playing) R.string.pause else R.string.play))
                 setOnClickPendingIntent(R.id.play_pause, control(if (playing) "Pause" else "WidgetPlay"))
                 setOnClickPendingIntent(R.id.previous, control("Previous"))
                 setOnClickPendingIntent(R.id.next, control("Next"))
