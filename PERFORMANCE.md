@@ -43,6 +43,18 @@ difference between filtered and unfiltered lists.
 
 ### Local switching to first mixer progress
 
+On Linux, interactive output requests 512 frames per period and retries with
+device defaults if rejected. At 48 kHz one requested period spans 10.67 ms.
+This is a buffer request, not a measured end-to-end latency. The mixer test
+`manual_switch_replaces_old_audio_within_one_linux_period` alternates sample
+polarity and checks the last sample of each period.
+
+On Wayland, select rows during playback and double-click successive tracks
+in both the playlist and library. Check that the highlight follows the first
+press and the title follows the second. Compare with the device probe below
+to separate UI delays from time to first mixer progress. Check audible output
+separately on PipeWire.
+
 On an arm64 Mac at 44.1 kHz, the Release worker selected the three silent
 files above every 45–81 ms. Each run measured the initial device open and
 30 subsequent switches in milliseconds, polling the new source clock every

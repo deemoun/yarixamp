@@ -263,13 +263,17 @@ impl App {
         }
     }
     fn paint_selection(&mut self) {
-        // Present the click before queued playback events can delay the next redraw.
+        // Wayland buffer acquisition can block the next click until the compositor releases a frame.
         if self.view.visible[2]
             && self.displays[self.display_index(Panel::Playlist)]
                 .as_ref()
                 .is_some_and(|d| !d.hidden)
         {
-            self.paint_panel(Panel::Playlist);
+            if self.stacked {
+                self.win(Panel::Playlist).request_redraw();
+            } else {
+                self.paint_panel(Panel::Playlist);
+            }
         }
     }
     pub(crate) fn play_row(&mut self, i: usize) {
