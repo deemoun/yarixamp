@@ -199,6 +199,13 @@ impl App {
         self.library.last = None;
         self.library_click(x, y, w, h, (h - TOP - FOOT) / self.library.row_height());
     }
+    fn paint_library_selection(&mut self) {
+        if self.stacked {
+            self.library.redraw();
+        } else {
+            self.library.present(&self.canvas);
+        }
+    }
     fn library_click(&mut self, x: usize, y: usize, w: usize, h: usize, rows: usize) {
         if (8..32).contains(&y) && (w - 153..w - 73).contains(&x) {
             #[cfg(target_os = "macos")]
@@ -231,7 +238,7 @@ impl App {
             }
             b.select(n, ctrl, shift, None);
             b.last = (!double).then(|| (n, std::time::Instant::now()));
-            b.present(&self.canvas);
+            self.paint_library_selection();
             if double {
                 self.activate_library(false);
             }
@@ -477,7 +484,7 @@ impl App {
                         };
                         b.last = None;
                         b.select(n.min(last), false, b.mods.shift_key(), Some(rows));
-                        return b.present(&self.canvas);
+                        return self.paint_library_selection();
                     }
                     Key::Character("a" | "A") if ctrl => {
                         b.selected.extend(0..b.hits.len());

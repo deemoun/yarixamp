@@ -65,6 +65,7 @@ impl Browser {
             w,
             h,
         );
+        d.window.pre_present_notify();
         pixels.present()?;
         #[cfg(target_os = "macos")]
         d.accessible(tree);

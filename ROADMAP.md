@@ -34,6 +34,10 @@ Keep the [1.0 launch checklist](#phase-120--launch) for release validation.
 - [x] Confirm selected Linux MIME groups and verify each default with xdg-mime.
 - [x] Edit checked fields across a playlist or library selection, verify each
   staged copy and report skipped files and conflicts.
+- [x] Defer Wayland selection painting to the frame callback and request
+  short Linux audio periods with device-default fallback.
+- [ ] Measure selection feedback and audible switching on MX Linux with
+  Wayland and PipeWire, including rapid playlist and library clicks.
 - [ ] Test default handlers in disposable GNOME and KDE accounts and check
   multi-file launches from the file manager.
 - [ ] Check AppImage thumbnails and pinned launchers in GNOME and KDE.

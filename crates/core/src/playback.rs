@@ -48,20 +48,28 @@ pub fn outputs() -> Result<Vec<(String, String)>> {
     Ok(devices)
 }
 
-/// Prefer the device's native callback size over Rodio's conservative playback buffer.
+#[cfg(any(target_os = "linux", test))]
+const LINUX_PERIOD_FRAMES: u32 = 512;
+
+/// Keep interactive output responsive while retaining the selected device on fallback.
 pub fn open_interactive_output(id: Option<&str>) -> Result<MixerDeviceSink> {
-    let builder = match id {
-        Some(id) => DeviceSinkBuilder::from_device(
-            cpal::default_host()
-                .device_by_id(&id.parse()?)
-                .ok_or("output device unavailable")?,
-        ),
-        None => DeviceSinkBuilder::from_default_device(),
+    let open = |size| -> Result<MixerDeviceSink> {
+        let builder = match id {
+            Some(id) => DeviceSinkBuilder::from_device(
+                cpal::default_host()
+                    .device_by_id(&id.parse()?)
+                    .ok_or("output device unavailable")?,
+            ),
+            None => DeviceSinkBuilder::from_default_device(),
+        }?;
+        Ok(builder.with_buffer_size(size).open_stream()?)
     };
-    match builder.and_then(|b| b.with_buffer_size(cpal::BufferSize::Default).open_stream()) {
-        Ok(output) => Ok(output),
-        Err(_) => open_output(id),
+    // Ask ALSA for a short period and a matching two-period buffer on PipeWire.
+    #[cfg(target_os = "linux")]
+    if let Ok(output) = open(cpal::BufferSize::Fixed(LINUX_PERIOD_FRAMES)) {
+        return Ok(output);
     }
+    open(cpal::BufferSize::Default).or_else(|_| open_output(id))
 }
 
 pub fn open_output(id: Option<&str>) -> Result<MixerDeviceSink> {
@@ -958,6 +966,23 @@ impl Session {
             }
         }
         None
+    }
+}
+
+#[test]
+fn manual_switch_replaces_old_audio_within_one_linux_period() {
+    use rodio::{buffer::SamplesBuffer, mixer::mixer};
+    let channels = 2.try_into().unwrap();
+    let rate = 48000.try_into().unwrap();
+    let (bus, mut output) = mixer(channels, rate);
+    let mut session = Session::default();
+    for sample in [0.25, -0.25, 0.25, -0.25] {
+        let source = SamplesBuffer::new(channels, rate, vec![sample; 96000]);
+        session.load(&bus, Box::new(source), false, 0.).unwrap();
+        // Leave the previous deck playing when the next manual selection arrives.
+        let last = LINUX_PERIOD_FRAMES as usize * 2 - 1;
+        assert!(output.nth(last).unwrap() * sample > 0.);
+        assert!(session.position() > 0.);
     }
 }
 
