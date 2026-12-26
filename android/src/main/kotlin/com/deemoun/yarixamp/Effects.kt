@@ -35,7 +35,7 @@ internal fun MainActivity.effects() {
         bar.min = min
         bar.max = max
         bar.progress = (mix[index] * scale).roundToInt()
-        fun show(value: Int) { label.text = "$name   $value$units" }
+        fun show(value: Int) { label.text = getString(R.string.effect_value, name, value, units) }
         show(bar.progress)
         bar.minimumHeight = (48 * resources.displayMetrics.density).toInt()
         bar.isEnabled = index != 14 || player.radioTitle == null

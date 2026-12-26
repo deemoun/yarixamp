@@ -5,6 +5,12 @@
         <item name="android:fontFamily">sans</item>
         <item name="android:alertDialogTheme">@style/AfterglowDialog</item>
         <item name="android:buttonStyle">@style/Transport</item>
+        <item name="android:buttonBarButtonStyle">@style/PlaylistButton</item>
+    </style>
+    <style name="PlaylistButton" parent="android:style/Widget.Material.Button.Borderless">
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">17sp</item>
+        <item name="android:minHeight">60dp</item>
     </style>
     <style name="AfterglowDialog" parent="android:style/Theme.Material.Dialog.Alert">
         <item name="android:colorBackground">#1B203D</item>

@@ -635,6 +635,8 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       Show bounded artwork in the player, notification and media session.
 - [x] Add single, double and triple headset clicks plus ten-second seeks.
       Keep pause on route loss and audio focus handling.
+- [x] Check playlist bounds and slider tap versus drag behavior, split widget
+      metadata by API level and verify both orientations with Android Lint clean.
 - [x] Exercise the platform MediaBrowser, session callbacks, search intent,
       Pixel Launcher widget, embedded FLAC cover and headset key events on
       the Android 17 ARM64 emulator.

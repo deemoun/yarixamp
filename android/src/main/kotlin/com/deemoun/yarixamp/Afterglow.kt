@@ -32,8 +32,15 @@ internal fun Canvas.toggle(key: String, enabled: Boolean, x: Int, y: Int) =
     sprite(key + if (enabled) "_ON" else "_OFF", x, y)
 
 // Draw in skin pixels. Give each control a separate, larger Android touch and accessibility node.
-internal class Panel(context: Context, private val rows: Int, val drawSkin: Canvas.() -> Unit) :
-    FrameLayout(context) {
+internal class Panel(context: Context, attrs: android.util.AttributeSet?) : FrameLayout(context, attrs) {
+    private var rows = 116
+    private var drawSkin: Canvas.() -> Unit = {}
+
+    fun bind(height: Int = 116, draw: Canvas.() -> Unit) {
+        rows = height
+        drawSkin = draw
+    }
+
     init { setWillNotDraw(false) }
 
     override fun onMeasure(w: Int, h: Int) {
@@ -71,9 +78,26 @@ internal class Panel(context: Context, private val rows: Int, val drawSkin: Canv
     fun slider(title: String, box: Rect, range: Int, travel: Int,
                change: (Int, Boolean) -> Unit): SeekBar {
         val bar = object : SeekBar(context) {
+            private val slop = ViewConfiguration.get(context).scaledTouchSlop
+            private var downX = 0f
+            private var downY = 0f
+            private var tap = false
+
+            override fun performClick(): Boolean {
+                super.performClick()
+                change(progress, true)
+                return true
+            }
+
             override fun onTouchEvent(event: MotionEvent): Boolean {
                 if (!isEnabled) return false
-                if (event.actionMasked == MotionEvent.ACTION_UP) performClick()
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    downX = event.x
+                    downY = event.y
+                    tap = true
+                } else if (abs(event.x - downX) > slop || abs(event.y - downY) > slop) {
+                    tap = false
+                }
                 val end = event.actionMasked == MotionEvent.ACTION_UP ||
                     event.actionMasked == MotionEvent.ACTION_CANCEL
                 parent.requestDisallowInterceptTouchEvent(!end)
@@ -82,7 +106,8 @@ internal class Panel(context: Context, private val rows: Int, val drawSkin: Canv
                     else (event.x * box.width() / width - (box.width() - travel) / 2f) / travel
                 if (event.actionMasked != MotionEvent.ACTION_CANCEL)
                     progress = (max * fraction.coerceIn(0f, 1f)).roundToInt()
-                change(progress, end)
+                if (tap && event.actionMasked == MotionEvent.ACTION_UP) performClick()
+                else change(progress, end)
                 return true
             }
         }
@@ -171,7 +196,8 @@ internal fun Canvas.equalizer(mix: FloatArray, adjusting: Int?) {
     }
 }
 
-// Only the title and time display handle gestures. Sliders keep their own pointer streams.
+// No single-tap action. The accessible Previous, Next and Seek controls handle these gestures separately.
+@android.annotation.SuppressLint("ClickableViewAccessibility")
 internal fun Panel.transportGestures(service: PlaybackService) {
     val detector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent) = true

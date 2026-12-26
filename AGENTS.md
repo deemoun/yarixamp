@@ -138,6 +138,8 @@ on `movie_codecs`. Keep process-based decoders out of Android builds.
 
 Use the shared WSZ reader and sprite catalog for the embedded Afterglow skin.
 Keep panel drawing and touch regions in 275-unit coordinates in Afterglow.kt.
+Keep the panel IDs in player.xml aligned with MainActivity and Museum.
+Run `android/gradlew -p android lintDebug` after Android UI changes.
 Keep queue edits keyed by stable row IDs and send the full mix to the worker.
 Apply it before starting each new session. Test portrait and landscape on an emulator.
 
