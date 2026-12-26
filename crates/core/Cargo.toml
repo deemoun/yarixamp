@@ -32,11 +32,14 @@ lofty = "0.26.0"
 midly = { version = "0.5.3", default-features = false, features = ["std"] }
 rustfft = "6.4.1"
 
+oxideav-ape = { version = "0.0.6", optional = true }
+oxideav-core = { version = "0.1.43", optional = true }
 ausnd = { version = "0.7", optional = true }
 opus-pure = { version = "0.2.6", optional = true }
 hound = { version = "3.5", optional = true }
 
 [features]
+ape = ["local-playback", "dep:oxideav-ape", "dep:oxideav-core"]
 default = ["library"]
 library = ["dep:rusqlite"]
 playback = ["library", "radio"]

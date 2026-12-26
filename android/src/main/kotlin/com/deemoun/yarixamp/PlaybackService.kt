@@ -214,9 +214,10 @@ internal class PlaybackService : Service() {
                 }
             } catch (e: Exception) {
                 val reason = when (e) {
-                    is IOException if track.song.extension == "ape" -> "Monkey’s Audio (APE) is not supported. Use FLAC or WAV."
                     is SecurityException -> "Access lost. Scan the library or pick the file again."
                     is java.io.FileNotFoundException -> "File unavailable. Rescan or pick it again."
+                    is IOException if track.song.extension == "ape" ->
+                        "Cannot decode APE. Check the file and use Monkey’s Audio 3.93 or later with integer PCM."
                     is IOException if e.message?.startsWith("Android AAC") == true -> "Android could not decode this AAC file. Check system codec support."
                     else -> "Cannot play this file. Check the format and access."
                 }

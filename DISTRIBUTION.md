@@ -4,6 +4,14 @@ This inventory covers the YarixAmp 1.0 release line. The [MIT notice](LICENSE) c
 project code. Third-party notices travel with their components. Opening the
 source repository and publishing downloadable binaries are separate decisions.
 
+## Android APE decoder
+
+The APK includes the Rust crates oxideav-ape 0.0.6 and oxideav-core 0.1.44.
+Their MIT notices are identical and ship in `assets/OxideAV-LICENSE.txt`.
+The test-only `scripts/fixtures/tone.ape` is a lossless transcode of
+`tone.flac` using OxideAV Normal compression. External APE samples and
+reference PCM stay outside both the repository and the APK.
+
 ## macOS disk image
 
 The DMG uses the same signed app as the ZIP and a link to /Applications.

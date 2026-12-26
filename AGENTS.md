@@ -118,7 +118,7 @@ Preserve bundle IDs and API 1 behavior. Only send stationURL with an active
 network grant and radio.record. Keep credential-bearing URLs private.
 Test file writes on disposable copies and servers on loopback only.
 
-### Android core and Kotlin host · Phases 13.0–13.10
+### Android core and Kotlin host · Phases 13.0–13.11
 
 Keep Android work on `feature/android`, based on `release/1.0.4` at `67a2a0d`.
 Leave the desktop release branches and workflows unchanged. Keep the core
@@ -154,6 +154,10 @@ PlaylistFiles.kt. Keep folder scans separate from MediaStore. Use the shared
 Rust playlist parser and preserve source names independently of titles.
 Pass CUE ranges to both decks and keep seeks relative to the track. Check
 PlaylistCheck.kt through PlaybackCheck and compare PCM in the core player tests.
+Enable the core `ape` feature in the Android bridge only. Use the seekable
+OxideAV demuxer in playback/ape.rs on the PCM producer for both decks.
+Keep external APE samples under ignored build paths. See android/README.md
+for the optional real-file checks. Keep the OxideAV notice in the APK.
 
 Install the Rust targets with
 `rustup target add aarch64-linux-android x86_64-linux-android`.

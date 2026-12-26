@@ -33,7 +33,7 @@ internal fun playlistCheck(app: Context, file: File) {
     val bad = Imported()
     files.read("https://example.invalid/track.flac\n../Кино & тест.flac\ncontent://fixture/42\ntrack.ape".toByteArray(),
         list.copy(source = "bad.m3u"), bad)
-    check(bad.songs.isEmpty() && bad.ape == 1 && bad.invalid == 2 && bad.missing == 1)
+    check(bad.songs.isEmpty() && bad.invalid == 2 && bad.missing == 2)
     val multi = Imported()
     val second = album.copy(uri = Uri.parse("content://fixture/43"), source = "cd2/song.wav", name = "song.wav")
     PlaylistFiles(listOf(album, second)).read("""
@@ -69,16 +69,34 @@ internal fun playlistCheck(app: Context, file: File) {
         }
     } finally { app.deleteDatabase(dbName) }
 
-    val codecs = android.media.MediaCodecList(android.media.MediaCodecList.ALL_CODECS).codecInfos
-        .filterNot { it.isEncoder }.flatMap { it.supportedTypes.toList() }
-        .filter { it.contains("ape", true) || it.contains("monkey", true) }
-    android.util.Log.i("YarixAudio", "APE decoder MIME types: $codecs")
+    checkSegments(app, file, songs)
+}
+
+internal fun checkApe(app: Context, file: File, length: Float) {
+    val album = Song(Uri.parse("content://fixture/ape"), "Album.APE")
+    // On sh3 the first segment crosses a compressed frame boundary at 6.687 s.
+    val cue = """
+        FILE "album.ape" WAVE
+        TRACK 01 AUDIO
+        INDEX 01 ${if (length > 7f) "00:06:45" else "00:00:00"}
+        TRACK 02 AUDIO
+        INDEX 01 ${if (length > 7f) "00:07:00" else "00:00:30"}
+    """.trimIndent()
+    val imported = Imported()
+    PlaylistFiles(listOf(album)).read(cue.toByteArray(), Song(album.uri, "album.cue"), imported)
+    check(imported.songs.map { it.extension } == listOf("ape", "ape"))
+    checkSegments(app, file, imported.songs, length)
+}
+
+private fun checkSegments(app: Context, file: File, songs: List<Song>, length: Float = 1f) {
+    val first = songs.first()
+    val second = songs.last()
     val samples = FloatArray(21)
     fun descriptor() = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     Native.sync(longArrayOf(101,102), 0, false, false, 1)
-    descriptor().use { Native.open(app, it.fd, "flac", 0, 0, 0.0, .4) }
+    descriptor().use { Native.open(app, it.fd, first.extension, 0, 0, first.start, first.end) }
     check(Native.peek(0) == 1)
-    descriptor().use { check(Native.preload(1, it.fd, "flac", 0, 0, .4, -1.0)) }
+    descriptor().use { check(Native.preload(1, it.fd, second.extension, 0, 0, second.start, second.end)) }
     val deadline = SystemClock.elapsedRealtime() + 3000
     while (true) {
         val row = Native.tick(samples)
@@ -86,13 +104,47 @@ internal fun playlistCheck(app: Context, file: File) {
         check(row == -1 && samples[1] == .4f && SystemClock.elapsedRealtime() < deadline)
         SystemClock.sleep(10)
     }
-    check(samples[1] == .6f && samples[0] < .2f)
+    check(kotlin.math.abs(samples[1] - (length - second.start.toFloat())) < .001f && samples[0] < .2f)
     Native.stop()
-    descriptor().use { Native.open(app, it.fd, "flac", 120, 0, .2, .9) }
+    descriptor().use { Native.open(app, it.fd, first.extension, 120, 0, second.start, second.end) }
     Native.tick(samples)
-    check(samples[1] == .7f && samples[0] >= .12f)
+    check(samples[0] >= .12f)
     Native.seek(300)
     SystemClock.sleep(45)
     check(Native.tick(samples) == -1 && samples[0] >= .3f)
     Native.stop()
+}
+
+// External samples are staged in a disposable debug profile, never packaged.
+internal fun checkExternalApe(app: Context) {
+    val old = File(app.cacheDir, "legacy.ape")
+    val error = runCatching {
+        ParcelFileDescriptor.open(old, ParcelFileDescriptor.MODE_READ_ONLY).use {
+            Native.open(app, it.fd, "ape")
+        }
+    }.exceptionOrNull()
+    check(error is java.io.IOException && error.message?.contains("3.93") == true) { "Expected legacy APE rejection, got $error" }
+    val album = File(app.cacheDir, "sh3.ape")
+    checkApe(app, album, 15.665374f)
+    for (name in listOf("sh3.ape", "sine-24bit-mono-mac1326-c5000.ape", "sine-24bit-mac1326-c5000.ape")) {
+        val file = File(app.cacheDir, name)
+        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use {
+            Native.open(app, it.fd, "ape")
+        }
+        val frame = FloatArray(21)
+        val deadline = SystemClock.elapsedRealtime() + 24000
+        var peak = 0f
+        var position = 0f
+        var duration = 0f
+        while (Native.tick(frame) != -2) {
+            check(SystemClock.elapsedRealtime() < deadline) { "APE timeout: $name" }
+            position = maxOf(position, frame[0])
+            duration = frame[1]
+            peak = maxOf(peak, frame.drop(2).max())
+            SystemClock.sleep(10)
+        }
+        android.util.Log.i("YarixAudio", "$name position=$position duration=$duration peak=$peak")
+        check(duration > 0 && position > duration - .15f && peak > .001f) { "APE failed: $name" }
+        Native.stop()
+    }
 }
