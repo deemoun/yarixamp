@@ -312,6 +312,7 @@ class PlaybackCheck : Instrumentation() {
                     file.outputStream().use { input.copyTo(it) }
                 }
                 persistence(app, file)
+                playlistCheck(app, file)
                 val bg = Native.sprite("MAIN_BG")
                 check(bg[0] == 275 && bg[1] == 116 && bg.size == 275 * 116 + 2)
                 val gains = FloatArray(11)

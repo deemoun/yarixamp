@@ -74,7 +74,7 @@ class CarBrowser : MediaBrowserService() {
                 service.onStorage({ runCatching { service.library.search("", offset) }.getOrNull() }) { rows ->
                     if (rows == null) return@onStorage result.sendResult(null)
                     for (song in rows.take(Library.PAGE)) {
-                        val id = song.uri.lastPathSegment?.toLongOrNull() ?: continue
+                        val id = song.folderId ?: song.uri.lastPathSegment?.toLongOrNull() ?: continue
                         add("m:$id", song.name, song.details)
                     }
                     if (rows.size > Library.PAGE) add("$section:${page+1}", "More tracks", folder = true)

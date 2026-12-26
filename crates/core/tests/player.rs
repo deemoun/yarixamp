@@ -630,3 +630,45 @@ fn surround_files_reach_stereo_in_speaker_order() {
         }
     }
 }
+
+#[cfg(feature = "local-playback")]
+#[test]
+fn picker_cue_ranges_keep_pcm_and_resume_relative_to_track() {
+    use rodio::Source;
+    use std::{sync::atomic::AtomicBool, time::Duration};
+    use yarixamp_core::playback::Session;
+    let open = || {
+        std::fs::File::open(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../scripts/fixtures/tone.flac"
+        ))
+        .unwrap()
+    };
+    let source = yarixamp_core::audio::decode(open()).unwrap();
+    let (bus, mut output) = rodio::mixer::mixer(source.channels(), source.sample_rate());
+    let expected: Vec<_> = source.collect();
+    let mut s = Session::default();
+    let active = &AtomicBool::new(false);
+    let boundary = Duration::from_secs_f64(30. / 75.);
+    let zero = Duration::ZERO;
+    assert!(s.prepare_file_range(open(), zero, "flac", boundary, Some(zero))(active).is_err());
+    let a = s.prepare_file_range(open(), zero, "flac", zero, Some(boundary))(active).unwrap();
+    s.play_prepared(&bus, a, 0.).unwrap();
+    let b = s.prepare_file_range(open(), zero, "flac", boundary, None)(active).unwrap();
+    assert!(s.append_file(b).is_none());
+    std::thread::sleep(Duration::from_millis(25));
+    let actual = output.by_ref().take(expected.len()).collect::<Vec<_>>();
+    assert_eq!(actual.iter().zip(&expected).position(|(x, y)| x != y), None);
+    assert_eq!(actual.len(), expected.len());
+    let ready = s.prepare_file_range(
+        open(),
+        Duration::from_millis(100),
+        "flac",
+        boundary,
+        Some(Duration::from_millis(800)),
+    )(active)
+    .unwrap();
+    s.play_prepared(&bus, ready, 0.).unwrap();
+    assert!((s.position() - 0.1).abs() < 0.001);
+    assert!((s.player().duration() - 0.4).abs() < 0.001);
+}

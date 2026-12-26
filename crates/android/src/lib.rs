@@ -17,6 +17,7 @@ use yarixamp_core::{
     playback::{
         MixerDeviceSink, PreparedTrack, Session, open_interactive_output, replaygain::tagged_gain,
     },
+    playlist::{self, Format},
     queue::Queue,
     skin,
 };
@@ -66,6 +67,7 @@ fn prepare(
     extension: JString,
     resume_ms: jint,
     gain: jint,
+    range: (f64, f64),
 ) -> Result<PreparedTrack> {
     if fd < 0 {
         return Err("Invalid audio descriptor".into());
@@ -79,7 +81,12 @@ fn prepare(
         tagged_gain(&mut file, gain == 2)
     };
     let position = std::time::Duration::from_millis(resume_ms.max(0) as u64);
-    let track = session.prepare_file_at(file, position, &ext)(&AtomicBool::new(false))?;
+    let start = std::time::Duration::try_from_secs_f64(range.0)?;
+    let end = (range.1 != -1.)
+        .then(|| std::time::Duration::try_from_secs_f64(range.1))
+        .transpose()?;
+    let track =
+        session.prepare_file_range(file, position, &ext, start, end)(&AtomicBool::new(false))?;
     if let Some(db) = db {
         track.set_gain_db(db);
     }
@@ -116,6 +123,8 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_preload(
     extension: JString,
     gain: jint,
     seconds: jint,
+    start: f64,
+    end: f64,
 ) -> jboolean {
     PLAYER.with_borrow_mut(|player| {
         let Some(p) = player else { return 0 };
@@ -123,7 +132,7 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_preload(
         {
             return 0;
         }
-        let Ok(track) = prepare(&mut env, &p.session, fd, extension, 0, gain) else {
+        let Ok(track) = prepare(&mut env, &p.session, fd, extension, 0, gain, (start, end)) else {
             return 0;
         };
         let overlap = f64::from(seconds.clamp(0, 12));
@@ -148,12 +157,13 @@ fn open(
     extension: JString,
     resume_ms: jint,
     gain: jint,
+    range: (f64, f64),
 ) -> Result<Playback> {
     initialize(env, context)?;
     let mut session = Session::default();
     session.enable_scope();
     apply_mix(&session);
-    let track = prepare(env, &session, fd, extension, resume_ms, gain)?;
+    let track = prepare(env, &session, fd, extension, resume_ms, gain, range)?;
     let sink = open_interactive_output(None)?;
     session.set_output_channels(sink.config().channel_count());
     session.play_prepared(sink.mixer(), track, 0.)?;
@@ -173,11 +183,21 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_open(
     extension: JString,
     resume_ms: jint,
     gain: jint,
+    start: f64,
+    end: f64,
 ) {
     PLAYER.with_borrow_mut(|player| {
         *player = None;
         RADIO.set(None);
-        match open(&mut env, context, fd, extension, resume_ms, gain) {
+        match open(
+            &mut env,
+            context,
+            fd,
+            extension,
+            resume_ms,
+            gain,
+            (start, end),
+        ) {
             Ok(stream) => *player = Some(stream),
             Err(e) => {
                 let _ = env.throw_new("java/io/IOException", e.to_string());
@@ -534,4 +554,64 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_nowPlaying(
             env.new_string(title).ok().map(JString::into_raw)
         })
         .unwrap_or_default()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_deemoun_yarixamp_Native_parseList(
+    mut env: JNIEnv,
+    _: JObject,
+    data: JByteArray,
+    extension: JString,
+) -> jstring {
+    let mut read = || -> Option<jstring> {
+        if env.get_array_length(&data).ok()? > 2 << 20 {
+            return None;
+        }
+        let ext: String = env.get_string(&extension).ok()?.into();
+        let format = Format::from_extension(&ext)?;
+        let data = env.convert_byte_array(&data).ok()?;
+        if data
+            .split(|b| matches!(b, b'\r' | b'\n'))
+            .take(50001)
+            .count()
+            > 50000
+        {
+            return None;
+        }
+        let mut rows = playlist::parse(&data, format).entries;
+        if rows.is_empty() || rows.len() > 10000 {
+            return None;
+        }
+        let mut budget = 4usize << 20;
+        for row in &mut rows {
+            budget = budget.checked_sub(row.location.len() + row.title.len() + row.artist.len())?;
+            if !matches!(format, Format::Cue) {
+                let (path, start, end) = yarixamp_core::playback::media_range(row).ok()?;
+                row.location.truncate(path.len());
+                row.start = Some(start);
+                row.end = end;
+            }
+        }
+        env.new_string(serde_json::to_string(&rows).ok()?)
+            .ok()
+            .map(|s| s.into_raw())
+    };
+    read().unwrap_or_default()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_deemoun_yarixamp_Native_exportList(
+    mut env: JNIEnv,
+    _: JObject,
+    entries: JString,
+    extension: JString,
+) -> jstring {
+    let mut write = || -> Option<jstring> {
+        let ext: String = env.get_string(&extension).ok()?.into();
+        let data: String = env.get_string(&entries).ok()?.into();
+        let rows: Vec<playlist::Entry> = serde_json::from_str(&data).ok()?;
+        let text = playlist::export(&rows, Format::from_extension(&ext)?, true)?;
+        env.new_string(text).ok().map(|s| s.into_raw())
+    };
+    write().unwrap_or_default()
 }

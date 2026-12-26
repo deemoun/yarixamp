@@ -29,12 +29,14 @@ internal object Native {
     external fun preset(index: Int, gains: FloatArray): String?
     external fun sync(ids: LongArray, current: Int, shuffle: Boolean, repeat: Boolean, seed: Long)
     external fun step(current: Int, back: Boolean, seed: Long): Int
-    external fun open(context: Context, fd: Int, extension: String, resumeMs: Int = 0, gain: Int = 0)
+    external fun open(context: Context, fd: Int, extension: String, resumeMs: Int = 0, gain: Int = 0, start: Double = 0.0, end: Double = -1.0)
     external fun pause(paused: Boolean)
     external fun stop()
     external fun seek(millis: Int)
+    external fun parseList(data: ByteArray, extension: String): String?
+    external fun exportList(entries: String, extension: String): String?
     external fun peek(current: Int): Int
-    external fun preload(index: Int, fd: Int, extension: String, gain: Int, seconds: Int): Boolean
+    external fun preload(index: Int, fd: Int, extension: String, gain: Int, seconds: Int, start: Double = 0.0, end: Double = -1.0): Boolean
     // -2 ended, -1 unchanged, otherwise the new queue row on the existing output.
     external fun tick(snapshot: FloatArray): Int
 }
@@ -51,14 +53,16 @@ class MainActivity : Activity() {
     private var followedId: Long? = null
     private var scrolling = false
     private val prefs get() = player.preferences
-    private var pendingPick: Intent? = null
+    private var pendingPick: Pair<Int,Intent>? = null
+    private var pendingLists = emptyList<Song>()
+    private var pendingExport: ByteArray? = null
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             player = (binder as PlaybackService.LocalBinder).player
             mediaController = player.session.controller
             setup()
-            handleVoiceSearch()
-            pendingPick?.let { importFiles(it) }
+            handleOpenIntent()
+            pendingPick?.let { (request, data) -> documents(request, data) }
             pendingPick = null
         }
         override fun onServiceDisconnected(name: ComponentName) { finish() }
@@ -99,10 +103,18 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (::player.isInitialized) handleVoiceSearch()
+        if (::player.isInitialized) handleOpenIntent()
     }
 
-    private fun handleVoiceSearch() {
+    private fun handleOpenIntent() {
+        if (intent.action == Intent.ACTION_VIEW) {
+            val uri = intent.data
+            intent.action = null
+            if (uri?.scheme == "content" && intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0) {
+                importFiles(Intent().setData(uri), true)
+            } else player.message("Choose the file in Playlists → Import playlist or CUE.")
+            return
+        }
         if (intent.action != android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) return
         val query = intent.getStringExtra(android.app.SearchManager.QUERY).orEmpty()
         intent.action = null
@@ -346,16 +358,19 @@ class MainActivity : Activity() {
     private fun playlists() {
         if (!player.ready) return
         onStorage({ library.names() }) { names ->
-            val actions = listOf("Save current as…", "Clear current queue") + names.map { "♫  $it" }
+            val actions = listOf("Save current as…", "Import playlist or CUE…", "Export queue…", "Scan music folder…", "Clear current queue") + names.map { "♫  $it" }
             AlertDialog.Builder(this).setTitle("Playlists · ${tracks.size} tracks")
                 .setItems(actions.toTypedArray()) { _, i ->
                     when (i) {
                         0 -> saveAs(names)
-                        1 -> confirm("Clear the current queue? Saved lists and files will stay.", "Clear") {
+                        1 -> pick(true)
+                        2 -> export()
+                        3 -> folder(emptyList())
+                        4 -> confirm("Clear the current queue? Saved lists and files will stay.", "Clear") {
                             player.restore(Playlist(emptyList(), 0), true)
                         }
                         else -> {
-                            val name = names[i-2]
+                            val name = names[i-5]
                             AlertDialog.Builder(this).setTitle(name)
                                 .setItems(arrayOf("Open", "Append", "Delete saved list")) { _, action ->
                                     if (action == 2) confirm("Delete “$name”? Files will stay.", "Delete") {
@@ -444,41 +459,128 @@ class MainActivity : Activity() {
         }.show()
     }
 
-    private fun pick() {
+    private fun pick(playlist: Boolean = false) {
         if (!player.ready) return
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = "audio/*"
+            type = if (playlist) "*/*" else "audio/*"
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
             putExtra(Intent.EXTRA_LOCAL_ONLY, true)
             putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-        }, 1)
+        }, if (playlist) 2 else 1)
+    }
+
+    private fun folder(lists: List<Song>) {
+        pendingLists = lists
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+        }, if (lists.isEmpty()) 3 else 4)
+    }
+
+    private fun export() {
+        if (tracks.isEmpty()) return player.message("Add tracks first.")
+        val queue = tracks.map { it.song }
+        AlertDialog.Builder(this).setTitle("Export queue · relative paths")
+            .setItems(playlistFormats.map { it.uppercase() }.toTypedArray()) { _, i ->
+                val format = playlistFormats[i]
+                onStorage({ exportQueue(queue, format) }) { bytes ->
+                    pendingExport = bytes
+                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/octet-stream"
+                        putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                        putExtra(Intent.EXTRA_TITLE, "YarixAmp.$format")
+                    }, 5)
+                }
+            }.show()
     }
 
     @Deprecated("Platform document picker callback")
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         super.onActivityResult(request, result, data)
-        if (request != 1 || result != RESULT_OK || data == null) return
-        if (::player.isInitialized) importFiles(data) else pendingPick = data
+        if (result != RESULT_OK || data == null) {
+            pendingExport = null
+            pendingLists = emptyList()
+            return
+        }
+        if (::player.isInitialized) documents(request, data) else pendingPick = request to data
     }
 
-    private fun importFiles(data: Intent) {
+    private fun documents(request: Int, data: Intent) {
+        if (request == 1 || request == 2) return importFiles(data, request == 2)
+        val uri = data.data?.takeIf { it.scheme == "content" } ?: return
+        if (request == 5) {
+            val bytes = pendingExport ?: return player.message("Please export again.")
+            pendingExport = null
+            onStorage({
+                val output = contentResolver.openOutputStream(uri, "wt") ?: throw PlaylistError("Cannot write playlist.")
+                output.use { it.write(bytes) }
+            }) { player.message("Playlist exported") }
+            return
+        }
+        if (request != 3 && request != 4) return
+        val scan = request == 3
+        val lists = pendingLists
+        pendingLists = emptyList()
+        if (!scan && lists.isEmpty()) return player.message("Please select the playlist again.")
+        onStorage({
+            val files = contentResolver.folderFiles(uri)
+            val result = contentResolver.importLists(lists, files, scan)
+            if (scan) {
+                if (result.songs.isNotEmpty())
+                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                library.indexFolder(uri, result.songs)
+            }
+            result
+        }) { result ->
+            if (scan) {
+                player.message(result.report())
+                player.catalogChanged?.invoke(true)
+                if (!isStopped) browse()
+            } else addImported(result, uri)
+        }
+    }
+
+    private fun addSongs(songs: List<Song>, play: Boolean, tree: android.net.Uri? = null) {
+        onStorage({
+            val grants = if (tree != null) listOf(tree) else songs.map { it.uri }.distinct()
+            var temporary = false
+            for (uri in grants) {
+                try {
+                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (_: SecurityException) { temporary = true }
+            }
+            temporary
+        }) { temporary ->
+            if (temporary) player.message("Some files may need to be picked again after restart.")
+            player.append(songs, play && !isStopped)
+        }
+    }
+
+    private fun addImported(result: Imported, tree: android.net.Uri? = null) {
+        if (result.songs.isEmpty()) return player.message(result.report())
+        AlertDialog.Builder(this).setTitle("Import · ${result.report()}")
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton("Append") { _, _ -> addSongs(result.songs, false, tree) }
+            .setPositiveButton("Play") { _, _ -> addSongs(result.songs, true, tree) }.show()
+    }
+
+    private fun importFiles(data: Intent, playlist: Boolean) {
         val uris = data.clipData?.let { clip -> List(clip.itemCount) { clip.getItemAt(it).uri } }
             ?: listOfNotNull(data.data)
         onStorage({
             uris.filterNotNull().filter { it.scheme == "content" }.map { library.document(it) }
         }) { added ->
             if (added.isEmpty()) return@onStorage
-            onStorage({
-                var temporary = false
-                for (song in added) {
-                    try {
-                        contentResolver.takePersistableUriPermission(song.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    } catch (_: SecurityException) { temporary = true }
-                }
-                temporary
-            }) { if (it) player.message("Some files may need to be picked again after restart.") }
-            player.append(added, !isStopped)
+            val (lists, audio) = added.partition { it.extension in playlistFormats }
+            when {
+                lists.isEmpty() && playlist -> player.message("Choose CUE, M3U, M3U8, PLS or XSPF.")
+                lists.isEmpty() -> addSongs(audio, true)
+                audio.isEmpty() -> confirm("Choose the music folder referenced by the playlist. Only local files inside it will be matched.",
+                    "Choose folder") { folder(lists) }
+                else -> onStorage({ contentResolver.importLists(lists, audio, false) }) { addImported(it) }
+            }
         }
     }
 

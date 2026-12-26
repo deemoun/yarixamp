@@ -279,24 +279,50 @@ impl Source for Opus {
 
 // Rodio's TakeDuration rounds the time of each sample down to whole nanoseconds.
 // Count interleaved frames instead so adjacent CUE tracks meet on a channel boundary.
-struct Clip<S> {
+pub(super) struct Clip<S> {
     source: S,
+    offset: Duration,
     length: Duration,
     samples: u64,
     remaining: u64,
 }
 
-pub(super) fn clip<S: Source>(source: S, start: Duration, length: Duration) -> Result<impl Source> {
+pub(super) fn clip<S: Source>(source: S, start: Duration, length: Duration) -> Result<Clip<S>> {
     let rate = source.sample_rate().get() as u128;
     let frame = |t: Duration| t.as_nanos() * rate / 1_000_000_000;
     let samples =
         u64::try_from((frame(start + length) - frame(start)) * source.channels().get() as u128)?;
     Ok(Clip {
         source,
+        offset: Duration::ZERO,
         length,
         samples,
         remaining: samples,
     })
+}
+
+pub(super) fn file_segment(
+    mut source: Box<dyn Source + Send>,
+    start: Duration,
+    end: Option<Duration>,
+) -> Result<Box<dyn Source + Send>> {
+    let total = source.total_duration();
+    let Some(end) = end.or(total) else {
+        return Ok(Box::new(source.skip_duration(start)));
+    };
+    let length = total
+        .unwrap_or(end)
+        .min(end)
+        .checked_sub(start)
+        .filter(|d| !d.is_zero())
+        .ok_or("Invalid track boundaries")?;
+    // Seek directly into long albums instead of decoding every earlier track.
+    if !start.is_zero() {
+        source.try_seek(start)?;
+    }
+    let mut range = clip(source, start, length)?;
+    range.offset = start;
+    Ok(Box::new(range))
 }
 impl<S: Source> Iterator for Clip<S> {
     type Item = f32;
@@ -333,7 +359,7 @@ impl<S: Source> Source for Clip<S> {
     }
     fn try_seek(&mut self, pos: Duration) -> std::result::Result<(), SeekError> {
         let pos = pos.min(self.length);
-        self.source.try_seek(pos)?;
+        self.source.try_seek(self.offset + pos)?;
         let frames = pos.as_nanos() * self.sample_rate().get() as u128 / 1_000_000_000;
         self.remaining = self.samples.saturating_sub(
             (frames * self.channels().get() as u128).min(self.samples as u128) as u64,

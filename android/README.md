@@ -16,6 +16,30 @@ the Rust playback engine. Local playback and library search work offline.
   Scrolling near the end loads another 200 matches automatically.
   **Show more** also loads the next page.
 
+## CUE albums and playlists
+
+- In **Playlists → Import playlist or CUE…**, pick a CUE, M3U, M3U8, PLS or
+  XSPF file together with its music, or pick the list and then choose its
+  folder. For example, select both `album.cue` and `album.flac`. Choose
+  **Play** or **Append**. If a file manager doesn't offer YarixAmp under
+  **Open with**, use this picker instead.
+- Use **Playlists → Scan music folder…** to add a folder and its subfolders
+  to Library. CUE tracks replace the corresponding whole file in that scan.
+  MediaStore is a separate index and may also list the full album. Repeat
+  the folder scan to refresh it. Seek and resume positions are track-relative.
+- Use **Playlists → Export queue…** and save the UTF-8 list beside the music
+  or at the root of the selected folder. Audio files are never copied.
+  Keep the same relative paths when moving the collection. Different files
+  with the same export path cannot be saved together.
+- Choose **CUE** for complete albums in order (up to 99 tracks). Other
+  formats use `#t=start,end` for track ranges. Other players may ignore these
+  ranges and play the full file.
+
+Import skips remote links, unavailable files and unsupported Monkey's Audio
+(`.ape`). Convert APE to FLAC separately and update the CUE file reference
+before importing. Limits are 2 MiB per list, 16 MiB of lists per import,
+20,000 folder items and 10,000 tracks per import or export.
+
 ## Settings and gestures
 
 Tap the gear next to **Skins**. Choose Compact, Standard or Large list text,
