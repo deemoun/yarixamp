@@ -3,7 +3,7 @@
 YarixAmp is an independent MIT-licensed fork of [MacAmp](https://github.com/alexrel/macamp).
 Keep the classic skinned player fast, usable offline and free of telemetry.
 
-**Release — [16.6 · Desktop release candidate](#phase-166--desktop-release-candidate) · 1.0.5 in preparation.**
+**Release — [16.6 · Desktop release candidate](#phase-166--desktop-release-candidate) · 1.0.5 staged as an unpublished draft.**
 
 **Audio — 15.0 · Direct output and track-rate switching (hardware validation pending).**
 
@@ -932,7 +932,13 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [x] Gate unavailable radio actions and Mac export formats. Keep custom
       station imports visible without clearing a newer search.
 - [x] Refresh release notes, installation instructions and Afterglow screenshots.
-- [ ] Verify fresh 1.0.5 desktop packages and their checksums in a separate draft.
+- [x] Verify all ten files and the notes in the unpublished 1.0.5 draft
+      against commit `b7529ff`. Windows x64 and both Linux targets passed
+      [CI](https://github.com/deemoun/yarixamp/actions/runs/52056498420).
+      GitHub could not allocate a Mac runner. A clean Apple Silicon build
+      from the same commit passed local packaging and profile upgrade checks.
+- [x] Reproduce the Unix profile lock issue with a duplicate descriptor
+      and verify immediate reopening after relocation.
 - [ ] Check playback and upgrades on physical desktops. Publish only after explicit approval.
 
 ## Product ideas from [Ferramp](https://github.com/404-persona/ferramp)
