@@ -4,6 +4,26 @@ fn main() {
     println!("cargo:rerun-if-env-changed=YARIXAMP_TEST_CODECS");
     println!("cargo:rustc-check-cfg=cfg(movie_codecs)");
     let os = env::var("CARGO_CFG_TARGET_OS").unwrap();
+    if env::var_os("CARGO_FEATURE_LOCAL_PLAYBACK").is_some() {
+        if os == "macos" {
+            println!("cargo:rerun-if-changed=src/playback/output/macos.c");
+            cc::Build::new()
+                .file("src/playback/output/macos.c")
+                .compile("output_rate");
+            println!("cargo:rustc-link-lib=framework=CoreAudio");
+            println!("cargo:rustc-link-lib=framework=CoreFoundation");
+        } else if os == "windows" {
+            println!("cargo:rerun-if-changed=src/playback/output/windows.cpp");
+            cc::Build::new()
+                .cpp(true)
+                .std("c++17")
+                .file("src/playback/output/windows.cpp")
+                .compile("direct_output");
+            for lib in ["ole32", "advapi32", "user32"] {
+                println!("cargo:rustc-link-lib={lib}");
+            }
+        }
+    }
     if os == "android" && env::var_os("CARGO_FEATURE_RADIO").is_some() {
         println!("cargo:rerun-if-changed=src/playback/android_aac.c");
         cc::Build::new()

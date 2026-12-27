@@ -85,7 +85,7 @@ impl App {
         else {
             return;
         };
-        if !h.api.review
+        if !h.api.permissions.review
             || !h
                 .api
                 .apply

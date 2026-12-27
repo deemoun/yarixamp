@@ -17,8 +17,7 @@ impl Canvas {
 #[test]
 fn proportional_title_scrolls_only_when_too_wide() {
     let mut canvas = Canvas::preview();
-    canvas.load_title_font(1);
-    assert!(canvas.title_font.is_some());
+    assert!(crate::controls::music_font(0).is_some());
     let mut view = View::default();
     view.display.font_size = 11;
     let mut state = State::default();
@@ -32,6 +31,105 @@ fn proportional_title_scrolls_only_when_too_wide() {
         state.position = 0.5;
         let after = canvas.draw(&state, &view, Panel::Main);
         assert_eq!(before != after, moves);
+    }
+    view.display.marquee = false;
+    let fixed = canvas.draw(&state, &view, Panel::Main).to_vec();
+    state.position = 0.;
+    assert_eq!(fixed, canvas.draw(&state, &view, Panel::Main));
+}
+
+#[test]
+fn scaled_title_stays_inside_the_skin_display() {
+    let mut canvas = Canvas::preview();
+    let mut v = View::default();
+    let mut s = State {
+        title: "Кино — Звезда по имени Солнце".repeat(3),
+        ..Default::default()
+    };
+    for id in crate::profile::DisplayOptions::TITLE_IDS {
+        v.display.font = id;
+        v.display.font_size = 14;
+        let mut before = vec![0; 413 * 174];
+        let mut after = before.clone();
+        s.position = 0.;
+        canvas.draw_scaled(&s, &v, Panel::Main, &mut before, 413);
+        s.position = 0.75;
+        canvas.draw_scaled(&s, &v, Panel::Main, &mut after, 413);
+        assert_ne!(before, after);
+        for (i, (a, b)) in before.iter().zip(&after).enumerate() {
+            if a != b {
+                assert!(
+                    (168..=394).contains(&(i % 413)) && (33..=54).contains(&(i / 413)),
+                    "font {id}, pixel {i}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn widening_wayland_playlist_preserves_player_pixels() {
+    let mut canvas = Canvas::preview();
+    let state = State {
+        title: "ЙЁgy — Апрель".into(),
+        ..Default::default()
+    };
+    let view = View::default();
+    for (width, height, stride) in [(413, 174, 414), (516, 218, 740), (826, 348, 1186)] {
+        let mut expected = vec![0; width * height];
+        let mut stacked = vec![u32::MAX; stride * height];
+        canvas.draw_scaled(&state, &view, Panel::Main, &mut expected, width);
+        canvas.draw_stacked(&state, &view, Panel::Main, &mut stacked, stride, width);
+        for (a, b) in stacked
+            .chunks_exact(stride)
+            .zip(expected.chunks_exact(width))
+        {
+            assert_eq!(&a[..width], b);
+            assert!(a[width..].iter().all(|&pixel| pixel == canvas.theme.bg));
+        }
+    }
+}
+
+#[test]
+fn short_titles_center_at_every_zoom() {
+    let mut canvas = Canvas::preview();
+    let mut view = View::default();
+    let mut state = State::default();
+    for zoom in crate::SCALES {
+        let w = (WIDTH as f64 * zoom).round() as usize;
+        let h = (HEIGHT as f64 * zoom).round() as usize;
+        let mut empty = vec![0; w * h];
+        let mut frame = empty.clone();
+        state.title.clear();
+        canvas.draw_scaled(&state, &view, Panel::Main, &mut empty, w);
+        state.title = "ЙЁgy".into();
+        for id in 1..=4 {
+            view.display.font = id;
+            if crate::controls::music_font(view.display.title_face()).is_none() {
+                continue;
+            }
+            for size in [8, 13, 14] {
+                view.display.font_size = size;
+                canvas.draw_scaled(&state, &view, Panel::Main, &mut frame, w);
+                let (mut left, mut top, mut right, mut bottom) = (w, h, 0, 0);
+                for y in 20 * h / HEIGHT..40 * h / HEIGHT {
+                    for x in 105 * w / WIDTH..270 * w / WIDTH {
+                        if frame[y * w + x] != empty[y * w + x] {
+                            left = left.min(x);
+                            top = top.min(y);
+                            right = right.max(x + 1);
+                            bottom = bottom.max(y + 1);
+                        }
+                    }
+                }
+                let x = (left + right) as f64 / (2. * zoom);
+                let y = (top + bottom) as f64 / (2. * zoom);
+                assert!(
+                    (x - 187.).abs() <= 1.5 && (y - 30.).abs() <= 1.,
+                    "zoom={zoom}, font={id}, size={size}, center=({x}, {y})"
+                );
+            }
+        }
     }
 }
 
@@ -181,13 +279,14 @@ fn classic_window_and_panels() {
                 (2., "-2x"),
                 (2.5, "-2.5x"),
                 (3., ""),
+                (4., "-4x"),
             ] {
                 let (w, h) = (
                     (WIDTH as f64 * zoom).round() as usize,
                     (HEIGHT as f64 * zoom).round() as usize,
                 );
                 let mut pixels = vec![0; w * h];
-                crate::windows::scale_pixels(frame, WIDTH * d, &mut pixels, w);
+                preview.draw_scaled(&state, &view, panel, &mut pixels, w);
                 image::RgbaImage::from_fn(w as u32, h as u32, |x, y| {
                     let [_, r, g, b] = pixels[y as usize * w + x as usize].to_be_bytes();
                     image::Rgba([r, g, b, 255])
@@ -382,7 +481,7 @@ fn afterglow_is_default_and_reversible() {
     let state = State {
         status: Status::Playing,
         current: tracks[1].id,
-        title: "02. NIGHT CIRCUIT - AFTERGLOW".into(),
+        title: "02. Afterglow".into(),
         position: 103.,
         duration: 287.,
         rate: 48,
@@ -407,21 +506,28 @@ fn afterglow_is_default_and_reversible() {
     assert_eq!(canvas.selection(), Some(custom.as_path()));
     assert!(canvas.select(None));
     assert_eq!(canvas.draw(&state, &view, Panel::Main), default);
-    let mut stack = Vec::new();
-    for panel in [Panel::Main, Panel::Eq, Panel::Playlist] {
+    let panels = [Panel::Main, Panel::Eq, Panel::Playlist];
+    for panel in panels {
         let frame = canvas.draw(&state, &view, panel);
         assert_eq!(frame.len(), WIDTH * HEIGHT);
         let title = &frame[6 * WIDTH + 118..6 * WIDTH + 157];
         assert!(title.iter().any(|&px| px != title[0]));
-        stack.extend_from_slice(frame);
         view.shade[panel as usize] = true;
         assert_eq!(canvas.draw(&state, &view, panel).len(), WIDTH * 14);
         view.shade[panel as usize] = false;
     }
     if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
-        let zoom = 3;
-        image::RgbImage::from_fn((WIDTH * zoom) as u32, (HEIGHT * zoom * 3) as u32, |x, y| {
-            let [_, r, g, b] = stack[y as usize / zoom * WIDTH + x as usize / zoom].to_be_bytes();
+        // Render at 1.5× on a 2× display so text uses the actual display resolution.
+        view.extra = (0, 29);
+        let w = WIDTH * 3;
+        let mut stack = Vec::new();
+        for panel in panels {
+            let start = stack.len();
+            stack.resize(start + w * view.size(panel).1 * 3, 0);
+            canvas.draw_scaled(&state, &view, panel, &mut stack[start..], w);
+        }
+        image::RgbImage::from_fn(w as u32, (stack.len() / w) as u32, |x, y| {
+            let [_, r, g, b] = stack[y as usize * w + x as usize].to_be_bytes();
             image::Rgb([r, g, b])
         })
         .save(std::path::PathBuf::from(dir).join("afterglow.png"))
@@ -433,6 +539,7 @@ fn afterglow_is_default_and_reversible() {
 fn seek_preview_follows_pointer_and_ignores_playback_ticks() {
     let mut view = View::default();
     let mut state = State {
+        title: "Кино — Звезда по имени Солнце".repeat(2),
         duration: 219.,
         position: 60.,
         status: Status::Paused,
@@ -443,11 +550,7 @@ fn seek_preview_follows_pointer_and_ignores_playback_ticks() {
     assert!((view.position(&state) - 60.).abs() < 1e-6);
     view.preview_seek(129., grab);
     assert_eq!(view.position(&state), 109.5);
-    let skin = yarixamp_core::skin::load(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/Afterglow.wsz"),
-    )
-    .unwrap();
-    let mut canvas = Canvas::new(skin);
+    let mut canvas = Canvas::preview();
     for remaining in [false, true] {
         view.remaining = remaining;
         let preview = canvas.draw(&state, &view, Panel::Main).to_vec();
@@ -469,6 +572,118 @@ fn seek_preview_follows_pointer_and_ignores_playback_ticks() {
 }
 
 #[test]
+fn playlist_font_choices_render_at_fractional_scale() {
+    #[cfg(target_os = "linux")]
+    if crate::controls::music_font(0).is_none() {
+        return;
+    }
+    let mut canvas = Canvas::preview();
+    let mut view = View::default();
+    let rows = crate::list::load(vec![
+        "Кино — Апрель.flac".into(),
+        "Pink Floyd — Time.mp3".into(),
+    ])
+    .unwrap();
+    view.editor.list.insert(rows, true);
+    let state = State::default();
+    let mut pixels = vec![0; 413 * 174];
+    for (index, name) in crate::controls::LIST_FONTS.iter().enumerate() {
+        view.display.playlist_font = index;
+        let font = crate::controls::music_font(index).unwrap();
+        for c in "Кино…01:23".chars() {
+            assert_ne!(font.glyph_id(c).0, 0, "{name}: {c}");
+        }
+        for size in [11, 15, 18] {
+            view.display.playlist_size = size;
+            canvas.draw_scaled(&state, &view, Panel::Playlist, &mut pixels, 413);
+            assert!(
+                pixels
+                    .as_chunks::<413>()
+                    .0
+                    .iter()
+                    .skip(33)
+                    .take(size * 3 / 2)
+                    .any(|r| r[35..250].iter().any(|&c| c != r[35]))
+            );
+            if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
+                for zoom in crate::SCALES {
+                    let w = (WIDTH as f64 * zoom).round() as usize;
+                    let h = (HEIGHT as f64 * zoom).round() as usize;
+                    let mut frame = vec![0; w * h];
+                    canvas.draw_scaled(&state, &view, Panel::Playlist, &mut frame, w);
+                    let suffix = if zoom == 1.5 {
+                        String::new()
+                    } else {
+                        format!("-{zoom}x")
+                    };
+                    image::RgbImage::from_fn(w as u32, h as u32, |x, y| {
+                        let [_, r, g, b] = frame[y as usize * w + x as usize].to_be_bytes();
+                        image::Rgb([r, g, b])
+                    })
+                    .save(
+                        std::path::Path::new(&dir)
+                            .join(format!("playlist-{name}-{size}{suffix}.png")),
+                    )
+                    .unwrap();
+                }
+            }
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn playlist_text_uses_device_pixels_without_scaling_the_skin_differently() {
+    let mut canvas = Canvas::new(
+        yarixamp_core::skin::load_wsz(include_bytes!("../../../../resources/Afterglow.wsz"))
+            .unwrap(),
+    );
+    let mut view = View::default();
+    view.editor.list.insert(
+        crate::list::load(vec!["Кино — Test.flac".into()]).unwrap(),
+        true,
+    );
+    let state = State::default();
+    let mut nearest = vec![0; 413 * 174];
+    let mut native = nearest.clone();
+    crate::windows::scale_pixels(
+        canvas.draw(&state, &view, Panel::Playlist),
+        WIDTH,
+        &mut nearest,
+        413,
+    );
+    canvas.draw_scaled(&state, &view, Panel::Playlist, &mut native, 413);
+    let start = 33 * 413;
+    let end = (22 + view.display.playlist_size) * 3 / 2 * 413;
+    assert_eq!(nearest[..start], native[..start]);
+    assert_ne!(nearest[start..end], native[start..end]);
+    assert_eq!(nearest[end + 413..], native[end + 413..]);
+}
+
+#[test]
+fn playlist_resize_fits_work_area_and_preserves_skin_edges() {
+    let mut canvas = Canvas::preview();
+    let mut view = View::default();
+    assert_eq!(playlist_extra(-1, 0), (0, 0));
+    assert!(!valid_playlist_extra((0, usize::MAX)));
+    assert!(valid_playlist_extra(playlist_extra(i32::MAX, i32::MAX)));
+    for (w, h) in [(275, 929), (276, 930), (1920, 1040)] {
+        view.extra = playlist_extra(w, h);
+        assert!(valid_playlist_extra(view.extra));
+        assert_eq!(view.size(Panel::Playlist), (w as usize, h as usize));
+        for shade in [false, true] {
+            view.shade[2] = shade;
+            let (width, height) = view.size(Panel::Playlist);
+            assert_eq!(
+                canvas.draw(&State::default(), &view, Panel::Playlist).len(),
+                width * height * canvas.scale().pow(2)
+            );
+        }
+        view.shade[2] = false;
+    }
+}
+
+#[test]
 fn playlist_scroll_moves_content_without_moving_the_frame() {
     let skin = yarixamp_core::skin::load_wsz(include_bytes!("../../../../resources/Afterglow.wsz"))
         .unwrap();
@@ -478,16 +693,17 @@ fn playlist_scroll_moves_content_without_moving_the_frame() {
         crate::list::load((0..80).map(|i| format!("Track {i}.flac").into()).collect()).unwrap();
     v.editor.list.insert(rows, true);
     let state = State::default();
-    for height in [0, 29, 58, 580] {
+    for (height, size) in [(0, 11), (29, 12), (58, 15), (580, 17), (731, 18)] {
+        v.display.playlist_size = size;
         v.extra.1 = height;
         v.scroll.set(0);
         let old = canvas.draw(&state, &v, Panel::Playlist).to_vec();
         let area = v.playlist_area();
-        for step in 1..=11 {
+        for step in 1..=size {
             let delta = winit::event::MouseScrollDelta::PixelDelta(
                 winit::dpi::PhysicalPosition::new(0., -4.),
             );
-            assert!(v.scroll.wheel(delta, 4., 11, 1, v.max_scroll()));
+            assert!(v.scroll.wheel(delta, 4., size, 1, v.max_scroll()));
             let new = canvas.draw(&state, &v, Panel::Playlist);
             for y in 0..area.start {
                 let row = y * WIDTH..(y + 1) * WIDTH - if y >= 20 { 20 } else { 0 };

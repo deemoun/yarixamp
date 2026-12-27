@@ -2,29 +2,52 @@ use super::*;
 use crate::controls::*;
 pub const SIDE: usize = 176;
 pub const TOP: usize = 68;
-pub const ROW: usize = 23;
 pub const FOOT: usize = 66;
 pub const HEADERS: [&str; 6] = ["Artist", "Title", "Album", "Genre", "Year", "Time"];
 pub fn search_rect(w: usize) -> [usize; 4] {
     let left = SIDE + 58;
     [left, 8, w - left - 157, 24]
 }
-pub fn columns(w: usize) -> [usize; 7] {
-    let free = w.saturating_sub(SIDE + 126);
+pub fn columns(w: usize, size: usize) -> [usize; 7] {
+    // Reserve four year digits and a three-digit minute count before splitting the rest.
+    let time = (size * 7 / 2 + 10).max(58);
+    let year = (size * 5 / 2 + 10).max(56);
+    let free = w.saturating_sub(SIDE + 12 + time + year);
     [
         SIDE,
         SIDE + free * 24 / 100,
         SIDE + free * 60 / 100,
-        SIDE + free * 84 / 100,
+        SIDE + (free * 84 / 100).min(free.saturating_sub(60)),
         SIDE + free,
-        w - 70,
+        w - 12 - time,
         w - 12,
     ]
 }
 
 impl Browser {
     pub(super) fn row_height(&self) -> usize {
-        if self.compact { 18 } else { ROW }
+        self.text.size + if self.compact { 3 } else { 7 }
+    }
+    pub(crate) fn apply_text(&mut self, options: &Options) {
+        self.text = options.text;
+        self.compact = options.compact;
+        if let Some(d) = &self.display {
+            let h = d
+                .window
+                .inner_size()
+                .to_logical::<u32>(d.panel_dpi())
+                .height
+                .max(200) as usize;
+            self.limit_scroll(h);
+            self.redraw();
+        }
+    }
+    pub(super) fn limit_scroll(&mut self, h: usize) {
+        let row = self.row_height();
+        self.scroll
+            .limit(self.hits.len().saturating_sub((h - TOP - FOOT) / row));
+        self.sidebar
+            .limit(self.side_len().saturating_sub((h - 42 - FOOT) / row));
     }
     pub(super) fn present(&mut self, canvas: &Canvas) {
         let Some(mut d) = self.display.take() else {
@@ -121,6 +144,10 @@ impl Browser {
         p.button(w - 153, 8, 80, "File info");
         p.button(w - 68, 8, 61, "Save…");
         p.rect(7, 42, SIDE - 13, h - 42 - FOOT, p.theme.bg);
+        let ui = p.font;
+        let face = music_font(self.text.font).unwrap_or(ui);
+        let line = TextLine::music(face, self.text.size, row_height);
+        p.font = face;
         for (i, y, clip) in self
             .sidebar
             .visible(42..h - FOOT, row_height, self.side_len())
@@ -194,7 +221,7 @@ impl Browser {
             }
             let x = if group || i == 0 { 15 } else { 23 };
             p.clipped_label(
-                16.,
+                line,
                 [x, y, SIDE - x - 9],
                 label,
                 if chosen {
@@ -207,6 +234,7 @@ impl Browser {
                 clip,
             );
         }
+        p.font = ui;
         let cols = self.columns(w);
         for (i, name) in HEADERS.iter().enumerate() {
             p.button(cols[i], 42, cols[i + 1] - cols[i], name);
@@ -234,6 +262,7 @@ impl Browser {
             };
             p.label(SIDE + 12, TOP + 11, w - SIDE - 26, hint, fg);
         }
+        p.font = face;
         for (r, y, clip) in self
             .scroll
             .visible(TOP..h - FOOT, row_height, self.hits.len())
@@ -263,13 +292,7 @@ impl Browser {
                 .enumerate()
             {
                 p.clipped_label(
-                    if self.compact || (j < 4 && cols[j + 1] - cols[j] < 90) {
-                        12.
-                    } else if cols[j + 1] - cols[j] < 120 {
-                        14.
-                    } else {
-                        16.
-                    },
+                    line,
                     [cols[j] + 6, y, cols[j + 1] - cols[j] - 9],
                     text,
                     if chosen { active } else { fg },
@@ -277,6 +300,7 @@ impl Browser {
                 );
             }
         }
+        p.font = ui;
         if self.hits.len() > rows {
             let len = h - FOOT - TOP;
             let thumb = (rows * len / self.hits.len()).max(12);
@@ -341,6 +365,17 @@ impl Browser {
 }
 
 #[test]
+fn compact_columns_fit_headers_and_times() {
+    for size in 13..=20 {
+        let cols = columns(640, size);
+        assert!(cols[4] - cols[3] >= 60);
+        assert!(cols[5] - cols[4] >= size * 5 / 2 + 9);
+        assert!(cols[6] - cols[5] >= size * 7 / 2 + 9);
+    }
+}
+
+#[cfg(test)]
+#[test]
 fn render_catalog() {
     let Some(font) = font() else { return };
     let canvas = Canvas::preview();
@@ -375,7 +410,7 @@ fn render_catalog() {
             genre: "Ambient".into(),
             year: "2025".into(),
             track_number: n as i64,
-            length: 193. + n as f64,
+            length: if n == 0 { 7401. } else { 193. + n as f64 },
             comment: String::new(),
             is_video: false,
             modified: None,
@@ -390,12 +425,30 @@ fn render_catalog() {
     crate::controls::panel_preview("library", canvas.theme, &font, 920, 510, |p| {
         b.render(p, 920, 510)
     });
+    if std::env::var_os("YARIXAMP_SNAPSHOT_DIR").is_some() {
+        b.text.size = 20;
+        b.text.font = 2;
+        b.compact = true;
+        panel_preview("library-compact", canvas.theme, &font, 640, 360, |p| {
+            b.render(p, 640, 360)
+        });
+        b.text = Default::default();
+        b.compact = false;
+    }
     b.filter.search = "Новый запрос ".repeat(8);
     b.caret.tick(std::time::Instant::now(), true);
     panel_preview("library-search", canvas.theme, &font, 640, 360, |p| {
         b.render(p, 640, 360)
     });
-    for (w, h, dpi) in [(920, 510, 1), (740, 340, 2)] {
+    for (w, h, dpi, size, face, compact) in [
+        (920, 510, 1, 16, 0, false),
+        (740, 340, 2, 20, 2, true),
+        (640, 360, 1, 13, 3, false),
+    ] {
+        b.text.size = size;
+        b.text.font = face;
+        b.compact = compact;
+        let row_height = b.row_height();
         let render = |b: &Browser| {
             let mut pixels = vec![0; w * h * dpi * dpi];
             b.render(
@@ -418,8 +471,8 @@ fn render_catalog() {
         let pixels = render(&b);
         assert!(pixels.contains(&canvas.theme.accent));
         let delta = MouseScrollDelta::PixelDelta(PhysicalPosition::new(0., -5. * dpi as f64));
-        b.scroll.wheel(delta, dpi as f64, ROW, 3, 2);
-        b.sidebar.wheel(delta, dpi as f64, ROW, 3, 2);
+        b.scroll.wheel(delta, dpi as f64, row_height, 3, 2);
+        b.sidebar.wheel(delta, dpi as f64, row_height, 3, 2);
         let shifted = render(&b);
         let stride = w * dpi;
         for (x, width, top) in [(7, SIDE - 13, 42), (SIDE, w - SIDE - 12, TOP)] {
@@ -443,7 +496,11 @@ fn render_catalog() {
                 let [_, r, g, b] = pixels[y as usize * w * dpi + x as usize].to_be_bytes();
                 image::Rgb([r, g, b])
             })
-            .save(PathBuf::from(dir).join(format!("desktop-library-{dpi}x.png")))
+            .save(PathBuf::from(dir).join(if w == 640 {
+                "desktop-library-small.png".to_owned()
+            } else {
+                format!("desktop-library-{dpi}x.png")
+            }))
             .unwrap();
         }
     }

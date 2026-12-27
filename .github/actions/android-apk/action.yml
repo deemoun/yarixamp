@@ -1,0 +1,65 @@
+name: Build Android APK
+description: Build and verify a debug APK or a temporarily signed release candidate.
+inputs:
+  variant:
+    description: debug or trial
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: "21"
+        cache: gradle
+        cache-dependency-path: |
+          android/*.gradle
+          android/gradle.properties
+          android/gradle/wrapper/gradle-wrapper.properties
+    - name: Prepare Android and Rust toolchains
+      shell: bash
+      run: |
+        ndk=$(awk -F"'" '/^def ndkRevision = / {print $2}' android/build.gradle)
+        test -n "$ndk"
+        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+          "platforms;android-36.1" "build-tools;$BUILD_TOOLS" "ndk;$ndk"
+        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+        rustup toolchain install stable --profile minimal --no-self-update
+        rustup default stable
+        rustup target add aarch64-linux-android x86_64-linux-android
+        echo "RUST_VERSION=$(rustc -V)" >> "$GITHUB_ENV"
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/git/db
+          target/**/deps
+          target/**/build
+          target/**/.fingerprint
+        key: android-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'android/build.gradle', '.cargo/config.toml') }}
+    - name: Build app and run lint
+      shell: bash
+      env:
+        VARIANT: ${{ inputs.variant }}
+      run: |
+        case "$VARIANT" in
+          debug) tasks=(assembleDebug assembleDebugAndroidTest lintDebug) ;;
+          trial) tasks=(assembleRelease lintRelease) ;;
+          *) exit 1 ;;
+        esac
+        android/gradlew -p android --no-daemon "${tasks[@]}"
+    - name: Verify and stage the player APK
+      id: package
+      shell: bash
+      env:
+        VARIANT: ${{ inputs.variant }}
+      run: bash scripts/package_android.sh "$VARIANT"
+    - uses: actions/upload-artifact@v4
+      with:
+        name: ${{ steps.package.outputs.name }}
+        path: |
+          build/android-apk/${{ steps.package.outputs.name }}.apk
+          build/android-apk/${{ steps.package.outputs.name }}.apk.sha256
+        if-no-files-found: error
+        compression-level: 0

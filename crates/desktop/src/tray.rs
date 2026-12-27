@@ -6,6 +6,8 @@ use winit::event_loop::EventLoopProxy;
 mod linux;
 #[cfg(windows)]
 mod win;
+#[cfg(windows)]
+pub(crate) use win::owned_panel;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
@@ -110,12 +112,15 @@ impl App {
                 self.shade(panel);
                 self.shade(panel);
                 assert_eq!(child, hwnd(self.win(panel)));
+                self.win(panel).set_visible(false);
+                self.win(panel).set_visible(true);
                 // Both HWNDs belong to the current event loop.
                 unsafe {
                     assert_eq!(GetWindow(child, GW_OWNER), main);
                     assert_eq!(
-                        GetWindowLongW(child, GWL_EXSTYLE) as u32 & WS_EX_APPWINDOW,
-                        0
+                        GetWindowLongW(child, GWL_EXSTYLE) as u32
+                            & (WS_EX_APPWINDOW | WS_EX_TOOLWINDOW),
+                        WS_EX_TOOLWINDOW
                     );
                 }
                 assert!(self.displays[panel as usize].as_ref().unwrap().painted);

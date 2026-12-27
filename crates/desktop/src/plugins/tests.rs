@@ -25,6 +25,104 @@ fn fixture(root: &Path) -> Result<PathBuf> {
     Ok(bundle)
 }
 
+fn new_fixture(root: &Path) -> Result<PathBuf> {
+    let path = root.join("Test.YarixPlugin");
+    let bin = package::tools(&path);
+    fs::create_dir_all(&bin)?;
+    fs::write(
+        path.join("manifest.json"),
+        serde_json::to_vec(&json!({
+            "formatVersion":1,"kind":"general","api":1,"id":"Test","title":"Modern","version":"1",
+            "network":true,"playlistPages":true,"tool":"test","settings":[
+                {"key":"flag","type":"checkbox","title":"Flag","default":false}
+            ]
+        }))?,
+    )?;
+    fs::write(bin.join("test"), "fixture")?;
+    fs::set_permissions(bin.join("test"), fs::Permissions::from_mode(0o700))?;
+    Ok(path)
+}
+
+#[test]
+fn dual_format_registry() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let old = fixture(tmp.path())?;
+    let new = new_fixture(tmp.path())?;
+    let open = || Manager::open(tmp.path(), &State::default());
+    let mut m = open()?;
+    m.install(&old, |_| true)?;
+    m.setting(0, "flag", json!(true), None)?;
+    m.install(&new, |_| false)?;
+    assert_eq!(m.registry.packages[0].values["flag"], true);
+    m.install(&new, |prompt| prompt.contains("Replace"))?;
+    let mut m = open()?;
+    assert_eq!(m.entries.len(), 1);
+    let p = m.entries[0].package.as_ref().unwrap();
+    assert!(p.pages && p.general.as_ref().unwrap().network);
+    assert_eq!(p.title, "Modern");
+    assert!(!m.registry.packages[0].enabled && m.registry.packages[0].values.is_empty());
+    m.setting(0, "flag", json!(true), None)?;
+    assert_eq!(open()?.registry.packages[0].values["flag"], true);
+    m.install(&old, |_| true)?;
+    assert_eq!(m.entries.len(), 1);
+    assert!(!package::native(&m.entries[0].path));
+    assert!(old.is_dir() && new.is_dir());
+    fs::remove_file(package::tools(&new).join("test"))?;
+    assert!(m.install(&new, |_| true).is_err());
+    symlink(
+        old.join("Contents/MacOS/test"),
+        package::tools(&new).join("test"),
+    )?;
+    assert!(m.install(&new, |_| true).is_err());
+    Ok(())
+}
+
+#[test]
+fn native_tools_and_resources() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let bundle = new_fixture(tmp.path())?;
+    let write = |fields: Value| -> Result<()> {
+        let mut v = json!({"formatVersion":1,"id":"org.test.demo","title":"Demo","version":"1"});
+        v.as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        fs::write(bundle.join("manifest.json"), serde_json::to_vec(&v)?)?;
+        Ok(())
+    };
+    write(json!({"kind":"dsp","api":1,"tool":"test","requires":["audio.process"]}))?;
+    assert!(package::read(&bundle)?.reason.is_empty());
+    write(
+        json!({"kind":"converter","renderer":"test","audioExtensions":["MOD"],"trackExtensions":["mod"]}),
+    )?;
+    assert_eq!(package::read(&bundle)?.songs, ["mod"]);
+    write(json!({"kind":"converter","network":true,"renderer":"test","audioExtensions":["mod"]}))?;
+    assert!(package::read(&bundle).is_err());
+    write(
+        json!({"kind":"converter","id":FFMPEG,"openCodecs":true,"fileDescriptor":true,
+                 "encoders":["ogg"],"videoExtensions":["mkv"]}),
+    )?;
+    assert_eq!(package::converter(&bundle, false, "MKV"), Some(true));
+    assert_eq!(package::converter(&bundle, true, "mkv"), None);
+    assert_eq!(package::converter(&bundle, true, "ogg"), Some(true));
+    assert!(package::read(&bundle).is_err());
+    write(json!({"kind":"milkdrop-presets"}))?;
+    fs::create_dir(bundle.join("resources"))?;
+    fs::write(bundle.join("resources/test.milk"), "[preset00]")?;
+    let mut m = Manager::open(tmp.path(), &State::default())?;
+    m.install(&bundle, |_| true)?;
+    m.action(
+        &format!("plugins-toggle:{}", m.registry.packages[0].folder),
+        0,
+        &State::default(),
+    )?;
+    let mut paths = vec![];
+    presets(tmp.path(), "milk", &mut paths)?;
+    assert_eq!(paths.len(), 1);
+    fs::write(bundle.join("manifest.json"), vec![b' '; 1048577])?;
+    assert!(package::read(&bundle).is_err());
+    Ok(())
+}
+
 #[test]
 fn legacy_converter_is_rejected() -> Result<()> {
     let tmp = tempfile::tempdir()?;
@@ -91,10 +189,15 @@ fn signed_host() -> Result<()> {
     );
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
     let port = listener.local_addr()?.port();
-    let probe = |helper: &Path, online, command| -> Result<Event> {
+    let native = new_fixture(tmp.path())?;
+    fs::copy(
+        bundle.join("Contents/MacOS/test"),
+        package::tools(&native).join("test"),
+    )?;
+    let probe = |source: &Path, helper: &Path, online, command| -> Result<Event> {
         let (tx, rx) = mpsc::channel();
         let mut host = Host::start(
-            bundle.clone(),
+            source.to_path_buf(),
             "test".into(),
             online,
             helper.into(),
@@ -106,9 +209,11 @@ fn signed_host() -> Result<()> {
         Ok(rx.recv_timeout(Duration::from_secs(8))?)
     };
     for (helper, online) in [(&offline, false), (&network, true)] {
-        match probe(helper, online, port)? {
-            Event::Command(v) => assert_eq!(v["connected"], online),
-            Event::Failed(e) => panic!("{e}"),
+        for source in [&bundle, &native] {
+            match probe(source, helper, online, port)? {
+                Event::Command(v) => assert_eq!(v["connected"], online),
+                Event::Failed(e) => panic!("{e}"),
+            }
         }
     }
     let (tx, rx) = mpsc::channel();
@@ -157,7 +262,7 @@ fn signed_host() -> Result<()> {
         (&offline, false, 0),
         (&offline, false, 1),
     ] {
-        let Event::Failed(message) = probe(helper, online, n)? else {
+        let Event::Failed(message) = probe(&bundle, helper, online, n)? else {
             panic!("Host did not fail closed")
         };
         if n == 1 {
@@ -260,7 +365,7 @@ fn external_decode() -> Result<()> {
     let s = State::default();
     let mut m = Manager::open(tmp.path(), &s)?;
     m.install(
-        &plugins.with_file_name("YarixAmp Modules.macampplugin"),
+        &plugins.with_file_name("YarixAmp Modules.yarixplugin"),
         |_| true,
     )?;
     m.action(
@@ -295,7 +400,7 @@ fn external_decode() -> Result<()> {
 pub(super) fn enhancer() -> Result<(Host, mpsc::Receiver<Event>)> {
     let helper = crate::offline::test_app().join("Contents/Helpers/PluginHost");
     let bundle = PathBuf::from(std::env::var("YARIXAMP_FFMPEG_PLUGIN")?)
-        .with_file_name("YarixAmp Enhancer.macampplugin");
+        .with_file_name("YarixAmp Enhancer.yarixplugin");
     let p = package::read(&bundle)?;
     assert!(p.reason.is_empty(), "{}", p.reason);
     let g = p.general.as_ref().unwrap();
@@ -303,7 +408,7 @@ pub(super) fn enhancer() -> Result<(Host, mpsc::Receiver<Event>)> {
     let mut host = Host::start(bundle, g.tool.clone(), false, helper, move |_, event| {
         let _ = tx.send(event);
     });
-    host.api.configure(&p, &g.requires);
+    host.api.permissions = protocol::Permissions::for_package(&p);
     host.post(json!({"event":"hello","api":1,"offline":true,"supports":supported("dsp"),"settings":{"surround":100,"power":true}}));
     Ok((host, rx))
 }
@@ -383,7 +488,7 @@ fn signed_track_tools() -> Result<()> {
         ("Lyrics", "window_lines"),
         ("Notifications", "notify"),
     ] {
-        let bundle = base.with_file_name(format!("YarixAmp {name}.macampplugin"));
+        let bundle = base.with_file_name(format!("YarixAmp {name}.yarixplugin"));
         let p = package::read(&bundle)?;
         assert!(p.reason.is_empty(), "{}", p.reason);
         let g = p.general.as_ref().unwrap();
@@ -397,7 +502,7 @@ fn signed_track_tools() -> Result<()> {
                 let _ = tx.send(e);
             },
         );
-        host.api.configure(&p, &g.requires);
+        host.api.permissions = protocol::Permissions::for_package(&p);
         host.post(json!({"event":"hello","api":1,"offline":true,"version":"test","settings":{},"supports":supported("general")}));
         publish(&mut host, None, &s);
         if name == "ReplayGain" {
@@ -444,6 +549,56 @@ fn signed_track_tools() -> Result<()> {
 }
 
 #[test]
+#[ignore = "Requires the 18 release ZIPs extracted into YARIXAMP_TEST_CATALOG"]
+fn release_catalog() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut m = Manager::open(tmp.path(), &State::default())?;
+    for entry in fs::read_dir(std::env::var("YARIXAMP_TEST_CATALOG")?)? {
+        let path = entry?.path();
+        if package::native(&path) {
+            let p = package::read(&path)?;
+            assert!(p.reason.is_empty(), "{}: {}", p.id, p.reason);
+            m.install(&path, |_| true)?;
+        }
+    }
+    drop(m);
+    let mut restored = Manager::open(tmp.path(), &State::default())?;
+    assert_eq!(restored.entries.len(), 18);
+    assert!(restored.registry.packages.iter().all(|p| !p.enabled));
+    while !restored.entries.is_empty() {
+        restored.remove(0)?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "Requires a full MilkDrop pack in YARIXAMP_TEST_PRESETS"]
+fn large_preset_catalog() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut m = Manager::open(tmp.path(), &State::default())?;
+    m.install(Path::new(&std::env::var("YARIXAMP_TEST_PRESETS")?), |_| {
+        true
+    })?;
+    m.action(
+        &format!("plugins-toggle:{}", m.registry.packages[0].folder),
+        0,
+        &State::default(),
+    )?;
+    let mut paths = vec![];
+    presets(tmp.path(), "milk", &mut paths)?;
+    assert_eq!(paths.len(), 9795);
+
+    let copy = &m.entries[0].path;
+    fs::write(
+        copy.join("manifest.json"),
+        include_str!("../../../../plugins/gen_sleep/manifest.json"),
+    )?;
+    let err = package::copy(copy, &tmp.path().join("Oversized.yarixplugin")).unwrap_err();
+    assert!(err.to_string().contains("folder or file limit"));
+    Ok(())
+}
+
+#[test]
 fn preset_pack_lifecycle() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let bundle = tmp.path().join("Charts.macampplugin");
@@ -484,7 +639,7 @@ fn package_skins() -> Result<()> {
         "Signal Processing Studio",
     ] {
         let path =
-            PathBuf::from("../../build/plugins").join(format!("YarixAmp {name}.macampplugin"));
+            PathBuf::from("../../build/plugins").join(format!("YarixAmp {name}.yarixplugin"));
         let p = package::read(&path)?;
         let s = skin::load(&path, p.general.as_ref().unwrap(), &json!({}))?.unwrap();
         assert_eq!(s["playerTitle"], true, "{name}");
@@ -534,7 +689,7 @@ fn remote_pages_and_control() -> Result<()> {
         sync::Arc,
     };
     let helper = crate::offline::test_app().join("Contents/Helpers/NetworkPluginHost");
-    let bundle = std::path::absolute("../../build/plugins/YarixAmp Remote.macampplugin")?;
+    let bundle = std::path::absolute("../../build/plugins/YarixAmp Remote.yarixplugin")?;
     let p = package::read(&bundle)?;
     let g = p.general.as_ref().unwrap();
     let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
@@ -543,7 +698,7 @@ fn remote_pages_and_control() -> Result<()> {
     let mut h = Host::start(bundle, g.tool.clone(), true, helper, move |_, e| {
         let _ = tx.send(e);
     });
-    h.api.configure(&p, &g.requires);
+    h.api.permissions = protocol::Permissions::for_package(&p);
     let row = crate::list::Row::new(yarixamp_core::playback::Track {
         path: "/private/hidden.mp3".into(),
         title: "Test 🎵".into(),
@@ -636,4 +791,40 @@ fn station_links_require_both_grants() {
         s.station = Some((address.into(), String::new()));
         assert_eq!(station_url(&s, true, true), None);
     }
+}
+
+#[test]
+#[ignore = "Requires signed offline helper and extracted SDK examples in YARIXAMP_TEST_SDK"]
+fn signed_sdk_examples() -> Result<()> {
+    let root = PathBuf::from(std::env::var("YARIXAMP_TEST_SDK")?);
+    for name in ["gen_myplugin", "gen_transport"] {
+        let bundle = root.join(format!("{name}.yarixplugin"));
+        let package = package::read(&bundle)?;
+        assert!(package.reason.is_empty(), "{}", package.reason);
+        let general = package.general.unwrap();
+        let helper = crate::offline::test_app().join("Contents/Helpers/PluginHost");
+        let (tx, rx) = mpsc::channel();
+        let mut host = Host::start(
+            bundle,
+            general.tool.clone(),
+            false,
+            helper,
+            move |_, event| {
+                let _ = tx.send(event);
+            },
+        );
+        host.post(json!({"event":"hello","api":1,"version":"test","offline":true,
+            "supports":supported("general"),"settings":general.settings(&Default::default(),&Default::default())}));
+        let expected = if name == "gen_myplugin" {
+            json!({"cmd":"status","text":"Now playing — ready"})
+        } else {
+            host.post(json!({"event":"button","key":"apply"}));
+            json!({"cmd":"volume","value":25})
+        };
+        match rx.recv_timeout(Duration::from_secs(5))? {
+            Event::Command(v) => assert_eq!(v, expected),
+            Event::Failed(e) => panic!("{e}"),
+        }
+    }
+    Ok(())
 }

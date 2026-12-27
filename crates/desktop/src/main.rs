@@ -25,6 +25,8 @@ mod museum;
 mod offline;
 #[cfg(target_os = "macos")]
 mod plugins;
+#[cfg(any(windows, target_os = "linux"))]
+mod portable_plugin;
 mod presets;
 mod profile;
 #[cfg(target_os = "macos")]
@@ -65,7 +67,7 @@ enum Drag {
     Seek(SeekDrag),
     Gain(usize),
     Scroll,
-    Resize,
+    Resize(i32, i32),
     Rows(usize, i32),
     Move(layout::Frames, PhysicalPosition<f64>),
 }
@@ -148,6 +150,8 @@ fn drag_samples_only_the_latest_target_after_acknowledgement() {
 
 enum Message {
     #[cfg(any(windows, target_os = "linux"))]
+    PortablePlugin(uuid::Uuid, std::io::Result<serde_json::Value>),
+    #[cfg(any(windows, target_os = "linux"))]
     Tray(tray::Action),
     #[cfg(any(windows, target_os = "linux"))]
     Media(media::Action),
@@ -164,6 +168,9 @@ enum Message {
     Release(Result<semver::Version, String>),
     SkinDownload(Result<PathBuf, String>),
     Museum(museum::Update),
+    #[cfg(feature = "wasm-plugins")]
+    Wasm(Result<setup::wasm::Preview, String>),
+    Catalog(Result<setup::catalog::Package, String>),
     OpenMuseum,
     #[cfg(target_os = "macos")]
     ServerAction(remote::Action),
@@ -207,6 +214,8 @@ enum Message {
     ),
 }
 struct App {
+    #[cfg(any(windows, target_os = "linux"))]
+    plugin: Option<portable_plugin::Running>,
     #[cfg(target_os = "macos")]
     plugins: plugins::Manager,
     #[cfg(target_os = "macos")]
@@ -398,13 +407,9 @@ impl App {
         match self.drag {
             Some(Drag::Rows(i, start)) => self.drag_rows(i, start, y, release),
             Some(Drag::Move(start, cursor)) if !release => self.move_group(p, start, cursor),
-            Some(Drag::Resize) => {
-                let (w, h) = self.view.size(p);
-                let extra = (
-                    ((x + 7 - 275).clamp(0, 500) as usize + 12) / 25 * 25,
-                    ((y + 7 - 116).clamp(0, 580) as usize + 14) / 29 * 29,
-                );
-                if (w, h) != (275 + extra.0, 116 + extra.1) {
+            Some(Drag::Resize(right, bottom)) => {
+                let extra = view::playlist_extra(x.saturating_add(right), y.saturating_add(bottom));
+                if self.view.extra != extra {
                     self.view.extra = extra;
                     self.resize();
                 }
@@ -547,7 +552,9 @@ impl App {
                     _ => {}
                 },
                 Panel::Playlist => match (x, bottom) {
-                    (_, 1..=14) if right <= 14 => self.drag = Some(Drag::Resize),
+                    (_, 1..=14) if (1..=14).contains(&right) => {
+                        self.drag = Some(Drag::Resize(right, bottom))
+                    }
 
                     (_, 7..=17) if (91..=146).contains(&right) => {
                         self.transport(((146 - right) / 9).min(5) as usize)
@@ -683,6 +690,11 @@ fn button(x: i32, y: i32) -> Option<usize> {
 
 impl ApplicationHandler<Message> for App {
     fn exiting(&mut self, _: &ActiveEventLoop) {
+        #[cfg(any(windows, target_os = "linux"))]
+        {
+            self.plugin = None;
+            self.setup.manager.entries.clear();
+        }
         self.capture_windows();
         #[cfg(target_os = "macos")]
         if self.profile.is_some() {
@@ -748,6 +760,8 @@ impl ApplicationHandler<Message> for App {
                 return;
             }
             #[cfg(any(windows, target_os = "linux"))]
+            Message::PortablePlugin(token, event) => return self.portable_event(token, event),
+            #[cfg(any(windows, target_os = "linux"))]
             Message::Media(action) => {
                 if let Some(cmd) = action.command(&self.state) {
                     self.send(cmd);
@@ -768,6 +782,9 @@ impl ApplicationHandler<Message> for App {
             #[cfg(not(target_os = "macos"))]
             Message::Picture(id, frame) => return self.picture(id, frame),
             Message::Release(result) => return self.release_result(result),
+            #[cfg(feature = "wasm-plugins")]
+            Message::Wasm(result) => return self.wasm_ready(result),
+            Message::Catalog(result) => return self.catalog_ready(result),
             Message::OpenMuseum => return self.open_museum(_el),
             Message::SkinDownload(result) => return self.finish_skin_download(result),
             Message::Museum(update) => {
@@ -934,6 +951,7 @@ impl ApplicationHandler<Message> for App {
             macos::output_menu(&self.setup.devices, state.output.as_deref());
         }
         if old.sound != state.sound
+            || old.output_hz != state.output_hz
             || old.output != state.output
             || old.error != state.error
             || old.shuffle != state.shuffle
@@ -971,7 +989,7 @@ impl ApplicationHandler<Message> for App {
             }
         }
         #[cfg(target_os = "macos")]
-        if !self.smoke {
+        if !self.smoke && !cfg!(feature = "benchmark") {
             macos::now_playing(&self.state, &state);
         }
         #[cfg(target_os = "macos")]
@@ -1013,6 +1031,8 @@ impl ApplicationHandler<Message> for App {
         #[cfg(target_os = "macos")]
         self.plugins.publish(&self.state, &state);
         #[cfg(any(windows, target_os = "linux"))]
+        self.publish_plugins(&state);
+        #[cfg(any(windows, target_os = "linux"))]
         if let Some(controls) = &self.controls {
             controls.update(&self.state, &state);
         }
@@ -1053,7 +1073,7 @@ impl ApplicationHandler<Message> for App {
             browser.blink(el);
         }
         self.library.blink(el);
-        self.setup.blink_radio(el);
+        self.setup.blink_search(el);
         self.scheduled_updates(el);
         #[cfg(target_os = "macos")]
         self.refresh_paused_frame(el);
@@ -1081,6 +1101,8 @@ impl ApplicationHandler<Message> for App {
             {
                 // A Wayland surface learns its output scale after the first commit.
                 if self.stacked && self.win(Panel::Main).current_monitor().is_none() {
+                    // Entering a 1× output may not trigger a scale change after tray restore.
+                    self.win(Panel::Main).request_redraw();
                     return;
                 }
                 self.verify_docking();
@@ -1472,7 +1494,13 @@ impl ApplicationHandler<Message> for App {
                         1
                     };
                     let max = self.view.max_scroll();
-                    if self.view.scroll.wheel(delta, scale, 11, lines, max) {
+                    if self.view.scroll.wheel(
+                        delta,
+                        scale,
+                        self.view.display.playlist_size,
+                        lines,
+                        max,
+                    ) {
                         self.win(p).request_redraw();
                     }
                 } else {
@@ -1601,6 +1629,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     let probe = (smoke && args.next_if(|arg| arg == "--video-sync").is_some())
         .then(video::probe::Probe::new);
     let portable = args.next_if(|arg| arg == "--portable").is_some();
+    #[cfg(any(windows, target_os = "linux"))]
+    let plugin =
+        if !smoke && !cfg!(feature = "benchmark") && args.next_if(|a| a == "--plugin").is_some() {
+            Some(PathBuf::from(
+                args.next().ok_or("Missing .yarixplugin directory")?,
+            ))
+        } else {
+            None
+        };
     let files: Vec<_> = args.map(PathBuf::from).collect();
     let el = EventLoop::<Message>::with_user_event().build()?;
     #[cfg(target_os = "linux")]
@@ -1625,7 +1662,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             proxy.send_event(Message::OpenFiles(paths)).is_ok()
         }) {
             Ok(Some(instance)) => Some(instance),
-            Ok(None) => return Ok(()),
+            Ok(None) => {
+                if plugin.is_some() {
+                    profile::warn("Quit YarixAmp before starting a session with --plugin.");
+                }
+                return Ok(());
+            }
             Err(e) => {
                 profile::warn(format!("Could not open YarixAmp.\n{e}"));
                 return Err(e);
@@ -1639,6 +1681,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut app = App {
         #[cfg(target_os = "macos")]
         plugins: Default::default(),
+        #[cfg(any(windows, target_os = "linux"))]
+        plugin: None,
         #[cfg(target_os = "macos")]
         studio: None,
         video: Default::default(),
@@ -1742,6 +1786,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         app.plugin_gain_mode();
         app.load_file_types();
         app.startup_scan();
+    }
+    #[cfg(any(windows, target_os = "linux"))]
+    if let Some(path) = plugin {
+        app.start_plugin(path);
     }
     el.run_app(&mut app)?;
     if let Some(dir) = scratch {

@@ -80,6 +80,24 @@ Only choosing support in the invitation, menu or About opens
 the default browser. No profile data, tracking parameters or payment details
 are sent by the player.
 
+**WebAssembly EQ** is excluded from standard builds. Experimental builds grant it no network access. The in-process
+interpreter links no imports, WASI or native tools. Each explicit preview gets
+only band numbers and EQ gains. No playlist, PCM, metadata, paths, credentials
+or URLs enter the guest. The host reads the selected local module and stores
+a private copy only on confirmation. Android requests local documents only.
+The picker and document provider operate outside the interpreter.
+
+**Settings → Plug-in catalog** searches an embedded index. Only **Get from
+GitHub…** requests the selected ZIP from
+`https://github.com/deemoun/yarixamp/releases/download/<catalog-tag>/<archive>`.
+GitHub and its asset delivery service receive the IP address, request path
+and standard headers. Searches, profile paths and installed IDs stay local.
+The client permits two HTTPS redirects, 20 seconds and 32 MiB. A pinned
+SHA-256 check precedes extraction. The local folder action never falls back
+to a network request. An HTTP 404 suggests the local ZIP option without
+requesting another release or retrying automatically. Installing a plug-in
+grants no network access.
+
 **Check for Updates** and **Check GitHub now...** each request
 `https://api.github.com/repos/deemoun/yarixamp/releases/latest` over HTTPS.
 Automatic checks use the same endpoint only after explicit opt-in. The local
@@ -269,6 +287,24 @@ playlist metadata even when the player is offline.
   Keychain. These are separate from host-managed password fields.
 - Remote opens a control listener for LAN clients and optionally Tailscale.
   It can expose track, playlist and playback state. Keep access codes enabled.
+
+Both `.yarixplugin` and `.macampplugin` use the same permission checks.
+Rust Core validates capabilities and plug-in URL ownership. Resolving a
+track or requesting its details requires the owning process and a live
+network grant. The macOS adapter enforces isolation through signed helpers.
+Windows and Linux launch general tools only on **Start** in Settings →
+Plug-ins or with an explicit `--plugin` argument. Installed tools default to
+no metadata access and no transport control. Each grant lasts until stop,
+failure, removal or exit. The command-line option grants both for its session. Each launch is offline, even for a manifest with
+`network: true`. Linux requires system Bubblewrap and separate namespaces.
+Windows uses a fresh AppContainer without network capabilities and a
+single-process job. Failed isolation never triggers an unrestricted retry.
+The child can receive display metadata and playback state and can control
+transport. It receives neither a media file path nor a station URL.
+Do not load untrusted tools. Isolation does not prevent resource exhaustion
+or misuse of the transport controls.
+The JSON `network` flag declares a request. It cannot grant access. Converters
+always use the offline helper. Replacement clears all grants.
 
 The macOS player runs plug-in tools under App Sandbox. **Allow Network Once**
 permits both outbound connections and listeners for a network plug-in until

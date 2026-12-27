@@ -1,0 +1,64 @@
+{
+    "version": 1,
+    "visible": [
+        true,
+        false,
+        false
+    ],
+    "shade": [
+        false,
+        false,
+        false
+    ],
+    "origins": [
+        [
+            580,
+            234
+        ],
+        null,
+        null
+    ],
+    "extra": [
+        0,
+        0
+    ],
+    "rows": [
+        {
+            "track": {
+                "path": "Тест.flac",
+                "title": "Тест.flac",
+                "artist": "",
+                "start": 0.0,
+                "end": null
+            },
+            "duration": 8.0
+        },
+        {
+            "track": {
+                "path": "album.m4a",
+                "title": "album.m4a",
+                "artist": "",
+                "start": 0.0,
+                "end": null
+            },
+            "duration": 8.0
+        },
+        {
+            "track": {
+                "path": "Тест.flac",
+                "title": "Тест.flac",
+                "artist": "",
+                "start": 0.0,
+                "end": null
+            },
+            "duration": 8.0
+        }
+    ],
+    "current": 2,
+    "position": 2.1226875,
+    "order": [
+        2,
+        0,
+        1
+    ]
+}

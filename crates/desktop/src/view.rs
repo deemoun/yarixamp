@@ -13,6 +13,18 @@ use yarixamp_core::{
 
 pub const WIDTH: usize = 275;
 pub const HEIGHT: usize = 116;
+const MAX_PLAYLIST: usize = 4096;
+
+pub fn playlist_extra(width: i32, height: i32) -> (usize, usize) {
+    let extra =
+        |size: i32, base: usize| size.clamp(base as i32, MAX_PLAYLIST as i32) as usize - base;
+    (extra(width, WIDTH), extra(height, HEIGHT))
+}
+
+pub fn valid_playlist_extra((w, h): (usize, usize)) -> bool {
+    w <= MAX_PLAYLIST - WIDTH && h <= MAX_PLAYLIST - HEIGHT
+}
+
 pub const BANDS: [usize; 11] = [21, 78, 96, 114, 132, 150, 168, 186, 204, 222, 240];
 pub const BUTTONS: [(&str, usize, usize); 6] = [
     ("PREV", 16, 88),
@@ -108,7 +120,7 @@ impl View {
         )
     }
     pub fn playlist_area(&self) -> std::ops::Range<usize> {
-        22..(22 + self.rows() * 11).min(HEIGHT + self.extra.1 - 38)
+        22..(22 + self.rows() * self.display.playlist_size).min(HEIGHT + self.extra.1 - 38)
     }
 
     pub fn max_scroll(&self) -> usize {
@@ -116,7 +128,7 @@ impl View {
     }
 
     pub fn rows(&self) -> usize {
-        (58 + self.extra.1) / 11
+        (HEIGHT + self.extra.1 - 38 - 22) / self.display.playlist_size
     }
 }
 
@@ -128,7 +140,6 @@ pub struct Canvas {
     selected: Option<std::path::PathBuf>,
     sprites: HashMap<String, sprites::Sprite>,
     font: Font,
-    title_font: Option<ab_glyph::FontVec>,
     stride: usize,
     density: usize,
 }
@@ -145,24 +156,8 @@ impl Canvas {
                 .map(|s| (s.name.clone(), s))
                 .collect(),
             font: font::bitmap_font(),
-            title_font: None,
             stride: 0,
             density: 1,
-        }
-    }
-    pub fn load_title_font(&mut self, index: u8) {
-        self.title_font = match index {
-            0 => None,
-            #[cfg(target_os = "macos")]
-            2 | 3 => std::fs::read(if index == 2 {
-                "/System/Library/Fonts/Menlo.ttc"
-            } else {
-                "/System/Library/Fonts/Times.ttc"
-            })
-            .ok()
-            .and_then(|bytes| ab_glyph::FontVec::try_from_vec(bytes).ok())
-            .or_else(crate::controls::font),
-            _ => crate::controls::font(),
         }
     }
     pub fn skin(&self) -> &Skin {
@@ -406,6 +401,75 @@ impl Canvas {
     }
 
     pub fn draw(&mut self, s: &State, v: &View, p: Panel) -> &[u32] {
+        self.draw_inner(s, v, p, None)
+    }
+
+    pub fn draw_stacked(
+        &mut self,
+        s: &State,
+        v: &View,
+        p: Panel,
+        rows: &mut [u32],
+        stride: usize,
+        width: usize,
+    ) {
+        let height = rows.len() / stride;
+        self.draw_scaled(s, v, p, &mut rows[..width * height], width);
+        if width < stride {
+            // Expand backwards so a wider playlist never forces the title through bitmap scaling.
+            for y in (0..height).rev() {
+                rows.copy_within(y * width..(y + 1) * width, y * stride);
+                rows[y * stride + width..(y + 1) * stride].fill(self.theme.bg);
+            }
+        }
+    }
+
+    pub fn draw_scaled(&mut self, s: &State, v: &View, p: Panel, pixels: &mut [u32], width: usize) {
+        let (w, h) = v.size(p);
+        let stride = w * self.scale();
+        let dpi = (pixels.len() / width) as f32 / h as f32;
+        // Draw text at display resolution unless a menu or drag marker must cover it.
+        let defer = match p {
+            Panel::Playlist => v.editor.dialog.is_none() && v.editor.marker.is_none(),
+            Panel::Main => {
+                !v.shade[0] && crate::controls::music_font(v.display.title_face()).is_some()
+            }
+            Panel::Eq => false,
+        } && v.menu != Some(p)
+            && width != stride
+            && (width as f32 / w as f32 - dpi).abs() < 0.02;
+        let mut labels = Vec::new();
+        let src = self.draw_inner(s, v, p, defer.then_some(&mut labels));
+        crate::windows::scale_pixels(src, stride, pixels, width);
+        if defer && p == Panel::Main {
+            Self::draw_title(s, v, self.theme, pixels, width, dpi);
+        } else if !labels.is_empty()
+            && let Some(font) = crate::controls::music_font(v.display.playlist_font)
+        {
+            let mut paint = crate::controls::Paint {
+                theme: self.theme,
+                #[cfg(target_os = "macos")]
+                access: None,
+                font,
+                dpi,
+                pixels,
+                width,
+            };
+            let size = v.display.playlist_size;
+            let line = crate::controls::TextLine::music(font, size, size);
+            for label in labels {
+                label.draw(&mut paint, w, line);
+            }
+        }
+    }
+
+    fn draw_inner(
+        &mut self,
+        s: &State,
+        v: &View,
+        p: Panel,
+        labels: Option<&mut Vec<playlist::RowLabel>>,
+    ) -> &[u32] {
         let (w, h) = v.size(p);
         self.density = self.scale();
         self.stride = w * self.density;
@@ -422,7 +486,7 @@ impl Canvas {
             position
         } as usize;
         let scroll = if v.display.marquee && v.editor.opening.is_none() {
-            (s.position * 4.) as usize
+            (position * 4.) as usize
         } else {
             0
         };
@@ -483,9 +547,9 @@ impl Canvas {
             }
         } else {
             match p {
-                Panel::Main => self.main_window(s, v, seconds, scroll),
+                Panel::Main => self.main_window(s, v, seconds, scroll, labels.is_some()),
                 Panel::Eq => self.equalizer(s, v),
-                Panel::Playlist => self.playlist(s, v, w, h, &clock),
+                Panel::Playlist => self.playlist(s, v, (w, h), &clock, labels),
             }
             if v.menu == Some(p) {
                 if v.menu_kind == Menu::Main {
@@ -569,7 +633,71 @@ impl Canvas {
         }
         &self.pixels
     }
-    fn main_window(&mut self, s: &State, v: &View, seconds: usize, scroll: usize) {
+    fn title<'a>(s: &'a State, v: &'a View) -> &'a str {
+        v.editor
+            .opening
+            .as_ref()
+            .map(|(_, title)| title)
+            .or(s.error.as_ref())
+            .unwrap_or(&s.title)
+    }
+
+    fn draw_title(
+        s: &State,
+        v: &View,
+        theme: crate::controls::Palette,
+        pixels: &mut [u32],
+        width: usize,
+        dpi: f32,
+    ) -> bool {
+        let Some(font) = crate::controls::music_font(v.display.title_face()) else {
+            return false;
+        };
+        let title = Self::title(s, v);
+        let line = crate::controls::TextLine::music(font, v.display.font_size as usize, 14);
+        let scaled = font.as_scaled(line.size);
+        let chars = title.chars().filter(|c| !c.is_control());
+        let measure = |c| scaled.h_advance(scaled.glyph_id(c));
+        let length = chars.clone().map(measure).sum::<f32>();
+        let gap = "     ";
+        let offset = if v.display.marquee && v.editor.opening.is_none() && length > 150. {
+            (v.position(s).max(0.) * 20.) as f32 % (length + gap.chars().map(measure).sum::<f32>())
+        } else {
+            0.
+        };
+        let mut paint = crate::controls::Paint {
+            theme,
+            #[cfg(target_os = "macos")]
+            access: None,
+            font,
+            pixels,
+            width,
+            dpi,
+        };
+        if length > 150. && !v.display.marquee {
+            paint.clipped_label(line, [112, 23, 150], title, theme.display.0, 23..37);
+            return true;
+        }
+        let repeat = (offset > 0.).then(|| chars.clone()).into_iter().flatten();
+        paint.draw_label(
+            line,
+            [112, 23, 150],
+            chars.chain(gap.chars()).chain(repeat),
+            theme.display.0,
+            23..37,
+            Some(offset - (150. - length).max(0.) / 2.),
+        );
+        true
+    }
+
+    fn main_window(
+        &mut self,
+        s: &State,
+        v: &View,
+        seconds: usize,
+        scroll: usize,
+        defer_title: bool,
+    ) {
         self.sprite("MAIN_BG", 0, 0);
         self.sprite(
             if v.display.dim && v.inactive[0] {
@@ -648,48 +776,19 @@ impl Canvas {
                 self.sprite(&format!("DIGIT_{}", n % 10), x, 26);
             }
         }
-        let title = v
-            .editor
-            .opening
-            .as_ref()
-            .map(|(_, title)| title)
-            .or(s.error.as_ref())
-            .unwrap_or(&s.title);
-        let title_color = self.theme.display.0;
-        if let Some(font) = &self.title_font {
-            let mut paint = crate::controls::Paint {
-                theme: self.theme,
-                #[cfg(target_os = "macos")]
-                access: None,
-                font,
-                pixels: &mut self.pixels,
-                width: self.stride,
-                dpi: self.density as f32,
-            };
-            let scaled = font.as_scaled(v.display.font_size as f32);
-            let mut width = 0.;
-            let overflow = scroll != 0
-                && title.chars().any(|c| {
-                    width += scaled.h_advance(scaled.glyph_id(c));
-                    width > 150.
-                });
-            let period = title.chars().count() + 5;
-            let skip = if overflow { scroll % period } else { 0 };
-            let visible = title
-                .chars()
-                .chain("     ".chars())
-                .cycle()
-                .skip(skip)
-                .take(period);
-            paint.draw_label(
-                v.display.font_size as f32,
-                [112, 21, 150],
-                visible,
-                title_color,
-                0..usize::MAX,
-            );
-        } else {
-            self.text(title, 112, 27, 30, scroll);
+        if !defer_title
+            && !Self::draw_title(
+                s,
+                v,
+                self.theme,
+                &mut self.pixels,
+                self.stride,
+                self.density as f32,
+            )
+        {
+            let title = Self::title(s, v);
+            let cells = title.chars().flat_map(char::to_uppercase).take(30).count();
+            self.text(title, 112 + (30 - cells) * 5 / 2, 27, cells, scroll);
         }
         if s.bitrate > 0 {
             self.text(&format!("{:3}", s.bitrate.min(999)), 111, 43, 3, 0);

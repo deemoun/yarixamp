@@ -1,0 +1,15 @@
+{
+  "formatVersion": 1,
+  "id": "com.yarixamp.plugin.findertags",
+  "title": "YarixAmp Finder Tags 1.0 [gen_finder_tags]",
+  "version": "1.0",
+  "kind": "general",
+  "tool": "gen_finder_tags",
+  "api": 1,
+  "network": false,
+  "requires": [
+    "menu.items",
+    "playlist.selection",
+    "window.controls"
+  ]
+}

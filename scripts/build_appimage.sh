@@ -29,9 +29,9 @@ fetch "type2-runtime/releases/download/20251108/runtime-$ARCH" runtime "$runtime
 chmod +x "$work/tool"
 dir="$work/YarixAmp.AppDir"
 install -Dm755 "$binary" "$dir/usr/bin/YarixAmp"
-font=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+fonts=(/usr/share/fonts/truetype/dejavu/DejaVu{Sans,Sans-Bold,SansMono,Serif}.ttf)
 notice=/usr/share/doc/fonts-dejavu-core/copyright
-install -Dm644 "$font" "$dir/usr/bin/DejaVuSans.ttf"
+install -m644 "${fonts[@]}" "$dir/usr/bin/"
 install -Dm644 "$notice" "$dir/usr/share/doc/yarixamp/DejaVuSans-LICENSE"
 install -Dm644 build/Rust-notices.txt "$dir/usr/share/doc/yarixamp/Rust-notices.txt"
 install -Dm644 LICENSE "$dir/usr/share/doc/yarixamp/LICENSE"
@@ -70,7 +70,9 @@ for size in "${sizes[@]}"; do
         "squashfs-root/usr/share/icons/hicolor/${size}x${size}/apps/yarixamp.png"
 done
 grep '^MimeType=' "$dir/yarixamp.desktop" | cmp - <(grep '^MimeType=' squashfs-root/yarixamp.desktop)
-cmp "$font" squashfs-root/usr/bin/DejaVuSans.ttf
+for font in "${fonts[@]}"; do
+    cmp "$font" "squashfs-root/usr/bin/${font##*/}"
+done
 cmp "$notice" squashfs-root/usr/share/doc/yarixamp/DejaVuSans-LICENSE
 cmp Rust-notices.txt squashfs-root/usr/share/doc/yarixamp/Rust-notices.txt
 cmp LICENSE squashfs-root/usr/share/doc/yarixamp/LICENSE

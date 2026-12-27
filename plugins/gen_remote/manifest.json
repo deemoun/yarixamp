@@ -1,0 +1,80 @@
+{
+  "formatVersion": 1,
+  "id": "com.yarixamp.plugin.remote",
+  "title": "YarixAmp Remote 1.2 [gen_remote]",
+  "version": "1.2",
+  "kind": "general",
+  "tool": "gen_remote",
+  "api": 1,
+  "network": true,
+  "requires": [
+    "player.options",
+    "player.eq",
+    "playlist.read",
+    "skin.colors",
+    "settings.number",
+    "settings.qr"
+  ],
+  "settings": [
+    {
+      "key": "port",
+      "title": "Port",
+      "type": "number",
+      "min": 1024,
+      "max": 65535,
+      "default": 8095
+    },
+    {
+      "key": "link",
+      "title": "Open on a phone or a computer on this network:",
+      "type": "qr",
+      "default": ""
+    },
+    {
+      "key": "access",
+      "title": "Access",
+      "type": "choice",
+      "default": "Control",
+      "choices": [
+        "Control",
+        "View only"
+      ]
+    },
+    {
+      "key": "codeMode",
+      "title": "Access code",
+      "type": "choice",
+      "default": "Keep the same",
+      "choices": [
+        "Keep the same",
+        "New on each start",
+        "No code"
+      ]
+    },
+    {
+      "key": "code",
+      "title": "Code (empty: make a new one)",
+      "type": "text",
+      "default": ""
+    },
+    {
+      "key": "tailscale",
+      "title": "Allow Tailscale (your devices, from anywhere)",
+      "type": "checkbox",
+      "default": false
+    },
+    {
+      "key": "tailscaleLink",
+      "title": "Open with Tailscale on:",
+      "type": "qr",
+      "default": ""
+    },
+    {
+      "key": "skinColors",
+      "title": "Match skin colors",
+      "type": "checkbox",
+      "default": true
+    }
+  ],
+  "playlistPages": true
+}

@@ -1,0 +1,13 @@
+{
+  "formatVersion": 1,
+  "id": "com.yarixamp.plugin.discord",
+  "title": "YarixAmp Discord Now Playing 1.0 [gen_discord]",
+  "version": "1.0",
+  "kind": "general",
+  "tool": "gen_discord",
+  "api": 1,
+  "network": true,
+  "requires": [
+    "player"
+  ]
+}

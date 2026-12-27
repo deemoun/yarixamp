@@ -6,6 +6,8 @@ use crate::windows::file_types;
 const FILE_TYPES: usize = PLAYBACK + 1;
 #[cfg(any(windows, target_os = "linux"))]
 const MORE_TYPES: usize = FILE_TYPES + 1;
+#[cfg(any(windows, target_os = "linux"))]
+pub(super) const PLUGINS: usize = MORE_TYPES + 1;
 #[cfg(windows)]
 const MIDI_START: usize = 13;
 
@@ -27,6 +29,8 @@ const PAGES: &[(&str, NamedKey)] = &[
     ("File types", NamedKey::F9),
     #[cfg(any(windows, target_os = "linux"))]
     ("More types", NamedKey::F10),
+    #[cfg(any(windows, target_os = "linux"))]
+    ("Plug-ins", NamedKey::F11),
     #[cfg(target_os = "macos")]
     ("Library", NamedKey::F9),
     #[cfg(target_os = "macos")]
@@ -35,7 +39,9 @@ const PAGES: &[(&str, NamedKey)] = &[
     ("Bookmarks", NamedKey::F11),
     #[cfg(target_os = "macos")]
     ("Radio filters", NamedKey::F12),
+    ("Plug-in catalog", NamedKey::F3),
 ];
+pub(super) const CATALOG: usize = PAGES.len() - 1;
 pub(super) const DISPLAY: usize = if cfg!(target_os = "macos") { 4 } else { 3 };
 pub(super) const PLAYBACK: usize = DISPLAY + 1;
 const LOOK: &[&str] = &[
@@ -51,7 +57,22 @@ const LOOK: &[&str] = &[
     "Save relative playlist paths when possible",
     #[cfg(target_os = "macos")]
     "Reverse volume wheel direction",
+    #[cfg(not(target_os = "macos"))]
+    "Scroll long titles",
+    "Playlist font",
+    "Playlist text size",
+    "Media library font",
+    "Media library text size",
+    "Track title font",
+    "Track title size",
 ];
+pub(super) const LIST_FONT: usize = 11;
+pub(super) const LIST_SIZE: usize = 12;
+pub(super) const LIB_FONT: usize = 13;
+pub(super) const LIB_SIZE: usize = 14;
+pub(super) const TITLE_FONT: usize = 15;
+pub(super) const TITLE_SIZE: usize = 16;
+pub(super) const DISPLAY_STEP: usize = 26;
 const PLAY: &[&str] = &[
     "Shuffle",
     "Repeat playlist",
@@ -105,6 +126,9 @@ fn checkbox(p: &mut Paint, y: usize, _name: &str, checked: bool) {
 
 impl Setup {
     fn row_step(&self) -> usize {
+        if self.page == DISPLAY {
+            return DISPLAY_STEP;
+        }
         #[cfg(windows)]
         if self.page == MORE_TYPES {
             return 28;
@@ -139,7 +163,9 @@ impl Setup {
             (FILE_TYPES | MORE_TYPES, _) => {
                 return self.defaults[self.page - FILE_TYPES].get(i).copied();
             }
-            (DISPLAY, _) => *{ d }.flag(i),
+            #[cfg(not(target_os = "macos"))]
+            (DISPLAY, 10) => d.marquee,
+            (DISPLAY, 0..LIST_FONT) => *{ d }.flag(i),
             (PLAYBACK, _) => [
                 state.shuffle,
                 state.repeat,
@@ -164,7 +190,7 @@ impl Setup {
             #[cfg(target_os = "macos")]
             (7, 1..=5) => [d.clutter, d.tips, d.marquee, d.zero, d.extensions][i - 1],
             #[cfg(target_os = "macos")]
-            (7, 8..=10) => [d.menu_bar, !d.hide_dock, d.random_skin][i - 8],
+            (7, 6..=8) => [d.menu_bar, !d.hide_dock, d.random_skin][i - 6],
             #[cfg(target_os = "macos")]
             (9, 2..=4) => !self.library.disabled_sources[i - 2],
             _ => return None,
@@ -229,8 +255,6 @@ impl Setup {
                 "Scroll long titles",
                 "Show leading zero in clock",
                 "Show playlist extensions",
-                "Title font",
-                "Title size",
                 "Menu bar controls",
                 "Show in Dock",
                 "Random skin from current skin folder",
@@ -349,10 +373,16 @@ impl Setup {
         if self.page == 1 {
             return self.audio(p, state);
         }
+        #[cfg(any(windows, target_os = "linux"))]
+        if self.page == PLUGINS {
+            return self.manager.render(p, self.focus);
+        }
         p.section(7, PAGES[self.page].0);
         p.button(418, FOOTER, 78, "Close");
         if self.page == 2 {
             return self.radio.render(p);
+        } else if self.page == CATALOG {
+            return self.catalog.render(p);
         }
         p.label(
             16,
@@ -436,9 +466,9 @@ impl Setup {
                 (6, 10) => "Scan".into(),
                 #[cfg(target_os = "macos")]
                 (7, 0) => format!("{} px", view.display.snap_distance),
-                #[cfg(target_os = "macos")]
-                (7, 7) => {
+                (DISPLAY, TITLE_SIZE) => {
                     p.label(217, y, 270, "Fixed by bitmap font", p.theme.label);
+                    #[cfg(target_os = "macos")]
                     if let Some(tree) = p.access.as_deref_mut() {
                         tree.add(
                             "Title size fixed by bitmap font",
@@ -505,8 +535,22 @@ impl App {
         if page == 0 && !self.smoke {
             self.setup.login = unsafe { desktop_login(false) }
         }
+        #[cfg(any(windows, target_os = "linux"))]
+        {
+            self.setup.manager.edit = None;
+            if matches!(page, PLUGINS | CATALOG) && !self.smoke {
+                self.load_plugins();
+            }
+        }
         self.setup.dropdown = None;
+        if page != CATALOG {
+            self.setup.catalog.dismiss();
+        }
         self.setup.page = page;
+        if page == CATALOG {
+            self.refresh_catalog();
+            self.setup.catalog.caret.reset();
+        }
         self.setup.dragging = false;
         self.setup.focus = 0;
         if page == 2 && !self.setup.radio.busy {
@@ -536,6 +580,12 @@ impl App {
         }
         if self.setup.page == 2 {
             return self.radio_click(x, y);
+        } else if self.setup.page == CATALOG {
+            return self.catalog_click(x, y);
+        }
+        #[cfg(any(windows, target_os = "linux"))]
+        if self.setup.page == PLUGINS {
+            return self.plugin_click(x, y);
         }
         let step = self.setup.row_step();
         if y >= 70 && (y - 70) % step < 24 && (15..490).contains(&x) {
@@ -587,6 +637,13 @@ impl App {
                     self.apply_defaults(n);
                 }
                 self.setup.redraw();
+                return;
+            }
+            DISPLAY if i == TITLE_SIZE => return,
+            #[cfg(not(target_os = "macos"))]
+            DISPLAY if i == 10 => {
+                self.view.display.marquee ^= true;
+                self.redraw();
                 return;
             }
             DISPLAY => {
@@ -708,6 +765,8 @@ fn settings_keyboard_navigation() {
         settings.page = 0;
     }
     assert_eq!(settings.page_key(F5), None);
+    assert_eq!(settings.page_key(F13), None);
+    assert_eq!(settings.page_key(F3), Some(CATALOG));
     assert_eq!(settings.page_key(Tab), None);
     assert_eq!(settings.page_key(PageUp), None);
     settings.mods = ModifiersState::CONTROL | ModifiersState::SHIFT;

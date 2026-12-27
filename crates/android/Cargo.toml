@@ -7,6 +7,9 @@ edition = "2024"
 license = "MIT"
 publish = false
 
+[features]
+wasm-plugins = ["yarixamp-core/wasmi"]
+
 [lib]
 crate-type = ["cdylib"]
 

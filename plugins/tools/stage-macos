@@ -1,0 +1,25 @@
+#!/bin/bash
+# Stage one or more Mach-O tools in the architecture directories used by the host.
+set -euo pipefail
+package=$1
+shift
+for tool in "$@"; do
+    archs=$(lipo -archs "$tool")
+    for arch in $archs; do
+        case "$arch" in
+            arm64) platform=macos-arm64 ;;
+            x86_64) platform=macos-x64 ;;
+            *) echo "Unsupported architecture: $arch" >&2; exit 1 ;;
+        esac
+        dest="$package/bin/$platform/${tool##*/}"
+        mkdir -p "$package/bin/$platform"
+        if [[ "$archs" == "$arch" ]]; then
+            cp "$tool" "$dest"
+        else
+            lipo "$tool" -thin "$arch" -output "$dest"
+        fi
+        strip -x "$dest"
+        codesign --force --sign - "$dest"
+        codesign --verify --strict "$dest"
+    done
+done

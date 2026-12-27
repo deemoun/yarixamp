@@ -433,6 +433,7 @@ impl App {
             self.displays[i] = Some(display);
             #[cfg(windows)]
             if p != Panel::Main {
+                tray::owned_panel(self.win(p));
                 // Install the region and paint before exposing the new HWND.
                 self.paint_panel(p);
                 self.win(p).set_visible(true);
@@ -528,28 +529,14 @@ impl App {
             .resize(size.width.try_into()?, size.height.try_into()?)?;
         let mut pixels = d.surface.buffer_mut()?;
         let width = size.width as usize;
-        pixels.fill(self.canvas.theme.bg);
         for (p, rect) in PANELS.into_iter().zip(frames) {
             let Some(r) = rect else { continue };
             if r.w == 0 || r.h == 0 {
                 continue;
             }
-            let stride = self.view.size(p).0 * self.canvas.scale();
-            let src = self.canvas.draw(&self.state, &self.view, p);
             let rows = &mut pixels[r.y as usize * width..(r.y + r.h) as usize * width];
-            if r.w as usize == width {
-                scale_pixels(src, stride, rows, width);
-            } else {
-                for (y, row) in rows.chunks_exact_mut(width).enumerate() {
-                    let start = y * (src.len() / stride) / r.h as usize * stride;
-                    scale_pixels(
-                        &src[start..start + stride],
-                        stride,
-                        &mut row[..r.w as usize],
-                        r.w as usize,
-                    );
-                }
-            }
+            self.canvas
+                .draw_stacked(&self.state, &self.view, p, rows, width, r.w as usize);
         }
         d.window.pre_present_notify();
         pixels.present()?;
@@ -605,10 +592,13 @@ impl App {
             d.accessible(tree);
         }
         let stride = self.view.size(p).0 * self.canvas.scale();
-        let src = self.canvas.draw(&self.state, &self.view, p);
-        let height = src.len() / stride;
+        let height = self.view.size(p).1 * self.canvas.scale();
         let (w, h) = (size.width as usize, size.height as usize);
-        let (w, h) = if d.layer_scaling && w.is_multiple_of(stride) && h.is_multiple_of(height) {
+        let (w, h) = if d.layer_scaling
+            && (p == Panel::Eq || self.view.shade[p as usize])
+            && w.is_multiple_of(stride)
+            && h.is_multiple_of(height)
+        {
             (stride, height)
         } else {
             (w, h)
@@ -616,7 +606,8 @@ impl App {
         d.surface
             .resize((w as u32).try_into()?, (h as u32).try_into()?)?;
         let mut pixels = d.surface.buffer_mut()?;
-        scale_pixels(src, stride, &mut pixels, w);
+        self.canvas
+            .draw_scaled(&self.state, &self.view, p, &mut pixels, w);
         pixels.present()?;
         #[cfg(feature = "benchmark")]
         if p == Panel::Main {

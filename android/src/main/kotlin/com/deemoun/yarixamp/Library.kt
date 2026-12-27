@@ -118,9 +118,10 @@ internal class Library(private val app: Context, database: String = "music.db") 
 
     fun search(query: String, offset: Int): List<Song> = readableDatabase.rawQuery(
         """SELECT * FROM (
-           SELECT uri,name,details,name AS source,0 AS begin,-1 AS finish,NULL AS folder_id,search FROM music
-           UNION ALL SELECT uri,name,details,source,begin,finish,-id,search FROM folder_music
-           ) WHERE instr(search,?) > 0 ORDER BY search,uri,begin LIMIT ${PAGE + 1} OFFSET ?""", arrayOf(query.trim().lowercase(), offset.toString())
+           SELECT uri,name,details,name AS source,0 AS begin,-1 AS finish,NULL AS folder_id,search,search AS sort_key FROM music
+           UNION ALL SELECT uri,name,details,source,begin,finish,-id,search,
+               CASE WHEN begin>0 OR finish>=0 THEN lower(source) ELSE search END FROM folder_music
+           ) WHERE instr(search,?) > 0 ORDER BY sort_key,uri,begin LIMIT ${PAGE + 1} OFFSET ?""", arrayOf(query.trim().lowercase(), offset.toString())
     ).use { rows ->
         buildList {
             while (rows.moveToNext()) add(rows.song())
@@ -231,17 +232,55 @@ internal class Library(private val app: Context, database: String = "music.db") 
     }
 }
 
+// dup shares the seek cursor with the playing deck. Reopen the private copy for each track.
+internal class AlbumCopy : AutoCloseable {
+    private var uri: Uri? = null
+    private var copy: ParcelFileDescriptor? = null
+
+    @Synchronized fun open(key: Uri, length: Long): ParcelFileDescriptor? {
+        val fd = copy ?: return null
+        if (uri != key || (length >= 0 && length != fd.statSize)) return null
+        return try {
+            ParcelFileDescriptor.open(File("/proc/self/fd/${fd.fd}"), ParcelFileDescriptor.MODE_READ_ONLY)
+        } catch (_: IOException) { null }
+    }
+
+    @Synchronized fun remember(key: Uri, fd: ParcelFileDescriptor) {
+        close()
+        copy = ParcelFileDescriptor.dup(fd.fileDescriptor)
+        uri = key
+    }
+
+    @Synchronized override fun close() {
+        copy?.close()
+        copy = null
+        uri = null
+    }
+}
+
 // A provider may return a pipe or a slice of a larger file. Never hand its backing file to Rust.
 internal inline fun AssetFileDescriptor.withAudioFile(
-    cacheDir: File, cancelled: () -> Boolean = { false }, useFile: (ParcelFileDescriptor) -> Unit
+    cacheDir: File, cancelled: () -> Boolean = { false },
+    album: AlbumCopy? = null, song: Song? = null, useFile: (ParcelFileDescriptor) -> Unit
 ) {
     use {
         val fd = it.parcelFileDescriptor
-        if (it.startOffset == 0L && fd.statSize >= 0 &&
+        if (it.startOffset == 0L && fd.statSize > 0 &&
             (it.declaredLength < 0 || it.declaredLength == fd.statSize)) {
             useFile(fd)
             return
         }
+        val key = song?.takeIf { track -> track.segment }?.uri
+        val length = it.declaredLength
+        if (key != null) album?.open(key, length)?.use { cached ->
+            useFile(cached)
+            return
+        }
+        // Only use free space. Allocating reclaimable bytes can evict other apps' caches.
+        @Suppress("UsableSpace")
+        val available = cacheDir.usableSpace - (64L shl 20)
+        val limit = minOf(if (key != null) 2L shl 30 else 256L shl 20, available)
+        if (limit <= 0 || length > limit) throw IOException("Audio stream too large")
         val temp = File.createTempFile("audio-", ".tmp", cacheDir)
         try {
             RandomAccessFile(temp, "rw").use { copy ->
@@ -262,11 +301,17 @@ internal inline fun AssetFileDescriptor.withAudioFile(
                     idle = 0
                     val size = input.read(buffer)
                     if (size < 0) break
-                    if (copy.filePointer + size > 256L * 1024 * 1024) throw IOException("Audio stream too large")
+                    if (copy.filePointer + size > limit) throw IOException("Audio stream too large")
                     copy.write(buffer, 0, size)
                 }
+                fd.checkError()
+                if (length >= 0 && copy.length() != length) throw IOException("Incomplete audio stream")
+                if (cancelled()) throw IOException("Cancelled")
                 copy.seek(0)
-                ParcelFileDescriptor.dup(copy.fd).use(useFile)
+                ParcelFileDescriptor.dup(copy.fd).use { ready ->
+                    if (key != null) album?.remember(key, ready)
+                    useFile(ready)
+                }
             }
         } finally {
             temp.delete()

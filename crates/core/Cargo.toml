@@ -37,6 +37,7 @@ oxideav-core = { version = "0.1.43", optional = true }
 ausnd = { version = "0.7", optional = true }
 opus-pure = { version = "0.2.6", optional = true }
 hound = { version = "3.5", optional = true }
+wasmi = { version = "2.0.6", default-features = false, features = ["std", "extra-checks", "validate", "portable-dispatch"], optional = true }
 
 [features]
 ape = ["local-playback", "dep:oxideav-ape", "dep:oxideav-core"]
@@ -49,6 +50,7 @@ local-playback = [
     "rodio/symphonia-isomp4", "rodio/symphonia-alac", "rodio/symphonia-aiff", "rodio/symphonia-mp2",
     "dep:rumpl", "dep:ausnd", "dep:opus-pure", "dep:hound", "dep:objc2-audio-toolbox",
 ]
+wasmi = ["dep:wasmi"]
 
 [dev-dependencies]
 crc32fast = "1"

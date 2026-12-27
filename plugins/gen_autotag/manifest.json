@@ -1,0 +1,17 @@
+{
+  "formatVersion": 1,
+  "id": "com.yarixamp.plugin.autotag",
+  "title": "YarixAmp Auto-Tag 1.0 [gen_autotag]",
+  "version": "1.0",
+  "kind": "general",
+  "tool": "gen_autotag",
+  "api": 1,
+  "network": true,
+  "requires": [
+    "playlist.read",
+    "window.controls",
+    "tags.reread",
+    "tags.review"
+  ],
+  "playlistPages": true
+}

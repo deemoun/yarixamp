@@ -135,9 +135,33 @@ internal val bands = listOf("Preamp", "60 Hz", "170 Hz", "310 Hz", "600 Hz", "1 
     "3 kHz", "6 kHz", "12 kHz", "14 kHz", "16 kHz")
 internal val buttons = listOf("PREV", "PLAY", "PAUSE", "STOP", "NEXT", "EJECT")
 
+private val titleBounds = Rect()
+private val titlePaint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xff56fafa.toInt() }
+
+internal fun Canvas.trackTitle(title: String, position: Int, font: Int, size: Int, marquee: Boolean) {
+    save()
+    clipRect(109, 21, 266, 36)
+    drawColor(0xff080b19.toInt())
+    titlePaint.typeface = musicFont(font)
+    titlePaint.textSize = 10f + size.coerceIn(0, 3)
+    titlePaint.getTextBounds("Йg", 0, 2, titleBounds)
+    val baseline = 28.5f - titleBounds.exactCenterY()
+    val text = if (marquee) title else android.text.TextUtils.ellipsize(
+        title, titlePaint, 154f, android.text.TextUtils.TruncateAt.END
+    ).toString()
+    val width = titlePaint.measureText(text)
+    val offset = if (marquee && width > 154f) (position.coerceAtLeast(0) / 50f) % (width + 24f) else 0f
+    drawText(text, 110.5f + (154f - width).coerceAtLeast(0f) / 2 - offset, baseline, titlePaint)
+    if (offset + 156f > width + 24f && offset > 0f) {
+        drawText(text, 110.5f - offset + width + 24f, baseline, titlePaint)
+    }
+    restore()
+}
+
 internal fun Canvas.player(title: String, state: String, position: Int, duration: Int,
                            frame: FloatArray, mix: FloatArray, shuffle: Boolean, repeat: Boolean,
-                           eq: Boolean, playlist: Boolean, live: Boolean) {
+                           eq: Boolean, playlist: Boolean, live: Boolean,
+                           titleFont: Int, titleSize: Int, marquee: Boolean) {
     sprite("MAIN_BG", 0, 0)
     sprite("TITLEBAR_SEL", 0, 0)
     buttons.forEachIndexed { i, key ->
@@ -160,11 +184,7 @@ internal fun Canvas.player(title: String, state: String, position: Int, duration
         sprite("DIGIT_" + (digits % 10), x, 26)
         digits /= 10
     }
-    save()
-    clipRect(109, 21, 266, 36)
-    drawColor(0xff080b19.toInt())
-    label(title, 110, 33, 10)
-    restore()
+    trackTitle(title, position, titleFont, titleSize, marquee)
     ink.color = 0xff080b19.toInt()
     drawRect(109f, 39f, 200f, 51f, ink)
     label(if (live) "LIVE" else if (duration == 0) "LOCAL" else "%d:%02d".format(duration / 60000, duration / 1000 % 60), 110, 49, 8)

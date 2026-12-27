@@ -3,12 +3,18 @@
 YarixAmp is an independent MIT-licensed fork of [MacAmp](https://github.com/alexrel/macamp).
 Keep the classic skinned player fast, usable offline and free of telemetry.
 
+**Release — [16.4 · Release documentation](#phase-164--release-documentation) · 1.0.4 in development.**
+
+**Audio — 15.0 · Direct output and track-rate switching (hardware validation pending).**
+
+**Plug-ins — [14.8 · Plug-in manager and isolation checks](#phase-148--plug-in-manager-and-isolation-checks).**
+
 **Android — [13.11 · Monkey's Audio](#phase-1311--monkeys-audio).**
 
 **Desktop — 12.3 · Linux file associations and batch tag editing (1.0.4, in development).**
 
 Android development started from desktop 1.0.4 (`67a2a0d`) on `feature/android`.
-Desktop release work stays on `release/1.0.4`.
+Phase 14 development continues on `main` after the desktop and Android merges.
 Keep the [1.0 launch checklist](#phase-120--launch) for release validation.
 
 ### Phase 12.1 · Stereo downmix (1.0.4, in development)
@@ -23,6 +29,18 @@ Keep the [1.0 launch checklist](#phase-120--launch) for release validation.
 
 - [x] Attach Windows skin panels to the main window and check panel recreation,
   shade toggling and taskbar styles in the Windows smoke test.
+- [x] Allow pixel-level playlist resizing beyond 775 × 696 and restore the
+  new dimensions. Use a proportional Windows playlist font at display resolution.
+- [x] Add playlist font and size controls on all desktops and Android.
+  Render at display resolution on macOS, Windows and Linux, including
+  stacked Wayland panels. Include four DejaVu faces in Linux packaging.
+- [x] Add independent media library and scrolling title fonts and sizes on
+  all desktops and Android. Keep fixed-size skin titles available on desktop.
+- [x] Check title centering and list layout on Afterglow, Classic, AmigaPPC
+  and Mac OS X Aqua at 1×–4× on macOS. Check Android title bounds at
+  1×, 1.5× and 3× on the emulator.
+- [ ] Confirm one Explorer preview after tray restore and check playlist
+  text and resizing at 100%, 125% and 150% on native Windows.
 - [x] Share staged, PCM-verified File Info writes and library refresh across
   desktops. Add a skinned 16-field editor for Windows and Linux.
 - [x] Cross-check the core, CLI, desktop and test targets for Linux x86-64
@@ -445,6 +463,9 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       shade, independent EQ zoom and playlist resizing.
 - [x] Add fractional-scale layout tests and headless Weston smoke checks for
       both Linux AppImages alongside Xvfb in the manual workflow.
+- [x] Check Linux x86_64 window geometry locally on Xvfb at 100%, 125%,
+      150% and 200% and on Weston at 100% and 200%. Preserve title pixels
+      when the playlist widens. Recheck output detection after tray restore.
 - [ ] Run both native Linux jobs and Windows. Check real drags, screen
       removal, mixed 100/125/150/200% displays, GNOME and KDE. Verify
       playlist scrolling, title bars and auxiliary windows on each backend.
@@ -668,7 +689,240 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [x] Compare 16-bit stereo samples and seeks with reference PCM, validate
       24-bit mono and stereo frame checksums and reject damaged test data.
 - [x] Exercise standalone APE and CUE transitions on the ARM64 API 37 emulator.
+- [x] Check a 40-minute FLAC and CUE through the Android folder picker.
+      Test four starts, three gapless boundaries, library ordering and a
+      262 MiB provider slice on the emulator. Test stale seek points in Rust.
 - [ ] Check long albums on physical devices, including high compression levels.
+
+## Phase 14.0 — YarixAmp packages
+
+- [x] Define a versioned JSON manifest for `.yarixplugin` directories with
+      platform-specific tools and shared resources. Keep API 1 unchanged.
+- [x] Accept both formats through macOS Finder registration, drop handling,
+      the installer and registry restoration. Preserve existing installations.
+      Require confirmation before replacing a matching ID across formats.
+- [x] Route both formats through the same signed hosts, network grants,
+      capability validation, converter restrictions and preset checks.
+- [x] Ship a two-architecture starter project, update the SDK and validate
+      both formats with plugin-check. Test signed probes, Sleep Timer and
+      FFmpeg with disposable copies of both package layouts.
+- [ ] Verify Finder double-click installation on a fresh Mac and native Intel execution.
+
+## Phase 14.1 — First-party catalog
+
+- [x] Build all 18 release tools and Library Example as `.yarixplugin` packages.
+      Preserve package IDs, API 1, settings definitions and permissions.
+      Keep existing `.macampplugin` installations readable without conversion.
+- [x] Stage signed Apple Silicon and Intel tools separately. Check both
+      architectures, signatures and Swift dependencies in release ZIPs.
+- [x] Convert the optional MilkDrop pack and test installation with 9,795
+      synthetic presets. Keep the smaller tool package limit.
+- [x] Install the 18 extracted ZIPs into a disposable profile, reopen the
+      registry with all packages disabled and smoke-test both Sleep Timer
+      formats. Check old and new FFmpeg through the signed offline helper.
+- [ ] Test the original third-party preset content and run the tools on Intel.
+
+## Phase 14.2 — Portable plug-in host
+
+- [x] Share normalized package validation, API compatibility, settings,
+      permissions and converter rules between both package formats in Rust Core.
+- [x] Move bounded JSON Lines input, command checks, reply limits, URL ownership
+      and playlist paging into Core. Reject a row that cannot fit on a page.
+- [x] Keep macOS package staging, signed helper selection, live grants,
+      process tokens and UI in the desktop adapter. Keep external execution
+      disabled on Windows and Linux until isolation is available.
+- [x] Cross-check the portable Rust library for Windows x64 and Linux x64
+      and ARM64. Native process tests belong to phase 14.3.
+
+## Phase 14.3 — Isolated plug-in launch
+
+- [x] Accept one explicit local API 1 general package per Windows or Linux
+      desktop session. Use a private executable copy, bounded JSON Lines,
+      default settings and a limited playback command set. Never auto-start.
+- [x] Require Bubblewrap with private Linux namespaces and a read-only tool.
+      Run the isolation probe as an unprivileged user in Debian x64 and
+      ARM64 VMs. Verify that missing Bubblewrap blocks startup.
+- [x] Launch Windows tools suspended in a fresh AppContainer with no
+      capabilities, restricted handle inheritance and a single-process job.
+      Verify the token and job before resuming. Cross-build the x64 probe.
+- [ ] Run the Windows isolation probe on native Windows and verify profile
+      cleanup. Exercise the desktop integration on both graphical systems.
+
+## Phase 14.4 — Desktop plug-in manager
+
+- [x] Install and remove local general API 1 packages in Windows and Linux
+      Settings. Keep native tools isolated and require manual starts.
+- [x] Validate and save public settings. Keep private fields and separate
+      permissions for track data and playback commands in memory.
+- [x] Exercise install, permission denial, settings, isolation and removal
+      on Linux x64 and ARM64. Cross-check the Windows GUI and build its probe.
+- [ ] Verify the skinned manager on native graphical desktops and run the
+      Windows probe. Network and macOS-only capabilities remain unavailable.
+
+## Phase 14.5 — Plug-in SDK
+
+- [x] Build an independent Rust API 1 client, two offline examples, a local
+      package builder, a source archive and an architecture-aware validator.
+- [x] Test signed macOS ARM64 and isolated Linux ARM64 and x64 hosts. Verify
+      macOS x64 signatures and Windows x64 PE headers. Test both Windows
+      architecture mappings with synthetic headers.
+- [x] Type-check the client and both examples for Android ARM64 and x64.
+      Android supports the isolated WebAssembly EQ interface in phase 14.7.
+- [ ] Run the examples on native Windows and Intel macOS. Build and verify
+      the Windows ARM64 tools on a compatible system.
+- [ ] Publish the source SDK separately after release approval.
+
+## Phase 14.6 — Desktop plug-in catalog
+
+- [x] Embed a searchable offline catalog in Settings (F3). Show descriptions,
+      versions, access requirements and installation state for compatible tools.
+- [x] Support a local ZIP folder and explicit GitHub downloads. Pin archives
+      by SHA-256 and confirm installation through the existing managers.
+- [x] Check 18 macOS tools and two SDK examples in a disposable Mac profile.
+      Cross-check Linux ARM64, Linux x64 and Windows x64 desktop code and tests.
+- [ ] Publish the reviewed plug-in set separately after approval. Verify live
+      downloads and native Windows and Linux installation from Settings.
+
+## Phase 14.7 — Experimental offline WebAssembly EQ plug-ins
+
+- [x] Share a bounded Wasmi interpreter and the versioned EQ function across
+      macOS, Windows, Linux and Android. Reject imports and start functions.
+- [x] Bundle Warmth, support one replaceable local module per profile, and
+      require a preview and explicit confirmation before applying gains.
+- [x] Verify the module and failure cases on macOS. Cross-check Linux ARM64,
+      Linux x64 and Windows x64. Build both Android ABIs and exercise the
+      preview, cancellation, application and UID traffic on an ARM64 emulator.
+- [x] Keep the runtime, built-in module and interface out of default builds.
+      Route experimental EQ actions through Plug-ins. Check both build modes
+      on Android, including a switch back to the standard APK without cleaning.
+- [ ] Verify picker, replacement, removal and playback on physical devices
+      and native Linux and Windows desktops. Native API 1 tools remain desktop-only.
+
+## Phase 14.8 — Plug-in manager and isolation checks
+
+- [x] Run the signed macOS Apple Silicon tests with disposable profiles, both
+      helper roles, all 20 pinned ZIPs and the 18 extracted tools. Refresh
+      installation state after external changes and ignore late prompts.
+- [x] Run both SDK tools with separate grants in Debian ARM64 and x64 guests.
+      Check private settings, restart, teardown, invalid packages and refusal
+      to start without Bubblewrap. Clear pending edits on host failure.
+- [x] Check ZIP installation and removal, keyboard navigation and manager
+      rendering at 15 scales in a headless Debian x64 guest. This isolated
+      panel test used a substitute font and excluded video playback.
+- [x] Cross-check the Windows x64 manager in both build modes and build
+      the Windows isolation probe. Keep the runtime check open below.
+- [x] Exercise experimental Android EQ import, confirmation, offline reuse
+      and removal on an ARM64 emulator. Recheck standard playback and APK
+      contents after disabling the feature. Desktop tools stay desktop-only.
+- [ ] Run the Windows AppContainer probe and verify cleanup on Windows.
+      Exercise real Settings windows on Windows and Linux, Intel Mac helpers
+      and a physical Android device. Check live downloads after publication.
+
+## Phase 15.0 — Direct audio output
+
+- [x] Keep system output as the default. Add track-rate and bit-perfect
+      modes to desktop Audio settings, the CLI and Android. Display the
+      negotiated stream rate on desktop.
+- [x] Enumerate installed Windows ASIO drivers and WASAPI Exclusive endpoints.
+      Open stereo output at the decoded rate. Keep driver files out of packages.
+- [x] Request the Core Audio nominal rate and restore it on release. Require
+      hog mode for direct playback. Require raw ALSA hw devices on Linux.
+- [x] Use Android 14+ USB bit-perfect mixer attributes for local stereo
+      playback. Test normal playback, rate matching and missing USB on an emulator.
+- [x] Compare WAV and FLAC samples through the mixer at 44.1, 48, 96 and
+      192 kHz. Check volume, DSP bypass, surround rejection and 128 direct
+      loads with switches between the two channels of a stereo frame.
+- [x] Verify nominal rates and restoration on the built-in Mac output,
+      busy and missing endpoints, pause and simulated wake. Run 120 warm
+      switches with queued selections. See [measurements](PERFORMANCE.md).
+- [x] Inject output loss before same-rate and mixed-rate skips. Reject
+      automatic reopening of a failed output. Check paused direct devices,
+      Windows driver stalls and Android USB write retries in the code.
+- [x] Prepare one eligible desktop track before a bit-perfect handoff.
+      Recheck selection after clock changes, test reorder cancellation
+      and bound the quiet stereo cut on manual mixed-rate skips. Measure
+      automatic and manual switches on the built-in Mac output.
+- [x] Reuse the Android USB mixer selection across tracks, prepare one
+      successor, drain the old stream before switching and reuse matching
+      rates. Exercise 44.1, 48 and 96 kHz AudioTracks and simulated route
+      loss on the emulator. See [measurements](PERFORMANCE.md).
+- [ ] Capture digital output on real Windows ASIO and WASAPI, macOS, Linux
+      and Android USB devices. Compare 16/24-bit lossless reference samples
+      including the beginning and end of each track. Check busy devices,
+      unplug, driver reset, suspend, rapid changes and restoration after stop.
+      Cross-compilation and mixer tests cannot establish hardware transparency.
+
+## Phase 16.0 — Pre-release audit
+
+- [x] Build and test a clean copy of tracked and non-ignored new files.
+      Check Git integrity, history including merges, archive contents, local
+      signing material and missing release inputs. Keep local results ignored.
+- [x] Compare all four Cargo lockfiles against a bulk OSV snapshot locally.
+      Record the five maintenance warnings in [DISTRIBUTION.md](DISTRIBUTION.md#dependency-maintenance).
+- [x] Generate desktop, plug-in and Android Rust notices. Package project
+      and Rust notices in the APK and check both Android libraries for local paths.
+- [x] Tighten plug-in archive checks, including catalog permissions, file
+      types, local build paths and release tag consistency.
+- [x] Rebuild the 19 archives containing local paths and verify all 20
+      catalog ZIPs. Check both Mac slices and the portable example headers.
+      Retain the exact checked ZIPs for the separate plug-in release.
+- [ ] Verify the exact release commit on native Windows, Linux and macOS.
+      Recheck the Windows AppContainer, real devices and final signed artifacts.
+
+## Phase 16.1 — Playback stability and upgrades
+
+- [x] Check every stereo frame, clock progress and completion through two
+      hours of accelerated FLAC playback in the core mixer.
+- [x] Exercise repeated desktop selections and blocked decoder recovery.
+      Record memory, visible stalls and timing in [PERFORMANCE.md](PERFORMANCE.md).
+- [x] Upgrade a disposable macOS portable profile written by 1.0.3 and
+      reopen twice. Preserve custom title size, duplicate rows, Unicode
+      paths, shuffle order, current track and resume position.
+- [x] Trace the interruption to a macOS remote Pause, isolate benchmark
+      media controls and verify 38 min 37 s of real-time playback, frame
+      updates, memory and session position on macOS arm64.
+
+## Phase 16.2 — Android trial signing
+
+- [x] Build and lint the non-debuggable 1.0.4 release variant for ARM64
+      and x86_64. Sign a copy with a disposable key and verify the signature,
+      16 KB ZIP alignment, permissions, JNI libraries, notices and checksum.
+- [x] Install and cold-start the signed trial on a clean ARM64 emulator
+      with 16 KB pages. Confirm version code 1000004 and target API 36.
+- [x] Prepare and statically validate a separate read-only
+      [manual release workflow](.github/workflows/android-release.yml).
+      Retain manual debug builds and share packaging checks.
+- [ ] Before public Android distribution, choose a permanent key, verify
+      upgrades and test the workflow on GitHub with explicit approval.
+      Never attach a temporary-key APK to a public release.
+
+## Phase 16.3 — Plug-in release audit
+
+- [x] Verify all 20 pinned ZIPs, both macOS slices, portable executable
+      headers, local installation and removal. Check linked libraries.
+- [x] Test the extracted SDK and both examples through the macOS offline host.
+- [x] Match bundled license texts to native sources, check Rust notices
+      and rebuild four tools from the separate source kit.
+- [x] Prepare SDK, sources, notices and checksums with the catalog release.
+      Report HTTP 404 and offer local ZIP installation without retries.
+- [ ] The public plugins-1.0.4 page and 20 downloads returned HTTP 404
+      during preflight. After separate approval, verify matching tags,
+      publish the reviewed set and retest downloads against the embedded hashes.
+      Native Windows and Linux execution still needs validation.
+
+## Phase 16.4 — Release documentation
+
+- [x] Describe desktop changes since 1.0.3 in the changelog and release
+      template. Keep Android trials and optional plug-in releases separate.
+- [x] Refresh the Afterglow player, library, Audio and plug-in catalog
+      screenshots with synthetic data from the desktop renderer.
+- [x] Document file selection, checksums, portable profiles and upgrades.
+- [x] Preview release links locally with and without the Intel downloads.
+
+### Remaining release work
+- [ ] 16.5 — Clean manual builds, native playback and installed profile
+      upgrades on Windows, Linux and macOS. Review the draft
+      and publish only after explicit approval.
 
 ## Product ideas from [Ferramp](https://github.com/404-persona/ferramp)
 

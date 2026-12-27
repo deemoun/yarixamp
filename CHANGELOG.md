@@ -2,19 +2,30 @@
 
 ## 1.0.4 — Unreleased
 
-- Hear the center, surround and LFE channels of 5.1 and 7.1 tracks on
-  stereo speakers and headphones. Adjust **Settings → Audio → LFE mix**
-  during playback. The stereo mix reserves headroom for loud passages.
+### Playback
 
-- Keep the equalizer and playlist with the main Windows taskbar entry.
-  Paint each panel before showing it and refresh immediately on shade changes.
-- Edit 16 tag fields in Windows and Linux File Info. Press **F2** in the
-  playlist or library. File writes require confirmation and audio verification.
+- Mix 5.1 and 7.1 audio down to stereo with peak protection. Adjust the LFE channel during playback. The default mix is 50%.
+- Follow the track sample rate or request bit-perfect stereo with compatible hardware. Windows supports WASAPI Exclusive and installed ASIO drivers. macOS uses Core Audio and Linux requires an available ALSA hardware device for direct playback.
+- Prepare the next eligible local track in bit-perfect mode and look for a quiet frame during manual rate changes to reduce clicks. Rate changes can still take time while a DAC locks to the new rate.
+- Reduce track-switch delays on Linux by deferring Wayland selection redraws and requesting shorter audio periods.
 
-- Add Linux AppImage icons and an optional per-user launcher in General settings.
-- Choose default audio, playlist and video formats on Linux in Settings.
-- Select multiple tracks and press **F2** to update or clear specific tags
-  together on macOS, Windows and Linux.
+### Library and desktop
+
+- Select several tracks in the playlist or library and press **F2** to edit or clear checked fields together. The Windows and Linux File Info editor now exposes 16 fields. Writes require confirmation and audio verification.
+- Resize the playlist beyond the previous 775 × 696 limit. Choose the font and size separately for the playlist, library and scrolling title. Older profiles retain custom title sizes when switching from the legacy bitmap default.
+- Group the equalizer and playlist with the main Windows taskbar entry. Paint panels before showing them and refresh after shade changes.
+- Add Linux AppImage icons, a per-user launcher and optional file associations for audio, video and playlists.
+
+### Plug-ins
+
+- Read JSON manifests in `.yarixplugin` packages and retain support for compatible `.macampplugin` bundles.
+- Manage isolated tools on Windows and Linux. Search the catalog offline, check archive hashes and confirm installation. Network access needs a separate grant.
+- Add a standalone Rust SDK and two cross-platform examples. The catalog includes 18 additional macOS tools. Online downloads require a separate plug-in release.
+- Keep experimental WebAssembly EQ modules disabled in standard builds.
+
+### Android development
+
+The separate [Android project](android/README.md) adds a touch interface, background playback, a local library, playlists, CUE and Monkey’s Audio. Android builds use temporary signatures for testing. No Android APK is included in the desktop release.
 
 ## 1.0.3 — YarixAmp 1.0 launch
 

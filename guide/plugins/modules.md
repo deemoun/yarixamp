@@ -20,6 +20,6 @@ author show in the playlist as soon as the file is added. No settings.
 
 ### Install
 
-Unzip and open `YarixAmp Modules.macampplugin`. Enable it in **YarixAmp → Plug-ins…**.
+Unzip and open `YarixAmp Modules.yarixplugin`. Enable it in **YarixAmp → Plug-ins…**.
 
 To choose a default player for supported formats, open **YarixAmp → File Types…**.

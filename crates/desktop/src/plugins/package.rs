@@ -2,170 +2,114 @@ use super::*;
 use std::io::Read;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
-pub(super) const FFMPEG: &str = "com.yarixamp.plugin.ffmpeg";
+pub(crate) fn native(bundle: &Path) -> bool {
+    bundle
+        .extension()
+        .is_some_and(|s| s.eq_ignore_ascii_case("yarixplugin"))
+}
 
-pub(super) struct Package {
-    pub id: String,
-    pub title: String,
-    pub version: String,
-    pub pages: bool,
-    pub kind: String,
-    pub renderer: Option<String>,
-    pub extensions: Vec<String>,
-    pub songs: Vec<String>,
-    pub general: Option<General>,
-    pub reason: String,
+pub(crate) fn tools(bundle: &Path) -> PathBuf {
+    if !native(bundle) {
+        return bundle.join("Contents/MacOS");
+    }
+    bundle.join(if cfg!(target_arch = "aarch64") {
+        "bin/macos-arm64"
+    } else {
+        "bin/macos-x64"
+    })
+}
+
+pub(super) fn resources(bundle: &Path) -> PathBuf {
+    bundle.join(if native(bundle) {
+        "resources"
+    } else {
+        "Contents/Resources"
+    })
+}
+
+pub(super) fn stage(bundle: &Path, root: &Path) -> Result<PathBuf> {
+    let dest = root.join(if native(bundle) {
+        "Plugin.yarixplugin"
+    } else {
+        "Plugin.macampplugin"
+    });
+    copy(bundle, &dest)?;
+    Ok(tools(&dest))
 }
 
 fn executable(bundle: &Path, name: &str) -> Result<()> {
     if matches!(name, "" | "." | "..") || name.contains(['/', '\0']) {
         return Err("Invalid tool name".into());
     }
-    let file = bundle.join("Contents/MacOS").join(name);
+    let file = tools(bundle).join(name);
     if !file.is_file() || file.metadata()?.permissions().mode() & 0o111 == 0 {
-        return Err(format!("Missing executable {name}. Install a complete package.").into());
+        return Err(
+            format!("Missing executable {name} for this Mac. Install a complete package.").into(),
+        );
     }
     Ok(())
 }
 
-pub(super) fn read(bundle: &Path) -> Result<Package> {
+fn manifest(bundle: &Path) -> Result<Value> {
+    let path = bundle.join(if native(bundle) {
+        "manifest.json"
+    } else {
+        "Contents/Info.plist"
+    });
     let mut data = vec![];
-    fs::File::open(bundle.join("Contents/Info.plist"))?
-        .take(1048577)
-        .read_to_end(&mut data)?;
+    fs::File::open(path)?.take(1048577).read_to_end(&mut data)?;
     if data.len() > 1048576 {
         return Err("Manifest exceeds 1 MiB".into());
     }
+    if native(bundle) {
+        return Ok(yarixamp_core::plugins::package_manifest(&data)?);
+    }
     let bytes = unsafe { owned(desktop_plugin_info(data.as_ptr(), data.len())) }
         .ok_or("Invalid Info.plist")?;
-    let info: Value = serde_json::from_slice(&bytes)?;
-    let string = |key: &str| info[key].as_str().filter(|v| !v.trim().is_empty());
-    let id = string("CFBundleIdentifier")
-        .or_else(|| bundle.file_stem()?.to_str())
-        .ok_or("Missing identifier")?
-        .to_owned();
-    let title = string("MacAmpPluginTitle")
-        .or_else(|| string("CFBundleName"))
-        .unwrap_or(&id)
-        .to_string();
-    let version = string("CFBundleShortVersionString")
-        .unwrap_or_default()
-        .to_string();
-    let kind = string("MacAmpPluginKind")
-        .ok_or("Missing plug-in kind")?
-        .to_string();
-    let mut reason = String::new();
-    let renderer = string("MacAmpPluginRenderer").map(String::from);
-    let mut extensions = vec![];
-    if kind == "converter" {
-        if info.get("MacAmpPluginNetwork").is_some_and(|v| v != false) {
-            return Err("Converters must be offline".into());
-        }
-        if let Some(v) = info.get("MacAmpPluginAudioExtensions") {
-            for ext in v.as_array().ok_or("Expected audio extensions")? {
-                let ext = ext
-                    .as_str()
-                    .filter(|e| {
-                        !e.is_empty()
-                            && e.len() <= 16
-                            && e.bytes().all(|b| b.is_ascii_alphanumeric())
-                    })
-                    .ok_or("Invalid audio extension")?;
-                extensions.push(ext.to_ascii_lowercase());
-            }
-        }
-    }
-    let mut songs = Vec::new();
-    if let Some(v) = info.get("MacAmpPluginTrackExtensions") {
-        for value in v.as_array().ok_or("Expected multi-song extensions")? {
-            let ext = value
-                .as_str()
-                .ok_or("Invalid multi-song extension")?
-                .to_ascii_lowercase();
-            if renderer.is_none() || !extensions.contains(&ext) {
-                return Err("Multi-song extensions require a matching audio renderer".into());
-            }
-            songs.push(ext);
-        }
-    }
-    let general = match kind.as_str() {
-        "general" | "dsp" => {
-            let mut g = yarixamp_core::plugins::parse(&bytes)
-                .ok_or("Invalid plug-in API, tool, permissions or settings")?;
-            // Older Remote bundles label the generated access code as plain text.
-            if id == "com.yarixamp.plugin.remote"
-                && let Some(field) = g
-                    .settings
-                    .iter_mut()
-                    .find(|s| s.key == "code" && s.kind == "text")
-            {
-                field.kind = "secret".into();
-                field.default = json!("");
-            }
-            executable(bundle, &g.tool)?;
-            if g.api != 1 {
-                reason = format!("Requires API {}. Install an API 1 version.", g.api)
-            } else if kind != "dsp" && g.requires.iter().any(|s| s == "audio.process") {
-                reason = "Only DSP packages can process sound.".into()
-            } else {
-                let supports = supported(&kind);
-                let missing = g
-                    .requires
-                    .iter()
-                    .map(String::as_str)
-                    .filter(|r| !supports.contains(r))
-                    .collect::<Vec<_>>();
-                if !missing.is_empty() {
-                    reason = format!("Unsupported capabilities: {}", missing.join(", "))
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+pub(crate) fn converter(bundle: &Path, audio: bool, ext: &str) -> Option<bool> {
+    let info = manifest(bundle).ok()?;
+    yarixamp_core::plugins::package::converter(&info, native(bundle), audio, ext)
+}
+
+pub(super) fn read(bundle: &Path) -> Result<Package> {
+    let p = Package::parse(
+        &manifest(bundle)?,
+        bundle.file_stem().and_then(|s| s.to_str()),
+    )?;
+    if let Some(g) = &p.general {
+        executable(bundle, &g.tool)?;
+    } else if p.reason.is_empty() {
+        match p.kind.as_str() {
+            "converter" => {
+                if let Some(renderer) = &p.renderer {
+                    executable(bundle, renderer)?;
+                } else {
+                    executable(bundle, "ffmpeg")?;
+                    executable(bundle, "ffprobe")?;
                 }
             }
-            Some(g)
-        }
-        "converter" if id == FFMPEG && info.get("MacAmpPluginRenderer").is_none() => {
-            if info
-                .get("YarixAmpOpenCodecs")
-                .is_none_or(|flag| flag != true)
-            {
-                return Err("Install the open-codec FFmpeg plug-in 1.5 or later".into());
+            "avs-presets" | "milkdrop-presets" => {
+                let ext = if p.kind == "avs-presets" {
+                    "avs"
+                } else {
+                    "milk"
+                };
+                let mut paths = vec![];
+                crate::studio::catalog(&resources(bundle), ext, 8, &mut paths)?;
+                if paths.is_empty() {
+                    return Err("No matching presets".into());
+                }
+                for path in paths {
+                    crate::studio::validate_preset(ext, &fs::read(path)?)?;
+                }
             }
-            executable(bundle, "ffmpeg")?;
-            executable(bundle, "ffprobe")?;
-            None
+            _ => (),
         }
-        "converter" if renderer.is_some() && id != FFMPEG && !extensions.is_empty() => {
-            executable(bundle, renderer.as_deref().unwrap())?;
-            None
-        }
-        "avs-presets" | "milkdrop-presets" => {
-            let ext = if kind == "avs-presets" { "avs" } else { "milk" };
-            let mut paths = vec![];
-            crate::studio::catalog(&bundle.join("Contents/Resources"), ext, 8, &mut paths)?;
-            if paths.is_empty() {
-                return Err("No matching presets".into());
-            }
-            for path in paths {
-                crate::studio::validate_preset(ext, &fs::read(path)?)?;
-            }
-            None
-        }
-        "converter" | "visualization" => {
-            reason = "This plug-in type is unavailable.".into();
-            None
-        }
-        _ => return Err("Unsupported plug-in kind".into()),
-    };
-    Ok(Package {
-        pages: info["MacAmpPluginPlaylistPages"] == true,
-        id,
-        title,
-        version,
-        kind,
-        renderer,
-        extensions,
-        songs,
-        general,
-        reason,
-    })
+    }
+    Ok(p)
 }
 
 // Only copy plain private files. Never follow links into the source or the profile.
@@ -216,5 +160,17 @@ pub(super) fn copy(src: &Path, dest: &Path) -> Result<()> {
         Ok(())
     }
     use std::os::unix::fs::OpenOptionsExt;
-    tree(src, dest, 0, &mut 4096, &mut (512 * 1024 * 1024))
+    // Classify only the private copy. The MilkDrop catalog alone has 9,795 presets.
+    const PRESET_LIMIT: usize = 16_384;
+    let mut left = PRESET_LIMIT;
+    tree(src, dest, 0, &mut left, &mut (512 * 1024 * 1024))?;
+    if PRESET_LIMIT - left > 4096
+        && !matches!(
+            manifest(dest)?["MacAmpPluginKind"].as_str(),
+            Some("milkdrop-presets" | "avs-presets")
+        )
+    {
+        return Err("Package exceeds folder or file limit".into());
+    }
+    Ok(())
 }

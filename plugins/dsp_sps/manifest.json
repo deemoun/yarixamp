@@ -1,0 +1,99 @@
+{
+  "formatVersion": 1,
+  "id": "com.yarixamp.plugin.sps",
+  "title": "YarixAmp Signal Processing Studio 1.0 [dsp_sps]",
+  "version": "1.0",
+  "kind": "dsp",
+  "tool": "dsp_sps",
+  "api": 1,
+  "network": false,
+  "requires": [
+    "audio.process",
+    "settings.number",
+    "window.skin",
+    "window.skin.layout",
+    "window.lines"
+  ],
+  "settings": [
+    {
+      "key": "enabled",
+      "title": "Enable processing",
+      "type": "checkbox",
+      "default": true
+    },
+    {
+      "key": "slider1",
+      "title": "Slider 1",
+      "type": "number",
+      "min": 0,
+      "max": 1000,
+      "default": 500
+    },
+    {
+      "key": "slider2",
+      "title": "Slider 2",
+      "type": "number",
+      "min": 0,
+      "max": 1000,
+      "default": 500
+    },
+    {
+      "key": "slider3",
+      "title": "Slider 3",
+      "type": "number",
+      "min": 0,
+      "max": 1000,
+      "default": 500
+    },
+    {
+      "key": "slider4",
+      "title": "Slider 4",
+      "type": "number",
+      "min": 0,
+      "max": 1000,
+      "default": 500
+    },
+    {
+      "key": "trig1",
+      "title": "Trigger 1",
+      "type": "checkbox",
+      "default": false
+    },
+    {
+      "key": "trig2",
+      "title": "Trigger 2",
+      "type": "checkbox",
+      "default": false
+    },
+    {
+      "key": "trig3",
+      "title": "Trigger 3",
+      "type": "checkbox",
+      "default": false
+    },
+    {
+      "key": "trig4",
+      "title": "Trigger 4",
+      "type": "checkbox",
+      "default": false
+    },
+    {
+      "key": "prev",
+      "title": "Previous preset",
+      "type": "checkbox",
+      "default": false
+    },
+    {
+      "key": "next",
+      "title": "Next preset",
+      "type": "checkbox",
+      "default": false
+    },
+    {
+      "key": "presets",
+      "title": "Preset list",
+      "type": "checkbox",
+      "default": false
+    }
+  ]
+}

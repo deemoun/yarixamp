@@ -1,6 +1,7 @@
 //! Android calls the player on a single serialized worker, never on its UI thread.
 #![cfg(target_os = "android")]
 
+mod usb;
 use jni::{
     JNIEnv,
     objects::{GlobalRef, JByteArray, JFloatArray, JLongArray, JObject, JString},
@@ -14,9 +15,7 @@ use std::{
 use yarixamp_core::{
     audio::presets,
     live,
-    playback::{
-        MixerDeviceSink, PreparedTrack, Session, open_interactive_output, replaygain::tagged_gain,
-    },
+    playback::{Output, OutputMode, PreparedTrack, Session, replaygain::tagged_gain},
     playlist::{self, Format},
     queue::Queue,
     skin,
@@ -24,8 +23,28 @@ use yarixamp_core::{
 
 struct Playback {
     session: Session,
-    sink: MixerDeviceSink,
+    sink: Output,
+    // Drop the sink first to join its writer before releasing the device.
+    usb: Option<usb::Device>,
     next: Option<Next>,
+}
+
+impl Playback {
+    fn switch_usb(mut self, env: &mut JNIEnv, track: PreparedTrack) -> Result<Self> {
+        let device = self.usb.as_ref().ok_or("Missing USB output")?;
+        if self.sink.failed() {
+            return Err("USB output lost".into());
+        }
+        let format = track.format();
+        if self.sink.rate() != format.1 {
+            self.session.finish_direct_skip();
+            drop(self.sink);
+            self.sink = device.output(env, format)?;
+        }
+        self.session.play_prepared(self.sink.mixer(), track, 0.)?;
+        self.next = None;
+        Ok(self)
+    }
 }
 
 struct Next {
@@ -43,7 +62,7 @@ thread_local! {
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-fn initialize(env: &JNIEnv, context: JObject) -> Result<()> {
+fn initialize(env: &JNIEnv, context: &JObject) -> Result<()> {
     static APP: OnceLock<GlobalRef> = OnceLock::new();
     let vm = env.get_java_vm()?;
     let app = env.new_global_ref(context)?;
@@ -132,11 +151,18 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_preload(
         {
             return 0;
         }
+        let gain = if p.usb.is_some() { 0 } else { gain };
         let Ok(track) = prepare(&mut env, &p.session, fd, extension, 0, gain, (start, end)) else {
             return 0;
         };
-        let overlap = f64::from(seconds.clamp(0, 12));
-        let prepared = if overlap == 0. || p.session.player().duration() <= 2. * overlap {
+        let overlap = if p.usb.is_some() {
+            0.
+        } else {
+            f64::from(seconds.clamp(0, 12))
+        };
+        let prepared = if p.usb.is_some() {
+            Some(track)
+        } else if overlap == 0. || p.session.player().duration() <= 2. * overlap {
             p.session.append_file(track)
         } else {
             Some(track)
@@ -150,24 +176,56 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_preload(
     })
 }
 
+fn mode_for(mode: jint) -> Result<OutputMode> {
+    match mode {
+        0 => Ok(OutputMode::System),
+        1 => Ok(OutputMode::Follow),
+        _ => Err("Output: Select System or Match track rate for radio.".into()),
+    }
+}
+
 fn open(
     env: &mut JNIEnv,
     context: JObject,
     fd: jint,
     extension: JString,
     resume_ms: jint,
-    gain: jint,
+    (gain, mode): (jint, jint),
     range: (f64, f64),
 ) -> Result<Playback> {
-    initialize(env, context)?;
+    initialize(env, &context)?;
+    let strict = mode == 2;
     let mut session = Session::default();
     session.enable_scope();
     apply_mix(&session);
-    let track = prepare(env, &session, fd, extension, resume_ms, gain, range)?;
-    let sink = open_interactive_output(None)?;
-    session.set_output_channels(sink.config().channel_count());
+    session.set_bit_perfect(strict);
+    if strict && session.player().volume() != 1. {
+        return Err("Output: Lower DAC volume first, then set player volume to 100%.".into());
+    }
+    let track = prepare(
+        env,
+        &session,
+        fd,
+        extension,
+        resume_ms,
+        if strict { 0 } else { gain },
+        range,
+    )?;
+    let format = track.format();
+    let usb = strict
+        .then(|| usb::Device::open(env, context))
+        .transpose()
+        .map_err(|e| format!("Output: {e}"))?;
+    let sink = if let Some(device) = &usb {
+        device.output(env, format)
+    } else {
+        Output::for_track(None, mode_for(mode)?, format)
+    }
+    .map_err(|e| format!("Output: {e}"))?;
+    session.set_output_channels(sink.channels());
     session.play_prepared(sink.mixer(), track, 0.)?;
     Ok(Playback {
+        usb,
         session,
         sink,
         next: None,
@@ -185,19 +243,38 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_open(
     gain: jint,
     start: f64,
     end: f64,
+    mode: jint,
 ) {
     PLAYER.with_borrow_mut(|player| {
-        *player = None;
         RADIO.set(None);
-        match open(
-            &mut env,
-            context,
-            fd,
-            extension,
-            resume_ms,
-            gain,
-            (start, end),
-        ) {
+        let result = if let Some(previous) = player.take().filter(|p| mode == 2 && p.usb.is_some())
+        {
+            prepare(
+                &mut env,
+                &previous.session,
+                fd,
+                extension,
+                resume_ms,
+                0,
+                (start, end),
+            )
+            .and_then(|track| {
+                previous
+                    .switch_usb(&mut env, track)
+                    .map_err(|e| format!("Output: {e}").into())
+            })
+        } else {
+            open(
+                &mut env,
+                context,
+                fd,
+                extension,
+                resume_ms,
+                (gain, mode),
+                (start, end),
+            )
+        };
+        match result {
             Ok(stream) => *player = Some(stream),
             Err(e) => {
                 let _ = env.throw_new("java/io/IOException", e.to_string());
@@ -248,13 +325,17 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_stop(_: JNIEnv, _: JObje
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_deemoun_yarixamp_Native_tick(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _: JObject,
     snapshot: JFloatArray,
 ) -> jint {
     PLAYER.with_borrow_mut(|player| {
         let Some(p) = player else { return -2 };
         let session = &mut p.session;
+        if p.sink.failed() || (p.usb.is_some() && session.player().volume() != 1.) {
+            *player = None;
+            return -3;
+        }
         let mut row = -1;
         let fade = p.next.as_ref().map_or(0., |n| n.overlap);
         if let Some(overlap) = session.tick(fade) {
@@ -262,19 +343,30 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_tick(
                 *player = None;
                 return -2;
             };
-            let started = match next.prepared {
-                Some(track) => session
-                    .play_prepared(p.sink.mixer(), track, overlap)
-                    .is_ok(),
-                None => session.advance_file(),
-            };
-            if !started {
-                *player = None;
-                return -2;
+            if p.usb.is_some() {
+                let previous = player.take().unwrap();
+                *player = next
+                    .prepared
+                    .and_then(|track| previous.switch_usb(&mut env, track).ok());
+                if player.is_none() {
+                    return -3;
+                }
+            } else {
+                let started = match next.prepared {
+                    Some(track) => session
+                        .play_prepared(p.sink.mixer(), track, overlap)
+                        .is_ok(),
+                    None => session.advance_file(),
+                };
+                if !started {
+                    *player = None;
+                    return -2;
+                }
             }
             QUEUE.with_borrow_mut(|q| q.advance(false, 1., 0));
             row = next.index;
         }
+        let session = &mut player.as_mut().unwrap().session;
         while session.player().poll_event().is_some() {}
         let mut data = [0.; 21];
         data[0] = session.position() as f32;
@@ -495,8 +587,8 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_tune(
     context: JObject,
     address: JString,
 ) {
-    let start = || -> Result<()> {
-        initialize(&env, context)?;
+    let mut start = || -> Result<()> {
+        initialize(&env, &context)?;
         let raw: String = env.get_string(&address)?.into();
         live::address(&raw)?;
         RADIO.set(Some(live::Tuner::start(&raw)));
@@ -511,6 +603,7 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_tune(
 pub extern "system" fn Java_com_deemoun_yarixamp_Native_ready(
     mut env: JNIEnv,
     _: JObject,
+    mode: jint,
 ) -> jboolean {
     let result = RADIO.with_borrow_mut(|tuner| -> Result<bool> {
         let Some(source) = tuner.as_mut().ok_or("Station stopped")?.poll()? else {
@@ -519,10 +612,16 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_ready(
         let mut session = Session::default();
         session.enable_scope();
         apply_mix(&session);
-        let sink = open_interactive_output(None)?;
-        session.set_output_channels(sink.config().channel_count());
+        let sink = Output::for_track(
+            None,
+            mode_for(mode)?,
+            (source.channels(), source.sample_rate()),
+        )
+        .map_err(|e| format!("Output: {e}"))?;
+        session.set_output_channels(sink.channels());
         session.load(sink.mixer(), source, true, 0.)?;
         PLAYER.set(Some(Playback {
+            usb: None,
             session,
             sink,
             next: None,
@@ -614,4 +713,40 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_exportList(
         env.new_string(text).ok().map(|s| s.into_raw())
     };
     write().unwrap_or_default()
+}
+
+#[cfg(feature = "wasm-plugins")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_deemoun_yarixamp_Wasm_preview(
+    env: JNIEnv,
+    _: JObject,
+    module: JByteArray,
+    values: JFloatArray,
+) -> jstring {
+    use yarixamp_core::plugins::wasm;
+    let run = || -> std::result::Result<(), &'static str> {
+        let mut gains = [0.; 11];
+        env.get_float_array_region(&values, 0, &mut gains)
+            .map_err(|_| "Invalid EQ input.")?;
+        let bytes;
+        let source = if module.is_null() {
+            wasm::WARMTH
+        } else {
+            if env.get_array_length(&module).unwrap_or(i32::MAX) as usize > wasm::MAX_BYTES {
+                return Err("WebAssembly module exceeds 64 KiB.");
+            }
+            bytes = env
+                .convert_byte_array(&module)
+                .map_err(|_| "Cannot read WebAssembly module.")?;
+            &bytes
+        };
+        let result = wasm::preview(source, gains)?;
+        env.set_float_array_region(&values, 0, &result)
+            .map_err(|_| "Cannot return EQ preview.")
+    };
+    run()
+        .err()
+        .and_then(|e| env.new_string(e).ok())
+        .map(JString::into_raw)
+        .unwrap_or_default()
 }

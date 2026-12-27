@@ -1,0 +1,13 @@
+{
+  "formatVersion": 1,
+  "id": "com.example.yarixamp.my-plugin",
+  "title": "My Plugin",
+  "version": "1.0",
+  "kind": "general",
+  "api": 1,
+  "tool": "gen_myplugin",
+  "network": false,
+  "settings": [
+    { "key": "greeting", "title": "Greeting", "type": "text", "default": "Now playing" }
+  ]
+}

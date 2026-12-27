@@ -20,7 +20,7 @@ import android.widget.*
 internal object Native {
     init { System.loadLibrary("yarixamp_android") }
     external fun tune(context: Context, address: String)
-    external fun ready(): Boolean
+    external fun ready(outputMode: Int = 0): Boolean
     external fun nowPlaying(): String?
     external fun walPreview(archive: ByteArray): IntArray?
     external fun skin(archive: ByteArray, modern: Boolean): Boolean
@@ -29,7 +29,7 @@ internal object Native {
     external fun preset(index: Int, gains: FloatArray): String?
     external fun sync(ids: LongArray, current: Int, shuffle: Boolean, repeat: Boolean, seed: Long)
     external fun step(current: Int, back: Boolean, seed: Long): Int
-    external fun open(context: Context, fd: Int, extension: String, resumeMs: Int = 0, gain: Int = 0, start: Double = 0.0, end: Double = -1.0)
+    external fun open(context: Context, fd: Int, extension: String, resumeMs: Int = 0, gain: Int = 0, start: Double = 0.0, end: Double = -1.0, outputMode: Int = 0)
     external fun pause(paused: Boolean)
     external fun stop()
     external fun seek(millis: Int)
@@ -86,7 +86,7 @@ class MainActivity : Activity() {
                 ellipsize = TextUtils.TruncateAt.MIDDLE
                 gravity = android.view.Gravity.CENTER_VERTICAL
             }
-            row.styleMusicRow(prefs.getInt("rowSize", 1))
+            row.styleMusicRow(prefs.getInt("rowSize", 1), prefs.getInt("rowFont", 0))
             row.text = getString(R.string.track_row, position + 1, tracks[position].song.name)
             row.isSelected = player.radioTitle == null && position == current
             row.setBackgroundColor(if (row.isSelected) 0xff54305e.toInt() else 0)
@@ -122,6 +122,10 @@ class MainActivity : Activity() {
     }
 
     private fun setup() {
+        if (!prefs.contains("libraryFont")) {
+            prefs.edit().putInt("libraryFont", prefs.getInt("rowFont", 0))
+                .putInt("librarySize", prefs.getInt("rowSize", 1)).apply()
+        }
         setContentView(R.layout.player)
         art.setOnClickListener {
             val cover = player.cover ?: return@setOnClickListener
@@ -148,7 +152,8 @@ class MainActivity : Activity() {
             player(player.radioTitle ?: tracks.getOrNull(current)?.song?.name ?: "Tap + Files or Library",
                 if (!player.active) "STOP" else if (player.paused) "PAUSE" else "PLAY",
                 if (player.radioTitle != null) (player.frame[0]*1000).toInt() else if (!player.active) player.resumeMs else seek.progress, seek.max, player.frame, mix, player.shuffle, player.repeat, eq.visibility == View.VISIBLE,
-                playlist.visibility == View.VISIBLE, player.radioTitle != null)
+                playlist.visibility == View.VISIBLE, player.radioTitle != null,
+                prefs.getInt("titleFont", 0), prefs.getInt("titleSize", 2), prefs.getBoolean("marquee", true))
         }
         eq = findViewById(R.id.equalizer_panel)
         eq.bind { equalizer(mix, adjusting) }
@@ -214,23 +219,33 @@ class MainActivity : Activity() {
         }
         option("follow", "Follow the playing track", prefs.getBoolean("follow", true))
         option("gestures", "Swipe to skip · double-tap ±10 s", prefs.getBoolean("gestures", true))
+        pluginControls(content)
         option("eq", "Show equalizer", eq.visibility == View.VISIBLE) { toggle(eq, false) }
         option("playlist", "Show playlist", playlist.visibility == View.VISIBLE) { toggle(playlist, false) }
-        content.addView(TextView(this).apply { setText(R.string.list_text); setTextColor(0xff55fafa.toInt()) })
-        content.addView(Spinner(this).apply {
-            contentDescription = "List text size"
-            adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
-                arrayOf("Compact", "Standard", "Large"))
-            setSelection(prefs.getInt("rowSize", 1))
-            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(parent: AdapterView<*>, view: View?, index: Int, id: Long) {
-                    if (index == prefs.getInt("rowSize", 1)) return
-                    prefs.edit().putInt("rowSize", index).apply()
-                    rows.notifyDataSetChanged()
+        fun choice(key: String, title: Int, values: Int, default: Int) {
+            content.addView(TextView(this).apply { setText(title); setTextColor(0xff55fafa.toInt()) })
+            content.addView(Spinner(this).apply {
+                contentDescription = getString(title)
+                adapter = ArrayAdapter.createFromResource(context, values, android.R.layout.simple_spinner_dropdown_item)
+                setSelection(prefs.getInt(key, default))
+                onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                    override fun onItemSelected(parent: AdapterView<*>, view: View?, index: Int, id: Long) {
+                        if (index == prefs.getInt(key, default)) return
+                        prefs.edit().putInt(key, index).apply()
+                        if (key.startsWith("title")) main.invalidate() else rows.notifyDataSetChanged()
+                    }
+                    override fun onNothingSelected(parent: AdapterView<*>) {}
                 }
-                override fun onNothingSelected(parent: AdapterView<*>) {}
-            }
-        })
+            })
+        }
+        choice("outputMode", R.string.output_mode, R.array.output_modes, 0)
+        choice("rowFont", R.string.list_font, R.array.list_fonts, 0)
+        choice("rowSize", R.string.list_text, R.array.list_sizes, 1)
+        choice("libraryFont", R.string.library_font, R.array.list_fonts, 0)
+        choice("librarySize", R.string.library_text, R.array.list_sizes, 1)
+        choice("titleFont", R.string.title_font, R.array.list_fonts, 0)
+        choice("titleSize", R.string.title_text, R.array.title_sizes, 2)
+        option("marquee", getString(R.string.scroll_titles), prefs.getBoolean("marquee", true)) { main.invalidate() }
         AlertDialog.Builder(this).setTitle("Settings")
             .setView(ScrollView(this).apply { addView(content) }).setPositiveButton("Done", null).show()
     }
@@ -304,7 +319,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun setGains(values: FloatArray) {
+    internal fun setGains(values: FloatArray) {
         mix[2] = 1f
         values.copyInto(mix, 3)
         sliders.forEachIndexed { i, bar -> bar.progress = ((values[i]+12)*2).roundToInt() }
@@ -351,7 +366,7 @@ class MainActivity : Activity() {
         main.invalidate()
     }
 
-    private fun <T> onStorage(task: () -> T, complete: () -> Unit = {}, done: (T) -> Unit) {
+    internal fun <T> onStorage(task: () -> T, complete: () -> Unit = {}, done: (T) -> Unit) {
         player.onStorage(task, complete) { if (!isDestroyed && !isFinishing) done(it) }
     }
 
@@ -385,7 +400,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun confirm(question: String, label: String, action: () -> Unit) {
+    internal fun confirm(question: String, label: String, action: () -> Unit) {
         AlertDialog.Builder(this).setMessage(question).setNegativeButton("Cancel", null)
             .setPositiveButton(label) { _, _ -> action() }.show()
     }
@@ -412,7 +427,7 @@ class MainActivity : Activity() {
 
     private fun browse() {
         if (!player.ready) return
-        showLibrary(prefs.getInt("rowSize", 1), { query, offset, result -> onStorage({ library.search(query, offset) }, done = result) },
+        showLibrary(prefs.getInt("librarySize", 1), prefs.getInt("libraryFont", 0), { query, offset, result -> onStorage({ library.search(query, offset) }, done = result) },
             { songs, start -> player.append(songs, start) }, {
                 if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) scan()
                 else requestPermissions(arrayOf(permission), 2)
@@ -512,6 +527,7 @@ class MainActivity : Activity() {
     private fun documents(request: Int, data: Intent) {
         if (request == 1 || request == 2) return importFiles(data, request == 2)
         val uri = data.data?.takeIf { it.scheme == "content" } ?: return
+        if (request == 6) return importPlugin(uri)
         if (request == 5) {
             val bytes = pendingExport ?: return player.message("Please export again.")
             pendingExport = null

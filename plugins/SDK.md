@@ -1,12 +1,91 @@
 # YarixAmp Plug-in SDK
 
-YarixAmp plug-ins are macOS bundles with the `.macampplugin` extension. YarixAmp never loads third-party code into its own
-process. Executable plug-ins run as child processes, so a crash or hang never crashes the player.
+The macOS host accepts both `.yarixplugin` and `.macampplugin` directories.
+Native executable plug-ins run in child processes. The independent WebAssembly
+interface below uses an interpreter inside the player process.
 
 For machine-readable definitions of every key, event, command, field, range, capability, error code, and limit, see
 [contract.json](contract.json).
 
 ---
+
+### WebAssembly EQ v1
+
+This experimental interface requires a build-time opt-in. Use the same standalone `.wasm` on macOS, Windows, Linux and Android.
+Export `yarix_eq_v1(i32, f32) -> f32`. A fresh interpreter calls the export
+in order from 0 (preamp) through 10 (highest frequency). The second argument
+is the current gain in dB. Return the proposed gain in dB. An invalid value
+(non-finite or outside ±12), trap or exhausted budget discards the entire
+preview. State can carry between bands only within that preview.
+
+Use no imports, WASI or start function. Limits are 64 KiB of bytecode,
+one 2 MiB memory, one table of up to 1,024 elements, recursion depth 64 and
+100,000 Wasmi fuel units shared by all calls. The host handles installation
+and consent. No native API 1 handshake, JSON manifest or audio callback is
+involved. The interpreter runs on a worker within the application process.
+See [Warmth](wasm/warmth.rs) and the build instructions in the SDK quickstart.
+
+### Rust client and compatibility checks
+
+The [Rust client](template/sdk/lib.rs) implements the API 1 handshake,
+bounded JSON Lines input, settings and offline state, command validation and
+flushing. The portable command enum covers both examples. Use `Host::send`
+for extensions and validate those messages against the contract. See the
+[track example](template/main.rs) and [controls example](template/transport/main.rs).
+From the SDK directory run `python3 tools/plugin-build template` and
+`python3 tools/plugin-build template/transport`. The SDK version, package
+version, manifest format and host API are independent.
+
+`python3 tools/plugin-check PATH --target windows-x64` checks the selected
+general tool without executing it. Use `--portable` without `--target` to run
+a **trusted local tool** with portable events. No user files or network
+permissions are simulated by the portable profile. The checker executes
+directly outside the player and cannot enforce isolation. Only the player
+hosts enforce permissions. Android does not load desktop plug-in binaries.
+
+In the player repository, extract the two example ZIPs into one directory
+and set `YARIXAMP_TEST_SDK` to its absolute path. On Windows or Linux run
+`cargo run --locked -p yarixamp-plugin-host --example check_isolation`.
+On macOS set `YARIXAMP_TEST_APP` to a signed app and run
+`cargo test --locked -p yarixamp-desktop signed_sdk_examples -- --ignored`.
+Both probes use the offline host and leave the player's profile untouched.
+
+### Offline tools on Windows and Linux
+
+Use **Settings → Plug-ins → Install…** or start the desktop with
+`--plugin /path/Example.yarixplugin` for one session. Provide the
+same UTF-8 `manifest.json` as the [template](template/manifest.json).
+Use kind `general`, API 1 and a standalone native tool up to 128 MiB.
+For `"tool": "gen_myplugin"`, place the executable in the matching directory.
+
+| Target | Relative executable |
+|---|---|
+| Windows x64 | `bin/windows-x64/gen_myplugin.exe` |
+| Windows ARM64 | `bin/windows-arm64/gen_myplugin.exe` |
+| Linux x64 | `bin/linux-x64/gen_myplugin` |
+| Linux ARM64 | `bin/linux-arm64/gen_myplugin` |
+
+Build the starter on the target with
+`cargo build --release --locked --manifest-path plugins/template/Cargo.toml`.
+Copy its executable from `plugins/template/target/release` and the template
+manifest into the layout above. Only the selected executable is staged.
+Use system libraries. No custom DLLs, package resources, DSP, converters or
+network grants are available here. Managed installations receive saved
+settings in `hello`, then `settings` and `button` events. Secret and QR fields
+are transient. The CLI uses defaults and grants both playback permissions.
+For managed tools, read and control permissions start off independently.
+Expect `denied` for requests without the relevant grant.
+
+The host advertises `player` and `errors`. It sends `hello` with `offline: true`,
+then `track`, `state` and `volume` with read permission. Use `get` to refresh. Supported commands are
+`play` without an index, `pause`, `stop`, `next`, `previous`, `seek`, `volume`,
+`balance` and `status`. The status text appears in the native window title.
+Commands use the API 1 limits. Missing platform isolation stops startup.
+
+Run `cargo run --locked -p yarixamp-plugin-host --example check_isolation`
+on Linux or Windows. This local probe checks loopback isolation, file and
+environment privacy, command validation, a partial-line timeout and invalid
+tool paths. It does not contact Internet services.
 
 ### Rust desktop compatibility on macOS
 
@@ -22,10 +101,71 @@ browser follows up to 128 pages and 10,000 rows. Requests time out after
 12 seconds, or two seconds for optional track info. Only an active grant
 permits playback resolution, track info and HTTP(S) artwork requests. Server
 rows last for the connection. Cache directories are temporary. Secret fields
-use optional Keychain storage. See [network rules](../NETWORK.md).
+use optional Keychain storage. See [network rules](https://github.com/deemoun/yarixamp/blob/main/NETWORK.md).
 Studio reads enabled AVS and MilkDrop packs in place on next open.
 
 ## 1. Package layout, signing, installation, and removal
+
+```text
+Example.yarixplugin/
+├── manifest.json
+├── bin/
+│   ├── macos-arm64/example-tool
+│   └── macos-x64/example-tool
+└── resources/
+```
+
+Use the [starter manifest](template/manifest.json). A minimal tool declares
+
+```json
+{
+  "formatVersion": 1,
+  "id": "org.example.timer",
+  "title": "Timer",
+  "version": "1.0",
+  "kind": "general",
+  "api": 1,
+  "tool": "example-tool",
+  "network": false
+}
+```
+
+The extension selects a single manifest. Renaming a legacy directory does
+not convert it. Use UTF-8 JSON up to 1 MiB. All packages require integer
+`formatVersion` 1 and nonempty strings `id`, `title`, `version` and `kind`.
+Use a stable reverse-DNS ID (up to 255 ASCII letters, digits, dots, hyphens
+and underscores). On macOS, reusing an ID across formats prompts for replacement. Windows and Linux require removal before reinstalling.
+The old copy remains active until confirmation. Replacement starts disabled
+with fresh settings. No automatic migration or network grant occurs.
+
+Keep packages within 512 MiB and 16 directory levels. The installer counts
+files and directories, including the package root. It accepts 4,096 entries
+for tools and 16,384 for AVS and MilkDrop preset packs. Both layouts reject
+links and special files.
+
+- **general / dsp** require `tool` and integer `api`. Optional fields are
+  `network`, `requires`, `settings` and `playlistPages`. API 1 uses the existing
+  events, settings and capabilities below. `network` defaults to false.
+- **converter** supports `renderer`, `audioExtensions` and `trackExtensions`.
+  The reserved open-codec FFmpeg package uses `com.yarixamp.plugin.ffmpeg`,
+  `openCodecs: true`, `videoExtensions`, `audioExtensions`, `encoders` and
+  `fileDescriptor`. Supply ffmpeg and ffprobe in each target directory and
+  shared libraries in `bin/Frameworks`. Converters always run offline.
+- **avs-presets / milkdrop-presets** provide only data under `resources/`.
+  Tool skins use `resources/skin.json` and PNGs. Other kinds and unknown
+  top-level keys are rejected. The field mapping is in
+  [contract.json](contract.json) under `yarixplugin`.
+
+Provide executable filenames only. The host selects the matching architecture
+directory. A single target is sufficient for a platform-specific package.
+Sign each tool, then zip the directory with its top-level name intact.
+Run `tools/plugin-check` only on trusted code. It runs the local tool directly
+for development, outside the player's sandbox. See [build steps](README.md).
+
+### Legacy layout
+
+The following plist field names remain valid for legacy packages. Their
+corresponding JSON fields use the same API semantics.
 
 ```text
 Example.macampplugin/
@@ -123,7 +263,7 @@ These bundles do not execute code:
 
 ### Process environment
 
-- YarixAmp runs the tool through a signed [App Sandbox helper](../NETWORK.md#app-sandbox-prototype).
+- YarixAmp runs the tool through a signed [App Sandbox helper](https://github.com/deemoun/yarixamp/blob/main/NETWORK.md#app-sandbox-prototype).
   Use absolute paths. HOME is a container directory and PATH contains system tools only.
   Use hello.cache for writable files. A track path does not grant access to the file.
 - MacAmpPluginNetwork requests access. It defaults to false. The user must also grant
@@ -368,7 +508,7 @@ You have `latency` frames of time: YarixAmp plays frame `n` once it has written 
 `processed` has passed it, else from `in`. If you fall more than a whole ring behind (the Mac slept), skip ahead.
 The ring's `out` half only ever holds what you wrote, so keep the order: samples first, `processed` after.
 
-The [Rust Enhancer](dsp_enhancer/main.rs) uses positional file access to
+The [Rust Enhancer](https://github.com/deemoun/yarixamp/blob/main/plugins/dsp_enhancer/main.rs) uses positional file access to
 the same ring layout. Its build checks stereo width and bypass. The desktop
 signed test verifies the actual samples exchanged with the helper.
 
@@ -671,7 +811,7 @@ access.
   too. A CUE track keeps its name from the sheet.
 - No playlist entry plays the file: `not_found`. A path that doesn't start with `/`: `invalid`.
 - The playlist changes, so plug-ins that require `playlist.read` get a `playlist` event once the rereads settle.
-- YarixAmp writes nothing: writing the tags is the plug-in's job (the [Auto-Tag](gen_autotag/) example writes ID3v2,
+- YarixAmp writes nothing: writing the tags is the plug-in's job (the [Auto-Tag](https://github.com/deemoun/yarixamp/tree/main/plugins/gen_autotag/) example writes ID3v2,
   FLAC Vorbis comments and M4A iTunes tags). Each `reread` is one command: keep under the 20 commands a second.
 
 ### Playlist menu items and selection (`menu.items`, `playlist.selection`, since 0.20)
@@ -800,7 +940,7 @@ length at once, and adds the answer when it comes.
 For a music service or server: the plug-in gets its own entry in the Library tree while it runs, named by its title
 without "YarixAmp", the version and tool ("Plex" for `YarixAmp Plex 1.0 [gen_plex]`). YarixAmp draws its folders and tracks the way it draws
 a media server's, with Search, Play, Enqueue and Play all; the plug-in only answers what's in a folder.
-[gen_library_example/](gen_library_example/) is a complete small one to start from: a fixed catalog, paging, search,
+[gen_library_example/](https://github.com/deemoun/yarixamp/tree/main/plugins/gen_library_example/) is a complete small one to start from: a fixed catalog, paging, search,
 and streams with covers from a local folder.
 
 ```json
@@ -1086,27 +1226,27 @@ test inputs. Keep secrets and private paths out of diagnostic messages.
 
 ### Standalone validator (`tools/plugin-check`)
 
-Use [tools/plugin-check](tools/plugin-check) (Python 3 standard library only) to validate any `.macampplugin` without
+Use [tools/plugin-check](tools/plugin-check) (Python 3 standard library only) to validate a trusted `.yarixplugin` or `.macampplugin` without
 launching YarixAmp:
 
 ```sh
 # Standard package + session + behavior + idle CPU check (general plug-ins)
-plugins/tools/plugin-check "My Plugin.macampplugin"
+plugins/tools/plugin-check "My Plugin.yarixplugin"
 
 # Run with a custom verification script and offline mode
-plugins/tools/plugin-check "My Plugin.macampplugin" --script self-check.jsonl
+plugins/tools/plugin-check "My Plugin.yarixplugin" --script self-check.jsonl
 
 # Point side effects at a scratch path and test the online path (default is offline: true)
-plugins/tools/plugin-check "My Plugin.macampplugin" --env MY_PLUGIN_OUTPUT=/tmp/out.txt --online
+plugins/tools/plugin-check "My Plugin.yarixplugin" --env MY_PLUGIN_OUTPUT=/tmp/out.txt --online
 
 # Validate a converter plug-in (optionally probing a sample file with --info)
-plugins/tools/plugin-check "My Converter.macampplugin" --file sample.mod
+plugins/tools/plugin-check "My Converter.yarixplugin" --file sample.mod
 ```
 
 `plugin-check` validates:
-1. Bundle layout, `Info.plist` types/rules against [contract.json](contract.json), `codesign --verify`, universal
-   architectures (`lipo -archs`, WARN if single-arch), and `MacAmpPluginRequires`.
-2. Standard session: sends `hello` (with `supports` and a temporary `cache`), `track`, `state`, `volume`, `settings`,
+1. Package layout, JSON or legacy plist fields against [contract.json](contract.json),
+   local tool signatures, architecture and required capabilities.
+2. Standard session: sends `hello` (with `supports` and, on macOS, a temporary `cache`), `track`, `state`, `volume`, `settings`,
    `window_shown`/`window_hidden` (if any window is declared), an `error` event, an unknown future event, and `quit`;
    every stdout line is checked against `contract.json` (command name, field types, ranges, limits, `req`).
 3. Behavior: exits ≤ 1 s after `quit` and after EOF on stdin, emits only JSON Lines on stdout, stays within 20
@@ -1116,11 +1256,12 @@ plugins/tools/plugin-check "My Converter.macampplugin" --file sample.mod
 
 Exit code is `0` when there are no `FAIL` items and non-zero on any `FAIL`.
 
-The checked tool is a real process with **real side effects**: it inherits your environment and the standard session
-uses the default settings. Its home folder is a throwaway one (`CFFIXED_USER_HOME`, removed after the check), so files
-it keeps in Application Support or Music don't land in yours; `--env CFFIXED_USER_HOME=$HOME` gives it your own. `--online` sends `offline: false` (the default is
-`offline: true`, so the check makes no network requests). `template/build.sh` runs every `check*.jsonl` next to it as
-a `--script`.
+Only run trusted tools and scenario files. The child inherits your environment
+and can have real side effects. On macOS the checker sets a temporary
+`CFFIXED_USER_HOME` for Foundation. This does not restrict file or network
+access. The standard session requests offline behavior by default. The
+macOS profile accepts `--online` to test a network grant. The builder runs
+each adjacent `check*.jsonl` as a scenario.
 
 ### Custom `--script` format (JSON Lines)
 
@@ -1146,13 +1287,15 @@ A `--script` file contains one JSON object per line. Each line is one of:
 ## 11. Examples
 
 - **Starter template:** [template/](template/) — minimal Rust plug-in (`main.rs`, `build.sh`,
-  `AGENTS.md`). Copy it anywhere and run `./build.sh`.
-- **Sleep Timer:** [gen_sleep/](gen_sleep/) — settings (`choice`), single wall-clock deadline timer,
+  `AGENTS.md`). Keep the SDK tools and contract alongside the template.
+- **Quick Volume:** [transport](template/transport/main.rs) handles button events and permission denial.
+  The remaining examples live in the main repository.
+- **Sleep Timer:** [gen_sleep/](https://github.com/deemoun/yarixamp/tree/main/plugins/gen_sleep/) — settings (`choice`), single wall-clock deadline timer,
   `fadeout`/`stop`/`pause`, `stop_after_current`, zero idle CPU. Build with `plugins/gen_sleep/build.sh`.
-- **Notifications:** [gen_notify/](gen_notify/) — `notify` on each new track or radio song, once per change, after a
+- **Notifications:** [gen_notify/](https://github.com/deemoun/yarixamp/tree/main/plugins/gen_notify/) — `notify` on each new track or radio song, once per change, after a
   1-second settle (skipping through tracks notifies only the last), `MacAmpPluginRequires`, no settings.
   Build with `plugins/gen_notify/build.sh`.
-- **ReplayGain:** [gen_replaygain/](gen_replaygain/) — `track.gain`: answers `prepare` from the file's ReplayGain tags
+- **ReplayGain:** [gen_replaygain/](https://github.com/deemoun/yarixamp/tree/main/plugins/gen_replaygain/) — `track.gain`: answers `prepare` from the file's ReplayGain tags
   (ID3 `TXXX`, Vorbis comments, iTunes freeform atoms) or, for a file without them, from an EBU R128 loudness
   measurement kept in `hello.cache` (files are never written). A measurement takes about a second, more than YarixAmp
   waits: the plug-in answers at once from its cache or with a quick estimate, measures in the background (the asked
@@ -1163,7 +1306,7 @@ A `--script` file contains one JSON object per line. Each line is one of:
   (the peak tag, or the measured sample peak; a quick estimate never raises). Two `choice` settings (Mode: Track /
   Album; Files without tags), re-answers recent files when they change.
   Build with `plugins/gen_replaygain/build.sh`.
-- **Remote:** [gen_remote/](gen_remote/) — a web page on the local network that shows what plays and controls
+- **Remote:** [gen_remote/](https://github.com/deemoun/yarixamp/tree/main/plugins/gen_remote/) — a web page on the local network that shows what plays and controls
   YarixAmp (`player.options`, `player.eq`, `play` with `index`, `playlist.read`, `number` / `choice` / `text` / `qr`
   settings). A Network.framework HTTP server: `GET /` serves `remote.html` from `Contents/Resources`, `GET /events`
   streams YarixAmp's events as Server-Sent Events (a snapshot on connect, then each change, no timers), `POST /command`
@@ -1172,12 +1315,12 @@ A `--script` file contains one JSON object per line. Each line is one of:
   from hashes of the inline script and style. No window: the link goes to a `qr` setting, so Configure shows it
   as selectable text with a QR code.
   Build with `plugins/gen_remote/build.sh`.
-- **Enhancer:** [dsp_enhancer/](dsp_enhancer/) — a DSP/Effect plug-in (`dsp`, `audio.process`) with its own skinned
+- **Enhancer:** [dsp_enhancer/](https://github.com/deemoun/yarixamp/tree/main/plugins/dsp_enhancer/) — a DSP/Effect plug-in (`dsp`, `audio.process`) with its own skinned
   window (`window.skin`): Fidelity (an exciter), Ambience (a small room), 3D Surround (mid / side), Dynamic Boost (a
   compressor), Hyperbass (a low shelf), Speakers / Headphones (crossfeed) and Power, a soft limiter last. Maps
   YarixAmp's ring, processes `processed ..< written` while playing, sleeps otherwise. Build with
   `plugins/dsp_enhancer/build.sh`.
-- **Signal Processing Studio:** [dsp_sps/](dsp_sps/) — a DSP/Effect plug-in whose presets are small programs: EEL2
+- **Signal Processing Studio:** [dsp_sps/](https://github.com/deemoun/yarixamp/tree/main/plugins/dsp_sps/) — a DSP/Effect plug-in whose presets are small programs: EEL2
   (Cockos WDL, zlib licence; YarixAmp's AVS copy, built portable and linked in statically) runs each one in its own
   machine over the `audio.process` ring, four `number` sliders and four trigger keys as its variables. Reads Winamp's
   `.sps` files (an INI section, the code as hex) as untrusted input with capped sizes. Its skinned window fills the
@@ -1186,7 +1329,7 @@ A `--script` file contains one JSON object per line. Each line is one of:
   triggers its code doesn't read, so a new preset shows at once; PREV, NEXT, PRESETS and the
   triggers are `checkbox` settings the plug-in sets back with `setting` (momentary keys). PRESETS opens a lines window
   of the presets (a click picks one) with an Open Folder button. Build with `plugins/dsp_sps/build.sh`.
-- **Auto-Tag:** [gen_autotag/](gen_autotag/) — a lines window with `window.controls` (Look up / Stop, Apply, an All
+- **Auto-Tag:** [gen_autotag/](https://github.com/deemoun/yarixamp/tree/main/plugins/gen_autotag/) — a lines window with `window.controls` (Look up / Stop, Apply, an All
   check, a status label in the bottom bar) over the playlist (`playlist.read`). Looks each MP3, FLAC and M4A file up on
   MusicBrainz by artist, title and length at one request a second (retries on 503), picks the well-known recording's
   studio album, lists what it found, a click on a line skips it, and Apply writes only the checked files: ID3v2 in
@@ -1194,7 +1337,7 @@ A `--script` file contains one JSON object per line. Each line is one of:
   re-encoding; a larger tag goes through a copy beside the file that then takes its place. Then `reread` per file.
   `--selftest` checks the choice of release and writes and reads back all three formats. Build with
   `plugins/gen_autotag/build.sh`.
-- **Finder Tags:** [gen_finder_tags/](gen_finder_tags/) — `menu.items`: one item, **Finder Tags...**, in the playlist's
+- **Finder Tags:** [gen_finder_tags/](https://github.com/deemoun/yarixamp/tree/main/plugins/gen_finder_tags/) — `menu.items`: one item, **Finder Tags...**, in the playlist's
   item menu; its `menu_click` carries the selected entries, and the plug-in keeps their file paths (`url` starting with
   `/`), opens a lines window (`window_show`) of Finder's seven colour tags under the names this Mac's Finder uses
   (`FavoriteTagNames` in Finder's defaults), each after an emoji dot of its colour (lines are plain text), and the
@@ -1204,14 +1347,14 @@ A `--script` file contains one JSON object per line. Each line is one of:
   within 0.2 s drawn once. A click on a line writes the tag to every file or takes it off: the
   `com.apple.metadata:_kMDItemUserTags` extended attribute, a binary plist of `"name\ncolour"` strings, as Finder
   writes it. `--selftest` writes and reads back a scratch file. Build with `plugins/gen_finder_tags/build.sh`.
-- **Listening Stats:** [gen_stats/](gen_stats/) — counts plays from `track` and `state` with a monotonic clock into a
+- **Listening Stats:** [gen_stats/](https://github.com/deemoun/yarixamp/tree/main/plugins/gen_stats/) — counts plays from `track` and `state` with a monotonic clock into a
   SQLite file in Application Support (not `hello.cache`: the cache is temporary). Its skinned window is
   `bar`, `image` and `button` controls: a chart whose columns are bars (a set per period, the others hidden), the Top 10
   with covers sent as base64 JPEG thumbnails kept in the database, level bars, and play keys whose `skin_click`
   plays the row where it is in the playlist or `enqueue`s it and plays it once `playlist` shows it. A redraw is one
   `skin_set` with only what changed. `--selftest` runs a session on a database in memory; the check uses
   `YARIXAMP_STATS_DB=:memory:`, so it never writes the user's history. Build with `plugins/gen_stats/build.sh`.
-- **Lyrics:** [gen_lyrics/](gen_lyrics/) — skinned `Lyrics` window, `choice` + `number` style settings,
+- **Lyrics:** [gen_lyrics/](https://github.com/deemoun/yarixamp/tree/main/plugins/gen_lyrics/) — skinned `Lyrics` window, `choice` + `number` style settings,
   `track.file` (tags + sidecar `.lrc`), LRCLIB network lookup honoring `offline`, `hello.cache`, LRC parser with
   `[offset:]`, single-deadline line timer, click-to-seek. Build with `plugins/gen_lyrics/build.sh`.
 

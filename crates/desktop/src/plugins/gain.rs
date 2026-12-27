@@ -57,7 +57,7 @@ impl Manager {
             .entries
             .iter_mut()
             .filter_map(|e| e.host.as_mut())
-            .filter(|h| h.api.gain)
+            .filter(|h| h.api.permissions.gain)
         {
             request.answers.insert(h.token, None);
             h.post(json!({"event":"prepare","url":request.path}));
@@ -96,7 +96,7 @@ impl Manager {
             let weak = Arc::downgrade(audio);
             if self.entries.iter().any(|e| {
                 e.host.as_ref().is_some_and(|h| {
-                    h.api.gain
+                    h.api.permissions.gain
                         && !self
                             .pending
                             .iter()
@@ -120,7 +120,7 @@ impl App {
             .plugins
             .entries
             .iter()
-            .any(|e| e.host.as_ref().is_some_and(|h| h.api.gain));
+            .any(|e| e.host.as_ref().is_some_and(|h| h.api.permissions.gain));
         if active != self.plugins.gain_active {
             self.plugins.gain_active = active;
             self.send(Command::PluginGain(active));

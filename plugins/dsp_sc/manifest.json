@@ -1,0 +1,91 @@
+{
+  "formatVersion": 1,
+  "id": "com.yarixamp.plugin.shoutcast",
+  "title": "YarixAmp SHOUTcast Source 1.0 [dsp_sc]",
+  "version": "1.0",
+  "kind": "dsp",
+  "tool": "dsp_sc",
+  "api": 1,
+  "network": true,
+  "requires": [
+    "audio.process",
+    "settings.qr",
+    "settings.secret"
+  ],
+  "settings": [
+    {
+      "key": "status",
+      "title": "Status",
+      "type": "qr",
+      "default": ""
+    },
+    {
+      "key": "server",
+      "title": "Server",
+      "type": "choice",
+      "default": "Icecast 2",
+      "choices": [
+        "Icecast 2",
+        "SHOUTcast 1"
+      ]
+    },
+    {
+      "key": "address",
+      "title": "Address",
+      "type": "text",
+      "default": ""
+    },
+    {
+      "key": "port",
+      "title": "Port",
+      "type": "number",
+      "min": 1,
+      "max": 65534,
+      "default": 8000
+    },
+    {
+      "key": "mount",
+      "title": "Mount (Icecast)",
+      "type": "text",
+      "default": "/stream"
+    },
+    {
+      "key": "user",
+      "title": "User (Icecast)",
+      "type": "text",
+      "default": "source"
+    },
+    {
+      "key": "password",
+      "title": "Password",
+      "type": "secret",
+      "default": ""
+    },
+    {
+      "key": "name",
+      "title": "Stream name",
+      "type": "text",
+      "default": "YarixAmp"
+    },
+    {
+      "key": "bitrate",
+      "title": "Bit rate",
+      "type": "choice",
+      "default": "128 kbps",
+      "choices": [
+        "64 kbps",
+        "96 kbps",
+        "128 kbps",
+        "192 kbps",
+        "256 kbps",
+        "320 kbps"
+      ]
+    },
+    {
+      "key": "public",
+      "title": "List in the server's directory",
+      "type": "checkbox",
+      "default": false
+    }
+  ]
+}

@@ -18,7 +18,6 @@ fn system_fonts() -> [PathBuf; 3] {
     paths
 }
 
-#[cfg(any(target_os = "macos", windows))]
 const UI_CHARS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя©·—•…";
 
 fn load_font(path: &std::path::Path) -> Option<FontVec> {
@@ -39,30 +38,105 @@ pub fn font() -> Option<FontVec> {
 
 #[cfg(target_os = "linux")]
 pub fn font() -> Option<FontVec> {
-    let paths = [
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
-        "/usr/share/fonts/TTF/DejaVuSans.ttf",
-    ]
-    .map(PathBuf::from);
+    linux_font("DejaVuSans.ttf", "sans-serif:lang=ru")
+}
+
+#[cfg(target_os = "linux")]
+fn linux_font(name: &str, face: &str) -> Option<FontVec> {
     if let Ok(exe) = std::env::current_exe()
-        && let Some(font) = load_font(&exe.with_file_name("DejaVuSans.ttf"))
+        && let Some(font) = load_font(&exe.with_file_name(name))
     {
         return Some(font);
     }
-    let font = paths.iter().find_map(|path| load_font(path));
-    if font.is_none() {
-        use std::os::unix::ffi::OsStringExt;
-        let matched = std::process::Command::new("fc-match")
-            .args(["-f", "%{file}", "sans-serif:lang=ru"])
-            .output()
-            .ok()?;
-        if matched.status.success() {
-            return load_font(&PathBuf::from(std::ffi::OsString::from_vec(matched.stdout)));
+    for dir in [
+        "/usr/share/fonts/truetype/dejavu",
+        "/usr/share/fonts/dejavu",
+        "/usr/share/fonts/TTF",
+    ] {
+        if let Some(font) = load_font(&PathBuf::from(dir).join(name)) {
+            return Some(font);
         }
     }
-    font
+    if name == "DejaVuSans.ttf"
+        && let Some(font) = load_font(std::path::Path::new(
+            "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
+        ))
+    {
+        return Some(font);
+    }
+    use std::os::unix::ffi::OsStringExt;
+    let matched = std::process::Command::new("fc-match")
+        .args(["-f", "%{file}", face])
+        .output()
+        .ok()?;
+    if !matched.status.success() {
+        return None;
+    }
+    load_font(&PathBuf::from(std::ffi::OsString::from_vec(matched.stdout)))
+}
+
+pub const LIST_FONTS: [&str; 4] = ["System", "Bold", "Monospace", "Serif"];
+
+pub fn music_font(index: usize) -> Option<&'static FontVec> {
+    use std::sync::OnceLock;
+    static FONTS: [OnceLock<Option<FontVec>>; LIST_FONTS.len()] =
+        [const { OnceLock::new() }; LIST_FONTS.len()];
+    let face = FONTS.get(index)?.get_or_init(|| {
+        if index == 0 {
+            return font();
+        }
+        #[cfg(target_os = "macos")]
+        let face = load_font(
+            &PathBuf::from("/System/Library/Fonts")
+                .join(["Supplemental/Arial Bold.ttf", "Menlo.ttc", "Times.ttc"][index - 1]),
+        );
+        #[cfg(windows)]
+        let face = load_font(
+            &system_fonts()[0]
+                .with_file_name(["segoeuib.ttf", "consola.ttf", "times.ttf"][index - 1]),
+        );
+        #[cfg(target_os = "linux")]
+        let face = linux_font(
+            [
+                "DejaVuSans-Bold.ttf",
+                "DejaVuSansMono.ttf",
+                "DejaVuSerif.ttf",
+            ][index - 1],
+            [
+                "sans-serif:weight=bold:lang=ru",
+                "monospace:lang=ru",
+                "serif:lang=ru",
+            ][index - 1],
+        );
+        face.filter(|f| UI_CHARS.chars().all(|ch| f.glyph_id(ch).0 != 0))
+    });
+    face.as_ref()
+        .or_else(|| if index == 0 { None } else { music_font(0) })
+}
+
+#[derive(Clone, Copy)]
+pub struct TextLine {
+    pub size: f32,
+    baseline: f32,
+}
+
+impl TextLine {
+    pub fn music(face: &FontVec, size: usize, height: usize) -> Self {
+        // Some fonts put Cyrillic accents above their reported ascent.
+        let font = face.as_scaled(1000.);
+        let bounds = |c| {
+            face.outline_glyph(font.scaled_glyph(c))
+                .map(|g| g.px_bounds())
+        };
+        let up = bounds('Й').map_or(font.ascent(), |r| -r.min.y);
+        let down = bounds('g').map_or(-font.descent(), |r| r.max.y);
+        let height = height as f32;
+        let size = size as f32 * ((height - 0.5) * 1000. / (up + down) / height).min(1.);
+        Self {
+            size,
+            baseline: (height + size * (up - down) / 1000.) / 2.,
+        }
+    }
 }
 
 pub struct Paint<'a> {
@@ -401,18 +475,22 @@ impl Paint<'_> {
     }
     pub fn sized_label(&mut self, size: f32, x: usize, y: usize, w: usize, s: &str, color: u32) {
         // The clip is logical. The pixel buffer already bounds the entire label.
-        self.clipped_label(size, [x, y, w], s, color, 0..usize::MAX);
+        let line = TextLine {
+            size,
+            baseline: self.font.as_scaled(size).ascent(),
+        };
+        self.clipped_label(line, [x, y + 4, w], s, color, 0..usize::MAX);
     }
     pub fn clipped_label(
         &mut self,
-        size: f32,
+        line: TextLine,
         bounds: [usize; 3],
         s: &str,
         color: u32,
         clip: std::ops::Range<usize>,
     ) {
         let [x, _, w] = bounds;
-        let font = self.font.as_scaled(size * self.dpi);
+        let font = self.font.as_scaled(line.size * self.dpi);
         let right = self.px(x + w) as f32;
         let mut end = self.px(x) as f32;
         let dots = font.h_advance(font.glyph_id('…'));
@@ -421,33 +499,41 @@ impl Paint<'_> {
             end += font.h_advance(font.glyph_id(ch));
             if end > right {
                 let short = s[..keep].trim_end().chars().chain(['…']);
-                return self.draw_label(size, bounds, short, color, clip);
+                return self.draw_label(line, bounds, short, color, clip, None);
             }
             if end + dots <= right {
                 keep = i + ch.len_utf8();
             }
         }
-        self.draw_label(size, bounds, s.chars(), color, clip);
+        self.draw_label(line, bounds, s.chars(), color, clip, None);
     }
     pub fn draw_label(
         &mut self,
-        size: f32,
+        line: TextLine,
         [x, y, w]: [usize; 3],
         chars: impl Iterator<Item = char>,
         color: u32,
         clip: std::ops::Range<usize>,
+        offset: Option<f32>,
     ) {
         let clip = self.px(clip.start)..self.px(clip.end).min(self.pixels.len() / self.width);
-        let font = self.font.as_scaled(size * self.dpi);
+        let font = self.font.as_scaled(line.size * self.dpi);
         // Apply the row offset after rasterization so scrolling preserves fractional glyph coverage.
-        let top = self.px(y + 4) as i32;
-        let mut pos = point(self.px(x) as f32, font.ascent());
+        let top = self.px(y) as i32;
+        let left = self.px(x);
+        let mut pos = point(
+            left as f32 - offset.unwrap_or_default() * self.dpi,
+            line.baseline * self.dpi,
+        );
         let right = self.px(x + w) as f32;
         for ch in chars.filter(|c| !c.is_control()) {
             let mut g = font.scaled_glyph(ch);
             g.position = pos;
             pos.x += font.h_advance(g.id);
-            if pos.x > right {
+            if pos.x <= left as f32 {
+                continue;
+            }
+            if g.position.x >= right || (offset.is_none() && pos.x > right) {
                 break;
             }
             if let Some(outline) = self.font.outline_glyph(g) {
@@ -457,7 +543,8 @@ impl Paint<'_> {
                         (min.x as i32 + dx as i32) as usize,
                         (top + min.y as i32 + dy as i32) as usize,
                     );
-                    if x >= self.width || !clip.contains(&y) {
+                    if x >= self.width || !clip.contains(&y) || !(left..right as usize).contains(&x)
+                    {
                         return;
                     }
                     let p = &mut self.pixels[y * self.width + x];

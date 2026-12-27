@@ -25,6 +25,9 @@ impl Audio {
             return;
         }
         self.ui.station = None;
+        if self.follows_rate() {
+            self.output = None;
+        }
         self.ui.title = self.queue.current().map_or_else(
             || State::default().title,
             |i| format!("{}. {}", i + 1, self.tracks[i].label()),
@@ -45,7 +48,7 @@ impl Audio {
         if let Some(source) = ready {
             self.ui.rate = source.sample_rate().get() / 1000;
             self.ui.channels = source.channels().get() as u8;
-            self.ensure_output()?;
+            self.ensure_output(Some((source.channels(), source.sample_rate())))?;
             self.session
                 .load(self.output.as_ref().unwrap().mixer(), source, true, 0.)?;
         }

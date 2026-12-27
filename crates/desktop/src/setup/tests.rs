@@ -11,6 +11,7 @@ fn controls_and_preview() {
         }
     }
     let state = State {
+        output_hz: Some(192000),
         sound: Sound {
             speed_percent: 115,
             pitch_semitones: -2,
@@ -53,6 +54,9 @@ fn controls_and_preview() {
         "bookmarks",
         #[cfg(target_os = "macos")]
         "radio-filters",
+        #[cfg(not(target_os = "macos"))]
+        "plugins",
+        "catalog",
     ]
     .iter()
     .enumerate()

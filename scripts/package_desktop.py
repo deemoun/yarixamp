@@ -10,7 +10,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 NOTICES = ROOT / "build/Rust-notices.txt"
-LINUX_FONT = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+LINUX_FONTS = [Path("/usr/share/fonts/truetype/dejavu") / f"DejaVu{face}.ttf"
+               for face in ("Sans", "Sans-Bold", "SansMono", "Serif")]
 LINUX_FONT_NOTICE = Path("/usr/share/doc/fonts-dejavu-core/copyright")
 
 
@@ -60,7 +61,7 @@ def package(binary, system, arch, version):
             for file in files:
                 archive.write(file, entry(file))
     else:
-        files.extend([LINUX_FONT, LINUX_FONT_NOTICE])
+        files.extend([*LINUX_FONTS, LINUX_FONT_NOTICE])
         with tarfile.open(output, "w:gz") as archive:
             for file in files:
                 archive.add(file, entry(file), filter=anonymous_owner)
@@ -91,7 +92,7 @@ if __name__ == "__main__":
             if (exe.parent / notice.name).read_bytes() != notice.read_bytes():
                 raise SystemExit(f"Packaged notice differs from {notice}")
         if system == "Linux":
-            for source in (LINUX_FONT, LINUX_FONT_NOTICE):
+            for source in (*LINUX_FONTS, LINUX_FONT_NOTICE):
                 if (exe.parent / source.name).read_bytes() != source.read_bytes():
                     raise SystemExit(f"Packaged file differs from {source}")
         actual = subprocess.check_output([exe, "--version"], text=True).strip()

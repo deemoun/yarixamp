@@ -6,6 +6,8 @@ def versionLine = file('../Cargo.toml').readLines().find { it.startsWith('versio
 def appVersion = versionLine.split('"')[1]
 def (major, minor, patch) = appVersion.tokenize('-').first().tokenize('.').collect { it.toInteger() }
 
+def wasm = providers.gradleProperty('wasmPlugins').orNull == 'true'
+def pluginSources = wasm ? 'wasm' : 'standard'
 def ndkRevision = '27.3.13750724'
 def ndk = System.getenv('ANDROID_NDK_HOME') ?: new File(androidComponents.sdkComponents.sdkDirectory.get().asFile, "ndk/$ndkRevision").path
 android {
@@ -23,14 +25,19 @@ android {
         versionName = appVersion
         versionCode = major * 1000000 + minor * 1000 + patch
     }
+    if (wasm) sourceSets.main.res.srcDir("src/wasm/res")
+    sourceSets.main.kotlin.srcDir("src/$pluginSources/kotlin")
+    sourceSets.androidTest.kotlin.srcDir("src/$pluginSources/test")
     sourceSets.androidTest.assets.srcDir('build/testAudio')
     sourceSets.main {
         jniLibs.srcDir('build/rust')
         res.srcDir('build/icons')
+        assets.srcDir('build/notices')
     }
 }
 
-def testAudio = tasks.register('copyTestAudio', Copy) {
+def testAudio = tasks.register('copyTestAudio', Sync) {
+    if (wasm) from '../plugins/wasm/warmth.wasm'
     from '../scripts/fixtures/tone.ape', '../scripts/fixtures/tone.flac', '../scripts/fixtures/tone.aac', '../scripts/fixtures/test-he.aac', '../scripts/fixtures/test-he.m4a'
     into layout.buildDirectory.dir('testAudio')
 }
@@ -54,9 +61,16 @@ def tools = file("$ndk/toolchains/llvm/prebuilt/${host}-x86_64/bin")
         environment "CC_${triple.replace('-', '_')}", compiler
         environment "AR_${triple.replace('-', '_')}", new File(tools, 'llvm-ar')
         environment "CARGO_TARGET_${target}_LINKER", compiler
-        environment "CARGO_TARGET_${target}_RUSTFLAGS", '-C link-arg=-Wl,-z,max-page-size=16384'
+        def home = System.getProperty('user.home')
+        def cargoHome = System.getenv('CARGO_HOME') ?: "$home/.cargo"
+        def flags = System.getenv('CARGO_ENCODED_RUSTFLAGS')?.split('\u001f')?.toList() ?:
+            (System.getenv('RUSTFLAGS')?.tokenize() ?: [])
+        flags.addAll(['-C', 'link-arg=-Wl,-z,max-page-size=16384', "--remap-path-prefix=$home=home",
+                      "--remap-path-prefix=$cargoHome=cargo", "--remap-path-prefix=${file('..').canonicalPath}=yarixamp"])
+        environment 'CARGO_ENCODED_RUSTFLAGS', flags.join('\u001f')
         commandLine 'cargo', 'build', '--locked', '--release', '--target-dir', 'target',
             '--target', triple, '-p', 'yarixamp-android'
+        if (wasm) args '--features', 'wasm-plugins'
         doFirst {
             if (!compiler.isFile()) throw new GradleException("Set ANDROID_NDK_HOME to an Android NDK with $compiler")
         }
@@ -68,3 +82,10 @@ def tools = file("$ndk/toolchains/llvm/prebuilt/${host}-x86_64/bin")
     }
     tasks.named('preBuild') { dependsOn stage }
 }
+
+def notices = tasks.register('rustNotices', Exec) {
+    workingDir '..'
+    commandLine 'python3', 'scripts/android_notices.py'
+    if (wasm) args '--wasm'
+}
+tasks.named('preBuild') { dependsOn notices }

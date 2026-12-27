@@ -1,7 +1,53 @@
 use super::*;
 use crate::editor::{Dialog, MENUS, menu_rect};
+
+pub(super) struct RowLabel {
+    label: String,
+    time: String,
+    top: usize,
+    ink: u32,
+    clip: std::ops::Range<usize>,
+}
+
+impl RowLabel {
+    pub(super) fn draw(
+        self,
+        paint: &mut crate::controls::Paint,
+        w: usize,
+        line: crate::controls::TextLine,
+    ) {
+        let size = line.size;
+        let scaled = paint.font.as_scaled(size);
+        let time = self.time.trim_start();
+        let width = time
+            .chars()
+            .map(|c| scaled.h_advance(scaled.glyph_id(c)))
+            .sum::<f32>()
+            .ceil() as usize
+            + 1;
+        let width = width.min(w - 50);
+        let x = w - 24 - width;
+        let y = self.top;
+        paint.clipped_label(
+            line,
+            [16, y, x - 21],
+            &self.label,
+            self.ink,
+            self.clip.clone(),
+        );
+        paint.clipped_label(line, [x, y, width], time, self.ink, self.clip);
+    }
+}
+
 impl Canvas {
-    pub(super) fn playlist(&mut self, s: &State, v: &View, w: usize, h: usize, clock: &str) {
+    pub(super) fn playlist(
+        &mut self,
+        s: &State,
+        v: &View,
+        (w, h): (usize, usize),
+        clock: &str,
+        mut labels: Option<&mut Vec<RowLabel>>,
+    ) {
         let t = self.theme;
         let (bg, selected, normal, current) = (t.bg, t.selected, t.ink, t.accent);
         let foot = h - 38;
@@ -9,10 +55,14 @@ impl Canvas {
         let ed = &v.editor;
         let list = &ed.list;
         let first = v.scroll.row();
-        let shift = v.scroll.offset(11);
+        let height = v.display.playlist_size;
+        let font = crate::controls::music_font(v.display.playlist_font);
+        let metrics = font
+            .filter(|_| labels.is_none())
+            .map(|f| crate::controls::TextLine::music(f, height, height));
+        let shift = v.scroll.offset(height);
         let area = v.playlist_area();
-        for (row, top, _) in v.scroll.visible(area.clone(), 11, list.rows.len()) {
-            let y = top + 2;
+        for (row, top, clip) in v.scroll.visible(area.clone(), height, list.rows.len()) {
             let item = &list.rows[row];
             let selected_row = list.selected[row] != 0;
             let paper = if selected_row { selected } else { bg };
@@ -37,7 +87,7 @@ impl Canvas {
             } else {
                 "  --:--".to_owned()
             };
-            self.rect(13, y - 2, w - 34, 10, paper);
+            self.rect(13, top, w - 34, height - 1, paper);
             let mut label = item.label();
             if v.display.underscores {
                 label = label.replace('_', " ");
@@ -56,23 +106,51 @@ impl Canvas {
             if v.display.numbers {
                 label = format!("{}. {label}", row + 1);
             }
-            self.label(&label, 16, y, (w - 74) / 5, (paper, ink));
-            self.label(&time, w - 54, y, 6, (paper, ink));
+            if let Some(font) = font {
+                let line = RowLabel {
+                    label,
+                    time,
+                    top,
+                    ink,
+                    clip,
+                };
+                if let Some(queue) = &mut labels {
+                    queue.push(line);
+                } else if let Some(metrics) = metrics {
+                    line.draw(
+                        &mut crate::controls::Paint {
+                            theme: self.theme,
+                            #[cfg(target_os = "macos")]
+                            access: None,
+                            font,
+                            pixels: &mut self.pixels,
+                            width: self.stride,
+                            dpi: self.density as f32,
+                        },
+                        w,
+                        metrics,
+                    );
+                }
+            } else {
+                let y = top + (height - 6) / 2;
+                self.label(&label, 16, y, (w - 74) / 5, (paper, ink));
+                self.label(&time, w - 54, y, 6, (paper, ink));
+            }
             if row == list.focus {
-                self.rect(13, y - 1, 2, 8, ink);
+                self.rect(13, top + 1, 2, height - 3, ink);
             }
         }
         if let Some(mark) = ed.marker
             && (first..=first + v.rows()).contains(&mark)
         {
-            self.rect(13, 21 + (mark - first) * 11 - shift, w - 34, 1, current);
+            self.rect(13, 21 + (mark - first) * height - shift, w - 34, 1, current);
         }
         // Clip the partially visible rows before painting the skin frame.
         if shift > 0 {
-            self.rect(13, area.start - 11, w - 34, 11, bg);
-            self.rect(13, area.end, w - 34, 11, bg);
+            self.rect(13, area.start - height, w - 34, height, bg);
+            self.rect(13, area.end, w - 34, height, bg);
         }
-        for x in (0..w).step_by(25) {
+        for x in (0..w - 25).step_by(25) {
             self.sprite(
                 if v.display.dim && v.inactive[2] {
                     "PL_TOP_TILE"

@@ -12,6 +12,44 @@ use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 const CALLBACK: u32 = WM_APP + 114;
 const KEY_SELECT: u32 = NIN_SELECT | 1;
 
+pub(crate) fn owned_panel(window: &Window) {
+    let Ok(handle) = window.window_handle() else {
+        return;
+    };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        return;
+    };
+    let hwnd = handle.hwnd.get() as HWND;
+    // Apply before first show. Winit rewrites extended styles on level and visibility changes.
+    unsafe {
+        SetWindowSubclass(hwnd, Some(panel_style), 1, 0);
+        let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        SetWindowLongW(
+            hwnd,
+            GWL_EXSTYLE,
+            ((style | WS_EX_TOOLWINDOW) & !WS_EX_APPWINDOW) as i32,
+        );
+    }
+}
+
+unsafe extern "system" fn panel_style(
+    hwnd: HWND,
+    msg: u32,
+    w: WPARAM,
+    l: LPARAM,
+    id: usize,
+    _: usize,
+) -> LRESULT {
+    if msg == WM_STYLECHANGING && w as i32 == GWL_EXSTYLE && l != 0 {
+        // Windows supplies a mutable STYLESTRUCT for the duration of this message.
+        let style = unsafe { &mut *(l as *mut STYLESTRUCT) };
+        style.styleNew = (style.styleNew | WS_EX_TOOLWINDOW) & !WS_EX_APPWINDOW;
+    } else if msg == WM_NCDESTROY {
+        unsafe { RemoveWindowSubclass(hwnd, Some(panel_style), id) };
+    }
+    unsafe { DefSubclassProc(hwnd, msg, w, l) }
+}
+
 pub(super) struct Icon {
     hwnd: HWND,
     restart: u32,

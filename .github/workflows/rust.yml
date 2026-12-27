@@ -427,6 +427,6 @@ jobs:
           for file in "${assets[@]}" SHA256SUMS; do
             [[ "$file" == LICENSE ]] || grep -Fq "($download/$file)" release-notes.md
           done
-          gh release create "$tag" --target "$GITHUB_SHA" --title "YarixAmp $VERSION — The Cross-Platform Release" \
+          gh release create "$tag" --target "$GITHUB_SHA" --title "YarixAmp $VERSION" \
             --notes-file release-notes.md \
             "${options[@]}" "${assets[@]}" SHA256SUMS

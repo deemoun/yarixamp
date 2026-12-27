@@ -635,16 +635,29 @@ fn surround_files_reach_stereo_in_speaker_order() {
 #[test]
 fn picker_cue_ranges_keep_pcm_and_resume_relative_to_track() {
     use rodio::Source;
+    use std::io::Write;
     use std::{sync::atomic::AtomicBool, time::Duration};
     use yarixamp_core::playback::Session;
-    let open = || {
+    let bytes = include_bytes!("../../../scripts/fixtures/tone.flac");
+    let source = yarixamp_core::audio::decode(
         std::fs::File::open(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../scripts/fixtures/tone.flac"
         ))
-        .unwrap()
+        .unwrap(),
+    )
+    .unwrap();
+    // An album re-encoded without updating its seek points still has valid audio.
+    let open = || {
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(&bytes[..42]).unwrap();
+        file.write_all(&[3, 0, 0, 18]).unwrap();
+        file.write_all(&0u64.to_be_bytes()).unwrap();
+        file.write_all(&999999u64.to_be_bytes()).unwrap();
+        file.write_all(&512u16.to_be_bytes()).unwrap();
+        file.write_all(&bytes[42..]).unwrap();
+        file
     };
-    let source = yarixamp_core::audio::decode(open()).unwrap();
     let (bus, mut output) = rodio::mixer::mixer(source.channels(), source.sample_rate());
     let expected: Vec<_> = source.collect();
     let mut s = Session::default();
@@ -671,4 +684,97 @@ fn picker_cue_ranges_keep_pcm_and_resume_relative_to_track() {
     s.play_prepared(&bus, ready, 0.).unwrap();
     assert!((s.position() - 0.1).abs() < 0.001);
     assert!((s.player().duration() - 0.4).abs() < 0.001);
+}
+
+#[cfg(feature = "local-playback")]
+#[test]
+fn direct_wav_keeps_native_rate_and_integer_samples() {
+    use yarixamp_core::playback::{Session, Track};
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = Session::default();
+    session.set_bit_perfect(true);
+    session.set_output_channels(2.try_into().unwrap());
+    session.player().set_volume(1.);
+    for (sample_rate, bits) in [(44100, 16), (96000, 24), (48000, 24), (192000, 24)] {
+        let track = Track {
+            path: dir.path().join(format!("{sample_rate}.wav")),
+            start: 0.,
+            end: None,
+            title: String::new(),
+            artist: String::new(),
+        };
+        let mut wav = hound::WavWriter::create(
+            &track.path,
+            hound::WavSpec {
+                channels: 2,
+                sample_rate,
+                bits_per_sample: bits,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )
+        .unwrap();
+        let scale = 1i32 << (bits - 1);
+        let samples = [-scale, scale - 1, 1, -1, 12345, -5432].repeat(2048);
+        for &sample in &samples {
+            wav.write_sample(sample).unwrap();
+        }
+        wav.finalize().unwrap();
+        let mut files = vec![track];
+        if let Some(ffmpeg) = std::env::var_os("YARIXAMP_TEST_FFMPEG") {
+            let mut flac = files[0].clone();
+            flac.path.set_extension("flac");
+            assert!(
+                std::process::Command::new(ffmpeg)
+                    .args(["-v", "error", "-nostdin", "-i"])
+                    .arg(&files[0].path)
+                    .arg(&flac.path)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            files.push(flac);
+        }
+        for track in files {
+            let ready =
+                session.prepare_track(track)(&std::sync::atomic::AtomicBool::new(false)).unwrap();
+            let (channels, rate) = ready.format();
+            assert_eq!((channels.get(), rate.get()), (2, sample_rate));
+            let (bus, mut source) = rodio::mixer::mixer(channels, rate);
+            session.set_output_channels(channels);
+            ready.set_gain_db(-9.);
+            session.play_prepared(&bus, ready, 0.).unwrap();
+            for &sample in &samples {
+                assert_eq!(source.next(), Some(sample as f32 / scale as f32));
+            }
+        }
+    }
+}
+
+#[cfg(feature = "local-playback")]
+#[test]
+#[ignore = "Requires the two-hour stereo FLAC described in PERFORMANCE.md"]
+fn long_flac_playback() {
+    use yarixamp_core::playback::{Session, add};
+    let mut tracks = Vec::new();
+    add(&mut tracks, std::env::var("YARIXAMP_LONG_FLAC").unwrap()).unwrap();
+    let mut session = Session::default();
+    session.set_bit_perfect(true);
+    session.set_output_channels(2.try_into().unwrap());
+    session.player().set_volume(1.);
+    let (bus, mut output) = rodio::mixer::mixer(2.try_into().unwrap(), 44100.try_into().unwrap());
+    session.load_track(&bus, &tracks[0], 0.).unwrap();
+    for second in 1..=7200 {
+        for frame in 0..44100 {
+            assert_eq!(
+                (output.next(), output.next()),
+                (Some(0.125), Some(-0.125)),
+                "second {second}, frame {frame}"
+            );
+        }
+        assert!((session.position() - f64::from(second)).abs() < 0.004);
+        assert_eq!(session.tick(0.), None);
+        while session.player().poll_event().is_some() {}
+    }
+    output.next();
+    assert_eq!(session.tick(0.), Some(0.));
 }

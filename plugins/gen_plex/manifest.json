@@ -1,0 +1,35 @@
+{
+  "formatVersion": 1,
+  "id": "com.yarixamp.plugin.plex",
+  "title": "YarixAmp Plex 1.0 [gen_plex]",
+  "version": "1.0",
+  "kind": "general",
+  "tool": "gen_plex",
+  "api": 1,
+  "network": true,
+  "requires": [
+    "library.source",
+    "track.resolve",
+    "settings.button",
+    "settings.qr"
+  ],
+  "settings": [
+    {
+      "key": "signin",
+      "title": "Sign in...",
+      "type": "button"
+    },
+    {
+      "key": "status",
+      "title": "Plex",
+      "type": "qr",
+      "default": ""
+    },
+    {
+      "key": "signout",
+      "title": "Sign out...",
+      "type": "button",
+      "confirm": "Sign out of Plex on this Mac? Plex tracks in your playlists won't play until you sign in again."
+    }
+  ]
+}

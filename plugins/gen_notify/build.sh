@@ -2,40 +2,20 @@
 # Builds the General Purpose Notifications example: build/YarixAmp-Notifications-1.0.zip.
 set -euo pipefail
 
-VERSION="1.0"
 TOOL="gen_notify"
 DIR="$(cd "$(dirname "$0")" && pwd)"
+VERSION="$(plutil -extract version raw "$DIR/manifest.json")"
 ROOT="$(cd "$DIR/../.." && pwd)"
 PLUGIN_CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-gen-notify.XXXXXX")"
-PLUGIN="$ROOT/build/plugins/YarixAmp Notifications.macampplugin"
+PLUGIN="$ROOT/build/plugins/YarixAmp Notifications.yarixplugin"
 trap 'rm -rf "$WORK"' EXIT
 
 "$DIR/../tools/build-rust" "$TOOL" "$WORK/$TOOL"
 
 rm -rf "$PLUGIN"
-mkdir -p "$PLUGIN/Contents/MacOS"
-cp "$WORK/$TOOL" "$PLUGIN/Contents/MacOS/$TOOL"
-strip -x "$PLUGIN/Contents/MacOS/$TOOL"
-cat > "$PLUGIN/Contents/Info.plist" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.notifications</string>
-    <key>CFBundleName</key><string>YarixAmp Notifications</string>
-    <key>CFBundleShortVersionString</key><string>$VERSION</string>
-    <key>MacAmpPluginKind</key><string>general</string>
-    <key>MacAmpPluginTool</key><string>$TOOL</string>
-    <key>MacAmpPluginTitle</key><string>YarixAmp Notifications $VERSION [gen_notify]</string>
-    <key>MacAmpPluginAPI</key><integer>1</integer>
-    <key>MacAmpPluginNetwork</key><false/>
-    <key>MacAmpPluginRequires</key>
-    <array><string>notify</string></array>
-</dict>
-</plist>
-EOF
-codesign --force --deep --sign - "$PLUGIN"
+"$DIR/../tools/stage-macos" "$PLUGIN" "$WORK/$TOOL"
+cp "$DIR/manifest.json" "$PLUGIN/"
 
 "$PLUGIN_CHECK" "$PLUGIN" --script "$DIR/check.jsonl"
 

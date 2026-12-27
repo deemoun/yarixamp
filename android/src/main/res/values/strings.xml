@@ -15,7 +15,37 @@
     <string name="pause">Pause</string>
     <string name="next">Next</string>
     <string name="show_more">Show more</string>
-    <string name="list_text">Playlist and library text</string>
+    <string name="list_font">Playlist font</string>
+    <string name="list_text">Playlist text size</string>
+    <string name="library_font">Library font</string>
+    <string name="library_text">Library text size</string>
+    <string name="title_font">Track title font</string>
+    <string name="title_text">Track title size</string>
+    <string name="scroll_titles">Scroll long titles</string>
+    <string-array name="title_sizes">
+        <item>Compact</item>
+        <item>Standard</item>
+        <item>Large</item>
+        <item>Extra large</item>
+    </string-array>
+    <string-array name="list_fonts">
+        <item>System</item>
+        <item>Bold</item>
+        <item>Monospace</item>
+        <item>Serif</item>
+    </string-array>
+    <string-array name="list_sizes">
+        <item>Compact (14 sp)</item>
+        <item>Standard (16 sp)</item>
+        <item>Large (18 sp)</item>
+        <item>Extra large (20 sp)</item>
+    </string-array>
     <string name="track_row">"%1$d.  %2$s"</string>
     <string name="effect_value">"%1$s   %2$d%3$s"</string>
+    <string name="output_mode">Audio output · next track</string>
+    <string-array name="output_modes">
+        <item>System</item>
+        <item>Match track rate</item>
+        <item>Bit-perfect USB · Android 14+ · lower DAC volume first</item>
+    </string-array>
 </resources>

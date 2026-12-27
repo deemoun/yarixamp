@@ -1,0 +1,4 @@
+# Sourced by the macOS plug-in builders before invoking Cargo.
+flags=${RUSTFLAGS:-}
+flags=${CARGO_ENCODED_RUSTFLAGS:-${flags// /$'\037'}}
+export CARGO_ENCODED_RUSTFLAGS="${flags:+$flags$'\037'}--remap-path-prefix=$HOME=home"$'\037'"--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo"$'\037'"--remap-path-prefix=$1=source"

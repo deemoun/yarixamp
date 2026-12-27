@@ -1,20 +1,26 @@
 <img align="right" src="assets/macos/AppIcon.appiconset/icon_128x128@1x.png" width="84" alt="YarixAmp icon">
 
-# YarixAmp 1.0
+# YarixAmp
 
 A Winamp-style music player for **macOS, Windows and Linux**, written in Rust. Drop an album onto the player, queue your next track and tune the sound with a ten-band equalizer. Your music plays offline. No account, no telemetry.
 
-**[Download YarixAmp](https://github.com/deemoun/yarixamp/releases)** · [Installation](#from-a-packaged-build) · [Manual](MANUAL.md) · [What's new](CHANGELOG.md) · [Report a bug](https://github.com/deemoun/yarixamp/issues/new?template=bug_report.md)
+**[Download YarixAmp](https://github.com/deemoun/yarixamp/releases/latest)** · [Installation](#from-a-packaged-build) · [Manual](MANUAL.md) · [What's new](CHANGELOG.md) · [Report a bug](https://github.com/deemoun/yarixamp/issues/new?template=bug_report.md)
 
 <p align="center">
   <img src="guide/images/afterglow.png" width="375" alt="YarixAmp with the Afterglow skin, spectrum display, ten-band equalizer and playlist">
 </p>
 
+## Highlights in 1.0.4
+
+Listen to 5.1 and 7.1 recordings on stereo headphones, edit tags across an album with **F2**, and choose separate fonts for the playlist, library and track title. [All changes since 1.0.3](CHANGELOG.md)
+
+The screenshots show the 1.0.4 desktop build with Afterglow and sample tracks. The [Android project](android/README.md) is available for testing separately.
+
 ## Get started
 
 ### From a packaged build
 
-Open [GitHub Releases](https://github.com/deemoun/yarixamp/releases), choose the latest stable version and find your file under **Assets**.
+Open the [latest desktop release](https://github.com/deemoun/yarixamp/releases/latest) and expand **Assets**. Check the version on the release page. This branch may be ahead of the published downloads.
 
 | System | File to choose | Installation |
 | --- | --- | --- |
@@ -23,9 +29,11 @@ Open [GitHub Releases](https://github.com/deemoun/yarixamp/releases), choose the
 | Linux · Intel or AMD 64-bit | `…-Linux-x86_64.AppImage` | Allow the file to run as a program in its properties, then open it. |
 | Linux · ARM64 | `…-Linux-aarch64.AppImage` | Mark the AppImage executable and open it on an ARM64 desktop. |
 
-For Windows without installation, keep `…-Windows-x86_64.exe` and its matching `.notices.txt` together. Linux builds target Ubuntu 24.04 or compatible systems. [System requirements](MANUAL.md#build-the-linux-and-windows-desktop)
+For Intel Macs, use the `…-macOS-x86_64.dmg` if the release includes it. For Windows without installation, keep `…-Windows-x86_64.exe` and its matching `.notices.txt` together. Linux builds target Ubuntu 24.04 or compatible systems. [System requirements](MANUAL.md#build-the-linux-and-windows-desktop)
 
-The Mac app is ad hoc signed and not notarized. Windows downloads are unsigned. Your system may show a warning. Compare the SHA-256 of your file with its entry in **SHA256SUMS** from the same release before opening it.
+The Mac app is ad hoc signed and not notarized. Windows downloads are unsigned. Your system may show a warning. Compare the SHA-256 of your file with its entry in **SHA256SUMS** from the same release before opening it. [Checksum commands and installation steps](MANUAL.md#install-a-desktop-release)
+
+**Updating from 1.0.3?** Quit YarixAmp and back up your [profile folder](MANUAL.md#desktop-settings-and-sessions). Replace the application without deleting that folder. If you use portable mode, keep `YarixAmp.portable` and `YarixAmp Desktop Data` beside the new copy.
 
 ### Troubleshooting
 
@@ -59,6 +67,18 @@ Press **M**, choose **Add folder** and search by artist, album or title. Choose 
 
 ![Media library showing a saved year filter, demo tracks and playback controls](guide/images/desktop-library-1x.png)
 
+## Tune your sound
+
+Press **U** to choose an output, adjust crossfade or set how much of the LFE channel you hear in stereo. Keep **System default rate** for everyday listening. For a compatible DAC, read the [direct output and volume precautions](MANUAL.md#audio-settings) before switching modes.
+
+<details>
+<summary>Audio settings and plug-in catalog on macOS</summary>
+
+<img src="guide/images/desktop-audio.png" width="48%" alt="Audio output, playback effects, crossfade and LFE mix">
+<img src="guide/images/desktop-catalog.png" width="48%" alt="Offline plug-in catalog showing which tools request network access">
+
+</details>
+
 ## Make it yours
 
 **Afterglow** comes with every build. Press **K** to open a local WSZ, MSZ or WAL file. [Modern skins](MANUAL.md#choose-a-skin) adapt static artwork to the player layout. [Download Afterglow separately](resources/Afterglow.wsz).
@@ -72,6 +92,9 @@ For [Classic 2.91](https://skins.webamp.org/skin/2f245e741b6bd4e1a122a28489f0c7b
 - **Local audio** — Play MP3, MP2, WAV, FLAC, PCM AIFF, Apple Lossless, Ogg Vorbis, Opus, AU and MIDI on all three platforms. [Format guide](MANUAL.md#local-audio-on-macos-windows-and-linux)
 - **Internet radio** — Open **Settings → Radio directory**. Search saved stations offline and confirm a station to connect. [Radio and HLS](MANUAL.md#internet-radio)
 - **Video** — Right-click the picture to choose audio and subtitles. Double-click for fullscreen. On [Windows and Linux](MANUAL.md#local-video-on-windows-and-linux), try VP8 with Vorbis in WebM or FFV1 with FLAC in MKV. On [macOS](MANUAL.md#local-video-on-macos), MKV, WebM and AVI need the [offline converter](guide/plugins/ffmpeg.md).
+- **Find a plug-in** — Open [Settings → Plug-in catalog](MANUAL.md#desktop-plug-in-catalog) (F3) to search offline and install from a local ZIP folder. GitHub downloads require the matching plug-in release to be published separately.
+- **Build a plug-in** — Use the [Rust SDK and examples](plugins/QUICKSTART.md) for macOS, Linux and Windows.
+- **Windows and Linux plug-ins** — Open Settings → Plug-ins (F11) to [install local tools](MANUAL.md#offline-plug-ins-on-windows-and-linux) and choose their permissions.
 - **macOS extras** — Explore [visualizers](MANUAL.md#visualizers-on-macos) and [optional plug-ins](guide/README.md).
 
 AAC, H.264 and HEVC rely on installed system decoders. Support depends on the OS, container and codec profile. YarixAmp never downloads these codecs. MPEG-4 Part 2, VP9, AV1, AC-3, E-AC-3 and DTS are disabled.

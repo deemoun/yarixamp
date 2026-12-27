@@ -98,7 +98,7 @@ impl App {
         let d = self.panel(el, attrs, (920, 510), "library");
         d.window.set_ime_allowed(true);
         self.library.display = Some(d);
-        self.library.compact = self.setup.library.compact;
+        self.library.apply_text(&self.setup.library);
         if self.smoke && self.files.len() == 1 && self.files[0].is_dir() {
             let folder = std::path::absolute(self.files.pop().unwrap()).unwrap();
             self.library_job(Job::Scan(vec![folder]));
@@ -384,9 +384,7 @@ impl App {
             WindowEvent::Occluded(hidden) => d.hidden = hidden,
             WindowEvent::RedrawRequested => return b.present(&self.canvas),
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-                b.scroll.limit(b.hits.len().saturating_sub(rows));
-                b.sidebar
-                    .limit(b.side_len().saturating_sub((h - 42 - FOOT) / row_height));
+                b.limit_scroll(h);
             }
             WindowEvent::CloseRequested => {
                 b.display = None;

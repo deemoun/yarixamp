@@ -1,7 +1,7 @@
 # YarixAmp guide
 
 Start with the [player manual](../MANUAL.md) or [Visualizer Studio](visualizers.md).
-This guide covers the macOS 1.0.0 candidate. Plug-ins have their own version numbers.
+This guide covers macOS builds of YarixAmp. Plug-ins have their own version numbers.
 The [developer kit](../plugins/README.md) explains how to build a package.
 
 Network access starts off. Choose **Allow Network Once…** only for a trusted
@@ -9,8 +9,8 @@ plug-in that needs it. See [network and file access](../NETWORK.md#app-sandbox-p
 
 ## Installing a plug-in
 
-1. Build the package from the [plug-in sources](../plugins/README.md).
-2. Unzip it and double-click the `.macampplugin` inside (or drop it on YarixAmp). YarixAmp asks before installing.
+1. Build the `.yarixplugin` package from the [plug-in sources](../plugins/README.md). Existing `.macampplugin` installations keep working. Confirming replacement resets settings and leaves the new copy disabled.
+2. Unzip it and double-click the `.yarixplugin` or `.macampplugin` inside (or drop it on YarixAmp). YarixAmp asks before installing.
 3. Choose **YarixAmp → Plug-ins…**, select the package and click **Enable**.
    Use **Configure…** to edit its settings. For trusted network tools,
    **Allow Network Once…** grants access for this run. Use **Revoke Network**

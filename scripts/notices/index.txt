@@ -34,3 +34,13 @@ symphonia-format-ogg 0.5.5 Symphonia-MPL.txt https://github.com/pdeljanov/Sympho
 symphonia-format-riff 0.5.5 Symphonia-MPL.txt https://github.com/pdeljanov/Symphonia/blob/6d533f26150953a882a6a111ebd13f0abf7129d5/LICENSE
 symphonia-metadata 0.5.5 Symphonia-MPL.txt https://github.com/pdeljanov/Symphonia/blob/6d533f26150953a882a6a111ebd13f0abf7129d5/LICENSE
 symphonia-utils-xiph 0.5.5 Symphonia-MPL.txt https://github.com/pdeljanov/Symphonia/blob/6d533f26150953a882a6a111ebd13f0abf7129d5/LICENSE
+wasmi 2.0.6 wasmi-MIT.txt https://github.com/wasmi-labs/wasmi/blob/73043945031ca07ab283bcad9d0d45c0c01cb4c7/LICENSE-MIT
+wasmi_collections 2.0.6 wasmi-MIT.txt https://github.com/wasmi-labs/wasmi/blob/73043945031ca07ab283bcad9d0d45c0c01cb4c7/LICENSE-MIT
+wasmi_core 2.0.6 wasmi-MIT.txt https://github.com/wasmi-labs/wasmi/blob/73043945031ca07ab283bcad9d0d45c0c01cb4c7/LICENSE-MIT
+wasmi_ir 2.0.6 wasmi-MIT.txt https://github.com/wasmi-labs/wasmi/blob/73043945031ca07ab283bcad9d0d45c0c01cb4c7/LICENSE-MIT
+wasmparser 0.228.0 wasmparser-MIT.txt https://github.com/bytecodealliance/wasm-tools/blob/e66235859a6ec0502bf6f9dcc358953eda4cafcc/LICENSE-MIT
+cesu8 1.1.0 cesu8-MIT.txt https://docs.rs/crate/cesu8/1.1.0/source/src/lib.rs
+jni-sys-macros 0.4.1 jni-sys-MIT.txt https://github.com/jni-rs/jni-sys/blob/64d77b7a5f119d7b55b4e2c169a4668067ff59e6/LICENSE-MIT
+ndk 0.9.0 ndk-MIT.txt https://github.com/rust-mobile/ndk/blob/49bbbba16c58ff63cb8a0ad0eca5a9fb7ecaec25/LICENSE-MIT
+ndk-context 0.1.1 ndk-MIT.txt https://github.com/rust-mobile/ndk/blob/10f2ba388fca20f7349996ebae26ccda7a6fda5c/LICENSE-MIT
+ndk-sys 0.6.0+11769913 ndk-MIT.txt https://github.com/rust-mobile/ndk/blob/49bbbba16c58ff63cb8a0ad0eca5a9fb7ecaec25/LICENSE-MIT

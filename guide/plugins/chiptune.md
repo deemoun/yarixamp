@@ -23,6 +23,6 @@ equalizer and visualizer. No settings.
 
 ### Install
 
-Unzip and open `YarixAmp Chiptune.macampplugin`. Enable it in **YarixAmp → Plug-ins…**.
+Unzip and open `YarixAmp Chiptune.yarixplugin`. Enable it in **YarixAmp → Plug-ins…**.
 
 To choose a default player for supported formats, open **YarixAmp → File Types…**.

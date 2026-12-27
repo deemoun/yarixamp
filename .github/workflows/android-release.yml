@@ -1,0 +1,21 @@
+name: YarixAmp Android Release APK (trial)
+"on":
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CARGO_INCREMENTAL: "0"
+      BUILD_TOOLS: "36.0.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/android-apk
+        with:
+          variant: trial

@@ -35,6 +35,7 @@ zig-out/
 *.pdb
 /YarixAmp-CLI-*.tar.gz
 plugins/*/build/
+/plugins/template/transport/build/
 *.app
 *.ipa
 *.dSYM.zip
@@ -50,6 +51,12 @@ plugins/*/build/
 *.m4a
 *.aiff
 *.flac
+*.ape
+*.cue
+*.m3u
+*.m3u8
+*.pls
+*.xspf
 *.wav
 *.ogg
 *.opus
@@ -119,6 +126,14 @@ YarixAmp Desktop Data/
 .env.*
 !.env.example
 *.p12
+*.pfx
+*.jks
+*.keystore
+keystore.properties
+key.properties
+signing.properties
+*.apk
+*.aab
 *.p8
 *.key
 *.pem
@@ -190,5 +205,3 @@ __pycache__/
 /android/build/
 /android/local.properties
 /android/*.iml
-/android/*.jks
-/android/*.keystore

@@ -1,0 +1,34 @@
+{
+  "formatVersion": 1,
+  "id": "com.yarixamp.plugin.recorder",
+  "title": "YarixAmp Radio Recorder 1.2 [gen_record]",
+  "version": "1.2",
+  "kind": "general",
+  "tool": "gen_record",
+  "api": 1,
+  "network": true,
+  "requires": [
+    "settings",
+    "radio.record"
+  ],
+  "settings": [
+    {
+      "key": "record",
+      "title": "Record the radio station playing",
+      "type": "checkbox",
+      "default": true
+    },
+    {
+      "key": "folder",
+      "title": "Save to folder",
+      "type": "text",
+      "default": "~/Music/YarixAmp Radio"
+    },
+    {
+      "key": "split",
+      "title": "A file for each song (by the station's titles)",
+      "type": "checkbox",
+      "default": true
+    }
+  ]
+}

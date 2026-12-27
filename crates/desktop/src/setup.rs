@@ -6,9 +6,14 @@ use yarixamp_core::playback;
 
 #[cfg(target_os = "macos")]
 mod advanced;
+pub(crate) mod catalog;
 mod choices;
+#[cfg(any(windows, target_os = "linux"))]
+mod manager;
 mod pages;
 mod radio;
+#[cfg(feature = "wasm-plugins")]
+pub(crate) mod wasm;
 const SIDE: usize = 146;
 const WIDTH: usize = 506 + SIDE;
 const HEIGHT: usize = 560;
@@ -24,8 +29,15 @@ const ROOMS: [&str; 7] = [
     "Plate reverb",
     "Cathedral",
 ];
-const NAMES: [&str; 11] = [
+const OUTPUT_MODES: [&str; 3] = [
+    "System default rate",
+    "Match track rate",
+    "Bit-perfect · full volume",
+];
+const MODE: usize = 1;
+const NAMES: &[&str] = &[
     "Output",
+    "Output mode",
     "Visualization",
     "Speed",
     "Pitch",
@@ -35,10 +47,12 @@ const NAMES: [&str; 11] = [
     "Fade out",
     "Crossfade",
     "LFE mix",
+    #[cfg(target_os = "macos")]
     "Trim silence",
 ];
 const Y: &[usize] = &[
     38,
+    67,
     130,
     166,
     202,
@@ -56,6 +70,8 @@ const RIGHT: usize = 372;
 
 #[derive(Default)]
 pub struct Setup {
+    #[cfg(any(windows, target_os = "linux"))]
+    pub(crate) manager: manager::Manager,
     #[cfg(windows)]
     formats: windows::file_types::Selection,
     #[cfg(target_os = "linux")]
@@ -71,6 +87,9 @@ pub struct Setup {
     login: i32,
     page: usize,
     mods: winit::keyboard::ModifiersState,
+    catalog: catalog::Catalog,
+    #[cfg(feature = "wasm-plugins")]
+    wasm_busy: bool,
     pub radio: radio::Directory,
     font: Option<ab_glyph::FontVec>,
     pub(crate) devices: Vec<(String, String)>,
@@ -84,26 +103,27 @@ pub struct Setup {
 
 fn range(row: usize) -> (i32, i32) {
     match row {
-        1 => (0, 2),
-        2 => (50, 200),
-        3 => (-24, 24),
-        4 => (0, 6),
-        5 | 9 => (0, 100),
-        10 => (0, 97),
+        MODE | 2 => (0, 2),
+        3 => (50, 200),
+        4 => (-24, 24),
+        5 => (0, 6),
+        6 | 10 => (0, 100),
+        11 => (0, 97),
         _ => (0, 600),
     }
 }
 fn value(s: Sound, row: usize) -> i32 {
     match row {
-        1 => s.visual as i32,
-        2 => s.speed_percent as i32,
-        3 => s.pitch_semitones as i32,
-        4 => s.room as i32,
-        5 => s.reverb_percent as i32,
-        6 => (s.fade_in * 10.).round() as i32,
-        7 => (s.fade_out * 10.).round() as i32,
-        9 => s.lfe_percent as i32,
-        10 => s.silence_db.map_or(0, |db| 97 + (db * 2.).round() as i32),
+        MODE => s.output_mode as i32,
+        2 => s.visual as i32,
+        3 => s.speed_percent as i32,
+        4 => s.pitch_semitones as i32,
+        5 => s.room as i32,
+        6 => s.reverb_percent as i32,
+        7 => (s.fade_in * 10.).round() as i32,
+        8 => (s.fade_out * 10.).round() as i32,
+        10 => s.lfe_percent as i32,
+        11 => s.silence_db.map_or(0, |db| 97 + (db * 2.).round() as i32),
         _ => (s.crossfade * 10.).round() as i32,
     }
 }
@@ -111,36 +131,50 @@ fn set(mut s: Sound, row: usize, n: i32) -> Sound {
     let (lo, hi) = range(row);
     let n = n.clamp(lo, hi);
     match row {
-        1 => s.visual = [Visual::Spectrum, Visual::Waveform, Visual::Off][n as usize],
-        2 => s.speed_percent = n as u16,
-        3 => s.pitch_semitones = n as i8,
-        4 => s.room = n as u8,
-        5 => s.reverb_percent = n as u8,
-        6 => s.fade_in = n as f64 / 10.,
-        7 => s.fade_out = n as f64 / 10.,
-        8 => s.crossfade = n as f64 / 10.,
-        9 => s.lfe_percent = n as u8,
-        10 => s.silence_db = (n > 0).then_some((n - 97) as f64 / 2.),
+        MODE => {
+            s.output_mode = [
+                playback::OutputMode::System,
+                playback::OutputMode::Follow,
+                playback::OutputMode::BitPerfect,
+            ][n as usize]
+        }
+        2 => s.visual = [Visual::Spectrum, Visual::Waveform, Visual::Off][n as usize],
+        3 => s.speed_percent = n as u16,
+        4 => s.pitch_semitones = n as i8,
+        5 => s.room = n as u8,
+        6 => s.reverb_percent = n as u8,
+        7 => s.fade_in = n as f64 / 10.,
+        8 => s.fade_out = n as f64 / 10.,
+        9 => s.crossfade = n as f64 / 10.,
+        10 => s.lfe_percent = n as u8,
+        11 => s.silence_db = (n > 0).then_some((n - 97) as f64 / 2.),
         _ => {}
     }
     s
 }
 fn formatted(row: usize, n: i32) -> String {
     match row {
-        1 => VISUALS[n as usize].into(),
-        2 | 5 => format!("{n}%"),
-        3 => format!("{n:+} st"),
-        4 => ROOMS[n as usize].into(),
+        MODE => OUTPUT_MODES[n as usize].into(),
+        2 => VISUALS[n as usize].into(),
+        3 | 6 => format!("{n}%"),
+        4 => format!("{n:+} st"),
+        5 => ROOMS[n as usize].into(),
         _ if n == 0 => "Off".into(),
-        9 => format!("{n}%"),
-        10 => format!("{:.1} dB", (n - 97) as f64 / 2.),
+        10 => format!("{n}%"),
+        11 => format!("{:.1} dB", (n - 97) as f64 / 2.),
         _ => format!("{:.1} s", n as f64 / 10.),
     }
 }
 
 impl Setup {
     fn close(&mut self) {
+        #[cfg(any(windows, target_os = "linux"))]
+        {
+            self.manager.edit = None;
+        }
         self.dropdown = None;
+        self.catalog.dismiss();
+        self.catalog.folder = None;
         self.display = None;
         self.mods = Default::default();
         self.dragging = false;
@@ -246,9 +280,19 @@ impl Setup {
         Ok(())
     }
     fn audio(&self, p: &mut Paint, state: &State) {
+        let error = self.error.as_deref().or(state.error.as_deref());
         for (y, name) in [
             (7, "Playback device"),
-            (98, "Display and effects"),
+            (
+                98,
+                error.unwrap_or(
+                    if state.sound.output_mode == playback::OutputMode::BitPerfect {
+                        "Lower DAC volume first. Effects are bypassed."
+                    } else {
+                        "Display and effects"
+                    },
+                ),
+            ),
             (312, "Track transitions and downmix"),
         ] {
             p.section(y, name);
@@ -274,7 +318,7 @@ impl Setup {
             }
             let n = value(state.sound, i);
             let label = formatted(i, n);
-            if matches!(i, 1 | 4) {
+            if matches!(i, MODE | 2 | 5) {
                 choices::field(p, 1, i, NAMES[i], &label);
                 continue;
             }
@@ -299,6 +343,9 @@ impl Setup {
                 p.label(416, y, 77, &label, p.theme.label);
             }
         }
+        if let Some(hz) = state.output_hz {
+            p.label(406, Y[MODE], 91, &format!("{hz} Hz"), p.theme.highlight);
+        }
         let active = match &state.output {
             None => "System default",
             Some(id) => self
@@ -307,25 +354,8 @@ impl Setup {
                 .find(|d| d.0 == *id)
                 .map_or("Unavailable - choose another output", |d| d.1.as_str()),
         };
-        if let Some(e) = self.error.as_ref().or(state.error.as_ref()) {
-            p.label(15, 64, 478, e, p.theme.highlight);
-        } else {
-            p.label(
-                15,
-                64,
-                478,
-                &format!("Active output: {active}"),
-                p.theme.label,
-            );
-        }
         p.rect(10, FOOTER - 10, WIDTH - SIDE - 20, 1, p.theme.edge);
-        p.label(
-            13,
-            FOOTER + 1,
-            295,
-            "Tab selects, arrows adjust, Enter sets.",
-            p.theme.label,
-        );
+        p.label(13, FOOTER + 1, 295, active, p.theme.label);
         p.button(310, FOOTER, 102, "Reset effects");
         p.button(418, FOOTER, 78, "Close");
     }
@@ -385,7 +415,7 @@ impl App {
             self.setup.selected = (self.setup.selected as i32 + delta).rem_euclid(count) as usize;
         } else {
             let mut n = value(self.state.sound, row) + delta;
-            if row == 1 || row == 4 {
+            if matches!(row, MODE | 2 | 5) {
                 n = n.rem_euclid(range(row).1 + 1);
             }
             self.send(Command::Effects(set(self.state.sound, row, n)));
@@ -405,6 +435,7 @@ impl App {
         if (FOOTER..FOOTER_END).contains(&y) {
             if (310..412).contains(&x) {
                 self.send(Command::Effects(Sound {
+                    output_mode: self.state.sound.output_mode,
                     visual: self.state.sound.visual,
                     ..Default::default()
                 }));
@@ -424,7 +455,7 @@ impl App {
             }
         } else {
             match x {
-                118..=397 if matches!(i, 1 | 4) => self.open_dropdown(i),
+                118..=397 if matches!(i, MODE | 2 | 5) => self.open_dropdown(i),
                 118..=142 => self.adjust(-1),
                 381..=405 => self.adjust(1),
                 148..=376 => {
@@ -500,12 +531,19 @@ impl App {
                         .step(if dy > 0. { -1 } else { 1 });
                 }
             }
-            WindowEvent::MouseWheel { delta, .. } if self.setup.page == 2 => {
+            WindowEvent::MouseWheel { delta, .. }
+                if matches!(self.setup.page, 2 | pages::CATALOG) =>
+            {
                 let dy = match delta {
                     winit::event::MouseScrollDelta::LineDelta(_, y) => y,
                     winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32,
                 };
-                self.setup.radio.step(-dy.signum() as isize);
+                let step = -dy.signum() as isize;
+                if self.setup.page == 2 {
+                    self.setup.radio.step(step);
+                } else {
+                    self.setup.catalog.step(step);
+                }
             }
             WindowEvent::CloseRequested => self.setup.close(),
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
@@ -513,6 +551,11 @@ impl App {
                 let key = event.logical_key.as_ref();
                 if self.setup.dropdown.is_some() {
                     self.dropdown_key(key, event.repeat);
+                    self.setup.redraw();
+                    return;
+                }
+                #[cfg(any(windows, target_os = "linux"))]
+                if self.setup.page == pages::PLUGINS && self.plugin_key(key.clone(), event.repeat) {
                     self.setup.redraw();
                     return;
                 }
@@ -526,6 +569,7 @@ impl App {
                 }
                 match key {
                     Key::Named(Escape) => self.setup.close(),
+                    key if self.setup.page == pages::CATALOG => self.catalog_key(key, event.repeat),
                     key if self.setup.page == 2 => self.radio_key(key, event.repeat),
                     Key::Named(key) if self.setup.move_focus(key) => {}
                     Key::Named(Enter | Space) if !event.repeat => {
@@ -536,7 +580,7 @@ impl App {
                             && self.setup.selected_id() != self.state.output
                         {
                             self.apply_output();
-                        } else if matches!(self.setup.focus, 0 | 1 | 4) {
+                        } else if matches!(self.setup.focus, 0 | MODE | 2 | 5) {
                             self.open_dropdown(self.setup.focus);
                         }
                     }

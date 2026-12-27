@@ -295,7 +295,8 @@ Run from the repository root on a Mac with Xcode, Python 3, Rust and the
 normal build prerequisites installed. Keep the windows unobscured.
 Only an explicitly obscured window gets up to two retries. Fail the run
 on early exit, zero footprint, less than 90% progress or a position step
-over 500 ms. Each sample can run for up to 3600 seconds.
+over 500 ms. A pause, stop or static log for 500 ms during playback
+also fails the probe. Each sample can run for up to 7200 seconds.
 
 ```sh
 mkdir -p build/perf
@@ -474,3 +475,170 @@ The unpaced failure has no confirmed cause. The paced run kept the same
 500 ms threshold. Seeks to 599, 61 and 301 s took 43.2, 45.4 and 46.0 ms
 to read the test samples and picture. Corresponding deltas were 8, 3 and
 3 ms. Windows and Linux native runs are pending.
+
+## Phase 15.0 — Direct output and rapid selection
+
+Use a dedicated output and lower the amplifier volume first. The ignored test
+uses unity gain and temporarily requests exclusive access. Supply two local
+silent stereo WAVs with different supported rates. The test decodes both
+inputs to verify silence before selecting either device mode. On Windows
+use the platform path separator in YARIXAMP_SWITCH_AUDIO.
+
+```sh
+YARIXAMP_TEST_OUTPUT="coreaudio:BuiltInSpeakerDevice" \
+YARIXAMP_SWITCH_AUDIO="/tmp/silent44100.wav:/tmp/silent48000.wav" \
+cargo test --offline --locked -p yarixamp-desktop direct_rate_switches -- --ignored --nocapture
+```
+
+On Apple Silicon with the built-in speakers, the debug build processed 30
+warm switches per case. Each selection included seven queued replacements.
+The test checks the last row and the opened stream rate. Times measure the
+interval from submitting a burst to first observed mixer progress. They do
+not measure speaker latency or establish uninterrupted digital delivery.
+
+| Output mode | Rates (kHz) | Median (ms) | p95 (ms) | Max (ms) |
+| --- | --- | ---: | ---: | ---: |
+| Match | 44.1 | 4.93 | 10.44 | 10.45 |
+| Match | 44.1 / 48 | 268.79 | 277.94 | 284.86 |
+| Bit-perfect | 44.1 | 8.91 | 19.22 | 21.56 |
+| Bit-perfect | 44.1 / 48 | 275.42 | 282.44 | 283.22 |
+
+The first cold open took 1.05 s. Earlier alternating-rate medians were
+317 ms and 527 ms respectively. The earlier probe included an extra WAV
+decoder lookup inside the timed section. The revised probe reads rates in
+advance. The Mac now retains the device lease across rate changes and
+uses the device buffer size. The CLI also passed a separate run with
+nominal rates observed in macOS at 44.1 → 48 → 44.1 → 48 kHz and 44.1
+after exit. A competing exclusive open and an absent endpoint both failed.
+
+For the decode-to-mixer check, set YARIXAMP_TEST_FFMPEG to a local ffmpeg
+executable to include generated FLAC copies, then run
+`cargo test --locked -p yarixamp-core --features playback --test player direct_wav`.
+Use `--lib playback::output` instead of `--test player direct_wav` for
+disconnect injection and mid-frame switch tests. Before claiming hardware
+bit accuracy, capture a digital loopback at each source rate, align on the
+first nonzero frame and compare all integer samples including the final
+frame. Check physical unplug while playing and paused with other outputs
+muted. Playback must stop without rerouting. Repeat after reconnect.
+
+### Mixed-rate bit-perfect transitions
+
+The desktop app can prepare one local decoder in the last second. The CLI
+and desktop poll every 10 ms during the final 120 ms of direct playback.
+On the same built-in Mac output, 11 CLI transitions between alternating
+200 ms silent stereo 24-bit WAVs at 44.1 and 48 kHz had a median interval
+between track announcements of 502.67 ms before and 471.82 ms after.
+This includes the track itself and measures control timing only.
+
+Repeating the desktop burst test above gave a mixed-rate median of
+270.66 ms, p95 of 276.03 ms and maximum of 277.10 ms. Same-rate results
+were 7.63, 11.33 and 12.17 ms. The small manual change is within run
+variation. Keeping the Mac stream running during clock changes took
+333 ms and polling the device every millisecond took 278 ms. Neither
+experiment shipped.
+
+Silent fixtures bypass the manual quiet-frame search. With active audio,
+the old track may play up to 3 ms of additional source frames while the
+player looks for both channels at or below 0.005 full scale. The worker
+waits at most 25 ms for the callback before proceeding. Verify audible
+clicks and final hardware frames separately on each DAC.
+
+### Android USB handoff
+
+PlaybackCheck on the Android 17 ARM64 emulator exercises 12 streaming
+AudioTracks with stereo float silence, a simulated route and a forced
+disconnect. The production selector also rejects the missing USB device.
+
+A separate local probe substituted only the device selection callbacks
+and ran the Rust writer through JNI with silent 500 ms stereo 24-bit WAVs.
+Two automatic changes (44.1 → 48 → 96 kHz) and seven manual selections
+(96 → 44.1 → 48 → 44.1 → 96 → 48 → 48 kHz) used eight tracks and one
+final restore. For the four consecutive manual changes after the first
+44.1 kHz selection, intervals between stream creations fell from 180–187 ms
+with the default queue to 110–114 ms with a 40 ms target. Each interval
+includes a deliberate 40 ms wait. Underrun counts were zero before draining
+and one after the writer stopped. The player requests the full buffer
+again if starvation occurs during writes.
+
+These timings exclude physical USB clock lock. Verify the digital tail,
+startup, rate readout, unplug and restoration on a physical DAC before
+making claims about audible gaps or clicks.
+
+## Phase 16.1 — Playback stability and upgrades
+
+Generate a disposable stereo FLAC with exact opposite channel values.
+The ignored test checks all 317,520,000 frames, checks position every
+second and expects completion at the end. It uses an in-memory mixer.
+
+```sh
+mkdir -p build
+ffmpeg -nostdin -f lavfi -i 'aevalsrc=0.125|-0.125:s=44100:d=7200' -sample_fmt s16 -c:a flac build/long.flac
+YARIXAMP_LONG_FLAC="$PWD/build/long.flac" cargo test --release --locked -p yarixamp-core --features playback --test player long_flac_playback -- --ignored
+```
+
+The first harness omitted the stereo output configuration and failed
+before playback. With stereo output and unity volume, the macOS arm64
+Release probe passed twice in 8.78 and 8.74 seconds. This is accelerated
+decode time, not two hours of device playback.
+
+Set `YARIXAMP_SWITCH_ROUNDS=20` for the silent switch_on_device probe above.
+With MP3, FLAC, M4A and 96 kHz WAV, 20 groups of 30 timed switches plus
+one warm-up per group took 44.69 seconds including decoder recovery.
+Group medians ranged from 0.51 to 2.62 ms, group p95 from 9.52 to 19.29 ms
+and the slowest switch took 20.74 ms. First progress with four blocked
+workers took 162.56 ms, then isolated replacements took 9–23 ms.
+These measure mixer progress, not acoustic latency. Physical footprint
+sampled every 500 ms peaked at 7.77 MiB in the test process, excluding
+children. The early and final five-second medians were 6.98 and 6.81 MiB.
+
+A muted Afterglow 1.5× GUI probe sampled footprint once per second.
+The 300.4 s run peaked at 30.39 MiB. The first and final 30 s medians
+were 29.31 and 28.42 MiB. macOS leaks reported zero leaked bytes in
+one snapshot with restricted process inspection. Progress lagged by
+about 1.4 s during inspection and the window reported occlusion at the
+end. Discard this run for timing. Another run stopped reporting frames
+at 2.10 s until interrupted at 54 s. The macOS log for that process
+shows a remote Pause handled successfully and a Playing to Paused
+transition 3 ms after delivery. The audio control thread was waiting
+for a command and AppKit was waiting for events. Four overlapping launch
+checks alone did not reproduce the pause. The sender is unknown.
+
+The benchmark build now skips macOS remote command registration and
+Now Playing publication. Normal builds retain both. Benchmark transport
+transitions record the command category and position without media paths.
+A pause or stop is reported separately from a stalled frame trace.
+For a two-hour real-time run with the instrumented executable above:
+
+```sh
+caffeinate -di python3 scripts/benchmark_desktop.py rust --play-only --scale 1.5 --rounds 1 --seconds 7200
+```
+
+A separate live sampler initially stopped after 39 s when it read a
+partial frame line. It was restarted with incomplete lines buffered.
+The requested early quit at 38 min 37 s triggered the external sampler's
+two-hour liveness assertion. The app saved its session normally. A
+separate check of the complete trace and saved JSON gave the following
+results for the shortened run (silent stereo WAV, macOS arm64, Afterglow
+1.5×, Release with benchmark instrumentation):
+
+- 60,808 frame records, no reported occlusion or playback interruption.
+- Maximum observed interval between frame batches 74.3 ms with 50 ms
+  polling. Largest position step 55.1 ms. The final frame and saved
+  position both reported 2317.467596 s.
+- Physical footprint peaked at 29.38 MiB. The first and last 290 samples
+  had medians of 26.16 and 27.97 MiB. Median RSS was 74.78 MiB.
+- No two-hour real-time or audible continuity claim. The accelerated
+  FLAC test above is separate.
+
+An isolated 90.81 s rerun without inspection recorded 2,298 frames,
+a maximum reported position step of 46.44 ms, peak footprint of
+29.47 MiB and a saved position of 90.94 s on normal exit. The device
+resume test passed from 42 s. The benchmark now also checks for a static
+frame log during playback. At 1.5× it passed a normal run and detected
+740 ms without log growth during an injected 850 ms suspension.
+These short measurements cannot rule out slow leaks or audible gaps.
+
+A disposable 1.0.3 portable profile retained its M3U8 bytes, duplicate
+Unicode entries, shuffle order, EQ, balance and position after two
+1.0.4 launches. Legacy bitmap ID 0 maps to 1. The original upgrade
+reset size 11 to 13. Only the old default pair (0, 9) now gets size 13.

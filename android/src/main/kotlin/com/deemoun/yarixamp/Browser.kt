@@ -1,13 +1,20 @@
 package com.deemoun.yarixamp
 
+import android.graphics.Typeface
 import android.app.Activity
 import android.app.AlertDialog
 import android.view.View
 import android.widget.*
 
-internal fun TextView.styleMusicRow(size: Int) {
-    if (tag == size) return
-    tag = size
+private val listFonts = arrayOf(Typeface.DEFAULT, Typeface.DEFAULT_BOLD, Typeface.MONOSPACE, Typeface.SERIF)
+
+internal fun musicFont(index: Int) = listFonts.getOrElse(index) { Typeface.DEFAULT }
+
+internal fun TextView.styleMusicRow(size: Int, font: Int) {
+    val style = size * listFonts.size + font
+    if (tag == style) return
+    tag = style
+    typeface = musicFont(font)
     textSize = 14f + size * 2
     minimumHeight = ((48 + 6 * size) * resources.displayMetrics.density).toInt()
     setPaddingRelative(minimumHeight / 4, 0, minimumHeight / 4, 0)
@@ -15,6 +22,7 @@ internal fun TextView.styleMusicRow(size: Int) {
 
 internal fun Activity.showLibrary(
     size: Int,
+    font: Int,
     search: (String, Int, (List<Song>) -> Unit) -> Unit,
     append: (List<Song>, Boolean) -> Unit,
     scan: () -> Unit
@@ -42,7 +50,7 @@ internal fun Activity.showLibrary(
     val items = object : ArrayAdapter<Song>(this, android.R.layout.simple_list_item_1) {
         override fun getView(position: Int, reuse: View?, parent: android.view.ViewGroup): View {
             val row = super.getView(position, reuse, parent) as TextView
-            row.styleMusicRow(size)
+            row.styleMusicRow(size, font)
             row.maxLines = 2
             row.ellipsize = android.text.TextUtils.TruncateAt.END
             return row

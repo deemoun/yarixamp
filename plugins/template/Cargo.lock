@@ -6,7 +6,14 @@ version = 4
 name = "gen_myplugin"
 version = "1.0.0"
 dependencies = [
- "serde_json",
+ "yarixamp-plugin-sdk",
+]
+
+[[package]]
+name = "gen_transport"
+version = "1.0.0"
+dependencies = [
+ "yarixamp-plugin-sdk",
 ]
 
 [[package]]
@@ -97,6 +104,13 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "yarixamp-plugin-sdk"
+version = "1.0.0"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "zmij"

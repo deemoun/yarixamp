@@ -1,9 +1,41 @@
 # YarixAmp manual
 
-[Overview and screenshots](README.md) · [Build and run](#build-and-run) ·
+[Overview and screenshots](README.md) · [Installation](#install-a-desktop-release) · [Build and run](#build-and-run) ·
 [Playlists](#playlist-editor) · [Media library](#media-library) ·
 [Audio settings](#audio-settings) · [Profiles](#desktop-settings-and-sessions) ·
 [CLI](#cli) · [Manual builds](#manual-builds)
+
+## Install a desktop release
+
+Open [GitHub Releases](https://github.com/deemoun/yarixamp/releases/latest) and expand **Assets**. The examples below use 1.0.4. Match the filename and version to the release you downloaded. The source archives are for developers.
+
+### Verify your download
+
+Download **SHA256SUMS** from the same release. Open a terminal or PowerShell in the download folder and run the command for your file. Compare the full result with the line for that exact filename. Discard the download if they differ.
+
+| Platform | Command |
+| --- | --- |
+| macOS · Apple Silicon | `shasum -a 256 YarixAmp-1.0.4-macOS-arm64.dmg` |
+| Windows · x64 | `Get-FileHash -Algorithm SHA256 .\YarixAmp-1.0.4-Windows-x86_64-Setup.exe` |
+| Linux · x86-64 | `sha256sum YarixAmp-1.0.4-Linux-x86_64.AppImage` |
+| Linux · ARM64 | `sha256sum YarixAmp-1.0.4-Linux-aarch64.AppImage` |
+
+The macOS app is ad hoc signed without notarization. Windows binaries are unsigned. You may see an operating system warning.
+
+### Install or upgrade from 1.0.3
+
+Quit YarixAmp before updating. Copy the [entire profile folder](#desktop-settings-and-sessions) to a backup location. A settings export omits the session, library and bookmarks. For portable installations, keep the marker and data folder beside the application. After restarting, check your playlist and settings before removing the backup.
+
+- **macOS 14 or later** — Choose `arm64` for Apple Silicon or `x86_64` for Intel when offered. Open the DMG, drag **YarixAmp.app** into **Applications**, eject the disk image and launch from Applications. [Mac updates and removal](#install-update-or-remove-yarixamp-on-macos)
+- **Windows x64** — Run Setup for your account. File associations are optional. Choose the formats you want and confirm defaults in Windows Settings. For standalone use keep the EXE and its matching notices together. [Windows installer and file types](#build-the-linux-and-windows-desktop)
+- **Linux** — Use `uname -m` to identify your architecture. Save the matching AppImage in a permanent directory on Ubuntu 24.04 or a compatible system. From that directory run the commands below. If the filename or location changes, refresh the [application launcher](#linux-launcher-and-icon).
+
+```sh
+chmod +x "YarixAmp-1.0.4-Linux-$(uname -m).AppImage"
+"./YarixAmp-1.0.4-Linux-$(uname -m).AppImage"
+```
+
+If FUSE is unavailable, append `--appimage-extract-and-run` to the second command. For the separate Android trial, see the [Android test build instructions](android/README.md#manual-apk-build). Temporary signatures prevent in-place updates across builds.
 
 ## Build and run
 
@@ -93,7 +125,9 @@ On macOS, click any player panel to bring the group to the front.
 Drag the player's title bar to move the player, equalizer and playlist
 together, even with gaps between them. Drag the equalizer or playlist by
 its own title bar to move it independently. Resize the playlist from
-its lower-right corner. Right-click for the menu, **W** to fold the active
+its lower-right corner. The playlist remembers its size and can extend to
+the bottom of the screen. On Windows, the playlist and equalizer share
+the main taskbar entry. Right-click for the menu, **W** to fold the active
 window, **A** to toggle always on top and **1–4** to select a scale.
 Choose **Settings → General → Player size** or press **D** to cycle through
 1×, 1.25×, 1.5×, 1.75×, 2×, 2.5×, 3× and 4×.
@@ -130,10 +164,85 @@ Builds target the current Mac architecture. For a universal bundle, use
 `./scripts/build_desktop.sh --universal` with both Darwin Rust targets installed.
 See the [macOS performance comparison](PERFORMANCE.md) for measurements and reproduction steps.
 
+### WebAssembly EQ
+
+This experiment is disabled in standard builds. See the [SDK quickstart](plugins/QUICKSTART.md)
+for build options. On macOS open **YarixAmp → Plug-ins**, select
+**WebAssembly EQ (experimental)**, choose an action and click **Run**.
+On Windows and Linux use **Settings → Plug-ins → WASM EQ**. On Android
+open **Settings → Plug-ins**. Preview **Warmth** to lift the bass and
+soften the highest bands. Each run starts from your current EQ, so repeated applications
+add up. Cancel leaves your sound unchanged.
+
+Import a local `.wasm` file to preview its preamp and ten bands. Confirm to
+enable EQ and keep a private copy, replacing the previous import. Run it again
+manually or remove the copy. Removal keeps the current EQ and the original
+file. Installed modules never run on startup. See the [EQ interface](plugins/SDK.md#webassembly-eq-v1)
+to build a module.
+
+### Desktop plug-in catalog
+
+![Afterglow plug-in catalog on macOS with network permission labels](guide/images/desktop-catalog.png)
+
+In Settings, press **F3** or select **Plug-in catalog**. Type a name,
+description or package ID. Use the arrow keys or scroll to see details.
+Browsing is offline. The catalog shows 18 macOS tools plus two SDK examples
+on macOS. Linux x64, Linux ARM64 and Windows x64 offer the two examples.
+
+- **From ZIP folder…** (Enter) selects the directory containing the original
+  release ZIPs. Use **Install local ZIP** for another item in that folder.
+  Closing Settings forgets the folder. Missing files never trigger a download.
+- **Get from GitHub…** requests only the selected archive. It requires the
+  matching plug-in release to be published separately from the player.
+  If GitHub returns 404, use the matching ZIP folder if available or wait
+  for that release. ZIPs from another release may fail checksum verification.
+
+Stay on the catalog page until the installation prompt appears. Leaving
+the page discards the result even if the download finishes later.
+The player checks the archive and installs
+a private copy only after confirmation. Open **Plug-ins** to configure,
+start or remove it. Network access requires separate approval on macOS.
+For a custom build, use the local manager with the unpacked package.
+
+### Offline plug-ins on Windows and Linux
+
+Open **Settings → Plug-ins** (F11 in Settings). Select **Install…**, pick
+a trusted local `.yarixplugin` folder and confirm. Installation copies only
+the manifest and the native executable into your profile. No tool starts
+automatically. Choose an installed tool from the list.
+
+- Check **Share track details and player state** to allow metadata, position,
+  playback state and volume. **Allow playback controls** separately enables
+  transport, volume and balance commands. Both are off initially.
+- Select **Start**. **Stop** revokes both grants and clears private fields.
+  To change permissions while running, confirm the stop and set them again.
+- Change options in the skin controls. Press Enter to save typed values or
+  Escape to cancel. Ordinary settings persist. Secrets and QR values stay
+  in memory. Buttons require a running tool.
+- **Remove…** stops the tool and deletes its installed copy and settings
+  after confirmation. Keep the original folder if you plan to reinstall.
+
+The command-line shortcut grants both playback permissions for one session.
+Quit the player first. Start the desktop with one trusted local
+`.yarixplugin` directory for this session. From a source checkout, use
+`./run.sh --gui --plugin "/path/Example.yarixplugin"` on Linux or
+`run.bat --gui --plugin "C:\Music\Example.yarixplugin"` on Windows.
+For packaged builds, pass `--plugin` and the directory directly to the
+AppImage or EXE. Omit the option on the next start to run without the tool.
+
+This supports general API 1 tools built for the current system. The tool
+can read display metadata and control playback. Network access stays off.
+Linux requires `/usr/bin/bwrap` with user namespaces and `--disable-userns`
+support. Windows requires AppContainer and job support. The player stays
+usable if the tool fails. A macOS binary cannot run on Windows or Linux.
+See the [SDK](plugins/SDK.md#offline-tools-on-windows-and-linux) for layouts and tests.
+
 ### Plug-ins on macOS
 
 Open **YarixAmp → Plug-ins…** and choose **Install…**, or drop a local
-`.macampplugin` onto the player. Review the package and select **Enable**.
+`.yarixplugin` or `.macampplugin` onto the player. Review the package and select **Enable**.
+Existing installations keep working. A matching plug-in ID prompts for
+replacement even if the package name or format has changed.
 New and replacement copies start disabled. Replacement resets the package
 settings. Removal only deletes the managed copy and its settings.
 
@@ -413,7 +522,7 @@ A build with the plug-in in Contents/Resources works directly. For a local
 checkout with the plug-in already built, run
 
 ```sh
-YARIXAMP_FFMPEG_PLUGIN="$PWD/build/plugins/YarixAmp FFmpeg.macampplugin" ./run.sh /path/to/movie.mkv
+YARIXAMP_FFMPEG_PLUGIN="$PWD/build/plugins/YarixAmp FFmpeg.yarixplugin" ./run.sh /path/to/movie.mkv
 ```
 
 Playback starts with the first four-second fragment. Seeking prioritizes
@@ -517,6 +626,8 @@ If nothing matches, the gains stay unchanged.
 
 ### Audio settings
 
+![Afterglow audio settings on macOS with an example output rate, effects and LFE mix](guide/images/desktop-audio.png)
+
 Press **U**, choose **Window → Audio Settings…**, or open **Settings → Audio**.
 Use **Tab** or Up/Down to select a control and Left/Right to change it.
 Click or drag a slider for larger changes. **Esc** closes the window.
@@ -528,6 +639,37 @@ Click or drag a slider for larger changes. **Esc** closes the window.
   at its position. A failed switch keeps the previous stream. When stopped,
   the device opens on Play. If a saved device is missing, choose System
   default, apply it and press Play. This only changes the player's output.
+- **Output mode** applies while stopped. **System default rate** keeps
+  ordinary shared playback. **Match track rate** asks for the decoded
+  sample rate on each load. The Hz readout shows the stream requested
+  from the driver. Shared mixers and Bluetooth can still convert it.
+  Rate-following modes disable crossfade and gapless playback. In bit-perfect
+  mode the desktop app prepares the next eligible local file during the
+  last second. Changing rates can still pause playback while the device
+  locks to the new clock. On manual rate changes the player looks for a
+  quiet stereo frame within 3 ms of audio to reduce clicks. Some recordings
+  and DACs can still click. Use system playback for video and externally
+  converted files.
+- On Windows, select **WASAPI Exclusive** or an installed **ASIO** driver
+  under **Output**, then **Apply**. Both follow the track rate regardless
+  of the mode and use the first stereo pair. Close other audio apps if
+  the device is busy. No driver is installed by YarixAmp.
+- **Bit-perfect** requests a direct stereo path at the decoded rate.
+  **Lower the amplifier or DAC volume before setting the player to 100%.**
+  A volume change stops playback. EQ, balance, speed, pitch, DSP, gain,
+  silence trimming, fades and downmix are bypassed. The player rejects
+  unsupported channels, rates and devices. Choose System to return to
+  ordinary playback and reselect a shared endpoint on Windows.
+  Windows uses WASAPI Exclusive unless you select ASIO. macOS requests
+  exclusive Core Audio access and restores the previous nominal rate on
+  release if unchanged. Bluetooth and AirPlay are rejected in macOS
+  bit-perfect mode. Linux requires a free **ALSA hw:** device.
+  If a direct output disconnects, reconnect or select a new output,
+  check the amplifier volume and start playback again.
+  These paths require at least 24-bit output precision. The internal float
+  path preserves integer stereo PCM through 24 bits. It cannot guarantee
+  32-bit integer transparency, DSD, DoP or downstream driver processing.
+  Use a digital loopback capture to verify a specific device.
 - **Visualization** switches between a 19-band spectrum with peak markers,
   waveform and off. Click the display under the time to cycle modes.
   The renderer reads the active skin's VISCOLOR palette.
@@ -548,6 +690,10 @@ Click or drag a slider for larger changes. **Esc** closes the window.
   Leave all three at zero for gapless preloading of compatible tracks.
   **Reset effects** resets speed, pitch, reverb, LFE mix and transitions.
 
+For the CLI use `--devices` to list local IDs. Pass `--device "ID"` with
+`--match-rate` or `--bit-perfect`. The latter starts at full volume.
+`--check` exercises decoding only and does not verify a device.
+
 ### Desktop settings and sessions
 
 Press **comma** or **⌘,** on macOS to open Settings. The classic menu
@@ -556,6 +702,15 @@ page used during this run. **Ctrl+Tab** cycles through pages and
 **Ctrl+Shift+Tab** goes back. Use the sidebar or press **F1** for General
 and **F2** for Audio. **F4** opens Radio directory. On macOS **F6** opens Video. **F7** opens Display, including playlist numbering,
 cursor style, analyzer peaks, window snapping and playlist sorting on open.
+Choose System, Bold, Monospace or Serif independently for the playlist,
+media library and track title. An unavailable face falls back to the default.
+The playlist uses 11–18 logical pixels (default 15), the library uses 13–20
+(default 16) and the title uses 8–14 (default 13). Player zoom scales the
+playlist and title. Interface scale controls the library.
+Older profiles using the bitmap title switch to System. Select **Skin bitmap**
+under **Track title font** to restore the skin's fixed-size lettering.
+**Scroll long titles** is on Display on Windows and Linux and on Interface
+(F10) on macOS. Short titles stay still.
 Relative playlist export uses paths inside the destination folder where possible.
 Segments and ambiguous paths retain their file URLs. **F8** opens Playback
 for shuffle, repeat, manual advance, EQ and genre presets. Manual advance
@@ -568,7 +723,7 @@ Additional macOS pages are available from the sidebar.
 | Key | Page | Options |
 | --- | --- | --- |
 | F9 | Library | Playback action, query and playlist behavior, search history, column resizing, folder scans and lightning bolt action |
-| F10 | Interface | Dock, menu bar, snap distance, tooltips, clutter bar, title scrolling and font, clock, playlist extensions, volume wheel direction and random skins |
+| F10 | Interface | Dock, menu bar, snap distance, tooltips, clutter bar, title scrolling, clock, playlist extensions, volume wheel direction and random skins |
 | F11 | Bookmarks | Manage saved entries, bookmark the current track or add a selection |
 | F12 | Radio filters | Sources, comma-separated languages and a 10–10000 station limit per manual download |
 

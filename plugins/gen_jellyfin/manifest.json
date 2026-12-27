@@ -1,0 +1,70 @@
+{
+  "formatVersion": 1,
+  "id": "com.yarixamp.plugin.jellyfin",
+  "title": "YarixAmp Jellyfin 1.0 [gen_jellyfin]",
+  "version": "1.0",
+  "kind": "general",
+  "tool": "gen_jellyfin",
+  "api": 1,
+  "network": true,
+  "requires": [
+    "library.source",
+    "track.resolve",
+    "cache",
+    "window.lines",
+    "window.controls",
+    "playlist.read",
+    "menu.items",
+    "settings.button",
+    "settings.secret",
+    "settings.qr"
+  ],
+  "settings": [
+    {
+      "key": "server",
+      "title": "Server",
+      "type": "text",
+      "default": ""
+    },
+    {
+      "key": "quick",
+      "title": "Quick Connect",
+      "type": "button"
+    },
+    {
+      "key": "username",
+      "title": "Username",
+      "type": "text",
+      "default": ""
+    },
+    {
+      "key": "password",
+      "title": "Password",
+      "type": "secret",
+      "default": ""
+    },
+    {
+      "key": "login",
+      "title": "Sign in",
+      "type": "button"
+    },
+    {
+      "key": "status",
+      "title": "Jellyfin",
+      "type": "qr",
+      "default": ""
+    },
+    {
+      "key": "refresh",
+      "title": "Refresh Library",
+      "type": "button"
+    },
+    {
+      "key": "disconnect",
+      "title": "Disconnect...",
+      "type": "button",
+      "confirm": "Sign out of Jellyfin and remove the saved catalog for this account?"
+    }
+  ],
+  "playlistPages": true
+}

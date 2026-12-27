@@ -434,7 +434,10 @@ impl App {
         {
             return false;
         }
-        let i = self.view.scroll.at(y as usize - 22, 11);
+        let i = self
+            .view
+            .scroll
+            .at(y as usize - 22, self.view.display.playlist_size);
         let ed = &mut self.view.editor;
         if i >= ed.list.rows.len() {
             return false;
@@ -503,7 +506,10 @@ impl App {
             }
         }
         if (12..w as i32 - 19).contains(&x) && area.contains(&(y as usize)) {
-            let i = self.view.scroll.at(y as usize - 22, 11);
+            let i = self
+                .view
+                .scroll
+                .at(y as usize - 22, self.view.display.playlist_size);
             let Some(row) = ed.list.rows.get(i) else {
                 return true;
             };
@@ -561,7 +567,11 @@ impl App {
             ed.marker = Some(
                 self.view
                     .scroll
-                    .at((y - 16).max(0) as usize, 11)
+                    .at(
+                        (y - 22 + self.view.display.playlist_size.div_ceil(2) as i32).max(0)
+                            as usize,
+                        self.view.display.playlist_size,
+                    )
                     .min(ed.list.rows.len()),
             );
         }

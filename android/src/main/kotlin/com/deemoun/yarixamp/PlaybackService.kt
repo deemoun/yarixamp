@@ -40,10 +40,12 @@ internal class PlaybackService : Service() {
     val tracks = mutableListOf<Track>()
     private var nextId = 0L
     @Volatile private var queueRevision = 0
+    private val albumCopy = AlbumCopy()
     private var preloaded = false
     private var fade = 0
     private var fadingIn = false
     private var gapless = true
+    private var trackOutputMode = 0
     private var gain = 0
     fun audioOptions() {
         fade = preferences.getInt("crossfade", 0).coerceIn(0, 12)
@@ -183,6 +185,9 @@ internal class PlaybackService : Service() {
         current = index
         preloaded = false
         fadingIn = false
+        val outputMode = preferences.getInt("outputMode", 0)
+        val keepUsb = trackOutputMode == 2 && outputMode == 2
+        trackOutputMode = outputMode
         val replayGain = gain
         resumeMs = startMs
         if (canSave) onStorage({ library.select(index, startMs) }) {}
@@ -196,14 +201,14 @@ internal class PlaybackService : Service() {
         worker.post {
             try {
                 if (id != generation) return@post
-                Native.stop()
+                if (!keepUsb) Native.stop()
                 Native.mix(settings)
                 require(track.song.uri.scheme == "content")
                 val asset = contentResolver.openAssetFileDescriptor(track.song.uri, "r")
                     ?: throw java.io.FileNotFoundException()
-                asset.withAudioFile(cacheDir, { id != generation }) {
+                asset.withAudioFile(cacheDir, { id != generation }, albumCopy, track.song) {
                     if (id != generation) return@post
-                    Native.open(applicationContext, it.fd, track.song.extension, startMs, replayGain, track.song.start, track.song.end)
+                    Native.open(applicationContext, it.fd, track.song.extension, startMs, replayGain, track.song.start, track.song.end, outputMode)
                 }
                 ui.post main@{
                     if (id != generation) return@main
@@ -214,11 +219,20 @@ internal class PlaybackService : Service() {
                 }
             } catch (e: Exception) {
                 val reason = when (e) {
+                    is IOException if e.message?.startsWith("Output:") == true -> e.message
                     is SecurityException -> "Access lost. Scan the library or pick the file again."
                     is java.io.FileNotFoundException -> "File unavailable. Rescan or pick it again."
+                    is IOException if e.message == "Audio stream too large" ->
+                        "Not enough temporary space. Open a local copy of the album."
+                    is IOException if e.message == "Incomplete audio stream" ->
+                        "The file provider returned incomplete audio. Try a local copy."
+                    is IOException if e.message == "Invalid track boundaries" ->
+                        "The CUE track starts beyond the audio file. Check the matching album."
                     is IOException if track.song.extension == "ape" ->
                         "Cannot decode APE. Check the file and use Monkey’s Audio 3.93 or later with integer PCM."
                     is IOException if e.message?.startsWith("Android AAC") == true -> "Android could not decode this AAC file. Check system codec support."
+                    is IOException if track.song.segment && track.song.extension == "flac" ->
+                        "Cannot read this FLAC track. Check the album file and its CUE indexes."
                     else -> "Cannot play this file. Check the format and access."
                 }
                 ui.post main@{
@@ -230,6 +244,12 @@ internal class PlaybackService : Service() {
 
     fun tune(address: String, name: String) {
         if (destroyed) return
+        val mode = preferences.getInt("outputMode", 0)
+        if (mode == 2) {
+            message("Select System or Match track rate for radio.")
+            return
+        }
+        trackOutputMode = mode
         checkpoint(0)
         cancelClicks()
         station = name.take(80)
@@ -257,7 +277,7 @@ internal class PlaybackService : Service() {
         worker.postDelayed({
             if (id != generation) return@postDelayed
             try {
-                if (!Native.ready()) return@postDelayed waitForStation(id)
+                if (!Native.ready(trackOutputMode)) return@postDelayed waitForStation(id)
                 ui.post {
                     if (id != generation) return@post
                     radioTitle = station
@@ -267,7 +287,7 @@ internal class PlaybackService : Service() {
                     poll(id)
                 }
             } catch (e: IOException) {
-                val error = if (e.message?.startsWith("AAC radio") == true) e.message
+                val error = if (e.message?.startsWith("AAC radio") == true || e.message?.startsWith("Output:") == true) e.message
                     else "Cannot open station. Try a direct MP3 or Vorbis stream."
                 ui.post { if (id == generation) stop(error) }
             }
@@ -275,8 +295,9 @@ internal class PlaybackService : Service() {
     }
 
     private fun prepareNext(id: Int) {
-        if (preloaded || (!gapless && fade == 0) || frame[1] <= 0f ||
-            frame[1] - frame[0] > fade + 4f) return
+        val usb = trackOutputMode == 2
+        if (preloaded || frame[1] <= 0f || trackOutputMode == 1 || (!usb && !gapless && fade == 0)) return
+        if (frame[1] - frame[0] > (if (usb) 1f else fade + 4f)) return
         preloaded = true
         val revision = queueRevision
         val index = current
@@ -286,14 +307,14 @@ internal class PlaybackService : Service() {
             ui.post main@{
                 if (id != generation || revision != queueRevision || !preloaded) return@main
                 val song = tracks.getOrNull(next)?.song ?: return@main
-                val seconds = fade
-                val mode = gain
+                val seconds = if (usb) 0 else fade
+                val mode = if (usb) 0 else gain
                 storage.execute prepare@{
                     fun stale() = id != generation || revision != queueRevision
                     if (stale() || song.uri.scheme != "content") return@prepare
                     try {
                         val asset = contentResolver.openAssetFileDescriptor(song.uri, "r") ?: return@prepare
-                        asset.withAudioFile(cacheDir, ::stale) {
+                        asset.withAudioFile(cacheDir, ::stale, albumCopy, song) {
                             if (stale()) return@withAudioFile
                             val copy = ParcelFileDescriptor.dup(it.fileDescriptor)
                             if (!worker.post {
@@ -318,7 +339,8 @@ internal class PlaybackService : Service() {
         val revision = queueRevision
         val left = frame[1] - frame[0]
         val delay = when {
-            !live && (fadingIn || (fade > 0 && preloaded && left <= fade + .5f)) -> 20L
+            !live && trackOutputMode == 2 && left in 0f..0.12f && frame[1] > 0f -> 10L
+            !live && trackOutputMode == 0 && (fadingIn || (fade > 0 && preloaded && left <= fade + .5f)) -> 20L
             changed == null && (live || left > 1f) -> 350L
             else -> 80L
         }
@@ -333,10 +355,11 @@ internal class PlaybackService : Service() {
             val title = if (live) Native.nowPlaying()?.take(128)?.takeUnless { "://" in it || it.isBlank() } else null
             ui.post main@{
                 if (id != generation) return@main
+                if (row == -3) return@main stop("Audio output lost or bit-perfect volume changed.")
                 if (row == -2) return@main if (live) stop("Station ended.") else step(false, true)
                 if (row >= 0) {
                     if (revision != queueRevision || row !in tracks.indices) return@main step(false, true)
-                    fadingIn = fade > 0 && frame[1] > 2 * fade
+                    fadingIn = trackOutputMode == 0 && fade > 0 && frame[1] > 2 * fade
                     current = row
                     preloaded = false
                     resumeMs = 0
@@ -455,7 +478,11 @@ internal class PlaybackService : Service() {
     }
     internal val noisy: BroadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) pause()
+            if (intent.action != AudioManager.ACTION_AUDIO_BECOMING_NOISY) return
+            if (trackOutputMode == 2 && session.isActive) {
+                checkpoint()
+                stop("USB audio disconnected.", clearPosition = false)
+            } else pause()
         }
     }
     private val wake by lazy {
@@ -677,7 +704,7 @@ internal class PlaybackService : Service() {
         paused = false
         resumeOnGain = false
         frame = FloatArray(21)
-        worker.post { Native.stop() }
+        worker.post { Native.stop(); albumCopy.close() }
         ui.removeCallbacks(expire)
         if (wake.isHeld) wake.release()
         audio.abandonAudioFocusRequest(focus)

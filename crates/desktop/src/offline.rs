@@ -1,8 +1,7 @@
 //! Shared staging and execution for the signed offline converter host.
+use crate::plugins::package;
 use std::{
-    env,
-    ffi::{CString, c_char},
-    fs,
+    env, fs,
     path::{Path, PathBuf},
     process::Command,
     sync::atomic::{AtomicBool, Ordering},
@@ -57,15 +56,6 @@ pub(crate) fn run(
     }
 }
 
-unsafe extern "C" {
-    fn desktop_converter(
-        audio: bool,
-        bundle: *const c_char,
-        extension: *const c_char,
-        descriptor: *mut bool,
-    ) -> bool;
-}
-
 static MANAGED: std::sync::RwLock<Option<Option<PathBuf>>> = std::sync::RwLock::new(None);
 pub(crate) fn set_plugin(path: Option<PathBuf>) {
     *MANAGED.write().unwrap() = Some(path);
@@ -81,14 +71,21 @@ pub(crate) fn default_plugin(helper: &Path) -> Option<PathBuf> {
     env::var_os("YARIXAMP_FFMPEG_PLUGIN")
         .map(PathBuf::from)
         .or_else(|| {
-            let bundled = helper.with_file_name("../Resources/YarixAmp FFmpeg.macampplugin");
-            if bundled.is_dir() {
-                Some(bundled)
-            } else {
-                Some(env::home_dir()?.join(
-                    "Library/Application Support/YarixAmp/Plug-ins/YarixAmp FFmpeg.macampplugin",
-                ))
+            let resources = helper.with_file_name("../Resources");
+            let local =
+                env::home_dir().map(|p| p.join("Library/Application Support/YarixAmp/Plug-ins"));
+            for dir in std::iter::once(&resources).chain(local.iter()) {
+                for name in [
+                    "YarixAmp FFmpeg.yarixplugin",
+                    "YarixAmp FFmpeg.macampplugin",
+                ] {
+                    let path = dir.join(name);
+                    if path.is_dir() {
+                        return Some(path);
+                    }
+                }
             }
+            None
         })
 }
 
@@ -98,14 +95,11 @@ pub(crate) fn stage_tools(
     audio: bool,
 ) -> Result<(TempDir, bool)> {
     let plugin = plugin_path(helper).ok_or("Enable FFmpeg in Plug-ins")?;
-    let bundle = CString::new(plugin.as_os_str().as_encoded_bytes())?;
-    let format = CString::new(ext.as_encoded_bytes())?;
-    let mut descriptor = false;
-    if !plugin.is_absolute()
-        || !unsafe { desktop_converter(audio, bundle.as_ptr(), format.as_ptr(), &mut descriptor) }
-    {
-        return Err("Install the open codec build of YarixAmp FFmpeg 1.5 for this format".into());
-    }
+    let descriptor = ext
+        .to_str()
+        .filter(|_| plugin.is_absolute())
+        .and_then(|ext| package::converter(&plugin, audio, ext))
+        .ok_or("Install the open codec build of YarixAmp FFmpeg 1.5 for this format")?;
     if !helper.is_file() {
         return Err("Missing offline PluginHost in the desktop application".into());
     }
@@ -115,7 +109,13 @@ pub(crate) fn stage_tools(
     fs::copy(helper, &host)?;
     // Keep @executable_path/../Frameworks valid inside the private staging directory.
     for dir in ["MacOS", "Frameworks"] {
-        let from = plugin.join("Contents").join(dir);
+        let from = if dir == "MacOS" {
+            package::tools(&plugin)
+        } else if package::native(&plugin) {
+            plugin.join("bin/Frameworks")
+        } else {
+            plugin.join("Contents/Frameworks")
+        };
         if dir == "Frameworks" && !from.exists() {
             continue;
         }

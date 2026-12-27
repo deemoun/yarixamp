@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Standalone validator for YarixAmp plug-ins (.macampplugin).
+"""Standalone validator for YarixAmp plug-ins (.yarixplugin or .macampplugin).
 
-Checks bundle layout, Info.plist against plugins/contract.json, code signature,
+Checks package layout and manifest against plugins/contract.json, code signature,
 architectures, JSON Lines protocol compliance, shutdown, idle CPU, and optional
 --script scenarios. Uses Python 3 standard library only.
 """
@@ -12,6 +12,9 @@ import collections
 import json
 import math
 import os
+import platform
+import stat
+from pathlib import Path
 import plistlib
 import queue
 import re
@@ -82,7 +85,26 @@ def parse_ps_cputime(text):
 
 
 def get_process_cputime(pid):
-    res = subprocess.run(["ps", "-o", "cputime=", "-p", str(pid)], capture_output=True, text=True)
+    if os.name == "nt":
+        import ctypes as c
+        kernel = c.WinDLL("kernel32")
+        kernel.OpenProcess.restype = c.c_void_p
+        handle = c.c_void_p(kernel.OpenProcess(0x1000, False, pid))
+        if not handle:
+            return None
+        try:
+            times = [c.c_uint64() for _ in range(4)]
+            if kernel.GetProcessTimes(handle, *(c.byref(t) for t in times)):
+                return (times[2].value + times[3].value) / 10_000_000
+            return None
+        finally:
+            kernel.CloseHandle(handle)
+    if not shutil.which("ps"):
+        return None
+    try:
+        res = subprocess.run(["ps", "-o", "cputime=", "-p", str(pid)], capture_output=True, text=True)
+    except OSError:
+        return None
     if res.returncode != 0:
         return None
     return parse_ps_cputime(res.stdout)
@@ -91,10 +113,19 @@ def get_process_cputime(pid):
 def check_lipo(path, label, report):
     res = subprocess.run(["lipo", "-archs", path], capture_output=True, text=True)
     if res.returncode != 0:
-        report.warn(f"{label}: not a Mach-O binary (universal arm64+x86_64 recommended)")
+        if Path(path).parent.name in ("macos-arm64", "macos-x64"):
+            report.fail(f"{label}: expected a Mach-O executable")
+        else:
+            report.warn(f"{label}: not a Mach-O binary (universal arm64+x86_64 recommended)")
         return
     archs = set(res.stdout.strip().split())
-    if {"arm64", "x86_64"}.issubset(archs):
+    folder = os.path.basename(os.path.dirname(path))
+    if folder in ("macos-arm64", "macos-x64"):
+        expected = "arm64" if folder == "macos-arm64" else "x86_64"
+        if expected not in archs:
+            report.fail(f"{label}: missing {expected} in {folder}")
+        check_codesign(path, report)
+    elif {"arm64", "x86_64"}.issubset(archs):
         report.ok(f"{label}: universal binary ({' '.join(sorted(archs))})")
     else:
         report.warn(f"{label}: single-architecture binary ({' '.join(sorted(archs))}); universal arm64 + x86_64 recommended")
@@ -242,6 +273,9 @@ class StdoutValidator:
                 self.report.fail(f"{self.context}: 'req' must be a string or integer: {quote_line(raw_text)}")
                 return False
 
+        if self.contract["portable"] and (cmd not in self.contract["portableHost"]["commands"] or (cmd == "play" and "index" in obj)):
+            self.report.fail(f"{self.context}: unsupported portable command: {cmd}")
+            return False
         if cmd in self.reserved:
             self.report.fail(f"{self.context}: command '{cmd}' is reserved/planned and returns 'unsupported': {quote_line(raw_text)}")
             return False
@@ -454,10 +488,14 @@ class PluginRunner:
     def _read_stdout(self):
         assert self.proc.stdout is not None
         while True:
-            raw = self.proc.stdout.readline()
+            raw = self.proc.stdout.readline(self.validator.limits["maxLineBytes"] + 2)
             if not raw:
                 break
-            parsed = self.validator.validate_raw_line(raw)
+            if not raw.endswith(b"\n"):
+                self.validator.report.fail("Unterminated or oversized stdout command")
+                self.kill()
+                return
+            parsed = self.validator.validate_raw_line(raw.rstrip(b"\n"))
             if parsed is not None:
                 self.cmd_queue.put(parsed)
 
@@ -508,27 +546,128 @@ class PluginRunner:
         self._stderr_thread.join(timeout=0.5)
 
 
-def validate_plist(bundle, contract, api_host, report):
-    if not os.path.isdir(bundle):
-        report.fail(f"Bundle directory does not exist: {bundle}")
-        return None
-    if not bundle.rstrip("/").endswith(".macampplugin"):
-        report.warn(f"Bundle name does not end with .macampplugin: {os.path.basename(bundle)}")
+def native(bundle):
+    return bundle.rstrip("/").lower().endswith(".yarixplugin")
 
-    plist_path = os.path.join(bundle, "Contents", "Info.plist")
-    if not os.path.isfile(plist_path):
-        report.fail(f"Missing Contents/Info.plist in {bundle}")
-        return None
 
+def local_target():
+    os_name = {"Darwin": "macos", "Linux": "linux", "Windows": "windows"}.get(platform.system())
+    arch = {"arm64": "arm64", "aarch64": "arm64", "amd64": "x64", "x86_64": "x64"}.get(platform.machine().lower())
+    return f"{os_name}-{arch}"
+
+
+def check_native_tool(bundle, path, target, limit, report):
     try:
-        with open(plist_path, "rb") as f:
-            info = plistlib.load(f)
-    except Exception as exc:
-        report.fail(f"Failed to parse Contents/Info.plist: {exc}")
-        return None
+        for entry in (Path(bundle), Path(bundle)/"bin", Path(path).parent, Path(path)):
+            meta = entry.lstat()
+            if stat.S_ISLNK(meta.st_mode) or getattr(meta, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                raise ValueError("Package links are forbidden")
+        if not stat.S_ISREG(meta.st_mode) or meta.st_size > limit:
+            raise ValueError("Invalid executable size or type")
+        system, arch = target.split("-")
+        with open(path, "rb") as stream:
+            data = stream.read(64)
+            if system == "linux":
+                machine = 183 if arch == "arm64" else 62
+                valid = len(data) == 64 and data[:6] == b"\x7fELF\x02\x01" and int.from_bytes(data[18:20], "little") == machine
+            elif system == "windows":
+                stream.seek(int.from_bytes(data[60:64], "little"))
+                pe = stream.read(26)
+                machine = 0xaa64 if arch == "arm64" else 0x8664
+                valid = (data[:2] == b"MZ" and pe[:4] == b"PE\0\0" and pe[24:26] == b"\x0b\x02"
+                         and int.from_bytes(pe[4:6], "little") == machine)
+            elif sys.platform == "darwin":
+                check_lipo(path, Path(path).name, report)
+                return
+            else:
+                machine = 0x0100000c if arch == "arm64" else 0x01000007
+                valid = data[:4] == b"\xcf\xfa\xed\xfe" and int.from_bytes(data[4:8], "little") == machine
+        if not valid:
+            raise ValueError(f"Expected a native {target} executable")
+        report.ok(f"Native executable for {target}")
+    except (OSError, ValueError) as exc:
+        report.fail(str(exc))
 
-    if type(info) is not dict:
-        report.fail("Contents/Info.plist root must be a dictionary")
+
+def tools_dir(bundle, target=None):
+    if native(bundle):
+        target = target or local_target()
+        return os.path.join(bundle, "bin", target)
+    return os.path.join(bundle, "Contents", "MacOS")
+
+
+def resources_dir(bundle):
+    return os.path.join(bundle, "resources" if native(bundle) else "Contents/Resources")
+
+
+def json_manifest(data, spec):
+    fields = json.loads(data.decode("utf-8"))
+    version = fields.pop("formatVersion")
+    if type(version) is not int or version != spec["formatVersion"]:
+        raise ValueError("Unsupported formatVersion")
+    for key in spec["required"]:
+        value = fields[key]
+        if type(value) is not str or not value or value.strip() != value or not value.isprintable():
+            raise ValueError(f"Invalid {key}")
+    if len(fields["id"]) > 255 or not re.fullmatch(r"[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*", fields["id"]):
+        raise ValueError("Invalid plug-in identifier")
+    kind = fields["kind"]
+    keys = spec["common"].copy()
+    if kind in ("general", "dsp"):
+        keys.update(spec["general"])
+    elif kind == "converter":
+        keys.update(spec["converter"])
+        if fields.get("network", False) is not False:
+            raise ValueError("Converters must be offline")
+        if "renderer" not in fields and (fields["id"] != "com.yarixamp.plugin.ffmpeg" or fields.get("openCodecs") is not True):
+            raise ValueError("Expected the open-codec FFmpeg package")
+    elif kind not in ("avs-presets", "milkdrop-presets"):
+        raise ValueError(f"Unsupported kind: {kind}")
+    for key in ("tool", "renderer"):
+        if key in fields:
+            name = fields[key]
+            if not name or name in (".", "..") or not name.isprintable() or any(c in name for c in "/\\:"):
+                raise ValueError(f"Invalid {key}")
+    for key in ("network", "playlistPages", "fileDescriptor", "openCodecs"):
+        if key in fields and type(fields[key]) is not bool:
+            raise ValueError(f"Invalid {key}")
+    for key in ("audioExtensions", "videoExtensions", "trackExtensions", "encoders"):
+        items = fields.get(key, [])
+        if type(items) is not list or not all(re.fullmatch(r"[A-Za-z0-9]{1,16}", x) for x in items):
+            raise ValueError(f"Invalid {key}")
+    if kind == "converter":
+        if "renderer" in fields and (fields["id"] == "com.yarixamp.plugin.ffmpeg" or not fields.get("audioExtensions")):
+            raise ValueError("Renderer requires audioExtensions and a non-reserved identifier")
+        audio = {s.lower() for s in fields.get("audioExtensions", [])}
+        for ext in fields.get("trackExtensions", []):
+            if "renderer" not in fields or ext.lower() not in audio:
+                raise ValueError("Multi-song extensions require a matching audio renderer")
+    return {keys[k]: v for k, v in fields.items()}
+
+
+def validate_manifest(bundle, contract, api_host, report):
+    if not os.path.isdir(bundle) or not bundle.rstrip("/").lower().endswith((".macampplugin", ".yarixplugin")):
+        report.fail(f"Expected a .yarixplugin or .macampplugin directory: {bundle}")
+        return None
+    if not native(bundle) and (contract.get("portable") or sys.platform != "darwin"):
+        report.fail("Legacy bundles require macOS")
+        return None
+    spec = contract["yarixplugin"] if native(bundle) else None
+    filename = spec["manifest"] if spec else "Contents/Info.plist"
+    try:
+        manifest = Path(bundle) / filename
+        if spec and (manifest.is_symlink() or not manifest.is_file()
+                     or getattr(manifest.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise ValueError("Expected a regular manifest file")
+        with open(manifest, "rb") as f:
+            data = f.read(1048577)
+        if len(data) > 1048576:
+            raise ValueError("Manifest exceeds 1 MiB")
+        info = json_manifest(data, spec) if native(bundle) else plistlib.loads(data)
+        if type(info) is not dict:
+            raise ValueError("Expected a dictionary")
+    except Exception as exc:
+        report.fail(f"Failed to parse {filename}: {exc}")
         return None
 
     common = contract["manifest"]["common"]
@@ -537,25 +676,29 @@ def validate_plist(bundle, contract, api_host, report):
     if type(kind) is not str or kind not in allowed_kinds:
         report.fail(f"MacAmpPluginKind must be one of {allowed_kinds}, got {kind!r}")
         return None
-    report.ok(f"Info.plist parsed (kind={kind})")
+    report.ok(f"{filename} parsed (kind={kind})")
 
     for opt_str in ("CFBundleIdentifier", "CFBundleShortVersionString", "MacAmpPluginTitle"):
         if opt_str in info and type(info[opt_str]) is not str:
             report.fail(f"{opt_str} must be a string, got {type(info[opt_str]).__name__}")
 
-    check_codesign(bundle, report)
+    if not native(bundle):
+        check_codesign(bundle, report)
 
+    if (contract.get("portable") or contract.get("static")) and kind != "general":
+        report.fail("This target check requires a general API 1 package")
+        return None
     if kind in ("general", "dsp"):
         return validate_general_plist(bundle, info, contract, api_host, report)
     if kind == "converter":
         return validate_converter_plist(bundle, info, report)
 
     # Resource packs (avs-presets, milkdrop-presets, skins)
-    res_dir = os.path.join(bundle, "Contents", "Resources")
+    res_dir = resources_dir(bundle)
     if os.path.isdir(res_dir) and os.listdir(res_dir):
-        report.ok(f"Contents/Resources contains {len(os.listdir(res_dir))} item(s)")
+        report.ok(f"{res_dir} contains {len(os.listdir(res_dir))} item(s)")
     else:
-        report.fail(f"{kind} bundle must contain files in Contents/Resources")
+        report.fail(f"{kind} bundle must contain files in {res_dir}")
     return {"kind": kind, "info": info}
 
 
@@ -566,16 +709,16 @@ def validate_converter_plist(bundle, info, report):
         if type(renderer_name) is not str or not renderer_name or "/" in renderer_name:
             report.fail(f"MacAmpPluginRenderer must be a non-empty filename without '/': {renderer_name!r}")
             return None
-        rpath = os.path.join(bundle, "Contents", "MacOS", renderer_name)
+        rpath = os.path.join(tools_dir(bundle), renderer_name)
         if not (os.path.isfile(rpath) and os.access(rpath, os.X_OK)):
-            report.fail(f"Renderer not found or not executable: Contents/MacOS/{renderer_name}")
+            report.fail(f"Renderer not found or not executable: {tools_dir(bundle)}/{renderer_name}")
             return None
         tools.append(("renderer", rpath))
     else:
         for name in ("ffmpeg", "ffprobe"):
-            tpath = os.path.join(bundle, "Contents", "MacOS", name)
+            tpath = os.path.join(tools_dir(bundle), name)
             if not (os.path.isfile(tpath) and os.access(tpath, os.X_OK)):
-                report.fail(f"Missing or non-executable Contents/MacOS/{name} (required when MacAmpPluginRenderer is omitted)")
+                report.fail(f"Missing or non-executable {tools_dir(bundle)}/{name} (required when MacAmpPluginRenderer is omitted)")
                 return None
             tools.append((name, tpath))
 
@@ -601,12 +744,17 @@ def validate_general_plist(bundle, info, contract, api_host, report):
         report.fail(f"MacAmpPluginTool must be a non-empty filename without '/': {tool_name!r}")
         ok = False
     else:
-        tool_path = os.path.join(bundle, "Contents", "MacOS", tool_name)
-        if not (os.path.isfile(tool_path) and os.access(tool_path, os.X_OK)):
-            report.fail(f"MacAmpPluginTool not found or not executable: Contents/MacOS/{tool_name}")
+        target = contract["target"]
+        if target.startswith("windows-") and not tool_name.lower().endswith(".exe"):
+            tool_name += ".exe"
+        tool_path = os.path.join(tools_dir(bundle, target), tool_name)
+        if not os.path.isfile(tool_path) or (not contract["static"] and not os.access(tool_path, os.X_OK)):
+            report.fail(f"Missing or non-executable tool: {tool_path}")
             ok = False
+        elif native(bundle):
+            limit = contract["portableHost"]["maxToolBytes"] if contract["portable"] else 512 << 20
+            check_native_tool(bundle, tool_path, target, limit, report)
         else:
-            report.ok(f"Executable present: Contents/MacOS/{tool_name}")
             check_lipo(tool_path, tool_name, report)
 
     api = info.get("MacAmpPluginAPI")
@@ -615,7 +763,7 @@ def validate_general_plist(bundle, info, contract, api_host, report):
         ok = False
         api = 0
     else:
-        report.ok(f"MacAmpPluginAPI={api}")
+        report.ok(f"API={api}")
 
     uses_network = False
     if "MacAmpPluginNetwork" in info:
@@ -655,6 +803,9 @@ def validate_general_plist(bundle, info, contract, api_host, report):
         report.fail("MacAmpPluginRequires: library.source needs track.resolve too, its tracks play through resolve")
         ok = False
 
+    if incompatible_reasons and (contract["portable"] or contract["static"]):
+        report.fail(f"Incompatible with this host: {', '.join(incompatible_reasons)}")
+        ok = False
     if incompatible_reasons and ok:
         report.warn(f"Plug-in requires a newer YarixAmp ({', '.join(incompatible_reasons)}); session checks skipped")
 
@@ -770,7 +921,7 @@ def png_size(path):
 
 def validate_skin(bundle, settings_by_key, report, kind="general"):
     """window.skin: Contents/Resources/skin.json checked as YarixAmp checks it; True when absent"""
-    resources = os.path.join(bundle, "Contents", "Resources")
+    resources = resources_dir(bundle)
     path = os.path.join(resources, "skin.json")
     if not os.path.exists(path):
         return True
@@ -919,6 +1070,8 @@ def validate_skin(bundle, settings_by_key, report, kind="general"):
 
 
 def host_supports_list(contract, api_host, kind="general"):
+    if contract["portable"]:
+        return contract["portableHost"]["supports"]
     return [
         c["name"]
         for c in contract["capabilities"]
@@ -947,29 +1100,32 @@ def run_standard_session(meta, contract, api_host, offline, report):
                 "settings": meta["default_settings"],
                 "supports": host_supports_list(contract, min(meta["api"], api_host), meta["kind"]),
             }
-            hello["cache"] = cache_dir
+            if not contract["portable"]:
+                hello["cache"] = cache_dir
 
             runner.send(hello)
             time.sleep(0.15)
-            runner.send({
+            track = {
                 "event": "track",
-                "url": f"file://{dummy_track}",
-                "file": dummy_track,
+                "url": "yarixamp://track/1",
                 "title": "Probe Track",
                 "artist": "Probe Artist",
-                "album": "Probe Album",
                 "duration": 180.0,
                 "index": 1,
                 "stream": False,
                 "bitrate": 192,
                 "sampleRate": 44100,
                 "channels": 2,
-            })
+            }
+            if not contract["portable"]:
+                track.update(url=Path(dummy_track).as_uri(), file=dummy_track, album="Probe Album")
+            runner.send(track)
             runner.send({"event": "state", "state": "playing", "position": 0.0})
             runner.send({"event": "volume", "value": 75})
-            runner.send({"event": "options", "shuffle": False, "repeat": False})
-            runner.send({"event": "balance", "value": 0})
-            runner.send({"event": "eq", "on": True, "auto": False, "presets": ["Classical", "Rock"], "preset": "Rock", "preamp": 0.0, "bands": [4.4, 2.9, -3.6, -4.8, -2.5, 2.2, 5.3, 6.5, 6.5, 6.5]})
+            if not contract["portable"]:
+                runner.send({"event": "options", "shuffle": False, "repeat": False})
+                runner.send({"event": "balance", "value": 0})
+                runner.send({"event": "eq", "on": True, "auto": False, "presets": ["Classical", "Rock"], "preset": "Rock", "preamp": 0.0, "bands": [4.4, 2.9, -3.6, -4.8, -2.5, 2.2, 5.3, 6.5, 6.5, 6.5]})
             runner.send({"event": "settings", "offline": offline, "settings": meta["default_settings"]})
             time.sleep(0.15)
 
@@ -1000,7 +1156,7 @@ def run_standard_session(meta, contract, api_host, offline, report):
                 else:
                     report.ok(f"session: idle CPU {delta:.2f}s over 3.0s")
             else:
-                report.warn("session: could not measure idle CPU via ps")
+                report.warn("session: idle CPU measurement unavailable")
 
             # Quit shutdown check (<= 1s)
             runner.send({"event": "quit"})
@@ -1034,7 +1190,8 @@ def run_standard_session(meta, contract, api_host, offline, report):
                 "settings": meta["default_settings"],
                 "supports": host_supports_list(contract, min(meta["api"], api_host), meta["kind"]),
             }
-            hello["cache"] = cache_dir
+            if not contract["portable"]:
+                hello["cache"] = cache_dir
             eof_runner.send(hello)
             time.sleep(0.1)
             eof_runner.close_stdin()
@@ -1042,6 +1199,8 @@ def run_standard_session(meta, contract, api_host, offline, report):
             if code is None:
                 report.fail(f"eof: did not exit within {shutdown_limit:.1f}s after stdin closed")
                 eof_runner.kill()
+            elif code != 0:
+                report.fail(f"eof: exited with non-zero code {code}")
             else:
                 report.ok(f"eof: exited on stdin EOF in {elapsed:.2f}s (code {code})")
         finally:
@@ -1246,8 +1405,8 @@ def main():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     default_contract = os.path.abspath(os.path.join(script_dir, "..", "contract.json"))
 
-    parser = argparse.ArgumentParser(description="Validate a YarixAmp plug-in bundle (.macampplugin).")
-    parser.add_argument("bundle", help="Path to .macampplugin bundle")
+    parser = argparse.ArgumentParser(description="Validate a YarixAmp plug-in bundle (.yarixplugin or .macampplugin).")
+    parser.add_argument("bundle", help="Path to .yarixplugin or .macampplugin")
     parser.add_argument("--contract", default=default_contract, help="Path to contract.json")
     parser.add_argument("--script", action="append", default=[], help="JSON Lines scenario script (repeatable)")
     parser.add_argument("--fixtures", default=None, help="Directory for ${FIXTURES} substitution in --script")
@@ -1257,7 +1416,10 @@ def main():
                         help="Extra environment variable for the plug-in process (repeatable)")
     parser.add_argument("--api-host", type=int, default=None, help="Simulate YarixAmp host General API version")
     parser.add_argument("--file", default=None, help="Sample media file for converter --info / ffprobe check")
+    parser.add_argument("--target", help="Inspect a general package for a bin/<target> directory without executing it")
+    parser.add_argument("--portable", action="store_true", help="Simulate Windows/Linux events and command limits on a local trusted tool")
     args = parser.parse_args()
+    args.bundle = os.path.abspath(args.bundle)
 
     report = Report()
 
@@ -1268,6 +1430,18 @@ def main():
         report.fail(f"Cannot load contract.json from {args.contract}: {exc}")
         sys.exit(report.summary())
 
+    target = args.target or local_target()
+    if target not in contract["desktopTargets"].values():
+        parser.error(f"Unsupported desktop target: {target}")
+    contract["target"] = target
+    contract["static"] = args.target is not None
+    contract["portable"] = args.portable or not target.startswith("macos-")
+    if contract["static"] and (args.script or args.file or args.env or not args.offline):
+        parser.error("--target is inspection only")
+    if contract["portable"] and args.api_host not in (None, 1):
+        parser.error("Portable tools require API 1")
+    if contract["portable"] and not args.offline:
+        parser.error("Portable tools must stay offline")
     api_host = args.api_host if args.api_host is not None else contract["supportedGeneralAPI"]["max"]
     for pair in args.env:
         key, sep, value = pair.partition("=")
@@ -1276,10 +1450,13 @@ def main():
             sys.exit(report.summary())
         PluginRunner.extra_env[key] = value
 
-    meta = validate_plist(args.bundle, contract, api_host, report)
-    if meta is None:
+    meta = validate_manifest(args.bundle, contract, api_host, report)
+    if meta is None or report.fails:
         sys.exit(report.summary())
 
+    if contract["static"]:
+        report.ok("Static inspection only. No tool was launched.")
+        sys.exit(report.summary())
     if meta["kind"] in ("general", "dsp"):
         if meta["compatible"]:
             run_standard_session(meta, contract, api_host, args.offline, report)

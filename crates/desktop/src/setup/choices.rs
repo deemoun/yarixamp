@@ -5,12 +5,22 @@ fn position(page: usize, row: usize) -> (usize, usize) {
     match page {
         1 => (if row == 0 { 80 } else { 118 }, Y[row]),
         2 => (14, 65),
+        pages::DISPLAY => (210, 70 + row * pages::DISPLAY_STEP),
         _ => (210, 70 + row * pages::STEP),
     }
 }
 const WIDTH: usize = 280;
 const ROW: usize = 24;
 const VISIBLE: usize = 8;
+
+fn menu_top(y: usize, count: usize) -> usize {
+    let height = ROW * if count > VISIBLE { VISIBLE + 1 } else { count };
+    if y + ROW + height >= HEIGHT {
+        y - height
+    } else {
+        y + ROW
+    }
+}
 
 enum Choice {
     Skin(Option<PathBuf>),
@@ -138,8 +148,18 @@ impl Setup {
                     .iter()
                     .position(|&v| v == view.display.interface_scale)?,
             ),
-            (1, 1) => (&VISUALS, value(state.sound, 1) as usize),
-            (1, 4) => (&ROOMS, value(state.sound, 4) as usize),
+            (pages::DISPLAY, pages::LIST_FONT) => {
+                (&controls::LIST_FONTS, view.display.playlist_font)
+            }
+            (pages::DISPLAY, pages::LIST_SIZE) => (
+                &[
+                    "11 px", "12 px", "13 px", "14 px", "15 px", "16 px", "17 px", "18 px",
+                ],
+                view.display.playlist_size - 11,
+            ),
+            (1, MODE) => (&OUTPUT_MODES, value(state.sound, MODE) as usize),
+            (1, 2) => (&VISUALS, value(state.sound, 2) as usize),
+            (1, 5) => (&ROOMS, value(state.sound, 5) as usize),
             #[cfg(target_os = "macos")]
             (6, 0) => (&["Play", "Enqueue"], self.library.enqueue as usize),
             #[cfg(target_os = "macos")]
@@ -149,14 +169,19 @@ impl Setup {
                 &["Adjacent", "Selected", "Proportional"],
                 self.library.resize as usize,
             ),
-            #[cfg(target_os = "macos")]
-            (7, 6) => (
-                &["Skin bitmap", "Helvetica", "Menlo", "Times"],
-                view.display.font as usize,
+            (pages::DISPLAY, pages::LIB_FONT) => (&controls::LIST_FONTS, self.library.text.font),
+            (pages::DISPLAY, pages::LIB_SIZE) => (
+                &[
+                    "13 px", "14 px", "15 px", "16 px", "17 px", "18 px", "19 px", "20 px",
+                ],
+                self.library.text.size - 13,
             ),
-            #[cfg(target_os = "macos")]
-            (7, 7) if view.display.font != 0 => (
-                &["8 px", "9 px", "10 px", "11 px"],
+            (pages::DISPLAY, pages::TITLE_FONT) => (
+                &["System", "Bold", "Monospace", "Serif", "Skin bitmap"],
+                view.display.title_face(),
+            ),
+            (pages::DISPLAY, pages::TITLE_SIZE) if view.display.font != 5 => (
+                &["8 px", "9 px", "10 px", "11 px", "12 px", "13 px", "14 px"],
                 view.display.font_size as usize - 8,
             ),
             _ => return None,
@@ -173,9 +198,38 @@ impl App {
                 self.view.display.interface_scale = INTERFACE_SCALES[index];
                 self.scale_panels();
             }
+            (pages::DISPLAY, pages::LIST_FONT) => {
+                self.view.display.playlist_font = index;
+                self.redraw();
+            }
+            (pages::DISPLAY, pages::LIST_SIZE) => {
+                self.view.display.playlist_size = 11 + index;
+                self.view.scroll.limit(self.view.max_scroll());
+                self.redraw();
+            }
+            (pages::DISPLAY, pages::LIB_FONT | pages::LIB_SIZE) => {
+                if row == pages::LIB_FONT {
+                    self.setup.library.text.font = index;
+                } else {
+                    self.setup.library.text.size = 13 + index;
+                }
+                self.library.apply_text(&self.setup.library);
+            }
+            (pages::DISPLAY, pages::TITLE_FONT | pages::TITLE_SIZE) => {
+                if row == pages::TITLE_FONT {
+                    self.view.display.font = profile::DisplayOptions::TITLE_IDS[index];
+                } else {
+                    self.view.display.font_size = 8 + index as u8;
+                }
+                self.redraw();
+            }
             (1, 0) => self.setup.selected = index,
-            (1, 1 | 4) => self.send(Command::Effects(set(self.state.sound, row, index as i32))),
+            (1, MODE | 2 | 5) => {
+                self.send(Command::Effects(set(self.state.sound, row, index as i32)))
+            }
             (2, _) => self.set_provider(index),
+            #[cfg(any(windows, target_os = "linux"))]
+            (pages::PLUGINS, _) => self.plugin_choice(row, index),
             #[cfg(target_os = "macos")]
             _ => self.advanced_choice(row, index),
             #[cfg(not(target_os = "macos"))]
@@ -187,6 +241,37 @@ impl App {
         let mut items = Vec::new();
         let mut selected = 0;
         let page = self.setup.page;
+        #[cfg(any(windows, target_os = "linux"))]
+        if page == pages::PLUGINS {
+            let (options, selected) = self.setup.manager.options(row);
+            #[cfg(feature = "wasm-plugins")]
+            let options = if row == 0 {
+                let Some(profile) = &self.profile else {
+                    return profile::warn("A writable profile is required.");
+                };
+                wasm::actions(&profile.dir)
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect()
+            } else {
+                options
+            };
+            if options.is_empty() {
+                return;
+            }
+            let (left, y) = position(page, row);
+            self.setup.dropdown = Some(Dropdown {
+                left,
+                top: menu_top(y, options.len()),
+                items: options
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, s)| (s, Choice::Value(i)))
+                    .collect(),
+                selected,
+            });
+            return;
+        }
         if let Some((labels, current)) = self.setup.preset(row, &self.state, &self.view, self.scale)
         {
             selected = current;
@@ -272,7 +357,7 @@ impl App {
         let (left, y) = position(page, row);
         self.setup.dropdown = Some(Dropdown {
             left,
-            top: y + ROW,
+            top: menu_top(y, items.len()),
             items,
             selected,
         });
@@ -353,12 +438,18 @@ impl App {
             (0, 6),
             (0, 8),
             (1, 0),
-            (1, 1),
-            (1, 4),
+            (1, MODE),
+            (1, 2),
+            (1, 5),
             (6, 0),
             (6, 5),
             (6, 7),
-            (7, 6),
+            (pages::DISPLAY, pages::LIB_FONT),
+            (pages::DISPLAY, pages::LIB_SIZE),
+            (pages::DISPLAY, pages::TITLE_FONT),
+            (pages::DISPLAY, pages::TITLE_SIZE),
+            (pages::DISPLAY, pages::LIST_FONT),
+            (pages::DISPLAY, pages::LIST_SIZE),
         ] {
             self.select_page(page);
             let (left, y) = position(page, row);
@@ -408,6 +499,19 @@ impl App {
 
 #[test]
 fn dropdown_navigation_stays_on_valid_items() {
+    for (row, count) in [
+        (pages::LIST_FONT, 4),
+        (pages::LIST_SIZE, 8),
+        (pages::LIB_FONT, 4),
+        (pages::LIB_SIZE, 8),
+        (pages::TITLE_FONT, 5),
+        (pages::TITLE_SIZE, 7),
+    ] {
+        let (_, y) = position(pages::DISPLAY, row);
+        let top = menu_top(y, count);
+        assert!(top + ROW * count < HEIGHT);
+        assert!(top >= y + ROW || top + ROW * count <= y);
+    }
     let mut menu = Dropdown {
         left: 210,
         top: 234,

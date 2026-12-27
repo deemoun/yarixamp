@@ -3,6 +3,23 @@
 The Android app uses the bundled Afterglow skin, Kotlin touch controls and
 the Rust playback engine. Local playback and library search work offline.
 
+## Experimental offline EQ plug-ins
+
+Standard builds omit the interpreter and plug-in menu. To opt in, run
+`android/gradlew -p android -PwasmPlugins=true assembleDebug assembleDebugAndroidTest`.
+Omit the property to switch back. The standard build leaves a saved module untouched.
+
+In **Settings → Plug-ins**, preview Warmth or import a local
+`.wasm` file. Confirm to enable the curve and replace the private imported
+copy. Run or remove that copy from the same menu. Native desktop tools are
+unsupported. See the [SDK](../plugins/SDK.md#webassembly-eq-v1).
+
+On an unlocked disposable emulator with both debug APKs installed, run
+`adb -s "$ANDROID_SERIAL" shell am instrument -w -e wasm true com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck`.
+The test changes the EQ, exercises Cancel and Apply, installs a temporary
+module, removes its source, reopens the saved copy and removes it. It checks
+that UID bytes sent stay unchanged. It requires a profile without a saved module.
+
 ## Local music
 
 - Tap **+ Files** or eject to pick individual audio documents. Long-press
@@ -49,8 +66,13 @@ samples are unsupported.
 
 ## Settings and gestures
 
-Tap the gear next to **Skins**. Choose Compact, Standard or Large list text,
-toggle the equalizer and playlist, and choose whether the list follows the
+Tap the gear next to **Skins**. Choose System, Bold, Monospace or Serif
+independently for the playlist, library and track title. Both lists offer
+14, 16, 18 or 20 sp and default to System at 16 sp. On upgrade the library
+inherits your playlist settings once. The title has four sizes from Compact
+to Extra large and defaults to Large. Turn off **Scroll long titles** to
+keep long track names still. Choices persist across restarts.
+Toggle the equalizer and playlist and choose whether the list follows the
 current track. While scrolling, the list keeps your place. The panel buttons
 also remember visibility between launches.
 
@@ -80,6 +102,29 @@ clears the saved position. Named playlists and live radio never resume.
   the curve and **Presets** lists the 17 built-in curves.
 - Rotate to landscape for a side-by-side playlist. The mix stays with the
   playback service while you switch apps, lock the phone or open the picker.
+
+## Audio output
+
+Choose **Settings → Audio output** before starting a track. **System** is
+the default. **Match track rate** requests the decoded rate, although the
+system mixer may still resample it. Neither rate-following mode mixes
+adjacent tracks or promises gapless playback.
+
+**Bit-perfect USB** requires Android 14 or later and an active USB device
+advertising the bit-perfect mixer for the exact stereo rate with packed
+24-bit, 32-bit or float PCM. Lower the DAC volume before setting the
+player to 100%. The app bypasses effects, balance, playback speed and
+ReplayGain. It refuses unsupported routes and rechecks routing before each
+write attempt. A noisy-route notification stops USB playback and saves
+the position. Reconnect the DAC and restart playback manually.
+During the last second the player tries to prepare the next local file.
+It keeps the same USB device and reuses the stream for matching rates.
+For a new rate it drains queued frames, changes the mixer directly and
+checks the new route with silence. Manual rate changes look for a quiet
+stereo frame without changing sample values. The DAC may still pause or
+click when its clock changes.
+Use local lossless stereo PCM up to 24 bits for verification. Choose System
+or Match track rate for radio. See the [Android USB mixer guide](https://developer.android.com/media/platform/improve-audio-playback).
 
 ## Local audio and transitions
 
@@ -143,7 +188,10 @@ the selected row without autoplay.
 If access expires, grant audio access via Scan or pick the document again.
 Missing entries stay in saved lists. Providers without persistent grants may
 require reselection after restart. Whole local files play directly. Pipes and
-file slices use a temporary private copy limited to 256 MiB.
+file slices use a temporary private copy limited to 256 MiB for individual
+files or 2 GiB for segmented albums, leaving at least 64 MiB available at
+the start of copying. CUE tracks share one temporary copy with independent
+read positions. Stop releases it. Folder results sort album tracks by time.
 
 ## Home screen widget
 
@@ -165,7 +213,7 @@ starts music or reconnects a station.
 
 ## Build on macOS or Linux
 
-Use JDK 17 or 21, Android SDK Platform 36.1, Build Tools 36.x and NDK r27d
+Use Python 3.11+, JDK 17 or 21, Android SDK Platform 36.1, Build Tools 36.x and NDK r27d
 (27.3.13750724). Set ANDROID_HOME and JAVA_HOME and put Cargo on PATH.
 The default NDK location is `$ANDROID_HOME/ndk/27.3.13750724`. For a standalone
 NDK set ANDROID_NDK_HOME to the directory containing source.properties.
@@ -179,22 +227,40 @@ android/gradlew -p android assembleDebug
 
 The Gradle build invokes Cargo with the workspace lockfile and packages both
 64-bit libraries into `android/build/outputs/apk/debug/YarixAmp-debug.apk`.
+It also generates the Rust dependency notices for the selected features and
+includes them alongside the project license in the APK assets.
 The app targets Android 16 (API 36) and requires Android 9 (API 28) or newer.
 This APK uses a local debug key. Run `android/gradlew -p android lintDebug`
 to check the Android resources and code locally.
 
 ## Manual APK build
 
-Once [the workflow](../.github/workflows/android.yml) is on GitHub's default
-branch, choose **Actions → YarixAmp Android APK → Run workflow** and select
-the Android branch. The job builds both APKs, runs lint and checks the player
-signature, ZIP alignment, version and both JNI libraries. It does not run an
-emulator or publish a release. Download the artifact, extract it and run
-`sha256sum -c *.apk.sha256` inside the extracted directory.
+Both workflows use **Run workflow** in GitHub Actions and require read-only
+repository access. Neither publishes a release or runs an emulator.
 
-Use a disposable device profile. Each hosted build uses a temporary debug
-key. Android rejects an upgrade signed with a different key. Uninstalling
-the existing app deletes its private playlists and settings.
+- [YarixAmp Android APK](../.github/workflows/android.yml) builds both
+  debug APKs and runs lint. Only the player and checksum are uploaded.
+- [YarixAmp Android Release APK (trial)](../.github/workflows/android-release.yml)
+  builds the release variant and runs release lint. It signs a test copy
+  with a fresh temporary key. No repository secrets are required.
+
+To reproduce the trial locally with JDK 21 and Build Tools 36.0.0, run
+
+```sh
+android/gradlew -p android --no-daemon assembleRelease lintRelease
+bash scripts/package_android.sh trial
+```
+
+Find the signed APK and SHA-256 file under `build/android-apk/`. The
+Gradle output remains unsigned. The packaging script verifies the signature,
+version, package name, both JNI libraries, 16 KB ZIP alignment and notices.
+Run `shasum -a 256 -c *.apk.sha256` in the extracted artifact directory.
+
+**Use a disposable emulator for trial builds.** The package name is the
+same as the regular app. Each trial has a different signing certificate.
+Android rejects updates across different keys, including debug builds.
+Uninstalling deletes private playlists and settings. Never publish a
+trial APK. A public release needs a durable signing key and an update test.
 
 ## Test a disposable emulator
 
@@ -207,6 +273,19 @@ adb -s "$ANDROID_SERIAL" install -r android/build/outputs/apk/debug/YarixAmp-deb
 adb -s "$ANDROID_SERIAL" install -r android/build/outputs/apk/androidTest/debug/YarixAmp-debug-androidTest.apk
 adb -s "$ANDROID_SERIAL" shell am instrument -w com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck
 ```
+
+On the emulator, PlaybackCheck exercises streaming AudioTrack replacement
+at 44.1, 48 and 96 kHz with a simulated route, injects route loss and checks
+that real USB mode rejects the missing DAC. Check clock lock, digital
+samples and audible transitions separately on a physical Android 14+ device.
+
+For the optional album regression, create a disposable `Music/Yarix144`
+directory on the emulator with a 2400-second `large.flac` over 256 MiB and
+an `album.cue` pointing to it. Use four AUDIO tracks with INDEX 01 at
+`00:00:00`, `04:02:37`, `26:13:42` and `34:10:12`. Use non-silent audio at
+each start. Select it via **Playlists → Scan music folder → Use this folder**.
+Add `-e album true` after `instrument -w`. This plays the first track in full and checks individual starts,
+handoffs at all three boundaries, ordering and independent reads of a file slice.
 
 Expect `playback=PASS` and instrumentation result code `-1`. The test verifies
 Afterglow dimensions, preset data, queue boundaries, repeat and shuffle.

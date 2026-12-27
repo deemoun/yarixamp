@@ -22,6 +22,7 @@ impl Visual {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Sound {
+    pub output_mode: OutputMode,
     pub visual: Visual,
     pub speed_percent: u16,
     pub pitch_semitones: i8,
@@ -36,6 +37,7 @@ pub struct Sound {
 impl Default for Sound {
     fn default() -> Self {
         Self {
+            output_mode: OutputMode::System,
             visual: Visual::Spectrum,
             speed_percent: 100,
             pitch_semitones: 0,
@@ -62,8 +64,13 @@ impl Sound {
                 .all(|s| (0.0..=60.).contains(s))
     }
     fn apply(self, session: &mut Session) {
+        session.set_bit_perfect(self.output_mode == OutputMode::BitPerfect);
         #[cfg(target_os = "macos")]
-        session.set_silence_cutoff(self.silence_db);
+        session.set_silence_cutoff(if self.output_mode == OutputMode::BitPerfect {
+            None
+        } else {
+            self.silence_db
+        });
         session.set_fades(self.fade_in, self.fade_out);
         let p = session.player();
         p.set_speed(
@@ -83,6 +90,13 @@ impl Audio {
         if !sound.valid() {
             return;
         }
+        if self.ui.sound.output_mode != sound.output_mode {
+            if self.session.player().status() != Status::Stopped || self.ui.station.is_some() {
+                self.ui.error = Some("Stop playback before changing output mode".into());
+                return;
+            }
+            self.output = None;
+        }
         if self.ui.sound.transitions() != sound.transitions() {
             self.session.cancel_preload();
         }
@@ -90,7 +104,7 @@ impl Audio {
         self.ui.sound = sound;
     }
     pub(super) fn overlap(&self) -> f64 {
-        if !self.stop_after && !self.ui.manual && self.queue.has_next() {
+        if !self.follows_rate() && !self.stop_after && !self.ui.manual && self.queue.has_next() {
             self.ui.sound.crossfade
         } else {
             0.
@@ -140,7 +154,11 @@ impl Audio {
             return Err("Stop the radio before switching devices".into());
         }
         let status = self.session.player().status();
-        if status != Status::Stopped {
+        if status == Status::Stopped {
+            self.output = None;
+        } else if self.follows_rate() || self.ui.sound.output_mode.follows(id.as_deref()) {
+            return Err("Stop playback before switching direct outputs".into());
+        } else {
             #[cfg(target_os = "macos")]
             if self.buffering.is_some() || self.render.is_some() || self.conversion.is_some() {
                 return Err("Stop this stream or converted track before switching devices".into());
@@ -198,7 +216,7 @@ impl Audio {
             session.player().set_volume(self.ui.volume);
             self.isolated = None;
             self.session = session;
-            self.output = Some(sink);
+            self.output = Some(playback::Output::system(sink));
         }
         self.ui.output = id;
         Ok(())
@@ -244,6 +262,21 @@ fn controls_stay_silent_until_play() {
     a.handle(Command::Output(Some("test".into()))).unwrap();
     assert!(a.output.is_none());
     assert_eq!(a.ui.output.as_deref(), Some("test"));
+    a.handle(Command::Effects(Sound {
+        output_mode: OutputMode::BitPerfect,
+        ..sound
+    }))
+    .unwrap();
+    assert!(a.follows_rate());
+    let format = (2.try_into().unwrap(), 44100.try_into().unwrap());
+    assert!(
+        a.ensure_output(Some(format))
+            .unwrap_err()
+            .to_string()
+            .contains("100%")
+    );
+    assert!(a.output.is_none());
+    assert_eq!(a.ui.volume, State::default().volume);
 }
 
 #[test]

@@ -134,6 +134,7 @@ pub(super) fn output_path(dir: &TempDir) -> PathBuf {
 struct Stage {
     dir: TempDir,
     tools: TempDir,
+    binaries: PathBuf,
     input: PathBuf,
 }
 impl Stage {
@@ -149,8 +150,7 @@ impl Stage {
         let root = stage.path();
         let host = root.join("PluginHost");
         fs::copy(helper, &host)?;
-        let contents = root.join("Contents");
-        package::copy(&decoder.bundle.join("Contents"), &contents)?;
+        let binaries = package::stage(&decoder.bundle, root)?;
         let mut input = path.to_owned();
         if decoder.tool.is_some() {
             input = dir
@@ -165,13 +165,13 @@ impl Stage {
         Ok(Self {
             dir,
             tools: stage,
+            binaries,
             input,
         })
     }
     fn command(&self, decoder: &Decoder, info: bool, song: Option<NonZeroU16>) -> Command {
         let root = self.tools.path();
         let host = root.join("PluginHost");
-        let contents = root.join("Contents");
         let mut cmd = Command::new(host);
         cmd.current_dir(root)
             .env_clear()
@@ -179,8 +179,7 @@ impl Stage {
             .env("LANG", "en_US.UTF-8")
             .arg("0")
             .arg(
-                contents
-                    .join("MacOS")
+                self.binaries
                     .join(decoder.tool.as_deref().unwrap_or("ffmpeg")),
             )
             .stdin(Stdio::null())
@@ -367,7 +366,7 @@ fn multi_song() -> Result<()> {
     ]);
     fs::write(&path, &nsf)?;
     let bundle = PathBuf::from(std::env::var("YARIXAMP_FFMPEG_PLUGIN")?)
-        .with_file_name("YarixAmp Chiptune.macampplugin");
+        .with_file_name("YarixAmp Chiptune.yarixplugin");
     let mut m = Manager::open(tmp.path(), &State::default())?;
     m.install(&bundle, |_| true)?;
     m.action(

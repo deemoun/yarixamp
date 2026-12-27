@@ -1,6 +1,19 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LibraryText {
+    pub font: usize,
+    pub size: usize,
+}
+
+impl Default for LibraryText {
+    fn default() -> Self {
+        Self { font: 0, size: 16 }
+    }
+}
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Options {
@@ -10,6 +23,7 @@ pub struct Options {
     pub remember: bool,
     pub rescan: bool,
     pub compact: bool,
+    pub text: LibraryText,
     pub bolt_library: bool,
     // Old profiles always wrote bolt_about=false, even without a user choice.
     #[serde(rename = "bolt_about", skip_serializing)]
@@ -23,6 +37,8 @@ pub struct Options {
 impl Options {
     pub fn valid(&self) -> bool {
         self.resize < 3
+            && self.text.font < crate::controls::LIST_FONTS.len()
+            && (13..=20).contains(&self.text.size)
             && (10..=10000).contains(&self.limit())
             && self.languages.len() <= 512
             && !self.languages.contains(char::is_control)
@@ -98,12 +114,12 @@ impl Browser {
     pub(super) fn columns(&self, w: usize) -> [usize; 7] {
         let total: usize = self.widths.iter().sum();
         if total == 0 && self.column_mode == 0 {
-            return render::columns(w);
+            return render::columns(w, self.text.size);
         }
         let span = w - render::SIDE - 12;
         let mut widths = self.widths;
         if total == 0 {
-            let defaults = render::columns(920);
+            let defaults = render::columns(920, self.text.size);
             widths = std::array::from_fn(|i| defaults[i + 1] - defaults[i]);
         }
         let total: usize = widths.iter().sum();

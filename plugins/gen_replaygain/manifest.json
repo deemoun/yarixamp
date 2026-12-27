@@ -1,0 +1,37 @@
+{
+  "formatVersion": 1,
+  "id": "com.yarixamp.plugin.replaygain",
+  "title": "YarixAmp ReplayGain 1.1 [gen_replaygain]",
+  "version": "1.1",
+  "kind": "general",
+  "tool": "gen_replaygain",
+  "api": 1,
+  "network": false,
+  "requires": [
+    "track.gain",
+    "playlist.read"
+  ],
+  "settings": [
+    {
+      "key": "mode",
+      "title": "Mode",
+      "type": "choice",
+      "default": "Track",
+      "choices": [
+        "Track",
+        "Album"
+      ]
+    },
+    {
+      "key": "untagged",
+      "title": "Files without tags",
+      "type": "choice",
+      "default": "Measure loudness",
+      "choices": [
+        "Measure loudness",
+        "Play as recorded"
+      ]
+    }
+  ],
+  "playlistPages": true
+}

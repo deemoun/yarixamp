@@ -82,7 +82,6 @@ impl Saved {
 impl Geometry {
     pub fn read(path: &std::path::Path) -> Result<Self, Box<dyn Error>> {
         let g: Self = serde_json::from_slice(&std::fs::read(path)?)?;
-        let (w, h) = g.extra;
         if !g.native.values().all(|[x, y, w, h]| {
             x.unsigned_abs() <= 1_000_000
                 && y.unsigned_abs() <= 1_000_000
@@ -91,12 +90,7 @@ impl Geometry {
         }) {
             return Err("Invalid native window geometry".into());
         }
-        if w > 500
-            || h > 580
-            || !w.is_multiple_of(25)
-            || !h.is_multiple_of(29)
-            || !g.frames.values().all(Saved::valid)
-        {
+        if !crate::view::valid_playlist_extra(g.extra) || !g.frames.values().all(Saved::valid) {
             return Err("Invalid window geometry".into());
         }
         Ok(g)
@@ -421,7 +415,7 @@ fn restore_across_dpi_and_missing_monitors() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("windows.json");
     let mut geometry = Geometry {
-        extra: (50, 29),
+        extra: (947, 911),
         shade: [false, true, false],
         ..Default::default()
     };

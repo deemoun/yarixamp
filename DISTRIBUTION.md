@@ -1,10 +1,55 @@
-# Desktop distribution audit
+# Distribution audit
 
 This inventory covers the YarixAmp 1.0 release line. The [MIT notice](LICENSE) covers
 project code. Third-party notices travel with their components. Opening the
 source repository and publishing downloadable binaries are separate decisions.
 
-## Android APE decoder
+## Plug-in SDK
+
+`python3 scripts/package_plugin_sdk.py` builds a separate source ZIP with the
+MIT license, API contract, offline test cases, Cargo lockfile and Rust examples.
+It ships no dependency sources, native binaries or private build output. The
+SDK archive is independent of desktop release packages. Review the notices
+for the actual linked dependencies before distributing compiled example tools.
+
+### Plug-in release preflight
+
+Run `CARGO_NET_OFFLINE=true scripts/publish_plugins.sh 1.0.4 --check`
+on macOS after building the plug-ins and caching the locked dependencies.
+Without the player tag this checks the local candidate only. Publication
+requires matching tagged inputs and separate authorization. The SDK version
+comes from its own crate. Keep the SDK ZIP and checksum, native source ZIP,
+Rust notices, project license, [release notes](.github/plugin-release-notes.md)
+and checksum inventory with the 20 ZIPs. The SDK and source kit are
+developer downloads, not installable catalog entries.
+
+[Source packaging](scripts/package_plugin_sources.py) checks the original
+six tarballs against the builder pins and compares bundled license texts
+with upstream files and the vendored EEL2 notice. The 1.0.4 candidate
+covered 177 Rust dependencies. The SDK and two standalone DSP workspaces
+were checked against the same inventory. Rebuild in an empty directory
+using [the relinking instructions](plugins/RELINKING.md).
+
+The macOS preflight rebuilt Chiptune, Modules, FFmpeg and SHOUTcast Source.
+Extracted contents matched except for Mach-O UUIDs and code signatures
+in libavcodec and the two SHOUTcast tools. Original ZIP hashes remain
+authoritative. Review licensing for the final distribution separately.
+
+## Android trial artifacts
+
+The [manual release build](android/README.md#manual-apk-build) produces
+a non-debuggable `android-release-trial.apk` and a SHA-256 sidecar.
+Its temporary certificate cannot sign future updates. Exclude trial and
+debug APKs from public releases. Require stable signing and a verified
+in-place upgrade before distributing an Android release.
+
+## Android notices and APE decoder
+
+The Gradle build runs [android_notices.py](scripts/android_notices.py)
+for both Android ABIs. Check `assets/YarixAmp-LICENSE.txt` against LICENSE
+and `assets/Rust-notices.txt` against the generated inventory. Standard
+builds list 181 Rust dependencies and experimental WASM builds list 188.
+Review Android tooling and non-Cargo dependencies separately before release.
 
 The APK includes the Rust crates oxideav-ape 0.0.6 and oxideav-core 0.1.44.
 Their MIT notices are identical and ship in `assets/OxideAV-LICENSE.txt`.
@@ -125,12 +170,13 @@ No instrument bank or FFmpeg binary is required for these audio formats.
 
 ## Linux desktop font
 
-Both Linux desktop packages copy DejaVuSans.ttf from the Ubuntu
-`fonts-dejavu-core` package installed on the build runner. Ship its
+Both Linux desktop packages include DejaVuSans.ttf, DejaVuSans-Bold.ttf,
+DejaVuSansMono.ttf and DejaVuSerif.ttf from the Ubuntu DejaVu packages
+installed with `fonts-dejavu-core`. Ship the shared notice from
 `/usr/share/doc/fonts-dejavu-core/copyright` unchanged as
 `usr/share/doc/yarixamp/DejaVuSans-LICENSE` in the AppImage and
 `YarixAmp/copyright` in the desktop tarball. Both packagers compare
-the extracted font and notice with the installed files.
+all four extracted fonts and the notice with the installed files.
 
 The AppImage uses the original YarixAmp PNGs at 16, 32, 128, 256 and 512 pixels
 in the hicolor theme. Check the extracted icons, root PNG, `.DirIcon` and
@@ -172,10 +218,12 @@ transitive dependencies. They do not measure what remains after linking.
 - [The packager](scripts/package_macos.py) writes the desktop inventory and
   deduplicated notices to `Contents/Resources/Rust-notices.txt`. Normal
   packaging works from the checked-in files and the local Cargo cache.
-- For 37 packages without a top-level notice, the [index](scripts/notices/index.txt)
+- For packages without a top-level license text, the [index](scripts/notices/index.txt)
   pins a supplement by crate and version. Upstream revisions come from the
   crate's Cargo VCS metadata. Verify the notice and revision when updating
-  a pin. Missing coverage stops packaging.
+  a pin. Missing coverage stops packaging. For cesu8 1.1.0 the published
+  crate has no VCS revision. The MIT supplement uses the copyright and
+  license declaration in its versioned src/lib.rs.
 - For [dispatch 0.2.0](https://github.com/SSheldon/rust-dispatch/blob/82d6c7a5b75dc0c71c3f46f87bb6c16a476f7748/Cargo.toml),
   the manifest supplies the author and MIT identifier. The supplement uses
   standard MIT terms. Verify attribution with upstream. Review the
@@ -184,9 +232,22 @@ transitive dependencies. They do not measure what remains after linking.
   and check that all notices match the selected versions.
 - The app includes AVS notices, GOOM and projectM licenses and source
   archives. Verify source correspondence with the final native libraries.
+- Only experimental desktop and Android builds embed the Warmth EQ module built from
+  `plugins/wasm/warmth.rs`. Compare the rebuilt bytes before release. Include
+  Wasmi and wasmparser notices from `scripts/notices` in runtime inventories.
+  The source SDK includes the example source only.
+
 - The [plug-in release script](scripts/publish_plugins.sh) generates a
   separate Rust notice file and includes it and the project license with
-  release assets. The 18 local tool ZIPs were inspected separately.
+  release assets. Keep the final ZIPs intact after pinning their SHA-256
+  values in `plugins/catalog.json` and building the desktop. The publisher
+  rejects a different tag, asset list, digest, identity, network declaration
+  or local home path. Confirm the original and plug-in tags resolve to the
+  same commit before publication. It checks 18 macOS tools
+  and two SDK examples (including Linux and Windows binary headers) with
+  [the archive verifier](scripts/check_plugin_archives.py). Each archive
+  needs one `.yarixplugin` root, signed tools for both Mac architectures
+  and no Swift runtime dependencies.
   FFmpeg, Modules, Chiptune and SHOUTcast include native license and
   source information. Signal Processing Studio includes EEL2 attribution.
   Check source availability, static linking and relinking materials against
@@ -195,9 +256,10 @@ transitive dependencies. They do not measure what remains after linking.
 
 ## Dependency maintenance
 
-The 2026-12-23 comparison used exact versions in Cargo.lock and a downloaded
-[OSV crates.io snapshot](https://google.github.io/osv.dev/data/). It was a
-local version comparison, without sending the dependency list to a service.
+In December 2026, phase 16.0 checked 439 distinct external crate/version
+pairs from the workspace, dsp_sc, dsp_sps and template lockfiles against a
+downloaded [OSV crates.io snapshot](https://google.github.io/osv.dev/data/).
+The comparison ran locally without sending the dependency list to a service.
 
 - [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html)
   identified an older bundled SQLite. The lock now uses rusqlite 0.41.1

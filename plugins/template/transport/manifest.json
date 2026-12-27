@@ -1,0 +1,16 @@
+{
+  "formatVersion": 1,
+  "id": "com.example.yarixamp.transport",
+  "title": "Quick Volume",
+  "version": "1.0",
+  "kind": "general",
+  "api": 1,
+  "tool": "gen_transport",
+  "network": false,
+  "requires": ["player"],
+  "settings": [
+    {"key": "level", "title": "Volume (%)", "type": "number", "min": 0, "max": 100, "default": 25},
+    {"key": "apply", "title": "Apply volume", "type": "button"},
+    {"key": "pause", "title": "Pause playback", "type": "button"}
+  ]
+}

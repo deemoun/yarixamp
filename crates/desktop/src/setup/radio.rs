@@ -12,13 +12,17 @@ const LIST_END: usize = 132 + ROWS * 23;
 const SEARCH: [usize; 4] = [75, 99, 417, 24];
 
 impl Setup {
-    pub fn blink_radio(&mut self, el: &ActiveEventLoop) {
+    pub fn blink_search(&mut self, el: &ActiveEventLoop) {
         if let Some(d) = &self.display {
-            let caret = &mut self.radio.caret;
+            let caret = if self.page == pages::CATALOG {
+                &mut self.catalog.caret
+            } else {
+                &mut self.radio.caret
+            };
             caret.blink(
                 d,
                 el,
-                self.page == 2 && self.dropdown.is_none() && caret.focused,
+                matches!(self.page, 2 | pages::CATALOG) && self.dropdown.is_none() && caret.focused,
             );
         }
     }

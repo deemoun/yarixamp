@@ -1,0 +1,46 @@
+{
+  "formatVersion": 1,
+  "id": "com.yarixamp.plugin.lyrics",
+  "title": "YarixAmp Lyrics 1.1 [gen_lyrics]",
+  "version": "1.1",
+  "kind": "general",
+  "tool": "gen_lyrics",
+  "api": 1,
+  "network": true,
+  "settings": [
+    {
+      "key": "font",
+      "title": "Font",
+      "type": "choice",
+      "default": "Skin font",
+      "choices": [
+        "Skin font",
+        "Monaco",
+        "Menlo",
+        "Geneva",
+        "SF Pro Display",
+        "Courier New",
+        "Helvetica"
+      ]
+    },
+    {
+      "key": "size",
+      "title": "Size",
+      "type": "number",
+      "min": 7,
+      "max": 24,
+      "default": 10
+    },
+    {
+      "key": "align",
+      "title": "Align",
+      "type": "choice",
+      "default": "Left",
+      "choices": [
+        "Left",
+        "Center",
+        "Right"
+      ]
+    }
+  ]
+}

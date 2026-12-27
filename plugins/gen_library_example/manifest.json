@@ -1,0 +1,22 @@
+{
+  "formatVersion": 1,
+  "id": "com.example.yarixamp.library",
+  "title": "Library Example 1.0 [gen_library_example]",
+  "version": "1.0",
+  "kind": "general",
+  "tool": "gen_library_example",
+  "api": 1,
+  "network": true,
+  "requires": [
+    "library.source",
+    "track.resolve"
+  ],
+  "settings": [
+    {
+      "key": "music_url",
+      "title": "Music URL",
+      "type": "text",
+      "default": "http://127.0.0.1:8000/"
+    }
+  ]
+}

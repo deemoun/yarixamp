@@ -36,6 +36,8 @@ def usage(pid):
 def frames(log):
     rows = []
     for line in log.read_bytes().split(b"\n")[:-1]:
+        if line.startswith((b"TRANSPORT Paused ", b"TRANSPORT Stopped ")):
+            raise RuntimeError(f"Playback interrupted: {line.decode(errors='replace')}")
         if line.startswith(b"FRAME ") and len(line.split()) == 3:
             _, position, ns = line.split()
             rows.append((float(position), int(ns) / 1e6))
@@ -88,9 +90,16 @@ def measure(name, scale, playing, seconds, home, skin):
 
         cpu, *_ = sample()
         samples = []
+        # Position deltas alone miss a suspended player and a frozen final frame.
+        last_change, size, stale = begin, log.stat().st_size, 0.
         while time.monotonic() - begin < seconds:
             time.sleep(0.1)
             samples.append(sample())
+            now, current = time.monotonic(), log.stat().st_size
+            if current != size:
+                last_change, size = now, current
+            else:
+                stale = max(stale, now - last_change)
         elapsed = time.monotonic() - begin
         data = frames(log)
         if b"OCCLUDED true " in log.read_bytes():
@@ -98,8 +107,8 @@ def measure(name, scale, playing, seconds, home, skin):
         positions = [position for position, _ in data[offset - 1:]]
         progress = positions[-1] - positions[0]
         step = max((b - a for a, b in zip(positions, positions[1:])), default=0)
-        if playing and (progress < elapsed * 0.9 or step > 0.5):
-            raise RuntimeError(f"{name} playback stalled: {progress=}, {step=}, {elapsed=}")
+        if playing and (progress < elapsed * 0.9 or step > 0.5 or stale >= 0.5):
+            raise RuntimeError(f"{name} playback stalled: {progress=}, {step=}, {stale=}, {elapsed=}")
         if not playing and any(pos > 0 for pos, _ in data):
             raise RuntimeError("Unexpected playback in idle test")
         draws = data[offset:]
@@ -129,11 +138,12 @@ if __name__ == "__main__":
     parser.add_argument("players", choices=["rust", "baseline"], nargs="+")
     parser.add_argument("--seconds", type=float, default=4)
     parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--play-only", action="store_true", help="Skip idle measurements for playback soaks")
     parser.add_argument("--skin", default="afterglow", help="afterglow or a local WSZ/MSZ/WAL path")
-    parser.add_argument("--scale", type=int, choices=range(1, 5))
+    parser.add_argument("--scale", type=float, choices=[1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4])
     args = parser.parse_args()
-    if args.rounds < 1 or not 1 <= args.seconds <= 3600:
-        parser.error("Use at least one round and 1 to 3600 seconds per sample")
+    if args.rounds < 1 or not 1 <= args.seconds <= 7200:
+        parser.error("Use at least one round and 1 to 7200 seconds per sample")
     for name in args.players:
         binary = BUILD / name
         marker = b"YARIXAMP_BENCH_SKIN"
@@ -141,7 +151,7 @@ if __name__ == "__main__":
             parser.error(f"Missing instrumented build at {binary}. See PERFORMANCE.md")
     for trial in range(args.rounds):
         for scale in ([args.scale] if args.scale else range(1, 5)):
-            for playing in [False, True]:
+            for playing in ([True] if args.play_only else [False, True]):
                 for name in (args.players if trial % 2 == 0 else reversed(args.players)):
                     for attempt in range(3):
                         try:

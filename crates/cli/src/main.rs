@@ -7,7 +7,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 use yarixamp_core::{
-    playback::{Session, Track, add, open_output, outputs},
+    playback::{Output, OutputMode, Session, Track, add, outputs},
     player::{Event, Queue, Status},
 };
 
@@ -24,6 +24,7 @@ fn main() -> Result<()> {
     let mut tracks = Vec::new();
     let mut stream = None;
     let mut device = None;
+    let mut mode = OutputMode::System;
     let (mut crossfade, mut fade_in, mut fade_out) = (0., 0., 0.);
     let mut args = env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -46,6 +47,16 @@ fn main() -> Result<()> {
                     return Err("use one stream per invocation".into());
                 }
                 stream = Some(args.next().ok_or("missing stream URL")?);
+            }
+            "--match-rate" | "--bit-perfect" if options => {
+                if mode != OutputMode::System {
+                    return Err("Choose only one output mode".into());
+                }
+                mode = if arg == "--bit-perfect" {
+                    OutputMode::BitPerfect
+                } else {
+                    OutputMode::Follow
+                };
             }
             "--device" if options => device = Some(args.next().ok_or("missing output device ID")?),
             "--crossfade" | "--fade-in" | "--fade-out" if options => {
@@ -85,7 +96,7 @@ fn main() -> Result<()> {
     }
     if tracks.is_empty() && stream.is_none() {
         println!(
-            "yarixamp --version\nyarixamp --devices\nyarixamp [--device ID] [--check] --stream HTTP(S)_URL\nyarixamp [--device ID] [--fade-in SECONDS] [--fade-out SECONDS] [--crossfade SECONDS] [--check] [--shuffle] [--repeat] FILE...\nLocal MP3, MP2, FLAC, WAV, AIFF, AU, M4A, AAC (system decoder), Ogg Vorbis, Opus, MIDI, M3U, PLS, XSPF and CUE.\n--check decodes once without audio output."
+            "yarixamp --version\nyarixamp --devices\nyarixamp [--device ID] [--match-rate | --bit-perfect] [--check] --stream HTTP(S)_URL\nyarixamp [--device ID] [--match-rate | --bit-perfect] [--fade-in SECONDS] [--fade-out SECONDS] [--crossfade SECONDS] [--check] [--shuffle] [--repeat] FILE...\nLocal MP3, MP2, FLAC, WAV, AIFF, AU, M4A, AAC (system decoder), Ogg Vorbis, Opus, MIDI, M3U, PLS, XSPF and CUE.\n--check decodes once without audio output. Bit-perfect uses full volume. Lower DAC volume before playback."
         );
         return Ok(());
     }
@@ -107,8 +118,14 @@ fn main() -> Result<()> {
         }
         return Ok(());
     }
-    let mut output = open_output(device.as_deref())?;
-    output.log_on_drop(false);
+    let follow = mode.follows(device.as_deref());
+    if follow && crossfade > 0. {
+        return Err("Track-rate output cannot crossfade".into());
+    }
+    if mode == OutputMode::BitPerfect && (fade_in > 0. || fade_out > 0.) {
+        return Err("Bit-perfect output cannot fade".into());
+    }
+    let mut output: Option<Output> = None;
     let (tx, rx) = mpsc::channel();
     if io::stdin().is_terminal() {
         println!(
@@ -134,23 +151,52 @@ fn main() -> Result<()> {
     };
     let mut queue = Queue::new(tracks.len().max(1), shuffle, repeat, seed());
     let mut session = Session::default();
-    session.set_output_channels(output.config().channel_count());
+    session.set_bit_perfect(mode == OutputMode::BitPerfect);
     let mut pitch = 0.;
     let mut overlap = 0.;
     loop {
         let fade = if queue.has_next() { crossfade } else { 0. };
         session.set_fades(fade_in, if fade > 0. { 0. } else { fade_out });
+        let track = tracks.get(queue.current().ok_or("empty queue")?);
+        let prepared = if follow && let Some(t) = track {
+            Some(session.prepare_track(t.clone())(
+                &std::sync::atomic::AtomicBool::new(false),
+            )?)
+        } else {
+            None
+        };
+        if follow {
+            let format = prepared
+                .as_ref()
+                .map(|t| t.format())
+                .or_else(|| live.as_ref().map(|s| (s.channels(), s.sample_rate())))
+                .ok_or("No decoded audio")?;
+            Output::switch_rate(&session, &mut output, device.as_deref(), mode, format)?;
+        } else if output.is_none() {
+            output = Some(Output::system(yarixamp_core::playback::open_output(
+                device.as_deref(),
+            )?));
+        }
+        let sink = output.as_ref().unwrap();
+        session.set_output_channels(sink.channels());
         if let Some(source) = live.take() {
             println!("Playing live stream");
-            session.load(output.mixer(), source, true, 0.)?;
+            session.load(sink.mixer(), source, true, 0.)?;
         } else {
-            let track = &tracks[queue.current().ok_or("empty queue")?];
-            session.load_track(output.mixer(), track, overlap)?;
-            println!("{}", label(track));
+            let track = track.ok_or("empty queue")?;
+            if let Some(ready) = prepared {
+                session.play_prepared(sink.mixer(), ready, overlap)?;
+            } else {
+                session.load_track(sink.mixer(), track, overlap)?;
+            }
+            println!("{} ({} Hz output)", label(track), sink.rate());
         }
         overlap = 0.;
         let mut back = false;
         'playing: loop {
+            if sink.failed() {
+                return Err("Audio device disconnected or reset".into());
+            }
             session.tick(fade);
             while let Some(event) = session.player().poll_event() {
                 if let Event::Finished {
@@ -163,7 +209,8 @@ fn main() -> Result<()> {
                     break 'playing;
                 }
             }
-            if crossfade == 0.
+            if !follow
+                && crossfade == 0.
                 && fade_in == 0.
                 && fade_out == 0.
                 && let Some(row) = queue.peek()
@@ -201,6 +248,9 @@ fn main() -> Result<()> {
                         _ => eprintln!("Use s followed by a nonnegative time in seconds."),
                     }
                 }
+                Ok(_) if mode == OutputMode::BitPerfect => {
+                    eprintln!("Mixer controls are disabled in bit-perfect mode.")
+                }
                 Ok(command) => {
                     let args = command.split_whitespace().collect::<Vec<_>>();
                     let Some(value) = args
@@ -235,7 +285,13 @@ fn main() -> Result<()> {
                         _ => eprintln!("Unknown command or value outside the effect range."),
                     }
                 }
-                _ => thread::sleep(Duration::from_millis(if crossfade > 0. { 10 } else { 40 })),
+                _ => thread::sleep(
+                    session.poll_interval(Duration::from_millis(if crossfade > 0. {
+                        10
+                    } else {
+                        40
+                    })),
+                ),
             }
         }
         if queue.advance(back, 1., seed()).is_none() {

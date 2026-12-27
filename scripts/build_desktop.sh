@@ -16,6 +16,7 @@ mkdir -p "$resources" "$app/Contents/MacOS"
 rm -f "$resources/base-2.91.wsz"
 helper_archs=$(uname -m)
 build=(cargo build --release --locked --target-dir target -p "$bin")
+if [[ "${YARIXAMP_WASM_PLUGINS:-0}" == 1 ]]; then build+=(--features wasm-plugins); fi
 case "${1:-}" in
   --intel)
     helper_archs=x86_64

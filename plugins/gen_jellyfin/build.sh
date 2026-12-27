@@ -2,91 +2,18 @@
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
+VERSION="$(plutil -extract version raw "$DIR/manifest.json")"
 CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
 OUT="$DIR/../../build"
-PLUGIN="$OUT/plugins/YarixAmp Jellyfin.macampplugin"
-VERSION="1.0"
+PLUGIN="$OUT/plugins/YarixAmp Jellyfin.yarixplugin"
 ZIP="$OUT/YarixAmp-Jellyfin-$VERSION.zip"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-jellyfin.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 cargo test --locked --manifest-path "$DIR/../../Cargo.toml" -p yarixamp-plugins --bin gen_jellyfin
 "$DIR/../tools/build-rust" gen_jellyfin "$WORK/gen_jellyfin"
-mkdir -p "$PLUGIN/Contents/MacOS"
-cp "$WORK/gen_jellyfin" "$PLUGIN/Contents/MacOS/gen_jellyfin"
-strip -x "$PLUGIN/Contents/MacOS/gen_jellyfin"
-cat > "$PLUGIN/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.jellyfin</string>
-    <key>CFBundleName</key><string>YarixAmp Jellyfin</string>
-    <key>CFBundleShortVersionString</key><string>$VERSION</string>
-    <key>CFBundleExecutable</key><string>gen_jellyfin</string>
-    <key>MacAmpPluginKind</key><string>general</string>
-    <key>MacAmpPluginTool</key><string>gen_jellyfin</string>
-    <key>MacAmpPluginTitle</key><string>YarixAmp Jellyfin $VERSION [gen_jellyfin]</string>
-    <key>MacAmpPluginAPI</key><integer>1</integer>
-    <key>MacAmpPluginNetwork</key><true/>
-    <key>MacAmpPluginPlaylistPages</key><true/>
-    <key>MacAmpPluginRequires</key>
-    <array>
-        <string>library.source</string><string>track.resolve</string><string>cache</string>
-        <string>window.lines</string><string>window.controls</string><string>playlist.read</string><string>menu.items</string>
-        <string>settings.button</string><string>settings.secret</string><string>settings.qr</string>
-    </array>
-    <key>MacAmpPluginSettings</key>
-    <array>
-        <dict>
-            <key>key</key><string>server</string>
-            <key>title</key><string>Server</string>
-            <key>type</key><string>text</string>
-            <key>default</key><string></string>
-        </dict>
-        <dict>
-            <key>key</key><string>quick</string>
-            <key>title</key><string>Quick Connect</string>
-            <key>type</key><string>button</string>
-        </dict>
-        <dict>
-            <key>key</key><string>username</string>
-            <key>title</key><string>Username</string>
-            <key>type</key><string>text</string>
-            <key>default</key><string></string>
-        </dict>
-        <dict>
-            <key>key</key><string>password</string>
-            <key>title</key><string>Password</string>
-            <key>type</key><string>secret</string>
-            <key>default</key><string></string>
-        </dict>
-        <dict>
-            <key>key</key><string>login</string>
-            <key>title</key><string>Sign in</string>
-            <key>type</key><string>button</string>
-        </dict>
-        <dict>
-            <key>key</key><string>status</string>
-            <key>title</key><string>Jellyfin</string>
-            <key>type</key><string>qr</string>
-            <key>default</key><string></string>
-        </dict>
-        <dict>
-            <key>key</key><string>refresh</string>
-            <key>title</key><string>Refresh Library</string>
-            <key>type</key><string>button</string>
-        </dict>
-        <dict>
-            <key>key</key><string>disconnect</string>
-            <key>title</key><string>Disconnect...</string>
-            <key>type</key><string>button</string>
-            <key>confirm</key><string>Sign out of Jellyfin and remove the saved catalog for this account?</string>
-        </dict>
-    </array>
-</dict>
-</plist>
-PLIST
-codesign --force --deep --sign - "$PLUGIN"
+rm -rf "$PLUGIN" "$ZIP"
+"$DIR/../tools/stage-macos" "$PLUGIN" "$WORK/gen_jellyfin"
+cp "$DIR/manifest.json" "$PLUGIN/"
 "$CHECK" "$PLUGIN" --script "$DIR/check.jsonl"
 (cd "$(dirname "$PLUGIN")" && ditto -c -k --norsrc --noextattr --noacl --keepParent "$(basename "$PLUGIN")" "$ZIP")
 du -sh "$PLUGIN" "$ZIP"

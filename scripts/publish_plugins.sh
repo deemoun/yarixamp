@@ -1,6 +1,6 @@
 #!/bin/bash
-# Run scripts/publish_plugins.sh 1.0.0 --check before a separate authorized release.
-# Requires a local v1.0.0 tag, release notes and the matching plug-in ZIPs.
+# Run scripts/publish_plugins.sh 1.0.4 --check before a separate authorized release.
+# Publication also requires a matching local player tag and clean release inputs.
 set -euo pipefail
 
 REPO="deemoun/yarixamp"
@@ -25,41 +25,40 @@ ARCHIVES=(
     YarixAmp-Finder-Tags-1.0.zip
     YarixAmp-Listening-Stats-1.0.zip
     YarixAmp-Signal-Processing-Studio-1.0.zip
+    gen_myplugin-1.0-macos-arm64-macos-x64-linux-x64-linux-arm64-windows-x64.zip
+    gen_transport-1.0-macos-arm64-macos-x64-linux-x64-linux-arm64-windows-x64.zip
 )
+cd "$(dirname "$0")/.."
 # Pages whose plug-in links must point at this version's set
 LINKED_DOCS=(README.md MANUAL.md guide/README.md guide/plugins/*.md)
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$ROOT"
 
 die() { echo "Error: $*" >&2; exit 1; }
 step() { echo "==> $*"; }
-http_code() { curl -sIL -o /dev/null -w '%{http_code}' "$1"; }
+http_code() { curl --disable --max-time 20 --proto =https -sSIL -o /dev/null -w '%{http_code}' "$1"; }
 
 VERSION="${1:-}"
 MODE="${2:-}"
 [[ $# -le 2 && ( -z "$MODE" || "$MODE" == "--check" ) ]] || die "unknown release option"
-[ -n "$VERSION" ] || die "usage: scripts/publish_plugins.sh X.Y [--check]"
+[[ -n "$VERSION" && "$(python3 scripts/release_version.py --version="$VERSION")" == "$VERSION" ]] || die "usage: scripts/publish_plugins.sh X.Y.Z [--check]"
 PLAYER_TAG="v$VERSION"
 TAG="plugins-$VERSION"
-NOTES="build/RELEASE-plugins-$VERSION.md"
+NOTES=".github/plugin-release-notes.md"
 
 step "Checking $TAG"
-git rev-parse -q --verify "refs/tags/$PLAYER_TAG" >/dev/null || die "no local tag $PLAYER_TAG"
+if ! commit=$(git rev-parse -q --verify "refs/tags/$PLAYER_TAG^{commit}"); then
+    [[ "$MODE" == "--check" ]] || die "no local tag $PLAYER_TAG"
+    echo "Pre-tag check only: $PLAYER_TAG is missing. Publication remains blocked."
+else
+    git diff --quiet "$commit" -- Cargo.toml Cargo.lock plugins scripts "$NOTES" LICENSE vendor/AVS || die "release inputs differ from $PLAYER_TAG"
+    [[ -z "$(git ls-files --others --exclude-standard -- plugins scripts "$NOTES")" ]] || die "untracked release inputs"
+fi
+if git show-ref --verify --quiet "refs/tags/$TAG"; then
+    [[ "$(git rev-parse "refs/tags/$TAG^{commit}")" == "$commit" ]] || die "$TAG points to another commit"
+fi
 [ -e "$NOTES" ] || die "missing $NOTES"
 # An old ZIP can outlive a rebuilt plug-in with the same version.
-tool=$(mktemp)
-trap 'rm -f "$tool"' EXIT
-for name in "${ARCHIVES[@]}"; do
-    archive="build/$name"
-    [ -f "$archive" ] || die "missing $archive"
-    entries=$(unzip -Z1 "$archive" | grep -E '\.macampplugin/Contents/MacOS/[^/]+$') || die "missing tools in $archive"
-    while IFS= read -r entry; do
-        unzip -p "$archive" "$entry" > "$tool"
-        links=$(otool -arch all -L "$tool")
-        if grep -q '/libswift' <<<"$links"; then die "rebuild $archive with the Rust plug-in"; fi
-    done <<<"$entries"
-done
+python3 scripts/check_plugin_archives.py --catalog "$TAG" "${ARCHIVES[@]}"
 # Any link to another set (the old shared `plugins` release or an earlier version) is left over
 stale=$(grep -n -E "releases/(download|tag)/plugins" "${LINKED_DOCS[@]}" | grep -v -E "releases/(download|tag)/$TAG([/)]|$)" || true)
 [ -z "$stale" ] || die "links to another plug-in set:"$'\n'"$stale"
@@ -67,16 +66,15 @@ stale=$(grep -n -E "releases/(download|tag)/plugins" "${LINKED_DOCS[@]}" | grep 
 for name in $(grep -h -o -E "releases/download/$TAG/[^)\" ]+" "${LINKED_DOCS[@]}" | sed 's#.*/##' | sort -u); do
     [[ " ${ARCHIVES[*]} " == *" $name "* ]] || die "a page links to $name, which isn't in this set"
 done
-rust_notices="build/YarixAmp-Plugin-Notices-$VERSION.txt"
-python3 - "$rust_notices" <<'PYNOTICES'
-from pathlib import Path
-import sys
-from scripts.package_macos import notices
-
-notices(["aarch64-apple-darwin", "x86_64-apple-darwin"], Path(sys.argv[1]), "yarixamp-plugins")
-PYNOTICES
+python3 scripts/package_plugin_sources.py
+sdk=$(python3 scripts/package_plugin_sdk.py)
+sdk=${sdk##*/}
+assets=("${ARCHIVES[@]}" "YarixAmp-Plugin-Notices-$VERSION.txt" "YarixAmp-Plugin-Sources-$VERSION.zip" "$sdk" "$sdk.sha256")
+sums="YarixAmp-Plugin-Checksums-$VERSION.txt"
+(cd build && shasum -a 256 "${assets[@]}" > "$sums" && shasum -a 256 -c "$sums")
+assets+=("$sums")
 if [ "$MODE" = "--check" ]; then
-    echo "All checks passed; nothing published."
+    echo "Local asset checks passed. Nothing published."
     exit 0
 fi
 command -v gh >/dev/null || die "gh is not installed"
@@ -84,15 +82,15 @@ gh auth status >/dev/null 2>&1 || die "gh is not logged in (gh auth login)"
 ! gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1 || die "$TAG is already published"
 
 step "Tagging $TAG at $PLAYER_TAG"
-git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || git tag "$TAG" "$PLAYER_TAG"
-git push origin "$TAG"
+git show-ref --verify --quiet "refs/tags/$TAG" || git tag "$TAG" "$commit"
+git push origin "refs/tags/$TAG"
 
 step "Creating the GitHub release $TAG"
 # Keep the latest release reserved for the player.
 gh release create "$TAG" --repo "$REPO" --verify-tag --title "YarixAmp $VERSION plug-ins" --latest=false \
-    --notes-file "$NOTES" LICENSE "$rust_notices" "${ARCHIVES[@]/#/build/}"
+    --notes-file "$NOTES" LICENSE "${assets[@]/#/build/}"
 base="https://github.com/$REPO/releases/download/$TAG"
-for name in "${ARCHIVES[@]}"; do
+for name in LICENSE "${assets[@]}"; do
     code=$(http_code "$base/$name")
     [ "$code" = "200" ] || die "$base/$name answers $code"
     echo "    $name: 200"

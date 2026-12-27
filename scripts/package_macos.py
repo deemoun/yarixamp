@@ -24,15 +24,16 @@ def cargo_home():
     return Path(os.getenv("CARGO_HOME", Path.home() / ".cargo")).resolve()
 
 
-def notices(targets, destination, package_name="yarixamp-desktop"):
+def notices(targets, destination, package_name="yarixamp-desktop", features=()):
+    flags = [f"--features={package_name}/{feature}" for feature in features]
     tree = subprocess.check_output([
-        "cargo", "tree", "--locked", "-p", package_name,
+        "cargo", "tree", "--locked", "-p", package_name, *flags,
         *(f"--target={target}" for target in targets),
         "-e", "normal", "--prefix", "none", "--no-dedupe",
     ], text=True)
     dependencies = {tuple(line.split()[:2]) for line in tree.splitlines() if line.strip()}
     metadata = json.loads(subprocess.check_output([
-        "cargo", "metadata", "--locked", "--format-version", "1",
+        "cargo", "metadata", "--locked", "--format-version", "1", *flags,
         *(f"--filter-platform={target}" for target in targets),
     ]))
     # Some crates publish their license only at the upstream workspace root.

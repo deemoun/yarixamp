@@ -8,11 +8,10 @@ use std::{
     process::{Child, Command, Stdio},
     sync::mpsc::{self, TryRecvError},
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
-const LINE: usize = 65536;
-const TIMEOUT: Duration = Duration::from_secs(2);
+use yarixamp_core::plugins::protocol::{CommandReader, LINE, TIMEOUT, write_playlist};
 
 enum Input {
     Line(Vec<u8>),
@@ -74,7 +73,7 @@ impl Host {
             rows,
             offset,
             all,
-            self.api.gain || self.api.reread,
+            self.api.permissions.gain || self.api.permissions.reread,
             self.token,
         ))
     }
@@ -131,8 +130,7 @@ fn run(
         return Err("Missing signed helper. Reinstall YarixAmp.".into());
     }
     fs::copy(helper, &host)?;
-    package::copy(bundle, &root.join("Plugin.macampplugin"))?;
-    let executable = root.join("Plugin.macampplugin/Contents/MacOS").join(tool);
+    let executable = package::stage(bundle, root)?.join(tool);
     let (mut socket, end) = UnixStream::pair()?;
     let _ = interrupt.set(socket.try_clone()?);
     socket.set_read_timeout(Some(Duration::from_millis(100)))?;
@@ -151,11 +149,8 @@ fn run(
             .stderr(Stdio::null())
             .spawn()?,
     );
-    let mut line = vec![];
+    let mut reader = CommandReader::default();
     let mut buffer = [0; 8192];
-    let mut window = Instant::now();
-    let mut count = 0;
-    let mut partial = None;
     loop {
         if let Some(exit) = process.0.try_wait()? {
             return Err(format!(
@@ -173,9 +168,7 @@ fn run(
                 Err(TryRecvError::Empty) => break,
             }
         }
-        if partial.is_some_and(|t: Instant| t.elapsed() > TIMEOUT) {
-            return Err("Timed out reading a plug-in command".into());
-        }
+        reader.check_timeout()?;
         let n = match socket.read(&mut buffer) {
             Ok(0) => return Err("Tool disconnected. Check its executable and dependencies.".into()),
             Ok(n) => n,
@@ -189,29 +182,7 @@ fn run(
             }
             Err(e) => return Err(e.into()),
         };
-        for &b in &buffer[..n] {
-            if b != b'\n' {
-                partial.get_or_insert_with(Instant::now);
-                if line.len() >= 1024 * 1024 {
-                    return Err("Oversized plug-in command".into());
-                }
-                line.push(b);
-                continue;
-            }
-            partial = None;
-            if window.elapsed() >= Duration::from_secs(1) {
-                window = Instant::now();
-                count = 0;
-            }
-            count += 1;
-            if count > 64 {
-                return Err("Too many plug-in commands".into());
-            }
-            if count <= 20 {
-                emit(serde_json::from_slice(&line).unwrap_or(Value::Null));
-            }
-            line.clear();
-        }
+        reader.push(&buffer[..n], &emit)?;
     }
 }
 
@@ -224,54 +195,16 @@ fn write_pages(
     gain: bool,
     owner: Uuid,
 ) -> Result<()> {
-    let mut offset = start.min(rows.len());
-    loop {
-        let mut data = String::from("{\"event\":\"playlist\",\"tracks\":[");
-        let mut next = offset;
-        for (i, row) in rows.iter().enumerate().skip(offset) {
-            let mut item = json!({"index":i+1,"title":row.track.title,"artist":row.track.artist,"duration":row.duration,
+    write_playlist(out, rows.len(), start, all, |i| {
+        let row = &rows[i];
+        let mut item = json!({"index":i+1,"title":row.track.title,"artist":row.track.artist,"duration":row.duration,
  "stream":!row.local(),"url":row_url(row,owner)});
-            if gain && row.local() {
-                item["file"] = json!(row.track.path)
-            }
-            let mut encoded = item.to_string();
-            if encoded.len() > 60000 {
-                for key in ["artist", "title"] {
-                    item[key] = json!(
-                        item[key]
-                            .as_str()
-                            .unwrap_or_default()
-                            .chars()
-                            .take(1024)
-                            .collect::<String>()
-                    )
-                }
-                encoded = item.to_string();
-                if encoded.len() > 60000 {
-                    item.as_object_mut().unwrap().remove("file");
-                    encoded = item.to_string()
-                }
-            }
-            if data.len() + encoded.len() > LINE - 160 {
-                break;
-            }
-            if i > offset {
-                data.push(',')
-            }
-            data.push_str(&encoded);
-            next = i + 1;
+        if gain && row.local() {
+            item["file"] = json!(row.track.path)
         }
-        let more = next < rows.len();
-        writeln!(
-            out,
-            "{data}],\"offset\":{offset},\"total\":{},\"more\":{more}}}",
-            rows.len()
-        )?;
-        if !all || !more {
-            return Ok(());
-        }
-        offset = next;
-    }
+        item
+    })?;
+    Ok(())
 }
 #[test]
 fn large_playlist_pages() -> Result<()> {

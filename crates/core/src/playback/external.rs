@@ -117,6 +117,9 @@ impl Session {
         self.cancel_preload();
     }
     pub fn external(&self) -> Option<Arc<External>> {
+        if self.direct {
+            return None;
+        }
         let (ch, rate) = self.format?;
         Some(
             self.clock

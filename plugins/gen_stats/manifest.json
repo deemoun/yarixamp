@@ -1,0 +1,48 @@
+{
+  "formatVersion": 1,
+  "id": "com.yarixamp.plugin.stats",
+  "title": "YarixAmp Listening Stats 1.0 [gen_stats]",
+  "version": "1.0",
+  "kind": "general",
+  "tool": "gen_stats",
+  "api": 1,
+  "network": false,
+  "requires": [
+    "playlist.read",
+    "track.file",
+    "window.skin",
+    "window.skin.layout",
+    "settings.button"
+  ],
+  "settings": [
+    {
+      "key": "view",
+      "title": "Show",
+      "type": "choice",
+      "default": "Tracks",
+      "choices": [
+        "Tracks",
+        "Artists",
+        "Stations"
+      ]
+    },
+    {
+      "key": "period",
+      "title": "Period",
+      "type": "choice",
+      "default": "Week",
+      "choices": [
+        "3 days",
+        "Week",
+        "Month"
+      ]
+    },
+    {
+      "key": "reset",
+      "title": "Reset statistics...",
+      "type": "button",
+      "confirm": "Delete all listening history on this Mac? This can't be undone."
+    }
+  ],
+  "playlistPages": true
+}

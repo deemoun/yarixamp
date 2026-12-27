@@ -2,73 +2,23 @@
 # Builds the General Purpose Sleep Timer example: build/YarixAmp-Sleep-Timer-1.3.zip.
 set -euo pipefail
 
-VERSION="1.3"
 TOOL="gen_sleep"
 DIR="$(cd "$(dirname "$0")" && pwd)"
+VERSION="$(plutil -extract version raw "$DIR/manifest.json")"
 ROOT="$(cd "$DIR/../.." && pwd)"
 PLUGIN_CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-gen-sleep.XXXXXX")"
-PLUGIN="$ROOT/build/plugins/YarixAmp Sleep Timer.macampplugin"
+PLUGIN="$ROOT/build/plugins/YarixAmp Sleep Timer.yarixplugin"
 trap 'rm -rf "$WORK"' EXIT
 
 "$DIR/../tools/build-rust" "$TOOL" "$WORK/$TOOL"
 
 rm -rf "$PLUGIN"
-mkdir -p "$PLUGIN/Contents/MacOS"
-cp "$WORK/$TOOL" "$PLUGIN/Contents/MacOS/$TOOL"
-strip -x "$PLUGIN/Contents/MacOS/$TOOL"
+"$DIR/../tools/stage-macos" "$PLUGIN" "$WORK/$TOOL"
 # Its own window (window.skin): drawn in FigCraft, exported by skin/build_skin_in_figcraft.py
-mkdir -p "$PLUGIN/Contents/Resources"
-cp "$DIR/skin/skin.json" "$DIR/skin/skin.png" "$DIR/skin/skin@2x.png" "$DIR/skin/skin@4x.png" "$PLUGIN/Contents/Resources/"
-cat > "$PLUGIN/Contents/Info.plist" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.sleep-timer</string>
-    <key>CFBundleName</key><string>YarixAmp Sleep Timer</string>
-    <key>CFBundleShortVersionString</key><string>$VERSION</string>
-    <key>MacAmpPluginKind</key><string>general</string>
-    <key>MacAmpPluginTool</key><string>$TOOL</string>
-    <key>MacAmpPluginTitle</key><string>YarixAmp Sleep Timer $VERSION [gen_sleep]</string>
-    <key>MacAmpPluginAPI</key><integer>1</integer>
-    <key>MacAmpPluginNetwork</key><false/>
-    <key>MacAmpPluginSettings</key>
-    <array>
-        <dict>
-            <key>key</key><string>timer</string>
-            <key>title</key><string>Timer</string>
-            <key>type</key><string>choice</string>
-            <key>default</key><string>Off</string>
-            <key>choices</key>
-            <array>
-                <string>Off</string>
-                <string>15 minutes</string>
-                <string>30 minutes</string>
-                <string>45 minutes</string>
-                <string>60 minutes</string>
-                <string>90 minutes</string>
-                <string>120 minutes</string>
-                <string>At end of current track</string>
-            </array>
-        </dict>
-        <dict>
-            <key>key</key><string>action</string>
-            <key>title</key><string>Action</string>
-            <key>type</key><string>choice</string>
-            <key>default</key><string>Stop with fadeout</string>
-            <key>choices</key>
-            <array>
-                <string>Stop with fadeout</string>
-                <string>Stop</string>
-                <string>Pause</string>
-            </array>
-        </dict>
-    </array>
-</dict>
-</plist>
-EOF
-codesign --force --deep --sign - "$PLUGIN"
+mkdir -p "$PLUGIN/resources"
+cp "$DIR/skin/skin.json" "$DIR/skin/skin.png" "$DIR/skin/skin@2x.png" "$DIR/skin/skin@4x.png" "$PLUGIN/resources/"
+cp "$DIR/manifest.json" "$PLUGIN/"
 
 GEN_SLEEP_SECONDS_PER_MINUTE=1 "$PLUGIN_CHECK" "$PLUGIN" \
     --script "$DIR/check-timer.jsonl" \

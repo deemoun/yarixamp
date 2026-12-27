@@ -120,8 +120,7 @@ Test file writes on disposable copies and servers on loopback only.
 
 ### Android core and Kotlin host · Phases 13.0–13.11
 
-Keep Android work on `feature/android`, based on `release/1.0.4` at `67a2a0d`.
-Leave the desktop release branches and workflows unchanged. Keep the core
+Android and desktop now share `main`. Keep the core
 an rlib. Keep JNI in `crates/android` and use only the application context
 for process-wide CPAL initialization. PlaybackService owns the Rust session,
 queue, mix, focus, MediaSession and notification. Keep JNI transport and
@@ -152,6 +151,9 @@ Retain read grants only for referenced documents and bound temporary stream copi
 Resolve playlist paths only against picked documents or a granted tree in
 PlaylistFiles.kt. Keep folder scans separate from MediaStore. Use the shared
 Rust playlist parser and preserve source names independently of titles.
+Keep folder CUE rows in source-time order. Give each deck its own cursor.
+Bound unlinked album copies to 2 GiB and reserve free space. Keep optional
+FLAC metadata out of the picker range reader in playback/flac.rs.
 Pass CUE ranges to both decks and keep seeks relative to the track. Check
 PlaylistCheck.kt through PlaybackCheck and compare PCM in the core player tests.
 Enable the core `ape` feature in the Android bridge only. Use the seekable
@@ -208,8 +210,9 @@ with periodic updates disabled. Exercise SystemCheck.kt through the media
 test on a disposable emulator. Report head-unit testing separately from
 platform MediaBrowser and simulated headset checks.
 
-Keep Android builds in `.github/workflows/android.yml` with manual dispatch
-and read-only permissions. Upload only the verified debug APK and checksum.
+Keep android.yml (debug) and android-release.yml (trial) manual-only with
+read-only permissions. Share .github/actions/android-apk and upload only
+the selected verified APK and checksum. See phase 16.2 below.
 Keep long playback probes in androidTest. Use the [soak procedure](android/README.md#long-playback-check)
 on a disposable queue. Compare visible and screen-off samples separately.
 Verify the playback wake lock is released after Stop. Emulator CPU time,
@@ -282,7 +285,7 @@ MAKI or resolve external resources. WAL previews and installs share validated
 archive bytes only on the requested page. Keep restoration, hotkeys and automated tests offline. Regenerate
 `resources/Afterglow.wsz` with `cargo run --locked -p yarixamp-core --example afterglow`.
 Append `-- --icons` on macOS to regenerate the app, menu and Finder artwork.
-Refresh the preview with `YARIXAMP_SNAPSHOT_DIR="$PWD/guide/images" cargo test --locked -p yarixamp-desktop afterglow`.
+Refresh public previews using the phase 16.4 procedure below.
 
 Keep `./run.sh --gui` as a macOS alias. The player in `crates/desktop` uses
 winit for events, softbuffer for pixels and rfd for local file selection.
@@ -326,6 +329,15 @@ Check Latin and Cyrillic coverage with system_font_previews on macOS and Windows
 Keep font sample PNGs in separate CI artifacts outside the release. Keep third-party
 archives and rendered images under ignored build paths.
 ### Playlist editor
+
+Keep playlist and title fonts in DisplayOptions and library text in
+library::Options.text. Use controls::music_font and TextLine::music at display resolution.
+Keep the baseline independent of the visible characters during scrolling.
+Use playlist_size and the library row height consistently for drawing,
+hit testing, drag targets and scrolling. Keep the DejaVu filenames in
+controls.rs, build_appimage.sh and package_desktop.py aligned. Android
+stores rowFont/rowSize, libraryFont/librarySize and titleFont/titleSize
+independently.
 
 Keep desktop row identity, scanning and file operations in `list.rs`, input
 and dialogs in `editor.rs` and playlist drawing in `view/playlist.rs`.
@@ -390,6 +402,31 @@ For hardware tests set `YARIXAMP_SILENT_AUDIO` to a silent WAV longer than
 45 seconds and `YARIXAMP_TEST_OUTPUT` to an explicit local device ID from
 `./run.sh --cli --devices`. Run
 `cargo test --locked -p yarixamp-desktop -- --ignored --test-threads=1`.
+
+### Direct audio · Phase 15.0
+
+Keep output negotiation in crates/core/src/playback/output.rs and its
+platform modules. Prepare the decoder before opening a track-rate output.
+Keep system output as the default. Never fall back to shared audio for an
+exclusive request, raise player volume automatically or enable direct
+mode through a settings import. Keep driver code on the output worker.
+Load installed ASIO drivers only on explicit selection. Bundle no drivers.
+Keep Android USB mixer selection and restoration in UsbOutput.kt and
+join its writer before draining or releasing AudioTrack. Keep the original
+mixer preference across rate changes. Prepare direct USB successors without
+appending them to the old mixer. Keep unsupported routes silent.
+Apply the same bit-perfect policy to normal and isolated loads. Bypass DSP,
+gain, fades, speed, silence trimming and downmix. Require stereo at unity.
+Run cargo test --locked -p yarixamp-core --features playback direct_wav
+and repeat with --lib playback::output. Use Output::switch_rate for
+desktop and CLI transitions. Preserve stereo frame boundaries and hold
+the Mac lease until stop or error. Never reopen a failed direct output
+on an automatic skip. Only shorten a track for an explicit skip. Keep
+one prepared direct successor and check row identity at handoff.
+Recheck pending selections after device negotiation.
+Use silent inputs for direct_rate_switches as
+described in PERFORMANCE.md. Check PlaybackCheck on Android and run the
+hardware matrix in ROADMAP.md before claiming end-to-end bit accuracy.
 
 ### Desktop performance
 
@@ -542,7 +579,7 @@ Use fd-only input with descriptor-capable converters. Keep the fragment
 window bounded and translate source time to local time only at the reader
 and picture boundaries. Recheck fast paused seeks and cross-fragment playback.
 After building Desktop and the FFmpeg plug-in, run
-`YARIXAMP_FFMPEG_PLUGIN="$PWD/build/plugins/YarixAmp FFmpeg.macampplugin" cargo test --locked -p yarixamp-desktop sandboxed_movies -- --ignored` on macOS. Test both tracks in `scripts/fixtures/open-dual.mov` and use a silent MJPEG MOV
+`YARIXAMP_FFMPEG_PLUGIN="$PWD/build/plugins/YarixAmp FFmpeg.yarixplugin" cargo test --locked -p yarixamp-desktop sandboxed_movies -- --ignored` on macOS. Test both tracks in `scripts/fixtures/open-dual.mov` and use a silent MJPEG MOV
 for GUI smoke tests. Require a displayed frame and a saved position.
 For clock checks use a silent local movie at least one hour long, ideally
 with two audio tracks, embedded captions and a neighboring language-tagged SRT.
@@ -665,9 +702,115 @@ Store Studio choices in the locked desktop profile, separate from TOML
 exports. Set `YARIXAMP_TEST_MILK` to the extracted projectM presets/tests
 folder for extra shader fixtures. Never use a personal profile in a smoke test.
 
+### Portable plug-in host · Phase 14.2
+
+Keep package policy, API compatibility, validated settings and start eligibility
+in `crates/core/src/plugins/package.rs`. Use `plugins/protocol.rs` in Core for
+capability checks, owned URLs, command validation, JSON Lines limits, replies
+and playlist paging. Create a fresh reader, permission set and reply budget
+for each process. Poll the partial-line timeout even when no bytes arrive.
+Check process identity before routing any event. Only pass fields authorized
+for the receiving process to the playlist serializer.
+Keep process launch, file staging, secrets and live network grants in the
+platform adapter. Never launch a plug-in directly. Require native isolation
+checks before executing external code. Keep automatic loading disabled.
+Run `cargo test --locked -p yarixamp-core --lib plugins::` and check the
+portable library with `cargo check --locked -p yarixamp-core --lib --no-default-features --target x86_64-pc-windows-msvc --target x86_64-unknown-linux-gnu --target aarch64-unknown-linux-gnu`.
+
+### Plug-in verification · Phase 14.8
+
+Keep YARIXAMP_TEST_ZIPS (20 pinned archives) separate from YARIXAMP_TEST_CATALOG
+(18 extracted macOS tools). Run signed tests with --test-threads=1 and remove
+temporary installations before dropping the profile to reset converter discovery.
+Discard results after leaving the catalog. Check the SDK examples with separate
+read and control permissions in check_isolation. Verify failure without Bubblewrap
+and run the Windows probe on Windows before marking AppContainer verified.
+
+### WebAssembly EQ · Phase 14.7
+
+Keep WebAssembly experimental and off by default. Opt in with the client
+Cargo feature `wasm-plugins` or Android Gradle property `-PwasmPlugins=true`.
+Use the existing Plug-ins manager only. Never add a separate Settings page.
+Build both variants without cleaning and verify the standard APK has no
+guest asset, Wasm class or JNI export. Preserve existing eq.wasm files. Use
+crates/core/src/plugins/wasm.rs on a worker. Reject host imports and start
+functions. Bound compilation input, execution, memory, stack and table growth.
+Never run on the audio callback or at startup. Apply only a confirmed complete
+curve and save the exact previewed bytes. Keep native tools outside this API.
+Rebuild plugins/wasm/warmth.wasm from the SDK instructions and keep it in sync
+with its source. Run `cargo test --locked -p yarixamp-core --features wasmi --lib plugins::wasm`
+and the disposable Android WebAssembly check in android/README.md.
+
+### Desktop plug-in catalog · Phase 14.6
+
+Keep plugins/catalog.json embedded and local. Filter targets in setup/catalog.rs.
+Only Get from GitHub can download a plug-in. Do not enable redirects for other
+download callers. Verify the pinned bytes before extraction and pass the staged
+package to the normal manager for consent. Never start a tool on installation.
+Run `YARIXAMP_TEST_ZIPS="$PWD/build" cargo test --locked -p yarixamp-desktop -- --include-ignored setup::catalog catalog_transport`
+with the exact release ZIPs. Review hashes after rebuilding and before compiling
+the player. Keep the release tag and archive allowlist in scripts/publish_plugins.sh
+aligned with the embedded index. Publication requires separate approval.
+
+### Plug-in SDK · Phase 14.5
+
+Keep the standalone Cargo workspace in plugins/template. Share its sdk client
+between the greeting and transport examples. Keep portableHost and desktopTargets
+in plugins/contract.json aligned with both hosts. Use plugins/QUICKSTART.md
+for build and test commands. Only run plugin-check sessions on trusted tools.
+Use --target for static inspection. Exercise both real hosts with YARIXAMP_TEST_SDK
+as described in plugins/SDK.md. Run python3 scripts/package_plugin_sdk.py and
+retest the extracted source archive. Do not ship build output or credentials.
+
+### Windows and Linux plug-in manager · Phase 14.4
+
+Keep installed copies in PortablePlugins under the locked desktop profile.
+Use plugin-host/src/manager.rs for UUID directories and validated settings,
+setup/manager.rs for the F11 page and portable_plugin.rs for session routing.
+Never restore grants, private fields or running sessions. Check permissions
+in the host and discard stale session IDs. Test both permission states and
+removal with check_isolation in a disposable profile.
+
+### Windows and Linux isolated launch · Phase 14.3
+
+Keep `--plugin` explicit, local and limited to one general API 1 package.
+Use `crates/plugin-host` for staging and per-process transport and
+`crates/desktop/src/portable_plugin.rs` for playback events. Do not forward
+the option via single-instance IPC, restore a plug-in at startup or enable
+it in smoke or benchmark runs. Never send private file paths or station URLs.
+Require the system Bubblewrap binary on Linux. Never weaken namespace flags.
+On Windows verify AppContainer membership, zero capabilities and job
+membership before resuming the suspended child. A manifest cannot grant network.
+Run `cargo run --locked -p yarixamp-plugin-host --example check_isolation`
+on each target. Use only loopback and disposable files. Check fail-closed
+startup in a disposable Linux VM without Bubblewrap. Keep the probe out of
+release packages. Record native Windows verification separately from builds.
+
+### Plug-in packages · Phase 14.1
+
+Use `.yarixplugin` and the [template](plugins/template/manifest.json) for new
+packages. Keep `.macampplugin`, legacy plist keys, document types and installed
+registry records working without migration. Never infer a second format if
+the selected manifest fails validation. Keep formatVersion independent of API 1.
+Use `plugins/contract.json` for the field map and capabilities. Normalize JSON
+in `yarixamp_core::plugins::package_manifest` and validate both formats through
+`parse_info`. Resolve binaries and resources in desktop `plugins/package.rs`.
+Keep the same ID across layouts. Require confirmation and reset permissions
+and settings on replacement. Never auto-enable discovered tools.
+Keep first-party IDs and API fields stable in each manifest. Stage signed tools
+with `plugins/tools/stage-macos`. Set `YARIXAMP_PLUGIN_UNIVERSAL=1` for release
+builds and run `python3 scripts/check_plugin_archives.py` on the actual tool ZIPs.
+Set `YARIXAMP_TEST_CATALOG` to a clean folder containing the 18 extracted packages
+and `YARIXAMP_TEST_PRESETS` to a disposable 9,795-entry MilkDrop package.
+Run `cargo test --locked -p yarixamp-desktop -- --ignored release_catalog large_preset_catalog`.
+Keep preset packs separate from tool releases. Preserve the 4,096-entry
+limit for tools and allow 16,384 entries only for data-only preset packs.
+Run `plugins/template/build.sh`, `plugin-check` on a trusted legacy example,
+and the signed host tests below. Use disposable profiles and loopback only.
+
 ### macOS plug-ins
 
-Parse manifests with `yarixamp_core::plugins::parse`. Keep package copies, permissions, event routing
+Keep package copies, live grants, event routing
 and failure budgets in `crates/desktop/src/plugins.rs` and its submodules.
 Only execute through the signed helper for the selected role. Never persist
 network grants or secret fields. Never pass stream credentials to tools.
@@ -676,7 +819,9 @@ Use UUIDs for managed directories and fresh tokens for each child process.
 Use a disposable profile and set `YARIXAMP_TEST_PLUGINS` to a Sleep Timer
 bundle for the GUI smoke test. For signed tests set `YARIXAMP_TEST_APP` to
 the app bundle, `YARIXAMP_TEST_SLEEP` to the local Sleep Timer bundle and
-`YARIXAMP_FFMPEG_PLUGIN` to the FFmpeg bundle. Use absolute paths and run
+`YARIXAMP_FFMPEG_PLUGIN` to the FFmpeg bundle. Also set the two catalog paths above and
+`YARIXAMP_SILENT_AUDIO` to a local silent WAV for DSP transitions.
+Use absolute paths and run
 `cargo test --locked -p yarixamp-desktop plugins:: -- --include-ignored --test-threads=1`.
 The network fixture only connects to loopback. Place the Modules, Lyrics,
 Notifications, ReplayGain and Enhancer bundles alongside the FFmpeg bundle
@@ -686,8 +831,8 @@ for the signed decoder, track and DSP tests.
 
 Build the Rust examples with their existing `plugins/*/build.sh` scripts.
 Use `plugins/tools/build-rust` and the locked Cargo workspace. Test all
-seven Rust API 1 examples with `plugin-check` before shipping. Keep decoder
-discovery in `plugins/decoder.rs`, message validation in `plugins/protocol.rs`
+first-party API 1 tools with `plugin-check` before shipping. Keep decoder
+discovery in `plugins/decoder.rs`, AppKit event handling in `plugins/protocol.rs`
 and per-deck gain requests in `plugins/gain.rs` under `crates/desktop/src`.
 Only send local paths to tools that need them. Check the process token,
 requested path and dB range. Allow 300 ms on the control thread and no wait
@@ -822,7 +967,9 @@ a live drag on asynchronous window moves. On Wayland keep only displays[0]
 for the skin panels. Use layout::stack for rendering and input, preserve
 capture through release and leave saved X11 positions alone. Keep the
 Wayland app ID aligned with yarixamp.desktop. Test layout:: locally and
-check both AppImages under Weston and Xvfb in manual CI.
+check both AppImages under Weston and Xvfb in manual CI. Use
+Canvas::draw_stacked for panels narrower than the Wayland window so
+playlist resizing preserves display-resolution title text.
 
 Keep Linux handoff in crates/desktop/src/windows/linux_instance.rs.
 Use an abstract Unix socket per effective UID and canonical profile.
@@ -881,6 +1028,71 @@ Run release tests and actionlint after changing packaging or workflow notes.
 Keep workflow_dispatch as the only trigger and release creation draft-only.
 Never mark native checks complete from a cross-build. Record actual results
 before publication. Pushing, dispatching CI and publishing need explicit approval.
+
+### Phase 16.0 — Pre-release audit
+
+Test a disposable copy made from `git ls-files -co --exclude-standard -z`
+before staging. Compare the final staged set against that copy. Scan all Git
+refs including merge diffs and the actual candidate files with redaction.
+Inspect archive findings individually. Never upload the checkout, lockfiles,
+signing keys or scan results to a scanning service. Check the workspace,
+both DSP lockfiles and the SDK lockfile against local advisory data.
+
+Keep the Android Gradle notice task aligned with the selected features and
+both ABIs. Verify the APK contains LICENSE and Rust notices. Preserve path
+remapping in Android, the SDK and native plug-in builders. Check every ZIP
+with scripts/check_plugin_archives.py and test catalog installation from
+the exact pinned bytes. Never change hashes just to satisfy a failing test.
+Keep the plug-in tag on the matching player commit. Use local checks only
+unless the user authorizes dispatch, push or publication separately.
+
+### Phase 16.1 — Playback stability and upgrades
+
+Follow PERFORMANCE.md for the accelerated FLAC and repeated switch probes.
+Keep real-time, accelerated and device measurements separate. Run memory
+inspection separately from timing. Report obscured windows and failed runs.
+Keep benchmark launches out of system media controls. Check transport
+transitions before diagnosing a redraw stall. Preserve media controls in
+normal builds and run the Mac integration probe after menu ABI changes.
+Use disposable 1.0.3 profiles with update checks off. Quit normally and
+compare settings, session rows, shuffle order and position after two
+reopens. Keep the original session fixture independent of current serializers.
+
+### Phase 16.2 — Android trial signing
+
+Follow [the Android build guide](android/README.md#manual-apk-build).
+Build assembleRelease and lintRelease before running
+`bash scripts/package_android.sh trial`. Sign only a copy with a fresh
+temporary key outside the workspace. Do not save keys or passwords in
+Gradle, caches or artifacts. Keep debug checks intact. Use a disposable
+emulator for installation. Never uninstall an existing user profile or
+publish a trial. Permanent signing requires a separate decision.
+
+### Phase 16.3 — Plug-in release audit
+
+Run `CARGO_NET_OFFLINE=true scripts/publish_plugins.sh 1.0.4 --check`
+from a prepared checkout with all reviewed ZIPs and cached native sources.
+A pre-tag check verifies local assets only. Never omit --check during an
+audit. Keep the SDK version independent of the catalog tag. Follow
+[RELINKING.md](plugins/RELINKING.md) in a fresh extraction of the native
+source kit. Never overwrite pinned packages with rebuilt ZIPs.
+Check the SDK examples with the signed offline helper. Verify the public
+tag and asset URLs separately after authorized publication.
+
+### Phase 16.4 — Release documentation
+
+Compare CHANGELOG.md and .github/release-notes.md with the previous
+desktop release. Keep the optional Intel links on a single line. Render
+the template locally with and without Intel, check every asset and tagged
+image, and keep unpublished plug-ins and Android trials out of downloads.
+
+On macOS create an empty folder under build/ and set YARIXAMP_SNAPSHOT_DIR
+to its absolute path. Run `cargo test --locked -p yarixamp-desktop --
+afterglow_is_default_and_reversible render_catalog controls_and_preview`.
+Review the synthetic Afterglow renders. Copy only afterglow.png,
+desktop-audio.png and desktop-catalog.png into guide/images/, plus
+library.png as desktop-library-1x.png. Use the unfiltered library view.
+Check README and manual anchors after renaming any headings.
 
 ## Project map
 

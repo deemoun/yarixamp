@@ -1,0 +1,13 @@
+{
+  "formatVersion": 1,
+  "id": "com.yarixamp.plugin.notifications",
+  "title": "YarixAmp Notifications 1.0 [gen_notify]",
+  "version": "1.0",
+  "kind": "general",
+  "tool": "gen_notify",
+  "api": 1,
+  "network": false,
+  "requires": [
+    "notify"
+  ]
+}

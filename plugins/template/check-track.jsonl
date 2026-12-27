@@ -1,0 +1,7 @@
+{"event":"hello","api":1,"settings":{"greeting":"Ready"},"offline":true}
+{"expect":{"cmd":"status","text":"Ready — ready"}}
+{"event":"future_probe"}
+{"event":"settings","offline":true,"settings":{"greeting":"Playing"}}
+{"event":"track","title":"Кино"}
+{"expect":{"cmd":"status","text":"Playing: Кино"}}
+{"event":"quit"}

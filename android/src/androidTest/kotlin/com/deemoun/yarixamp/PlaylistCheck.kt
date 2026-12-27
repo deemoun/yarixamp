@@ -148,3 +148,96 @@ internal fun checkExternalApe(app: Context) {
         Native.stop()
     }
 }
+
+// Opt in on the emulator after selecting Music/Yarix144 through the folder picker.
+internal fun albumCheck(app: Context) {
+    val resolver = app.contentResolver
+    val tree = resolver.persistedUriPermissions.single {
+        it.isReadPermission && it.uri.lastPathSegment == "primary:Music/Yarix144"
+    }.uri
+    val songs = resolver.importLists(emptyList(), resolver.folderFiles(tree), true).songs
+    check(songs.size == 4 && songs.map { it.uri }.distinct().size == 1)
+    val db = "test-album.db"
+    try {
+        Library(app, db).use {
+            it.indexFolder(tree, songs)
+            check(it.search("", 0).map { s -> s.start } == songs.map { s -> s.start })
+        }
+    } finally { app.deleteDatabase(db) }
+    val frame = FloatArray(21)
+    fun checkAudio(fd: ParcelFileDescriptor, song: Song) {
+        Native.open(app, fd.fd, song.extension, 0, 0, song.start, song.end)
+        try {
+            val deadline = SystemClock.elapsedRealtime() + 3000
+            do {
+                check(Native.tick(frame) == -1 && SystemClock.elapsedRealtime() < deadline) { song.name }
+                SystemClock.sleep(15)
+            } while (frame[0] < .25f || frame.drop(2).max() <= .001f)
+            val end = if (song.end < 0) 2400.0 else song.end
+            check(kotlin.math.abs(frame[1] - (end - song.start)) < .001)
+            android.util.Log.i("YarixAudio", "${song.name} duration=${frame[1]} position=${frame[0]}")
+        } finally { Native.stop() }
+    }
+    for (song in songs) resolver.openAssetFileDescriptor(song.uri, "r")!!.withAudioFile(app.cacheDir) {
+        checkAudio(it, song)
+    }
+    // Play track one in full, then check the remaining boundaries from a saved position.
+    for ((i, pair) in songs.zipWithNext().withIndex()) {
+        val (current, next) = pair
+        Native.sync(longArrayOf(101, 102, 103, 104), i, false, false, 1)
+        val resume = if (i == 0) 0 else ((current.end - current.start) * 1000).toInt() - 900
+        resolver.openAssetFileDescriptor(current.uri, "r")!!.withAudioFile(app.cacheDir) {
+            Native.open(app, it.fd, current.extension, resume, 0, current.start, current.end)
+        }
+        try {
+            val deadline = SystemClock.elapsedRealtime() + if (i == 0) 300000 else 4000
+            if (i == 0) {
+                var nextLog = 30f
+                while (true) {
+                    check(Native.tick(frame) == -1 && SystemClock.elapsedRealtime() < deadline) {
+                        "First track ended early at ${frame[0]}"
+                    }
+                    if (frame[0] >= nextLog) {
+                        android.util.Log.i("YarixAudio", "First track position=${frame[0]}")
+                        nextLog += 30f
+                    }
+                    if (frame[1] - frame[0] <= 4f) break
+                    SystemClock.sleep(80)
+                }
+            }
+            check(Native.peek(i) == i + 1)
+            resolver.openAssetFileDescriptor(next.uri, "r")!!.withAudioFile(app.cacheDir) {
+                check(Native.preload(i + 1, it.fd, next.extension, 0, 0, next.start, next.end))
+            }
+            var last = 0f
+            while (true) {
+                val row = Native.tick(frame)
+                if (row == i + 1) break
+                check(row == -1 && SystemClock.elapsedRealtime() < deadline)
+                last = frame[0]
+                SystemClock.sleep(10)
+            }
+            check(last > current.end - current.start - .2 && frame[0] < .2f)
+        } finally { Native.stop() }
+    }
+    val slice = File.createTempFile("padded", ".bin", app.cacheDir)
+    try {
+        slice.outputStream().use { out ->
+            out.write(1)
+            resolver.openInputStream(songs.first().uri)!!.use { it.copyTo(out) }
+        }
+        val size = slice.length() - 1
+        check(size > 256L shl 20)
+        AlbumCopy().use { cache ->
+            val fd = ParcelFileDescriptor.open(slice, ParcelFileDescriptor.MODE_READ_ONLY)
+            android.content.res.AssetFileDescriptor(fd, 1, size).withAudioFile(app.cacheDir, album = cache, song = songs.first()) {
+                checkAudio(it, songs.first())
+                checkNotNull(cache.open(songs.last().uri, size)).use { other ->
+                    val before = android.system.Os.lseek(it.fileDescriptor, 0, android.system.OsConstants.SEEK_CUR)
+                    checkAudio(other, songs.last())
+                    check(android.system.Os.lseek(it.fileDescriptor, 0, android.system.OsConstants.SEEK_CUR) == before)
+                }
+            }
+        }
+    } finally { slice.delete() }
+}

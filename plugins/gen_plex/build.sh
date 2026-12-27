@@ -1,64 +1,20 @@
 #!/bin/bash
-# Builds and checks YarixAmp Plex: build/plugins/YarixAmp Plex.macampplugin and build/YarixAmp-Plex-<version>.zip
+# Builds and checks YarixAmp Plex: build/plugins/YarixAmp Plex.yarixplugin and build/YarixAmp-Plex-<version>.zip
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
+VERSION="$(plutil -extract version raw "$DIR/manifest.json")"
 CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
 OUT="$DIR/../../build"
-PLUGIN="$OUT/plugins/YarixAmp Plex.macampplugin"
-VERSION="1.0"
+PLUGIN="$OUT/plugins/YarixAmp Plex.yarixplugin"
 ZIP="$OUT/YarixAmp-Plex-$VERSION.zip"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-plex.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 cargo test --locked --manifest-path "$DIR/../../Cargo.toml" -p yarixamp-plugins --bin gen_plex
 "$DIR/../tools/build-rust" gen_plex "$WORK/gen_plex"
 rm -rf "$PLUGIN" "$ZIP"
-mkdir -p "$PLUGIN/Contents/MacOS"
-cp "$WORK/gen_plex" "$PLUGIN/Contents/MacOS/gen_plex"
-strip -x "$PLUGIN/Contents/MacOS/gen_plex"
-cat > "$PLUGIN/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.plex</string>
-    <key>CFBundleName</key><string>YarixAmp Plex</string>
-    <key>CFBundleShortVersionString</key><string>$VERSION</string>
-    <key>CFBundleExecutable</key><string>gen_plex</string>
-    <key>MacAmpPluginKind</key><string>general</string>
-    <key>MacAmpPluginTool</key><string>gen_plex</string>
-    <key>MacAmpPluginTitle</key><string>YarixAmp Plex $VERSION [gen_plex]</string>
-    <key>MacAmpPluginAPI</key><integer>1</integer>
-    <key>MacAmpPluginNetwork</key><true/>
-    <key>MacAmpPluginRequires</key>
-    <array>
-        <string>library.source</string><string>track.resolve</string>
-        <string>settings.button</string><string>settings.qr</string>
-    </array>
-    <key>MacAmpPluginSettings</key>
-    <array>
-        <dict>
-            <key>key</key><string>signin</string>
-            <key>title</key><string>Sign in...</string>
-            <key>type</key><string>button</string>
-        </dict>
-        <dict>
-            <key>key</key><string>status</string>
-            <key>title</key><string>Plex</string>
-            <key>type</key><string>qr</string>
-            <key>default</key><string></string>
-        </dict>
-        <dict>
-            <key>key</key><string>signout</string>
-            <key>title</key><string>Sign out...</string>
-            <key>type</key><string>button</string>
-            <key>confirm</key><string>Sign out of Plex on this Mac? Plex tracks in your playlists won't play until you sign in again.</string>
-        </dict>
-    </array>
-</dict>
-</plist>
-PLIST
-codesign --force --deep --sign - "$PLUGIN"
+"$DIR/../tools/stage-macos" "$PLUGIN" "$WORK/gen_plex"
+cp "$DIR/manifest.json" "$PLUGIN/"
 # Signed out, also on a Mac that is signed in
 "$CHECK" "$PLUGIN" --script "$DIR/check.jsonl" --env YARIXAMP_PLEX_KEYCHAIN=com.yarixamp.plugin.plex.check
 (cd "$(dirname "$PLUGIN")" && ditto -c -k --norsrc --noextattr --noacl --keepParent "$(basename "$PLUGIN")" "$ZIP")

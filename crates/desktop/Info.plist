@@ -19,7 +19,7 @@
             <key>CFBundleTypeRole</key><string>Viewer</string>
             <key>LSHandlerRank</key><string>Alternate</string>
             <key>LSTypeIsPackage</key><true/>
-            <key>CFBundleTypeExtensions</key><array><string>macampplugin</string></array>
+            <key>CFBundleTypeExtensions</key><array><string>yarixplugin</string><string>macampplugin</string></array>
         </dict>
         <dict>
             <key>CFBundleTypeName</key><string>Audio</string>

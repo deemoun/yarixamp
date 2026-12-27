@@ -76,6 +76,8 @@ pub struct DisplayOptions {
     pub extensions: bool,
     pub font: u8,
     pub font_size: u8,
+    pub playlist_font: usize,
+    pub playlist_size: usize,
     pub menu_bar: bool,
     pub hide_dock: bool,
     pub random_skin: bool,
@@ -103,8 +105,10 @@ impl Default for DisplayOptions {
             marquee: true,
             zero: true,
             extensions: false,
-            font: 0,
-            font_size: 9,
+            font: 1,
+            font_size: 13,
+            playlist_font: 0,
+            playlist_size: 15,
             menu_bar: false,
             hide_dock: false,
             random_skin: false,
@@ -123,6 +127,14 @@ impl Default for DisplayOptions {
     }
 }
 impl DisplayOptions {
+    // Keep the existing macOS font IDs in saved profiles.
+    pub const TITLE_IDS: [u8; 5] = [1, 4, 2, 3, 5];
+    pub fn title_face(&self) -> usize {
+        Self::TITLE_IDS
+            .iter()
+            .position(|&id| id == self.font)
+            .unwrap_or(0)
+    }
     pub fn flag(&mut self, i: usize) -> &mut bool {
         match i {
             0 => &mut self.numbers,
@@ -300,13 +312,9 @@ impl Profile {
 
     fn load_session(&self) -> Result<Session> {
         let mut s: Session = serde_json::from_slice(&fs::read(self.dir.join("session.json"))?)?;
-        let (w, h) = s.extra;
         if s.version != 1
             || !s.visible[0]
-            || w > 500
-            || h > 580
-            || !w.is_multiple_of(25)
-            || !h.is_multiple_of(29)
+            || !crate::view::valid_playlist_extra(s.extra)
             || s.origins
                 .iter()
                 .flatten()
@@ -345,6 +353,13 @@ impl Settings {
     fn read(path: &Path, base: Option<&Path>) -> Result<Self> {
         let mut s: Self = toml::from_str(&fs::read_to_string(path)?)?;
         s.validate()?;
+        // Earlier builds wrote the fixed bitmap default to every profile.
+        if s.display.font == 0 {
+            s.display.font = 1;
+            if s.display.font_size == 9 {
+                s.display.font_size = 13;
+            }
+        }
         if s.skin.as_deref() == Some(Path::new(crate::AFTERGLOW)) {
             s.skin = None;
         }
@@ -373,8 +388,10 @@ impl Settings {
             || !(-1.0..=1.).contains(&s.balance)
             || !s.library.valid()
             || !(1..=32).contains(&s.display.snap_distance)
-            || !(8..=11).contains(&s.display.font_size)
-            || s.display.font > 3
+            || !(8..=14).contains(&s.display.font_size)
+            || s.display.font > 5
+            || s.display.playlist_font >= crate::controls::LIST_FONTS.len()
+            || !(11..=18).contains(&s.display.playlist_size)
             || !s.sound.valid()
             || s.output
                 .as_ref()
@@ -435,7 +452,13 @@ impl App {
         })
     }
 
-    fn apply_settings(&mut self, s: Settings, startup: bool) -> Result<()> {
+    fn apply_settings(&mut self, mut s: Settings, startup: bool) -> Result<()> {
+        if !startup {
+            s.sound.output_mode = self.state.sound.output_mode;
+            if s.sound.output_mode == yarixamp_core::playback::OutputMode::BitPerfect {
+                s.volume = self.state.volume;
+            }
+        }
         if startup {
             self.view.global_shortcuts = s.global_shortcuts;
             #[cfg(target_os = "macos")]
@@ -465,7 +488,6 @@ impl App {
             display.menu_bar = self.view.display.menu_bar;
             display.hide_dock = self.view.display.hide_dock;
         }
-        self.canvas.load_title_font(display.font);
         self.view.display = display;
         let rescan = if startup {
             s.library.rescan
@@ -473,7 +495,7 @@ impl App {
             self.setup.library.rescan
         };
         self.library.column_mode = s.library.resize;
-        self.library.compact = s.library.compact;
+        self.library.apply_text(&s.library);
         self.setup.library = crate::library::Options {
             rescan,
             ..s.library.clone()
@@ -738,11 +760,22 @@ mod tests {
         assert!(!settings.exists());
         assert_eq!(first.base(), Some(root.path()));
         write(&settings, include_bytes!("../tests/settings-v1.toml"))?;
+        write(
+            &first.dir.join("session.json"),
+            include_bytes!("../tests/session-1.0.3.json"),
+        )?;
         let media = root.path().join("Song.flac");
         fs::write(&media, b"original")?;
         drop(first);
         uninstall()?;
         let upgraded = install()?;
+        let session = upgraded.load_session()?;
+        assert_eq!(session.order, [2, 0, 1]);
+        assert_eq!((session.current, session.position), (2, 2.1226875));
+        assert_eq!(session.rows.len(), 3);
+        assert_eq!(session.rows[0].track.path, root.path().join("Тест.flac"));
+        assert_eq!(session.rows[1].track.path, root.path().join("album.m4a"));
+        assert_eq!(session.rows[2].track.path, session.rows[0].track.path);
         let saved = Settings::read(&settings, upgraded.base())?;
         assert!(saved.skin.is_none());
         assert_eq!(saved.sound, crate::audio::Sound::default());
@@ -801,7 +834,7 @@ mod tests {
             visible: [true, false, true],
             shade: [false, false, true],
             origins: [Some((-500, 40)), None, None],
-            extra: (25, 29),
+            extra: (835, 817),
             rows: vec![
                 Row {
                     song: std::num::NonZeroU16::new(2),
@@ -828,6 +861,7 @@ mod tests {
         fs::rename(root, &moved)?;
         let profile = Profile::open(&moved.join(exe), false)?;
         let restored = profile.load_session()?;
+        assert_eq!(restored.extra, session.extra);
         assert_eq!(restored.current, 1);
         assert_eq!(restored.position, 3.);
         assert_ne!(restored.rows[0].id, restored.rows[1].id);
@@ -882,6 +916,36 @@ mod tests {
         let read = || Settings::read(&path, path.parent());
         assert_eq!(read()?.skin, Some(dir.path().join("custom.wsz")));
         assert!(read()?.auto_eq);
+        let old: DisplayOptions = toml::from_str("font_size = 10")?;
+        assert_eq!((old.playlist_font, old.playlist_size), (0, 15));
+        settings.display.font = 0;
+        settings.display.font_size = 9;
+        save(&settings)?;
+        let upgraded = read()?.display;
+        assert_eq!((upgraded.font, upgraded.font_size), (1, 13));
+        settings.display.font_size = 11;
+        save(&settings)?;
+        assert_eq!(read()?.display.font_size, 11);
+        settings.library.text.size = 21;
+        assert!(settings.validate().is_err());
+        settings.library.text.size = 20;
+        settings.library.text.font = 3;
+        settings.display.font = 4;
+        settings.display.font_size = 15;
+        assert!(settings.validate().is_err());
+        settings.display.font_size = 14;
+        settings.display.playlist_size = 19;
+        assert!(settings.validate().is_err());
+        settings.display.playlist_size = 18;
+        settings.display.playlist_font = 4;
+        assert!(settings.validate().is_err());
+        settings.display.playlist_font = 2;
+        save(&settings)?;
+        let saved = read()?;
+        assert_eq!((saved.library.text.font, saved.library.text.size), (3, 20));
+        let display = saved.display;
+        assert_eq!((display.title_face(), display.font_size), (1, 14));
+        assert_eq!((display.playlist_font, display.playlist_size), (2, 18));
         fs::write(
             &path,
             fs::read_to_string(&path)?.replace("scale = 3.0", "scale = 3"),
@@ -935,6 +999,7 @@ mod tests {
         save(&settings)?;
         assert!(read().is_err());
         settings.languages.audio.clear();
+        settings.sound.output_mode = yarixamp_core::playback::OutputMode::BitPerfect;
         settings.sound.crossfade = 4.5;
         settings.sound.lfe_percent = 25;
         settings.sound.silence_db = Some(-39.5);

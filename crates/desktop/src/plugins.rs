@@ -5,7 +5,7 @@ mod dsp;
 mod extensions;
 pub(crate) mod gain;
 mod host;
-mod package;
+pub(crate) mod package;
 mod placement;
 mod protocol;
 mod secrets;
@@ -19,7 +19,6 @@ use crate::{
 pub use extensions::Request;
 pub use host::Event;
 use host::Host;
-use package::{FFMPEG, Package};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -29,6 +28,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use uuid::Uuid;
+use yarixamp_core::plugins::package::{FFMPEG, Package};
 use yarixamp_core::{player::Status, plugins::General};
 
 fn cache_root() -> Result<PathBuf> {
@@ -41,7 +41,7 @@ fn cache_root() -> Result<PathBuf> {
     }
     Ok(path)
 }
-use yarixamp_core::plugins::{CAPABILITIES, supported};
+use yarixamp_core::plugins::supported;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 unsafe extern "C" {
     fn desktop_plugin_info(bytes: *const u8, len: usize) -> *mut c_char;
@@ -113,33 +113,14 @@ impl Entry {
         }
     }
     fn settings(&self, r: &Record) -> Value {
-        let mut values = json!({});
-        if let Some(g) = self.package.as_ref().and_then(|p| p.general.as_ref()) {
-            for s in &g.settings {
-                if s.kind == "button" {
-                    continue;
-                }
-                let source = if matches!(s.kind.as_str(), "secret" | "qr") {
-                    &self.transient
-                } else {
-                    &r.values
-                };
-                values[&s.key] = source
-                    .get(&s.key)
-                    .filter(|v| s.accepts(v))
-                    .unwrap_or(&s.default)
-                    .clone();
-            }
-        }
-        values
+        self.package
+            .as_ref()
+            .and_then(|p| p.general.as_ref())
+            .map_or_else(|| json!({}), |g| g.settings(&r.values, &self.transient))
     }
     fn start(&mut self, r: &Record, online: bool, state: &State) {
         let Some(p) = &self.package else { return };
-        if !r.enabled || !p.reason.is_empty() {
-            return;
-        }
-        let Some(g) = &p.general else { return };
-        if online && !g.network {
+        if !p.can_start(r.enabled, online) {
             return;
         }
         self.host = None;
@@ -160,7 +141,7 @@ impl Entry {
             helper,
             |id, event| macos::dispatch(Message::Plugin(id, event)),
         );
-        host.api.configure(p, &g.requires);
+        host.api.permissions = protocol::Permissions::for_package(p);
         host.api.saved = r.windows.clone();
         match skin::load(&self.path, g, &self.settings(r)) {
             Ok(Some(s)) => {
@@ -238,10 +219,10 @@ fn publish(h: &mut Host, old: Option<&State>, s: &State) {
         {
             track["url"] = json!(row_url(row, h.token));
         }
-        if let Some(url) = station_url(s, h.online, h.api.recorder) {
+        if let Some(url) = station_url(s, h.online, h.api.permissions.recorder) {
             track["stationURL"] = json!(url);
         }
-        if h.api.files
+        if h.api.permissions.files
             && let Some(path) = protocol::local(s)
         {
             track["file"] = json!(path)
@@ -341,12 +322,19 @@ impl Manager {
         offline::set_plugin(path);
         decoder::refresh(self);
     }
+    pub(crate) fn installed_ids(&self) -> Vec<String> {
+        self.registry
+            .packages
+            .iter()
+            .map(|p| p.id.clone())
+            .collect()
+    }
     fn install(&mut self, source: &Path, confirm: impl FnOnce(String) -> bool) -> Result<()> {
         if self.root.as_os_str().is_empty()
             || !is_package(source)
             || !source.symlink_metadata()?.is_dir()
         {
-            return Err("Choose a .macampplugin package".into());
+            return Err("Choose a .yarixplugin or .macampplugin package".into());
         }
         let name = source
             .file_name()
@@ -477,7 +465,7 @@ impl Manager {
         println!("Plug-in panel and disposable install passed");
         Ok(())
     }
-    fn panel(&self, show: bool) {
+    pub(crate) fn panel(&self, show: bool) {
         if !show && !unsafe { desktop_plugins_visible() } {
             return;
         }
@@ -495,17 +483,36 @@ impl Manager {
         {
             rows.push(json!({"id":"default","title":"YarixAmp FFmpeg","detail":"Default converter","available":true,"enabled":!self.registry.disable_default_converter,"status":"Used for new conversions only."}));
         }
+        #[cfg(feature = "wasm-plugins")]
+        if let Some(dir) = self.root.parent() {
+            let actions = crate::setup::wasm::actions(dir)
+                .iter()
+                .map(|title| json!({"title":title}))
+                .collect::<Vec<_>>();
+            rows.push(json!({"id":"wasm","title":"WebAssembly EQ (experimental)","detail":"Offline EQ plug-ins","status":"Choose an action below. Preview changes before applying.","actionsOnly":true,"settings":actions}));
+        }
         let data = CString::new(json!(rows).to_string()).unwrap();
         unsafe { desktop_plugins(data.as_ptr(), show) }
     }
 }
+#[cfg(feature = "wasm-plugins")]
+pub(crate) fn panel_visible() -> bool {
+    unsafe { desktop_plugins_visible() }
+}
+
 pub fn is_package(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("macampplugin"))
+    package::native(path)
+        || path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("macampplugin"))
 }
 
 impl App {
     pub fn plugin_action(&mut self, name: &str, index: usize) {
+        #[cfg(feature = "wasm-plugins")]
+        if name == "plugins-edit:wasm" {
+            return self.wasm_action(index);
+        }
         if let Some(payload) = name.strip_prefix("plugins-ui:")
             && let Ok((token, event)) = serde_json::from_str::<(String, Value)>(payload)
             && let Ok(token) = Uuid::parse_str(&token)
@@ -529,10 +536,14 @@ impl App {
             return;
         }
         let result = self.plugins.action(name, index, &self.state);
+        if name == "plugins-install" || name.starts_with("plugins-remove:") {
+            self.sync_catalog();
+        }
         self.plugin_update(result, !name.starts_with("plugins-ui:"))
     }
     pub fn install_plugin(&mut self, path: &Path) {
         let result = self.plugins.install(path, profile::confirm);
+        self.sync_catalog();
         self.plugin_update(result, true)
     }
     pub fn plugin_event(&mut self, token: Uuid, event: Event) {
@@ -594,9 +605,26 @@ pub(crate) fn presets(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) -> Result<(
                     ("avs", "avs-presets") | ("milk", "milkdrop-presets")
                 )
             {
-                crate::studio::catalog(&bundle.join("Contents/Resources"), ext, 8, out)?;
+                crate::studio::catalog(&package::resources(&bundle), ext, 8, out)?;
             }
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+impl Manager {
+    pub(crate) fn check_catalog_remove(&mut self) {
+        assert_eq!(self.entries.len(), 1);
+        let path = self.entries[0].path.clone();
+        self.remove(0).unwrap();
+        assert!(!path.exists() && self.registry.packages.is_empty());
+    }
+    pub(crate) fn check_catalog_install(&mut self, source: &Path) {
+        let before = self.installed_ids();
+        self.install(source, |_| false).unwrap();
+        assert_eq!(self.installed_ids(), before);
+        self.install(source, |_| true).unwrap();
+        assert!(self.entries.last().unwrap().host.is_none());
+    }
 }

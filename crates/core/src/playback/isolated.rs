@@ -268,8 +268,16 @@ pub fn start(
     let stop = decoder.stop.clone();
     let request = session.player.begin_load();
     let controls = session.player.controls.clone();
-    let cutoff = session.silence_db;
-    let gain = session.prepare_gain;
+    let cutoff = if session.direct {
+        None
+    } else {
+        session.silence_db
+    };
+    let gain = if session.direct {
+        None
+    } else {
+        session.prepare_gain
+    };
     decoder.relay = Some(thread::Builder::new().spawn(move || {
         let (tx, blocks) = mpsc::sync_channel(8);
         let (seek, commands) = mpsc::channel();

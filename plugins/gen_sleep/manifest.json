@@ -1,0 +1,39 @@
+{
+  "formatVersion": 1,
+  "id": "com.yarixamp.plugin.sleep-timer",
+  "title": "YarixAmp Sleep Timer 1.3 [gen_sleep]",
+  "version": "1.3",
+  "kind": "general",
+  "tool": "gen_sleep",
+  "api": 1,
+  "network": false,
+  "settings": [
+    {
+      "key": "timer",
+      "title": "Timer",
+      "type": "choice",
+      "default": "Off",
+      "choices": [
+        "Off",
+        "15 minutes",
+        "30 minutes",
+        "45 minutes",
+        "60 minutes",
+        "90 minutes",
+        "120 minutes",
+        "At end of current track"
+      ]
+    },
+    {
+      "key": "action",
+      "title": "Action",
+      "type": "choice",
+      "default": "Stop with fadeout",
+      "choices": [
+        "Stop with fadeout",
+        "Stop",
+        "Pause"
+      ]
+    }
+  ]
+}

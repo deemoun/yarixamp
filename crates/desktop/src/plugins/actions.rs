@@ -86,7 +86,10 @@ impl Manager {
                 if event["window"] == "@skin" {
                     h.api.skin_open = event["event"] != "window_hidden";
                 }
-                if h.api.review && event["event"] == "window_control" && event["id"] == "apply" {
+                if h.api.permissions.review
+                    && event["event"] == "window_control"
+                    && event["id"] == "apply"
+                {
                     h.api.apply = Some(std::time::Instant::now());
                 }
                 h.post(event)
@@ -262,7 +265,12 @@ impl Manager {
         };
         let h = e.host.as_mut().unwrap();
         let kind = &e.package.as_ref().unwrap().kind;
-        let cmd = match protocol::validate(&v, kind, &h.api, state.playlist.len()) {
+        let cmd = match yarixamp_core::plugins::protocol::validate(
+            &v,
+            kind,
+            &h.api.ext.windows,
+            state.playlist.len(),
+        ) {
             Ok(cmd) => cmd,
             Err(code) => {
                 h.reject(&v, code);
@@ -304,7 +312,7 @@ impl Manager {
                 }
                 None
             }
-            "get" if h.api.playlist && v["offset"].is_u64() => {
+            "get" if h.api.permissions.playlist && v["offset"].is_u64() => {
                 h.playlist(
                     state.playlist.clone(),
                     v["offset"].as_u64().unwrap() as usize,

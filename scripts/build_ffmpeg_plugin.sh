@@ -1,6 +1,6 @@
 #!/bin/bash
 # ==============================================================================
-# Builds YarixAmp's FFmpeg plug-in (in_ffmpeg): build/plugins/YarixAmp FFmpeg.macampplugin
+# Builds YarixAmp's FFmpeg plug-in (in_ffmpeg): build/plugins/YarixAmp FFmpeg.yarixplugin
 #
 # A trimmed, LGPL-only FFmpeg (ffmpeg + ffprobe, universal arm64 + x86_64, shared libraries): demuxers and decoders for
 # Local VP8, FFV1 and MJPEG video, open audio and subtitle tracks.
@@ -25,7 +25,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$ROOT/build/ffmpeg-plugin"
 TARBALL="$WORK/download/ffmpeg-$VERSION.tar.xz"
 SRC="$WORK/src-$VERSION"
-PLUGIN="$ROOT/build/plugins/YarixAmp FFmpeg.macampplugin"
+PLUGIN="$ROOT/build/plugins/YarixAmp FFmpeg.yarixplugin"
 
 mkdir -p "$WORK/download"
 if [ ! -f "$TARBALL" ]; then
@@ -85,7 +85,8 @@ FILTERS=(buffer buffersink abuffer abuffersink format aformat scale aresample nu
 build_arch() {
     local arch="$1"
     local dir="$WORK/build-$arch"
-    local deps="$WORK/deps-$arch"
+    # FFmpeg embeds configure flags in every binary. Keep the checkout path out.
+    local deps="../deps-$arch"
     local extra=()
     [ "$arch" = "x86_64" ] && extra=(--enable-cross-compile --disable-x86asm) # no nasm needed; slower only when re-encoding on Intel
     rm -rf "$dir" && mkdir -p "$dir" && cd "$dir"
@@ -95,7 +96,7 @@ build_arch() {
         --extra-cflags="-mmacosx-version-min=$MIN_MACOS -I$deps/include" --extra-ldflags="-mmacosx-version-min=$MIN_MACOS -L$deps/lib" \
         --pkg-config=pkg-config --pkg-config-flags=--static \
         --disable-autodetect --disable-videotoolbox --disable-audiotoolbox --enable-zlib --enable-libmp3lame --enable-libvorbis \
-        --enable-shared --disable-static --install-name-dir='@executable_path/../Frameworks' --prefix="$dir/install" \
+        --enable-shared --disable-static --install-name-dir='@executable_path/../Frameworks' --prefix=/usr/local \
         --enable-small --disable-debug --disable-doc --disable-network \
         --disable-programs --enable-ffmpeg --enable-ffprobe \
         --disable-everything --enable-protocol=file,pipe,fd \
@@ -109,7 +110,8 @@ build_arch() {
     sed -nE 's/^#define CONFIG_([A-Z0-9_]+_(DECODER|ENCODER)) 1$/\1/p' config_components.h | LC_ALL=C sort > actual-codecs.txt
     diff -u expected-codecs.txt actual-codecs.txt
     make -j"$(sysctl -n hw.ncpu)" > make.log 2>&1
-    make install >> make.log 2>&1
+    make install DESTDIR="$dir/stage" >> make.log 2>&1
+    mv "$dir/stage/usr/local" "$dir/install"
 }
 
 build_deps arm64 aarch64-apple-darwin
@@ -117,23 +119,20 @@ build_arch arm64
 build_deps x86_64 x86_64-apple-darwin
 build_arch x86_64
 
-rm -rf "$PLUGIN" && mkdir -p "$PLUGIN/Contents/MacOS" "$PLUGIN/Contents/Frameworks" "$PLUGIN/Contents/Resources"
+rm -rf "$PLUGIN" && mkdir -p "$PLUGIN/bin/Frameworks" "$PLUGIN/resources"
 # FFmpeg's libraries once, shared by ffmpeg and ffprobe (@executable_path/../Frameworks)
-for tool in ffmpeg ffprobe; do
-    lipo -create "$WORK/build-arm64/install/bin/$tool" "$WORK/build-x86_64/install/bin/$tool" -output "$PLUGIN/Contents/MacOS/$tool"
-    strip -x "$PLUGIN/Contents/MacOS/$tool"
-done
+"$ROOT/plugins/tools/stage-macos" "$PLUGIN" "$WORK"/build-{arm64,x86_64}/install/bin/{ffmpeg,ffprobe}
 for lib in "$WORK/build-arm64/install/lib/"lib*.[0-9]*.dylib; do
     name="$(basename "$lib")"
     case "$name" in *.*.*.*.dylib) continue ;; esac  # libavcodec.62.dylib only, not libavcodec.62.28.102.dylib
-    lipo -create "$lib" "$WORK/build-x86_64/install/lib/$name" -output "$PLUGIN/Contents/Frameworks/$name"
-    strip -x "$PLUGIN/Contents/Frameworks/$name"
+    lipo -create "$lib" "$WORK/build-x86_64/install/lib/$name" -output "$PLUGIN/bin/Frameworks/$name"
+    strip -x "$PLUGIN/bin/Frameworks/$name"
 done
-cp "$SRC/COPYING.LGPLv2.1" "$PLUGIN/Contents/Resources/LICENSE.LGPLv2.1.txt"
-cp "$WORK/lame-$LAME_VERSION/COPYING" "$PLUGIN/Contents/Resources/LICENSE.LAME.txt"
-cp "$WORK/libogg-$OGG_VERSION/COPYING" "$PLUGIN/Contents/Resources/LICENSE.libogg.txt"
-cp "$WORK/libvorbis-$VORBIS_VERSION/COPYING" "$PLUGIN/Contents/Resources/LICENSE.libvorbis.txt"
-cat > "$PLUGIN/Contents/Resources/SOURCE.txt" <<EOF
+cp "$SRC/COPYING.LGPLv2.1" "$PLUGIN/resources/LICENSE.LGPLv2.1.txt"
+cp "$WORK/lame-$LAME_VERSION/COPYING" "$PLUGIN/resources/LICENSE.LAME.txt"
+cp "$WORK/libogg-$OGG_VERSION/COPYING" "$PLUGIN/resources/LICENSE.libogg.txt"
+cp "$WORK/libvorbis-$VORBIS_VERSION/COPYING" "$PLUGIN/resources/LICENSE.libvorbis.txt"
+cat > "$PLUGIN/resources/SOURCE.txt" <<EOF
 FFmpeg $VERSION (https://ffmpeg.org), licensed under the LGPL v2.1 or later.
 Source: https://ffmpeg.org/releases/ffmpeg-$VERSION.tar.xz (SHA-256 $SHA256)
 With LAME $LAME_VERSION (MP3 encoder, LGPL, https://lame.sourceforge.io), libogg $OGG_VERSION and libvorbis $VORBIS_VERSION
@@ -141,28 +140,33 @@ With LAME $LAME_VERSION (MP3 encoder, LGPL, https://lame.sourceforge.io), libogg
 Built by YarixAmp's scripts/build_ffmpeg_plugin.sh with only LGPL / BSD components. No source changes, except that
 libvorbis's configure has its -force_cpusubtype_ALL flag removed (today's Apple linker rejects it).
 EOF
-cat > "$PLUGIN/Contents/Info.plist" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.ffmpeg</string>
-    <key>CFBundleName</key><string>YarixAmp FFmpeg</string>
-    <key>CFBundleShortVersionString</key><string>1.5</string>
-    <key>MacAmpPluginKind</key><string>converter</string>
-    <key>MacAmpPluginTitle</key><string>YarixAmp FFmpeg Decoder 1.5 (FFmpeg $VERSION) [in_ffmpeg]</string>
-    <key>MacAmpPluginEncoders</key>
-    <array><string>ogg</string><string>mp3</string></array>
-    <key>MacAmpPluginAudioExtensions</key>
-    <array><string>wv</string><string>tta</string><string>mka</string></array>
-    <key>YarixAmpOpenCodecs</key><true/>
-    <key>MacAmpPluginFileDescriptor</key><true/>
-    <key>MacAmpPluginVideoExtensions</key>
-    <array><string>mkv</string><string>webm</string><string>avi</string></array>
-</dict>
-</plist>
+cat > "$PLUGIN/manifest.json" <<EOF
+{
+  "formatVersion": 1,
+  "id": "com.yarixamp.plugin.ffmpeg",
+  "title": "YarixAmp FFmpeg Decoder 1.5 (FFmpeg $VERSION) [in_ffmpeg]",
+  "version": "1.5",
+  "kind": "converter",
+  "audioExtensions": [
+    "wv",
+    "tta",
+    "mka"
+  ],
+  "videoExtensions": [
+    "mkv",
+    "webm",
+    "avi"
+  ],
+  "encoders": [
+    "ogg",
+    "mp3"
+  ],
+  "fileDescriptor": true,
+  "openCodecs": true
+}
 EOF
-codesign --force --sign - "$PLUGIN/Contents/Frameworks/"*.dylib "$PLUGIN/Contents/MacOS/ffmpeg" "$PLUGIN/Contents/MacOS/ffprobe"
+codesign --force --sign - "$PLUGIN/bin/Frameworks/"*.dylib
+"$ROOT/plugins/tools/plugin-check" "$PLUGIN"
 # The release asset (docs/RELEASE.md): the bundle zipped as Finder would
 ZIP="$ROOT/build/YarixAmp-FFmpeg-$VERSION.zip"
 rm -f "$ZIP" && (cd "$(dirname "$PLUGIN")" && ditto -c -k --norsrc --noextattr --noacl --keepParent "$(basename "$PLUGIN")" "$ZIP")

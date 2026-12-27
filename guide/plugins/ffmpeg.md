@@ -30,9 +30,10 @@ window. Stop clears the temporary files. Slow encoding may cause buffering.
 
 Both tools run under the offline App Sandbox helper. Only install a trusted
 plug-in. The desktop checks the explicit absolute `YARIXAMP_FFMPEG_PLUGIN`
-path first, then `Contents/Resources/YarixAmp FFmpeg.macampplugin` inside
+path first, then `Contents/Resources/YarixAmp FFmpeg.yarixplugin` inside
 the desktop app, then the installed bundle at
-`~/Library/Application Support/YarixAmp/Plug-ins/YarixAmp FFmpeg.macampplugin`.
+`~/Library/Application Support/YarixAmp/Plug-ins/YarixAmp FFmpeg.yarixplugin`.
+Each directory also accepts the older `YarixAmp FFmpeg.macampplugin` name.
 An invalid explicit path fails closed. No converter is downloaded at runtime.
 
 ## Local macOS build with the converter included
@@ -46,7 +47,7 @@ scripts/build_desktop.sh
 out="$(mktemp -d "$PWD/build/ff-package.XXXXXX")"
 app="$out/YarixAmp.app"
 ditto "build/YarixAmp.app" "$app"
-ditto "build/plugins/YarixAmp FFmpeg.macampplugin" "$app/Contents/Resources/YarixAmp FFmpeg.macampplugin"
+ditto "build/plugins/YarixAmp FFmpeg.yarixplugin" "$app/Contents/Resources/YarixAmp FFmpeg.yarixplugin"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 ditto -c -k --keepParent "$app" "build/YarixAmp-FFmpeg-macOS-$(uname -m).zip"

@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.media.session.PlaybackState
 import android.content.res.AssetFileDescriptor
 import android.net.Uri
@@ -24,11 +26,45 @@ import java.util.zip.ZipOutputStream
 /** Exercise the real Android sink, JNI descriptor handoff and Rust mixer on one thread. */
 class PlaybackCheck : Instrumentation() {
     private var soak: String? = null
+    private var checkWasm = false
     private var checkMedia = false
+    private var checkAlbum = false
     private var externalApe = false
+
+    // Exercise real streaming tracks with a synthetic route. The emulator has no USB mixer.
+    private fun checkRateChanges() {
+        val rates = listOf(44100, 48000, 96000, 44100)
+        var routed = true
+        var restored = 0
+        var last: AudioTrack? = null
+        val output = UsbOutput(select = { rate ->
+            check(last == null || last?.state == AudioTrack.STATE_UNINITIALIZED)
+            AudioTrack.Builder().setAudioFormat(AudioFormat.Builder()
+                .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                .setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setSampleRate(rate).build())
+                .setTransferMode(AudioTrack.MODE_STREAM).build().also { last = it }
+        }, valid = { routed }, restore = { restored++ })
+        try {
+            val silence = FloatArray(1024)
+            repeat(3) {
+                for (rate in rates) {
+                    check(output.configure(rate)) { "AudioTrack handoff failed at $rate Hz" }
+                    repeat(8) { check(output.write(silence)) }
+                    check(restored == 0)
+                }
+            }
+            routed = false
+            check(!output.write(silence) && !output.configure(48000))
+        } finally {
+            output.close()
+        }
+        check(restored == 1 && last?.state == AudioTrack.STATE_UNINITIALIZED)
+    }
 
     override fun onCreate(arguments: Bundle?) {
         soak = arguments?.getString("soak")
+        checkWasm = arguments?.getString("wasm") == "true"
+        checkAlbum = arguments?.getString("album") == "true"
         externalApe = arguments?.getString("ape") == "true"
         checkMedia = arguments?.getString("media") == "true"
         super.onCreate(arguments)
@@ -73,7 +109,7 @@ class PlaybackCheck : Instrumentation() {
         }
     }
 
-    private fun click(text: String, hold: Boolean = false) {
+    internal fun click(text: String, hold: Boolean = false) {
         repeat(60) {
             val nodes = uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)
             var node = nodes?.firstOrNull { it.text?.toString().equals(text, true) }
@@ -188,7 +224,7 @@ class PlaybackCheck : Instrumentation() {
             lateinit var list: android.widget.ListView
             val pages = mutableListOf<Int>()
             runOnMainSync {
-                dialog = activity.showLibrary(2, { _, offset, done ->
+                dialog = activity.showLibrary(2, 0, { _, offset, done ->
                     pages.add(offset)
                     val page = List(if (offset == 0) Library.PAGE + 1 else 40) {
                         Song(Uri.parse("content://fixture/${offset + it}"), "Track ${offset + it}")
@@ -306,8 +342,43 @@ class PlaybackCheck : Instrumentation() {
     override fun onStart() {
         val result = runCatching {
             soak?.let { return@runCatching playbackSoak(it.toInt()) }
+            if (checkWasm) return@runCatching checkPlugins()
             if (checkMedia) mediaCheck()
             val app = targetContext.applicationContext
+            runOnMainSync {
+                fun title(text: String, position: Int, scroll: Boolean = true): Bitmap {
+                    val image = Bitmap.createBitmap(275, 116, Bitmap.Config.ARGB_8888)
+                    android.graphics.Canvas(image).trackTitle(text, position, 2, 3, scroll)
+                    return image
+                }
+                val long = "Кино — Звезда по имени Солнце".repeat(2)
+                check(title("Кино", 0).sameAs(title("Кино", 900)))
+                check(!title(long, 0).sameAs(title(long, 900)))
+                check(title(long, 0, false).sameAs(title(long, 900, false)))
+                for (face in 0..3) for (size in 0..3) for (scale in listOf(1f, 1.5f, 3f)) {
+                    val image = Bitmap.createBitmap((275 * scale).toInt(), (40 * scale).toInt(), Bitmap.Config.ARGB_8888)
+                    android.graphics.Canvas(image).apply {
+                        scale(scale, scale)
+                        trackTitle("ЙЁgy", 0, face, size, true)
+                    }
+                    val ink = android.graphics.Rect()
+                    for (y in 0 until image.height) for (x in 0 until image.width) {
+                        val pixel = image.getPixel(x, y)
+                        if (pixel and 255 > 60) ink.union(x, y, x + 1, y + 1)
+                    }
+                    check(!ink.isEmpty && kotlin.math.abs(ink.exactCenterX() / scale - 187.5f) <= 2 &&
+                        kotlin.math.abs(ink.exactCenterY() / scale - 28.5f) <= 1.5f) {
+                        "Title bounds $ink for face $face, size $size at $scale"
+                    }
+                }
+                val row = android.widget.TextView(app)
+                row.styleMusicRow(1, 0)
+                val original = row.textSize
+                row.styleMusicRow(1, 2)
+                check(row.typeface == android.graphics.Typeface.MONOSPACE && row.textSize == original)
+                row.styleMusicRow(3, 3)
+                check(row.typeface == android.graphics.Typeface.SERIF && row.textSize > original)
+            }
             val file = File.createTempFile("test-", ".flac", app.cacheDir)
             try {
                 context.assets.open("tone.flac").use { input ->
@@ -315,6 +386,7 @@ class PlaybackCheck : Instrumentation() {
                 }
                 persistence(app, file)
                 playlistCheck(app, file)
+                if (checkAlbum) albumCheck(app)
                 val bg = Native.sprite("MAIN_BG")
                 check(bg[0] == 275 && bg[1] == 116 && bg.size == 275 * 116 + 2)
                 val gains = FloatArray(11)
@@ -328,7 +400,7 @@ class PlaybackCheck : Instrumentation() {
                 val next = Native.step(0, false, 3)
                 check(next in 1..2 && Native.step(next, true, 3) == 0)
 
-                fun peak(eq: Boolean, name: String = "tone.flac", gain: Int = 0, start: Int = 0): Float {
+                fun peak(eq: Boolean, name: String = "tone.flac", gain: Int = 0, start: Int = 0, mode: Int = 0): Float {
                     context.assets.open(name).use { input -> file.outputStream().use { input.copyTo(it) } }
                     if (gain != 0) {
                         // Replace one equal-length Vorbis comment on the disposable FLAC.
@@ -345,7 +417,7 @@ class PlaybackCheck : Instrumentation() {
                         this[3] = -12f
                     })
                     ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use {
-                        Native.open(app, it.fd, name.substringAfterLast('.'), start, gain)
+                        Native.open(app, it.fd, name.substringAfterLast('.'), start, gain, outputMode = mode)
                     }
                     if (eq) check(file.delete())
                     val frame = FloatArray(21)
@@ -361,6 +433,12 @@ class PlaybackCheck : Instrumentation() {
                     android.util.Log.i("YarixAudio", "$name position=$position peak=$peak")
                     check(position > start / 1000f + 0.3f && peak > 0.01f) { "$name no PCM signal or clock progress" }
                     return peak
+                }
+                peak(false, mode = 1)
+                if (android.os.Build.HARDWARE.startsWith("ranchu")) {
+                    checkRateChanges()
+                    val failure = runCatching { peak(false, mode = 2) }.exceptionOrNull()
+                    check(failure is java.io.IOException && failure.message?.startsWith("Output:") == true)
                 }
                 peak(false, "tone.ape")
                 checkApe(app, file, 1f)

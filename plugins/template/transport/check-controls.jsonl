@@ -1,0 +1,9 @@
+{"event":"hello","api":1,"offline":true,"settings":{"level":25}}
+{"event":"settings","offline":true,"settings":{"level":38}}
+{"event":"button","key":"apply"}
+{"expect":{"cmd":"volume","value":38}}
+{"event":"error","code":"denied","cmd":"volume"}
+{"expect":{"cmd":"status","text":"Playback permission required"}}
+{"event":"button","key":"pause"}
+{"expect":{"cmd":"pause"}}
+{"event":"quit"}

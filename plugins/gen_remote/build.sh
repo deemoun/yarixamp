@@ -2,98 +2,21 @@
 # Builds the General Purpose Remote plug-in: build/YarixAmp-Remote-1.2.zip.
 set -euo pipefail
 
-VERSION="1.2"
 TOOL="gen_remote"
 DIR="$(cd "$(dirname "$0")" && pwd)"
+VERSION="$(plutil -extract version raw "$DIR/manifest.json")"
 ROOT="$(cd "$DIR/../.." && pwd)"
 PLUGIN_CHECK="${YARIXAMP_PLUGIN_CHECK:-$DIR/../tools/plugin-check}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/yarixamp-gen-remote.XXXXXX")"
-PLUGIN="$ROOT/build/plugins/YarixAmp Remote.macampplugin"
+PLUGIN="$ROOT/build/plugins/YarixAmp Remote.yarixplugin"
 trap 'rm -rf "$WORK"' EXIT
 
 "$DIR/../tools/build-rust" "$TOOL" "$WORK/$TOOL"
 rm -rf "$PLUGIN"
-mkdir -p "$PLUGIN/Contents/MacOS" "$PLUGIN/Contents/Resources"
-cp "$WORK/$TOOL" "$PLUGIN/Contents/MacOS/$TOOL"
-strip -x "$PLUGIN/Contents/MacOS/$TOOL"
-cp "$DIR/remote.html" "$PLUGIN/Contents/Resources/remote.html"
-cat > "$PLUGIN/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.remote</string>
-    <key>CFBundleName</key><string>YarixAmp Remote</string>
-    <key>CFBundleShortVersionString</key><string>$VERSION</string>
-    <key>MacAmpPluginKind</key><string>general</string>
-    <key>MacAmpPluginTool</key><string>$TOOL</string>
-    <key>MacAmpPluginTitle</key><string>YarixAmp Remote $VERSION [gen_remote]</string>
-    <key>MacAmpPluginAPI</key><integer>1</integer>
-    <key>MacAmpPluginNetwork</key><true/>
-    <key>MacAmpPluginPlaylistPages</key><true/>
-    <key>MacAmpPluginRequires</key>
-    <array><string>player.options</string><string>player.eq</string><string>playlist.read</string><string>skin.colors</string><string>settings.number</string><string>settings.qr</string></array>
-    <key>MacAmpPluginSettings</key>
-    <array>
-        <dict>
-            <key>key</key><string>port</string>
-            <key>title</key><string>Port</string>
-            <key>type</key><string>number</string>
-            <key>min</key><integer>1024</integer>
-            <key>max</key><integer>65535</integer>
-            <key>default</key><integer>8095</integer>
-        </dict>
-        <dict>
-            <key>key</key><string>link</string>
-            <key>title</key><string>Open on a phone or a computer on this network:</string>
-            <key>type</key><string>qr</string>
-            <key>default</key><string></string>
-        </dict>
-        <dict>
-            <key>key</key><string>access</string>
-            <key>title</key><string>Access</string>
-            <key>type</key><string>choice</string>
-            <key>default</key><string>Control</string>
-            <key>choices</key>
-            <array><string>Control</string><string>View only</string></array>
-        </dict>
-        <dict>
-            <key>key</key><string>codeMode</string>
-            <key>title</key><string>Access code</string>
-            <key>type</key><string>choice</string>
-            <key>default</key><string>Keep the same</string>
-            <key>choices</key>
-            <array><string>Keep the same</string><string>New on each start</string><string>No code</string></array>
-        </dict>
-        <dict>
-            <key>key</key><string>code</string>
-            <key>title</key><string>Code (empty: make a new one)</string>
-            <key>type</key><string>text</string>
-            <key>default</key><string></string>
-        </dict>
-        <dict>
-            <key>key</key><string>tailscale</string>
-            <key>title</key><string>Allow Tailscale (your devices, from anywhere)</string>
-            <key>type</key><string>checkbox</string>
-            <key>default</key><false/>
-        </dict>
-        <dict>
-            <key>key</key><string>tailscaleLink</string>
-            <key>title</key><string>Open with Tailscale on:</string>
-            <key>type</key><string>qr</string>
-            <key>default</key><string></string>
-        </dict>
-        <dict>
-            <key>key</key><string>skinColors</string>
-            <key>title</key><string>Match skin colors</string>
-            <key>type</key><string>checkbox</string>
-            <key>default</key><true/>
-        </dict>
-    </array>
-</dict>
-</plist>
-PLIST
-codesign --force --deep --sign - "$PLUGIN"
+mkdir -p "$PLUGIN/resources"
+"$DIR/../tools/stage-macos" "$PLUGIN" "$WORK/$TOOL"
+cp "$DIR/remote.html" "$PLUGIN/resources/remote.html"
+cp "$DIR/manifest.json" "$PLUGIN/"
 
 "$PLUGIN_CHECK" "$PLUGIN" --script "$DIR/check.jsonl" --script "$DIR/check-newcode.jsonl"
 

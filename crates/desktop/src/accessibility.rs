@@ -234,10 +234,11 @@ impl Tree {
         }
         if p == Panel::Playlist && !short {
             let list = &v.editor.list;
-            for (n, y, clip) in v.scroll.visible(v.playlist_area(), 11, list.rows.len()) {
+            let height = v.display.playlist_size;
+            for (n, y, clip) in v.scroll.visible(v.playlist_area(), height, list.rows.len()) {
                 let row = &list.rows[n];
                 let top = clip.start;
-                let bottom = (y + 10).min(clip.end);
+                let bottom = (y + height - 1).min(clip.end);
                 if top >= bottom {
                     continue;
                 }
@@ -471,6 +472,22 @@ fn skin_controls_follow_layout_and_transport() {
     );
     assert!(!dialog.controls.iter().any(|c| c.action == "ax-add"));
     v.editor.dialog = None;
+    v.editor.list.insert(
+        crate::list::load(vec!["One.flac".into(), "Two.flac".into()]).unwrap(),
+        true,
+    );
+    for size in [11, 15, 18] {
+        v.display.playlist_size = size;
+        let tree = Tree::skin(Panel::Playlist, &s, &v);
+        let rows: Vec<_> = tree
+            .controls
+            .iter()
+            .filter(|c| c.action.starts_with("ax-row-"))
+            .collect();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[1].rect[1], 22 + size);
+        assert_eq!(rows[1].rect[3], size - 1);
+    }
     for shade in [false, true] {
         v.shade = [shade; 3];
         for panel in PANELS {

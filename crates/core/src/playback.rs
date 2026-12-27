@@ -10,6 +10,9 @@ use std::{
 use url::Url;
 
 pub use rodio::MixerDeviceSink;
+mod output;
+pub use output::{Output, OutputMode};
+pub type PcmFormat = (rodio::ChannelCount, rodio::SampleRate);
 use rodio::Player as Deck;
 
 /// Publish the queue after append so the mixer sees the first track's channel count immediately.
@@ -42,9 +45,17 @@ pub fn outputs() -> Result<Vec<(String, String)>> {
                 .description()
                 .map(|d| d.name().to_owned())
                 .unwrap_or_default();
+            #[cfg(target_os = "linux")]
+            let name = if id.1.starts_with("hw:") {
+                format!("ALSA {} · {name}", id.1)
+            } else {
+                name
+            };
             devices.push((id.to_string(), name));
         }
     }
+    #[cfg(windows)]
+    output::extra_devices(&mut devices);
     Ok(devices)
 }
 
@@ -332,6 +343,7 @@ use std::sync::{
 
 /// Adapt interleaved Rodio samples to the same channel state as the macOS render unit.
 pub struct Effects {
+    direct: bool,
     source: Box<dyn Source + Send>,
     processor: Processor,
     controls: Arc<Controls>,
@@ -341,6 +353,8 @@ pub struct Effects {
     frames: u64,
     clock: Arc<SourceClock>,
     left: f32,
+    peak: f32,
+    ending_frames: u32,
     envelope: Option<Envelope>,
     scope: Option<Arc<Scope>>,
     cancelled: Option<Arc<AtomicBool>>,
@@ -348,6 +362,9 @@ pub struct Effects {
 
 #[derive(Default)]
 struct SourceClock {
+    retired: AtomicBool,
+    ending: AtomicBool,
+    silent: AtomicBool,
     position: AtomicU64,
     tail_frames: AtomicU64,
     external: std::sync::OnceLock<Arc<external::External>>,
@@ -404,6 +421,7 @@ impl Effects {
                 .ok_or("unsupported DSP sample rate or channel count")?;
         Ok(Self {
             source,
+            direct: false,
             processor,
             controls,
             offset: 0,
@@ -412,6 +430,8 @@ impl Effects {
             frames: 0,
             clock: Default::default(),
             left: 0.,
+            peak: 0.,
+            ending_frames: 0,
             envelope: None,
             scope: None,
             cancelled: None,
@@ -422,6 +442,13 @@ impl Effects {
 impl Iterator for Effects {
     type Item = f32;
     fn next(&mut self) -> Option<f32> {
+        // The mixer admits the next deck on a frame boundary. Finish the right channel first.
+        if self.direct
+            && self.offset.is_multiple_of(2)
+            && self.clock.retired.load(Ordering::Acquire)
+        {
+            return None;
+        }
         if self.offset == 0
             && self
                 .cancelled
@@ -451,19 +478,21 @@ impl Iterator for Effects {
             _ => return None,
         };
         let channels = self.channels().get() as usize;
-        if self.offset == 0 {
-            self.processor.update(&self.controls);
+        if !self.direct {
+            if self.offset == 0 {
+                self.processor.update(&self.controls);
+                if let Some(env) = &mut self.envelope {
+                    env.tail = self.clock.tail_frames.load(Ordering::Relaxed).min(env.end);
+                }
+            }
+            self.processor
+                .process(self.offset % channels, std::slice::from_mut(&mut value));
             if let Some(env) = &mut self.envelope {
-                env.tail = self.clock.tail_frames.load(Ordering::Relaxed).min(env.end);
+                if self.offset.is_multiple_of(channels) {
+                    env.advance(self.frames);
+                }
+                value *= env.gain;
             }
-        }
-        self.processor
-            .process(self.offset % channels, std::slice::from_mut(&mut value));
-        if let Some(env) = &mut self.envelope {
-            if self.offset.is_multiple_of(channels) {
-                env.advance(self.frames);
-            }
-            value *= env.gain;
         }
         // Count source frames before Rodio changes the sample rate for playback speed.
         if self.offset.is_multiple_of(channels) {
@@ -475,8 +504,28 @@ impl Iterator for Effects {
                 );
             }
         }
-        if let Some(ext) = self.clock.external.get() {
+        if !self.direct
+            && let Some(ext) = self.clock.external.get()
+        {
             value = ext.process(value, self.offset % channels, &mut self.plugin_delay);
+        }
+        if self.direct {
+            self.peak = self.peak.max(value.abs());
+            if self.offset == 255 {
+                self.clock.silent.store(self.peak == 0., Ordering::Relaxed);
+                self.peak = 0.;
+            }
+            if self.offset.is_multiple_of(2) {
+                self.left = value;
+            } else if self.clock.ending.load(Ordering::Acquire) {
+                // At a manual clock change, cut after a quiet stereo pair, never between channels.
+                self.ending_frames += 1;
+                if self.left.abs().max(value.abs()) <= 0.005
+                    || self.ending_frames * 1000 >= self.sample_rate().get() * 3
+                {
+                    self.clock.retired.store(true, Ordering::Release);
+                }
+            }
         }
         if let Some(scope) = &self.scope {
             if self.offset.is_multiple_of(channels) {
@@ -551,6 +600,7 @@ use crate::{
 /// playback. Only the sources and atomic DSP controls reach the mixer thread.
 #[derive(Default)]
 pub struct Session {
+    direct: bool,
     player: Player,
     output_channels: u16,
     prepare_gain: Option<external::Prepare>,
@@ -592,6 +642,7 @@ mod android_aac;
 mod ape;
 mod downmix;
 pub mod external;
+mod flac;
 mod formats;
 pub mod isolated;
 pub mod replaygain;
@@ -605,6 +656,13 @@ impl Session {
             prepare_gain: self.prepare_gain,
             ..Self::default()
         }
+    }
+
+    pub fn set_bit_perfect(&mut self, enabled: bool) {
+        if enabled != self.direct {
+            self.cancel_preload();
+        }
+        self.direct = enabled;
     }
 
     /// Set before loading a deck. In-memory sessions default to stereo.
@@ -641,7 +699,8 @@ impl Session {
 
     /// Append to the playing deck before EOF. Failure leaves the current song intact.
     pub fn prepare_next(&mut self, track: &Track) -> Result<()> {
-        if self.current.is_none()
+        if self.direct
+            || self.current.is_none()
             || self.queued.is_some()
             || self.silence_db.is_some()
             || self.outgoing.is_some()
@@ -674,7 +733,8 @@ impl Session {
         let Some(deck) = &self.current else {
             return Some(source);
         };
-        if self.queued.is_some()
+        if self.direct
+            || self.queued.is_some()
             || deck.empty()
             || !Arc::ptr_eq(&source.controls, &self.player.controls)
             || self.format != Some((source.channels(), source.sample_rate()))
@@ -781,9 +841,14 @@ impl Session {
             }
             file.rewind()
                 .map_err(|_| "Playback requires a seekable file")?;
-            let mut source = formats::decode(file, &ext, cancelled)?;
+            let segment = !start.is_zero() || end.is_some();
+            let mut source = if segment && ext == "flac" {
+                flac::decode(file)?
+            } else {
+                formats::decode(file, &ext, cancelled)?
+            };
             check_load(cancelled)?;
-            if !start.is_zero() || end.is_some() {
+            if segment {
                 source = formats::file_segment(source, start, end)?;
             }
             // Seek before filling the PCM buffer so the first callback has real samples.
@@ -807,8 +872,8 @@ impl Session {
         request: usize,
     ) -> impl FnOnce(&AtomicBool) -> Result<PreparedTrack> + use<T> {
         let controls = self.player.controls.clone();
-        let gain = self.prepare_gain;
-        let cutoff = self.silence_db;
+        let gain = if self.direct { None } else { self.prepare_gain };
+        let cutoff = if self.direct { None } else { self.silence_db };
         move |cancelled| {
             let track = track.borrow();
             let source = track.open_audio(cancelled, cutoff)?;
@@ -854,6 +919,16 @@ impl Session {
         overlap: f64,
         request: usize,
     ) -> Result<()> {
+        if self.direct {
+            if source.channels().get() != self.output_channels || self.output_channels != 2 {
+                return Err("Bit-perfect requires matching stereo channels".into());
+            }
+            if self.player.volume() != 1. {
+                return Err("Bit-perfect needs 100% app volume. Lower DAC volume first.".into());
+            }
+            source.direct = true;
+        }
+        let overlap = if self.direct { 0. } else { overlap };
         let duration = source.total_duration().unwrap_or_default().as_secs_f64();
         if !self.player.commit_load(request, duration, live, false) {
             return Err("superseded or invalid track".into());
@@ -865,6 +940,10 @@ impl Session {
         self.generation = self.player.generation();
         self.queued = None;
         self.format = Some((source.channels(), source.sample_rate()));
+        // Rodio polls a dropped deck periodically. Silence it before publishing its successor.
+        if self.direct {
+            self.clock.retired.store(true, Ordering::Release);
+        }
         self.clock = source.clock.clone();
         self.outgoing = self
             .current
@@ -876,13 +955,13 @@ impl Session {
         } else {
             self.fade_in
         };
-        if !live {
+        if !live && !self.direct {
             source.set_envelope(duration, start_seconds, self.fade_out);
         }
         self.current = Some(start(
             bus,
             source.output(self.output_channels),
-            self.player.rate(),
+            if self.direct { 1. } else { self.player.rate() },
             if self.outgoing.is_some() {
                 0.
             } else {
@@ -891,6 +970,40 @@ impl Session {
         ));
         self.player.play();
         Ok(())
+    }
+
+    /// Reduce end-of-track polling latency only in the last few buffers.
+    pub fn poll_interval(&self, normal: Duration) -> Duration {
+        if self.direct
+            && self.player.status() == Status::Playing
+            && self.player.duration() > 0.
+            && (0.0..=0.12).contains(&(self.player.duration() - self.position()))
+        {
+            normal.min(Duration::from_millis(10))
+        } else {
+            normal
+        }
+    }
+
+    /// An explicit skip may shorten the old song. Never touch a natural ending.
+    pub fn finish_direct_skip(&self) {
+        if !self.direct
+            || self.player.status() != Status::Playing
+            || self.clock.silent.load(Ordering::Relaxed)
+        {
+            return;
+        }
+        let Some(deck) = self.current.as_ref() else {
+            return;
+        };
+        self.clock.ending.store(true, Ordering::Release);
+        let deadline = std::time::Instant::now() + Duration::from_millis(25);
+        while !deck.empty()
+            && !self.clock.retired.load(Ordering::Acquire)
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_micros(250));
+        }
     }
 
     pub fn position(&self) -> f64 {
@@ -918,6 +1031,10 @@ impl Session {
     /// Apply transport and gain changes. Return the remaining overlap when
     /// the host should load the next track, or zero on ordinary completion.
     pub fn tick(&mut self, crossfade: f64) -> Option<f64> {
+        let crossfade = if self.direct { 0. } else { crossfade };
+        if self.direct && self.player.volume() != 1. {
+            self.player.stop();
+        }
         let status = self.player.status();
         if status != Status::Stopped
             && self.queued.is_some()
@@ -937,7 +1054,7 @@ impl Session {
             return Some(0.);
         }
         let current = self.current.as_ref()?;
-        let rate = self.player.rate();
+        let rate = if self.direct { 1. } else { self.player.rate() };
         let volume = self.player.volume();
         for deck in std::iter::once(current).chain(self.outgoing.iter().map(|(p, _)| p)) {
             if deck.speed() != rate {

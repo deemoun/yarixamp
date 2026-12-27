@@ -1,6 +1,6 @@
 use super::*;
-use extensions::valid;
 use std::collections::HashSet;
+use yarixamp_core::plugins::protocol::valid;
 
 pub(super) fn controls(v: &Value) -> bool {
     let mut ids = HashSet::new();
@@ -63,7 +63,7 @@ fn dimensions(path: &Path) -> Result<[u32; 2]> {
     Ok([w, h])
 }
 pub(super) fn load(bundle: &Path, g: &General, values: &Value) -> Result<Option<Value>> {
-    let dir = bundle.join("Contents/Resources");
+    let dir = package::resources(bundle);
     let path = dir.join("skin.json");
     if !path.try_exists()? {
         return Ok(None);

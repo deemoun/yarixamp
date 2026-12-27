@@ -1,5 +1,49 @@
 {
   "contractVersion": 1,
+  "yarixplugin": {
+    "formatVersion": 1,
+    "manifest": "manifest.json",
+    "required": ["id", "kind", "title", "version"],
+    "common": {
+      "id": "CFBundleIdentifier",
+      "title": "MacAmpPluginTitle",
+      "version": "CFBundleShortVersionString",
+      "kind": "MacAmpPluginKind"
+    },
+    "general": {
+      "tool": "MacAmpPluginTool",
+      "api": "MacAmpPluginAPI",
+      "network": "MacAmpPluginNetwork",
+      "requires": "MacAmpPluginRequires",
+      "settings": "MacAmpPluginSettings",
+      "playlistPages": "MacAmpPluginPlaylistPages"
+    },
+    "converter": {
+      "renderer": "MacAmpPluginRenderer",
+      "audioExtensions": "MacAmpPluginAudioExtensions",
+      "videoExtensions": "MacAmpPluginVideoExtensions",
+      "trackExtensions": "MacAmpPluginTrackExtensions",
+      "encoders": "MacAmpPluginEncoders",
+      "fileDescriptor": "MacAmpPluginFileDescriptor",
+      "openCodecs": "YarixAmpOpenCodecs",
+      "network": "MacAmpPluginNetwork"
+    }
+  },
+  "desktopTargets": {
+    "aarch64-apple-darwin": "macos-arm64",
+    "x86_64-apple-darwin": "macos-x64",
+    "aarch64-unknown-linux-gnu": "linux-arm64",
+    "x86_64-unknown-linux-gnu": "linux-x64",
+    "aarch64-pc-windows-msvc": "windows-arm64",
+    "x86_64-pc-windows-msvc": "windows-x64",
+    "x86_64-pc-windows-gnu": "windows-x64"
+  },
+  "portableHost": {
+    "supports": ["player", "errors"],
+    "commands": ["play", "pause", "stop", "next", "previous", "get", "volume", "balance", "seek", "status"],
+    "maxToolBytes": 134217728,
+    "maxEventBytes": 65536
+  },
   "macAmpVersion": "0.13",
   "supportedGeneralAPI": {
     "min": 1,

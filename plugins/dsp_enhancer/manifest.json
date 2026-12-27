@@ -1,0 +1,72 @@
+{
+  "formatVersion": 1,
+  "id": "com.yarixamp.plugin.enhancer",
+  "title": "YarixAmp Enhancer 1.1 [dsp_enhancer]",
+  "version": "1.1",
+  "kind": "dsp",
+  "tool": "dsp_enhancer",
+  "api": 1,
+  "network": false,
+  "requires": [
+    "audio.process",
+    "settings.number"
+  ],
+  "settings": [
+    {
+      "key": "power",
+      "title": "Power",
+      "type": "checkbox",
+      "default": true
+    },
+    {
+      "key": "fidelity",
+      "title": "Fidelity",
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "default": 30
+    },
+    {
+      "key": "ambience",
+      "title": "Ambience",
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "default": 0
+    },
+    {
+      "key": "surround",
+      "title": "3D Surround",
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "default": 30
+    },
+    {
+      "key": "boost",
+      "title": "Dynamic Boost",
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "default": 20
+    },
+    {
+      "key": "hyperbass",
+      "title": "Hyperbass",
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "default": 40
+    },
+    {
+      "key": "output",
+      "title": "Output",
+      "type": "choice",
+      "default": "Speakers",
+      "choices": [
+        "Speakers",
+        "Headphones"
+      ]
+    }
+  ]
+}

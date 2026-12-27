@@ -1,0 +1,205 @@
+{
+  "tag": "plugins-1.0.4",
+  "items": [
+    {
+      "title": "Auto-Tag",
+      "description": "Review suggested metadata before updating tags.",
+      "id": "com.yarixamp.plugin.autotag",
+      "version": "1.0",
+      "network": true,
+      "portable": false,
+      "archive": "YarixAmp-Auto-Tag-1.0.zip",
+      "sha256": "7d938ff9328bb8246250a53746035d9f134e6b89f1aedf956fc2b8e87b9f3480"
+    },
+    {
+      "title": "Chiptune",
+      "description": "Play retro game music and chip tunes.",
+      "id": "com.yarixamp.plugin.chiptune",
+      "version": "1.0",
+      "network": false,
+      "portable": false,
+      "archive": "YarixAmp-Chiptune-0.6.5.zip",
+      "sha256": "5bec3dc83d84dd4fb7f4411aca21f92c24917ab5ae20a4bafacc60507058f077"
+    },
+    {
+      "title": "Discord",
+      "description": "Share your listening status with Discord.",
+      "id": "com.yarixamp.plugin.discord",
+      "version": "1.0",
+      "network": true,
+      "portable": false,
+      "archive": "YarixAmp-Discord-1.0.zip",
+      "sha256": "804a44b707962ec7ee1f694dc7614a239501eddf8993d591a61e06ae1e921e5b"
+    },
+    {
+      "title": "Enhancer",
+      "description": "Shape bass, stereo width and dynamics.",
+      "id": "com.yarixamp.plugin.enhancer",
+      "version": "1.1",
+      "network": false,
+      "portable": false,
+      "archive": "YarixAmp-Enhancer-1.1.zip",
+      "sha256": "c123d7f4fc5ad67acc924dd111855c361f6bea53b2cfd40616e4a31421c54c67"
+    },
+    {
+      "title": "FFmpeg",
+      "description": "Convert local video and audio with the offline FFmpeg tools.",
+      "id": "com.yarixamp.plugin.ffmpeg",
+      "version": "1.5",
+      "network": false,
+      "portable": false,
+      "archive": "YarixAmp-FFmpeg-9.0.2.zip",
+      "sha256": "76f56fb977d10d4f28b53e319be6e0cf0546f19888a7ebe5d45d9a7defc1fc23"
+    },
+    {
+      "title": "Finder Tags",
+      "description": "Work with Finder tags for local tracks.",
+      "id": "com.yarixamp.plugin.findertags",
+      "version": "1.0",
+      "network": false,
+      "portable": false,
+      "archive": "YarixAmp-Finder-Tags-1.0.zip",
+      "sha256": "0d25c200842a174b644dba198250af82b66967ec3e3d80241d214c3efe7953bc"
+    },
+    {
+      "title": "Jellyfin",
+      "description": "Browse and play music from a Jellyfin server.",
+      "id": "com.yarixamp.plugin.jellyfin",
+      "version": "1.0",
+      "network": true,
+      "portable": false,
+      "archive": "YarixAmp-Jellyfin-1.0.zip",
+      "sha256": "ae963dfe8ca7f168fe2e8f05be2010f5230b705dffcfa85d6b05fe590d75c8ae"
+    },
+    {
+      "title": "Listening Stats",
+      "description": "Track listening history and play counts locally.",
+      "id": "com.yarixamp.plugin.stats",
+      "version": "1.0",
+      "network": false,
+      "portable": false,
+      "archive": "YarixAmp-Listening-Stats-1.0.zip",
+      "sha256": "a3ea3e0c4b6f2decb350a60cb934b225605532b73d9e2f60d868fd463f29507f"
+    },
+    {
+      "title": "Lyrics",
+      "description": "Show lyrics for the current song.",
+      "id": "com.yarixamp.plugin.lyrics",
+      "version": "1.1",
+      "network": true,
+      "portable": false,
+      "archive": "YarixAmp-Lyrics-1.1.zip",
+      "sha256": "79c390e064429a2f387de996fc717a48912ffb6fd27284bbc91ce47c45d9e17b"
+    },
+    {
+      "title": "Modules",
+      "description": "Play tracker music including MOD, XM, IT and S3M.",
+      "id": "com.yarixamp.plugin.modules",
+      "version": "1.0",
+      "network": false,
+      "portable": false,
+      "archive": "YarixAmp-Modules-0.8.10.zip",
+      "sha256": "e90dd16688dd3704753cfd8bdaf0e334e65e5a64aa414e91c4da81e46e8fdb82"
+    },
+    {
+      "title": "Notifications",
+      "description": "Show a system notification when the song changes.",
+      "id": "com.yarixamp.plugin.notifications",
+      "version": "1.0",
+      "network": false,
+      "portable": false,
+      "archive": "YarixAmp-Notifications-1.0.zip",
+      "sha256": "1f0bd9e894799852beef7b6e75e330835c5e89b617992081a75549d3fef31e59"
+    },
+    {
+      "title": "Now Playing (SDK)",
+      "description": "Show the current song with a custom greeting.",
+      "id": "com.example.yarixamp.my-plugin",
+      "version": "1.0",
+      "network": false,
+      "portable": true,
+      "archive": "gen_myplugin-1.0-macos-arm64-macos-x64-linux-x64-linux-arm64-windows-x64.zip",
+      "sha256": "80b8cf13969b64348f3574dacb0370eb97e9bd0671b3f816544dbfadbe5fd626"
+    },
+    {
+      "title": "Plex",
+      "description": "Browse and play music from a Plex server.",
+      "id": "com.yarixamp.plugin.plex",
+      "version": "1.0",
+      "network": true,
+      "portable": false,
+      "archive": "YarixAmp-Plex-1.0.zip",
+      "sha256": "080fcd1510588466489481dd31f22f55947ce9a8806b411a890ab21e12a60453"
+    },
+    {
+      "title": "Quick Volume",
+      "description": "Apply a preset volume or pause playback.",
+      "id": "com.example.yarixamp.transport",
+      "version": "1.0",
+      "network": false,
+      "portable": true,
+      "archive": "gen_transport-1.0-macos-arm64-macos-x64-linux-x64-linux-arm64-windows-x64.zip",
+      "sha256": "78eacace4a8195c1abf3f121e895f64c88924d422f6ad3560e07f976a47f0a1d"
+    },
+    {
+      "title": "Radio Recorder",
+      "description": "Record an internet radio stream to disk.",
+      "id": "com.yarixamp.plugin.recorder",
+      "version": "1.2",
+      "network": true,
+      "portable": false,
+      "archive": "YarixAmp-Radio-Recorder-1.2.zip",
+      "sha256": "c08ca9a62e2adf6b3ce67e19dcaa9f7d2ed50ad7572d80483a77bec1ec26f2e0"
+    },
+    {
+      "title": "Remote",
+      "description": "Control playback from a browser on your local network.",
+      "id": "com.yarixamp.plugin.remote",
+      "version": "1.2",
+      "network": true,
+      "portable": false,
+      "archive": "YarixAmp-Remote-1.2.zip",
+      "sha256": "5718c0135d15c8a6dde80c3daf3e40f8d3cf752bb9975fa7a3bd0b979e0fb5af"
+    },
+    {
+      "title": "ReplayGain",
+      "description": "Match playback levels using track gain tags.",
+      "id": "com.yarixamp.plugin.replaygain",
+      "version": "1.1",
+      "network": false,
+      "portable": false,
+      "archive": "YarixAmp-ReplayGain-1.1.zip",
+      "sha256": "74906a551cd8050833686bf9a3481bdfdf38b962b8b244260dd3527a6870c51a"
+    },
+    {
+      "title": "SHOUTcast Source",
+      "description": "Broadcast audio to a SHOUTcast server.",
+      "id": "com.yarixamp.plugin.shoutcast",
+      "version": "1.0",
+      "network": true,
+      "portable": false,
+      "archive": "YarixAmp-SHOUTcast-Source-1.0.zip",
+      "sha256": "b4675c97d5a8a87efcb66aba194ec3f109eed45a176ca9dd900188da82077a47"
+    },
+    {
+      "title": "Signal Processing Studio",
+      "description": "Process sound with programmable DSP presets.",
+      "id": "com.yarixamp.plugin.sps",
+      "version": "1.0",
+      "network": false,
+      "portable": false,
+      "archive": "YarixAmp-Signal-Processing-Studio-1.0.zip",
+      "sha256": "91a89d4342b716a018a4c8dbcead51f2cc6b6bc8842982dea12797618f948fb1"
+    },
+    {
+      "title": "Sleep Timer",
+      "description": "Stop playback after a delay or at the end of a track.",
+      "id": "com.yarixamp.plugin.sleep-timer",
+      "version": "1.3",
+      "network": false,
+      "portable": false,
+      "archive": "YarixAmp-Sleep-Timer-1.3.zip",
+      "sha256": "4a3d42fa036c0dea593a448ded53ed5c2b18500e228096b1ef89fe703daf6255"
+    }
+  ]
+}

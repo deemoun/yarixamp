@@ -127,7 +127,7 @@ int main(void) {
         assert([field.backgroundColor isEqual:rgbColor(0xffffff)]);
         assert([field.textColor isEqual:rgbColor(0)]);
         assert([field.stringValue isEqual:@"Test title"] && field.editable);
-        desktop_menu(true);
+        desktop_menu(true, false);
         assert([lastAction isEqual:@"repeat"]);
         NSMenu *skins = [[[NSApp.mainMenu itemWithTitle:@"File"] submenu] itemWithTitle:@"Skins"].submenu;
         assert([[[skins itemWithTitle:@"Load Skin…"] keyEquivalent] isEqual:@"k"]);

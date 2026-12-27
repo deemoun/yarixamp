@@ -3,6 +3,7 @@ use std::{
     sync::mpsc,
     time::{Duration, Instant},
 };
+use yarixamp_core::plugins::protocol::valid;
 unsafe extern "C" {
     fn desktop_extension_menu(json: *const c_char, popup: bool);
 }
@@ -36,24 +37,12 @@ impl Request {
 
 #[derive(Default)]
 pub(super) struct Extensions {
-    source: bool,
-    resolve: bool,
-    owner: String,
-    menu: bool,
     items: Vec<(String, String)>,
-    selection: bool,
     last: Option<Vec<u64>>,
     serial: u64,
     requests: Vec<Request>,
     changed: bool,
     pub windows: BTreeMap<String, String>,
-}
-pub(super) fn valid(id: &str, len: usize) -> bool {
-    !id.is_empty()
-        && id.len() <= len
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
 }
 fn menu(v: &Value) -> Option<Vec<(String, String)>> {
     let mut items = vec![];
@@ -74,34 +63,6 @@ fn menu(v: &Value) -> Option<Vec<(String, String)>> {
 impl Extensions {
     pub fn reset_selection(&mut self) {
         self.last = None
-    }
-    pub fn configure(&mut self, p: &Package, requires: &[String]) {
-        let has = |s: &str| requires.iter().any(|r| r == s);
-        self.resolve = has("track.resolve");
-        self.source = has("library.source") && self.resolve;
-        self.owner = format!("plugin://{}/", p.id);
-        self.menu = has("menu.items");
-        self.selection = has("playlist.selection");
-    }
-    pub(super) fn owns(&self, url: &Value) -> bool {
-        url.as_str().is_some_and(|u| {
-            !self.owner.is_empty()
-                && u.len() <= 2048
-                && u.strip_prefix(&self.owner).is_some_and(|s| {
-                    let path = if let Some((p, n)) = s.split_once("?copy=") {
-                        if n.starts_with('0')
-                            || !n.bytes().all(|b| b.is_ascii_digit())
-                            || n.parse::<u32>().is_err()
-                        {
-                            return false;
-                        }
-                        p
-                    } else {
-                        s
-                    };
-                    !path.is_empty() && !path.contains(['?', '#', '\0'])
-                })
-        })
     }
 }
 impl App {
@@ -142,7 +103,7 @@ impl App {
             "http" | "https" | "plugin" => {
                 if !h.online
                     || (url.scheme() == "plugin"
-                        && !(h.api.ext.resolve && h.api.ext.owns(&v["url"])))
+                        && !(h.api.permissions.resolve && h.api.permissions.owns(&v["url"])))
                 {
                     return h.reject(v, "denied");
                 }
@@ -169,16 +130,9 @@ impl Manager {
         };
         let ext = &mut h.api.ext;
         ext.requests.retain(|r| r.at.elapsed().as_secs() < 12);
-        let allowed = match req.event["event"].as_str() {
-            Some("resolve" | "track_info") => ext.resolve,
-            Some("browse" | "search") => ext.source,
-            _ => false,
-        };
-        if !allowed || req.at.elapsed().as_secs() >= 12 || ext.requests.len() >= 8 {
-            return;
-        }
-        if matches!(req.event["event"].as_str(), Some("resolve" | "track_info"))
-            && (!h.online || !ext.owns(&req.event["url"]))
+        if !h.api.permissions.allows_request(&req.event, h.online)
+            || req.at.elapsed().as_secs() >= 12
+            || ext.requests.len() >= 8
         {
             return;
         }
@@ -195,14 +149,14 @@ impl Host {
     pub(super) fn extension_reply(&mut self, v: &Value) {
         let ext = &mut self.api.ext;
         match v["cmd"].as_str() {
-            Some("menu") if ext.menu => {
+            Some("menu") if self.api.permissions.menu => {
                 if let Some(items) = menu(v) {
                     ext.items = items
                 } else {
                     self.reject(v, "invalid")
                 }
             }
-            Some("library_changed") if ext.source => ext.changed = true,
+            Some("library_changed") if self.api.permissions.source => ext.changed = true,
             Some("items" | "resolved" | "track_info") => {
                 let Some(i) = ext.requests.iter().position(|r| {
                     if v["cmd"] != "resolved" {
@@ -219,7 +173,7 @@ impl Host {
                 let req = ext.requests.remove(i);
                 if v["items"].as_array().is_some_and(|rows| {
                     rows.iter()
-                        .any(|r| !r["folder"].is_string() && !ext.owns(&r["url"]))
+                        .any(|r| !r["folder"].is_string() && !self.api.permissions.owns(&r["url"]))
                 }) {
                     return;
                 }
@@ -263,7 +217,7 @@ impl App {
             .entries
             .iter_mut()
             .filter_map(|e| e.host.as_mut())
-            .filter(|h| h.api.ext.selection)
+            .filter(|h| h.api.permissions.selection)
         {
             let ids = list
                 .rows
@@ -293,7 +247,7 @@ impl App {
             return true;
         };
         let h = e.host.as_mut().unwrap();
-        if id == "@source" && h.api.ext.source {
+        if id == "@source" && h.api.permissions.source {
             let token = h.token;
             let title = e.package.as_ref().unwrap().title.clone();
             self.plugin_source(token, title)
@@ -323,7 +277,7 @@ impl App {
                 items.push(json!([title, format!("plugins-ext:{}:{id}", h.token)]))
             };
             if !popup {
-                if h.api.ext.source {
+                if h.api.permissions.source {
                     add(
                         "@source",
                         &format!("Library — {}", e.package.as_ref().unwrap().title),
@@ -348,7 +302,7 @@ impl App {
             .filter_map(|e| {
                 let h = e.host.as_ref()?;
                 h.api
-                    .ext
+                    .permissions
                     .source
                     .then(|| (h.token, e.package.as_ref().unwrap().title.clone()))
             })
@@ -381,22 +335,6 @@ fn validate_menus_and_sources() {
     let item = json!({"id":"tags","title":"Finder Tags…"});
     assert!(menu(&json!({"items":[item]})).is_some());
     assert!(menu(&json!({"items":[item,item]})).is_none());
-    let ext = Extensions {
-        owner: "plugin://org.example/".into(),
-        ..Default::default()
-    };
-    assert!(ext.owns(&json!("plugin://org.example/item")));
-    assert!(ext.owns(&json!("plugin://org.example/item?copy=2")));
-    for url in [
-        "plugin://org.example/item?copy=02",
-        "plugin://org.example/item?copy=1&token=x",
-        "plugin://org.example/",
-        "plugin://org.example.bad/item",
-        "plugin://org.example/item?token=x",
-        "file:///etc/passwd",
-    ] {
-        assert!(!ext.owns(&json!(url)))
-    }
 }
 
 #[test]
@@ -404,9 +342,8 @@ fn validate_menus_and_sources() {
 fn library_protocol() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let mut manager = Manager::open(tmp.path(), &State::default())?;
-    let bundle = std::path::absolute(
-        "../../plugins/gen_library_example/build/Library Example.macampplugin",
-    )?;
+    let bundle =
+        std::path::absolute("../../plugins/gen_library_example/build/Library Example.yarixplugin")?;
     manager.install(&bundle, |_| true)?;
     let helpers = crate::offline::test_app().join("Contents/Helpers");
     for online in [false, true] {
@@ -427,7 +364,7 @@ fn library_protocol() -> Result<()> {
                 let _ = tx.send(event);
             },
         );
-        h.api.configure(p, &g.requires);
+        h.api.permissions = protocol::Permissions::for_package(p);
         h.post(json!({"event":"hello","offline":!online,"settings":{"music_url":"http://127.0.0.1:8000/"}}));
         let token = h.token;
         e.host = Some(h);

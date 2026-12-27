@@ -40,11 +40,6 @@ impl App {
                 self.library.column_mode = self.setup.library.resize;
                 self.library.redraw();
             }
-            (7, 6) => {
-                self.view.display.font = index as u8;
-                self.canvas.load_title_font(self.view.display.font);
-            }
-            (7, 7) => self.view.display.font_size = 8 + index as u8,
             _ => unreachable!(),
         }
         self.redraw();
@@ -61,8 +56,7 @@ impl App {
                 4 => l.rescan ^= true,
                 6 => {
                     l.compact ^= true;
-                    self.library.compact = l.compact;
-                    self.library.redraw()
+                    self.library.apply_text(l)
                 }
                 8 => self.library.reset_columns(),
                 9 | 10 => {
@@ -88,21 +82,21 @@ impl App {
                 4 => d.zero ^= true,
                 5 => d.extensions ^= true,
 
-                8 => {
+                6 => {
                     d.menu_bar ^= true;
                     if !d.menu_bar {
                         d.hide_dock = false
                     }
                     self.shell_visibility()
                 }
-                9 => {
+                7 => {
                     d.hide_dock ^= true;
                     if d.hide_dock {
                         d.menu_bar = true
                     }
                     self.shell_visibility()
                 }
-                10 => {
+                8 => {
                     if self.canvas.selection().is_none() && !d.random_skin {
                         profile::warn("Choose a local skin first. Only its folder will be used.")
                     } else {

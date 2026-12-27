@@ -1,13 +1,23 @@
 # YarixAmp Plug-in Developer Kit
 
-YarixAmp plug-ins are standalone macOS `.macampplugin` bundles. YarixAmp never loads third-party code into its own process:
+Start with the [cross-platform SDK quick start](QUICKSTART.md) for Rust,
+the two standalone examples and the desktop compatibility matrix. Run
+`python3 scripts/package_plugin_sdk.py` from the repository root to assemble
+the independent source archive and SHA-256 file locally.
+
+Build new desktop plug-ins as `.yarixplugin` directories with a UTF-8
+[manifest.json](template/manifest.json). On macOS, existing `.macampplugin` bundles
+use the same API 1 protocol and can be installed unchanged. YarixAmp never loads third-party code into its own process:
 executable plug-ins run as child processes and communicate over UTF-8 JSON Lines on stdin/stdout (or via CLI arguments
 for audio/video converters).
 
 Use the repository Cargo workspace to build the Rust examples. The standalone
 validator runs without the player.
 
-## What plug-ins can do
+For explicit offline sessions on Windows and Linux, see the
+[portable SDK instructions](SDK.md#offline-tools-on-windows-and-linux).
+
+## What plug-ins can do on macOS
 
 | Kind | Purpose | Executable? |
 |---|---|---|
@@ -45,7 +55,13 @@ validator runs without the player.
 
 ## Rust examples
 
-Discord, Finder Tags, Enhancer, Lyrics, Notifications and ReplayGain use the Cargo workspace.
+The 18 first-party tools and Library Example build as `.yarixplugin` directories.
+For Rust plug-ins, edit the adjacent `manifest.json` to change the package version.
+The three converter builders in `scripts/build_*_plugin.sh` generate manifests
+alongside their native tools. The optional MilkDrop pack is data only and
+ships separately.
+
+Most Rust examples use the Cargo workspace.
 Their build scripts run the existing JSONL contract tests and package the
 host architecture. Set `YARIXAMP_PLUGIN_UNIVERSAL=1` to include both Mac
 architectures. The standalone template builds both Mac architectures by default.
@@ -58,15 +74,16 @@ Install both with `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
 - macOS 14+ with Xcode Command Line Tools (`xcode-select --install`): `lipo`, `codesign`, `strip`, `ditto`
 - `python3` (for `tools/plugin-check`, uses only the standard library)
 
-## Quick start (5 steps)
+## macOS quick start (5 steps)
 
 1. **Copy the template:**
    ```sh
    cp -R plugins/template plugins/my-plugin
    cd plugins/my-plugin
    ```
-2. **Edit variables in `build.sh`:** set `BUNDLE_ID`, `BUNDLE_NAME`, `TOOL`, `TITLE`, `NETWORK`, and
-   `MacAmpPluginSettings` (if needed).
+2. **Edit `manifest.json`** to set the ID, title, version, settings and required capabilities.
+   Keep the tool filename in sync with the executable in `build.sh`. Change the package
+   and ZIP names there.
 3. **Write your plug-in logic** in `main.rs` (keep the blocking input loop, JSON output flushing, and `quit`
    handling).
 4. **Build and verify without YarixAmp:**
@@ -74,7 +91,7 @@ Install both with `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
    YARIXAMP_PLUGIN_CHECK=/path/to/plugins/tools/plugin-check ./build.sh
    ```
    (If you keep your copy inside `plugins/`, `../tools/plugin-check` is found automatically.)
-5. **Install in YarixAmp:** double-click the generated `.macampplugin` (or unzip from `build/`), confirm installation,
+5. **Install in YarixAmp:** double-click the generated `.yarixplugin` (or unzip from `build/`), confirm installation,
    and enable it in **YarixAmp → Plug-ins…**.
 
 ## For AI agents
@@ -89,7 +106,8 @@ If you are an AI coding agent asked to build a YarixAmp plug-in:
 2. Pick only capabilities marked `"status": "stable"` in `contract.json` (never assume `"planned"` capabilities work).
 3. Start from `template/` (or study `gen_sleep/`, `gen_notify/` and `gen_lyrics/` for idioms).
 4. **"Done" means:**
-   - `./build.sh` succeeds and produces a universal (`arm64` + `x86_64`), ad-hoc signed `.macampplugin` and `.zip`.
+   - On Windows and Linux, use `python3 tools/plugin-build template` and check the isolated host.
+   - On macOS, `./build.sh` succeeds and produces a `.yarixplugin` with signed ARM64 and x86-64 tools and a distribution ZIP.
    - `tools/plugin-check` exits `0` with **zero `FAIL`** items on both the default session and any custom `--script`
      verification scenarios for your plug-in's features.
    - Idle CPU is near zero (no polling loops or unnecessary timers), stdout emits only valid JSON Lines, and `quit`

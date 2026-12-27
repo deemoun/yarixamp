@@ -4,55 +4,29 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use yarixamp_core::audio::presets::{BUILTINS, builtin};
+pub(super) use yarixamp_core::plugins::protocol::Permissions;
+use yarixamp_core::plugins::protocol::Replies;
 
 unsafe extern "C" {
     pub(super) fn desktop_plugin_event(data: *const c_char);
 }
 #[derive(Default)]
 pub(super) struct Api {
+    pub permissions: Permissions,
     pub cache: Option<tempfile::TempDir>,
     pub skin: Option<Value>,
     pub skin_open: bool,
     pub saved: BTreeMap<String, placement::Saved>,
     pub ext: extensions::Extensions,
-    pub files: bool,
-    pub recorder: bool,
-    dsp: bool,
-    pub(super) gain: bool,
-    pub playlist: bool,
-    pub reread: bool,
-    pub review: bool,
     pub apply: Option<std::time::Instant>,
     reads: Arc<()>,
-    pages: bool,
-    options: bool,
-    notify: bool,
     ui: bool,
     pub window: bool,
-    colors: bool,
     sent: bool,
     subscribed: bool,
     bridge: Option<dsp::Bridge>,
     playing: Arc<AtomicBool>,
-    errors: Option<(std::time::Instant, u8)>,
-    last_notification: Option<std::time::Instant>,
-}
-impl Api {
-    pub fn configure(&mut self, p: &Package, requires: &[String]) {
-        let has = |s: &str| requires.iter().any(|v| v == s);
-        self.ext.configure(p, requires);
-        self.files = has("track.file") || p.id == "com.yarixamp.plugin.lyrics";
-        self.recorder = has("radio.record");
-        self.dsp = p.kind == "dsp" && has("audio.process");
-        self.gain = has("track.gain");
-        self.pages = p.pages;
-        self.playlist = has("playlist.read");
-        self.reread = has("tags.reread");
-        self.review = has("tags.review") && self.reread && self.playlist;
-        self.options = has("player.options") || has("player.eq");
-        self.notify = has("notify");
-        self.colors = has("skin.colors");
-    }
+    replies: Replies,
 }
 pub(super) fn smoke_skin(s: Value) {
     let token = Uuid::new_v4().to_string();
@@ -136,7 +110,7 @@ impl Host {
         Ok(())
     }
     pub fn events(&mut self, old: Option<&State>, s: &State) {
-        if self.api.dsp {
+        if self.api.permissions.dsp {
             if let Err(e) = self.bridge(s) {
                 self.api.subscribed = false;
                 macos::dispatch(Message::Plugin(self.token, Event::Failed(e.to_string())));
@@ -146,10 +120,12 @@ impl Host {
                 self.post(json!({"event":"audio_flush","stream":"process"}));
             }
         }
-        if self.api.playlist && old.is_none_or(|o| !Arc::ptr_eq(&o.playlist, &s.playlist)) {
-            self.playlist(s.playlist.clone(), 0, self.api.pages);
+        if self.api.permissions.playlist
+            && old.is_none_or(|o| !Arc::ptr_eq(&o.playlist, &s.playlist))
+        {
+            self.playlist(s.playlist.clone(), 0, self.api.permissions.pages);
         }
-        if !self.api.options {
+        if !self.api.permissions.options {
             return;
         }
         if old.is_none_or(|o| o.repeat != s.repeat || o.shuffle != s.shuffle) {
@@ -185,22 +161,15 @@ impl Host {
         }
     }
     pub(super) fn reject(&mut self, v: &Value, code: &str) {
-        let (start, count) = self
-            .api
-            .errors
-            .get_or_insert_with(|| (std::time::Instant::now(), 0));
-        if start.elapsed().as_secs() >= 1 {
-            *start = std::time::Instant::now();
-            *count = 0;
-        }
-        if *count < 10 {
-            *count += 1;
-            self.post(error_event(v, code))
+        if let Some(reply) = self.api.replies.reject(v, code) {
+            self.post(reply);
         }
     }
     pub fn receive(&mut self, cmd: &str, v: &Value, s: &State) -> Result<()> {
         match cmd {
-            "audio_subscribe" | "audio_unsubscribe" if self.api.dsp && v["stream"] == "process" => {
+            "audio_subscribe" | "audio_unsubscribe"
+                if self.api.permissions.dsp && v["stream"] == "process" =>
+            {
                 self.api.subscribed = cmd == "audio_subscribe";
                 self.bridge(s)?;
             }
@@ -211,24 +180,12 @@ impl Host {
             "items" | "resolved" | "track_info" | "menu" | "library_changed" => {
                 self.extension_reply(v)
             }
-            "notify"
-                if self.api.notify
-                    && v["title"].as_str().is_some_and(|t| !t.is_empty())
-                    && v.get("text").is_none_or(Value::is_string)
-                    && self
-                        .api
-                        .last_notification
-                        .is_none_or(|t| t.elapsed().as_secs() >= 1) =>
-            {
-                self.api.last_notification = Some(std::time::Instant::now());
-                let text = |k: &str| {
-                    v[k].as_str()
-                        .unwrap_or_default()
-                        .chars()
-                        .take(200)
-                        .collect::<String>()
-                };
-                self.ui(&json!({"cmd":"notify","title":text("title"),"text":text("text")}));
+            "notify" if self.api.permissions.notify => {
+                if let Some(notification) = self.api.replies.notification(v) {
+                    self.ui(&notification)
+                } else {
+                    self.reject(v, "invalid")
+                }
             }
             "window"
                 if v["title"]
@@ -271,7 +228,7 @@ impl App {
             .entries
             .iter_mut()
             .filter_map(|e| e.host.as_mut())
-            .filter(|h| (h.api.colors || h.api.window) && (changed || !h.api.sent))
+            .filter(|h| (h.api.permissions.colors || h.api.window) && (changed || !h.api.sent))
         {
             if !h.api.sent
                 && !h.api.skin_open
@@ -288,7 +245,7 @@ impl App {
                 }
             }
             h.api.sent = true;
-            if !h.api.colors {
+            if !h.api.permissions.colors {
                 continue;
             }
             let colors = &self.canvas.skin().colors;
@@ -321,7 +278,7 @@ impl App {
             return;
         };
         if v["cmd"] == "reread"
-            && h.api.reread
+            && h.api.permissions.reread
             && Arc::strong_count(&h.api.reads) <= 4
             && let Some(path) = v["url"].as_str().map(Path::new).filter(|p| p.is_absolute())
             && self
@@ -344,7 +301,7 @@ impl App {
                 }
             });
         }
-        if !h.api.options {
+        if !h.api.permissions.options {
             return;
         }
         let s = &self.state;
@@ -382,136 +339,4 @@ impl App {
             _ => {}
         }
     }
-}
-
-fn error_event(v: &Value, code: &str) -> Value {
-    let message = match code {
-        "unknown_command" => "Unknown command",
-        "unsupported" => "Unsupported command or content",
-        "limit" => "Plug-in limit reached",
-        "not_found" => "Requested item not found",
-        "denied" => "Permission denied",
-        _ => "Invalid command arguments",
-    };
-    let mut event = json!({"event":"error","code":code,"message":message});
-    if v["cmd"]
-        .as_str()
-        .is_some_and(|s| !s.is_empty() && s.len() <= 128)
-    {
-        event["cmd"] = v["cmd"].clone()
-    }
-    if v["req"].is_i64() || v["req"].as_str().is_some_and(|s| s.chars().count() <= 64) {
-        event["req"] = v["req"].clone()
-    }
-    event
-}
-
-pub(super) fn validate<'a>(
-    v: &'a Value,
-    kind: &str,
-    api: &Api,
-    rows: usize,
-) -> std::result::Result<&'a str, &'static str> {
-    let cmd = v["cmd"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .ok_or("invalid")?;
-    let cap = CAPABILITIES
-        .iter()
-        .find(|c| c.commands.iter().any(|s| s == cmd))
-        .ok_or("unknown_command")?;
-    if !cap.supports(kind) {
-        return Err("unsupported");
-    }
-    match cmd {
-        "play" if v.get("index").is_some() => {
-            let index = v["index"].as_u64().ok_or("invalid")?;
-            if index == 0 || index > rows as u64 {
-                return Err("not_found");
-            }
-        }
-        "audio_subscribe" | "audio_unsubscribe" if v["stream"] != "process" => {
-            return Err("unsupported");
-        }
-        "volume" | "balance" => {
-            let min = if cmd == "balance" { -100. } else { 0. };
-            if !v["value"]
-                .as_f64()
-                .is_some_and(|n| (min..=100.).contains(&n))
-            {
-                return Err("invalid");
-            }
-        }
-        "status" if v["text"].as_str().is_none_or(str::is_empty) => return Err("invalid"),
-        "stop_after_current" if !v["on"].is_boolean() => return Err("invalid"),
-        "seek" if v["seconds"].as_f64().is_none_or(|n| n < 0.) => return Err("invalid"),
-        "get" if v.get("offset").is_some_and(|o| !o.is_u64()) => return Err("invalid"),
-        "gain" if !v["url"].is_string() || v["db"].as_f64().is_none_or(|n| n.abs() > 60.) => {
-            return Err("invalid");
-        }
-        "window" => {
-            match v.get("content") {
-                None => (),
-                Some(c) if c == "lines" => (),
-                Some(c) if c == "controls" || c == "surface" => return Err("unsupported"),
-                _ => return Err("invalid"),
-            }
-            let id = v["id"]
-                .as_str()
-                .filter(|id| extensions::valid(id, 64))
-                .ok_or("invalid")?;
-            if api.ext.windows.keys().filter(|key| *key != "@skin").count() >= 4
-                && !api.ext.windows.contains_key(id)
-            {
-                return Err("limit");
-            }
-        }
-        _ if cmd.starts_with("window_") => {
-            let id = v["window"].as_str().ok_or("invalid")?;
-            if !api.ext.windows.contains_key(id)
-                || (id == "@skin" && !matches!(cmd, "window_show" | "window_hide"))
-            {
-                return Err("not_found");
-            }
-            if cmd == "window_lines" && v["lines"].as_array().is_some_and(|a| a.len() > 2000) {
-                return Err("limit");
-            }
-        }
-        _ => (),
-    }
-    Ok(cmd)
-}
-
-#[test]
-fn command_contract() {
-    let api = Api::default();
-    for (v, code) in [
-        (Value::Null, "invalid"),
-        (json!({"cmd":"gain","url":"/track","db":61}), "invalid"),
-        (json!({"cmd":"get","offset":-1}), "invalid"),
-        (json!({"cmd":"made_up"}), "unknown_command"),
-        (json!({"cmd":"window_assets"}), "unsupported"),
-        (
-            json!({"cmd":"audio_subscribe","stream":"process"}),
-            "unsupported",
-        ),
-        (json!({"cmd":"window","content":"surface"}), "unsupported"),
-        (json!({"cmd":"window_set","window":"absent"}), "not_found"),
-        (json!({"cmd":"volume","value":101}), "invalid"),
-        (json!({"cmd":"play","index":42}), "not_found"),
-    ] {
-        assert_eq!(validate(&v, "general", &api, 1), Err(code));
-    }
-    assert_eq!(
-        validate(&json!({"cmd":"play","index":1}), "general", &api, 1),
-        Ok("play")
-    );
-    for req in [json!(12), json!("id")] {
-        assert_eq!(error_event(&json!({"req":req}), "invalid")["req"], req)
-    }
-    assert!(
-        error_event(&json!({"req":"x".repeat(65)}), "invalid")
-            .get("req")
-            .is_none()
-    );
 }

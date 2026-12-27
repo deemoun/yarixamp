@@ -30,7 +30,7 @@ static EVENTS: OnceLock<EventLoopProxy<Message>> = OnceLock::new();
 unsafe extern "C" {
     fn desktop_install();
     fn desktop_cd_auto(enabled: bool);
-    fn desktop_menu(smoke: bool);
+    fn desktop_menu(smoke: bool, benchmark: bool);
     fn desktop_shortcuts(enabled: bool) -> u32;
     fn desktop_playing(
         title: *const c_char,
@@ -200,7 +200,7 @@ impl App {
     }
 
     pub fn mac_menu(&mut self) {
-        unsafe { desktop_menu(self.smoke) };
+        unsafe { desktop_menu(self.smoke, cfg!(feature = "benchmark")) };
         unsafe { desktop_cd_auto(self.writer.autoplay && !self.smoke) };
         self.register_shortcuts();
         self.shell_visibility();

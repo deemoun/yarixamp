@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Build and check a trusted Rust API 1 project on the local desktop."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from zipfile import ZipFile, ZIP_DEFLATED
+
+TOOLS = Path(__file__).resolve().parent
+TARGETS = json.loads((TOOLS.parent / "contract.json").read_text("utf-8"))["desktopTargets"]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("project", type=Path, help="Folder with Cargo.toml and manifest.json")
+    parser.add_argument("--target", choices=TARGETS, action="append", help="Rust triple (repeatable, default is the local host)")
+    parser.add_argument("--out", type=Path, help="Output directory (default: PROJECT/build)")
+    args = parser.parse_args()
+    project = args.project.resolve()
+    out = args.out.resolve() if args.out else project / "build"
+    manifest = project / "manifest.json"
+    info = json.loads(manifest.read_text("utf-8"))
+    if info.get("kind") != "general" or info.get("api") != 1:
+        parser.error("Expected a general API 1 package")
+    tool = info.get("tool")
+    version = info.get("version")
+    if not isinstance(tool, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", tool):
+        parser.error("Use the Cargo binary name as tool (without .exe)")
+    if not isinstance(version, str) or not re.fullmatch(r"[A-Za-z0-9._+-]+", version):
+        parser.error("Invalid package version")
+    host = next(s.split()[1] for s in subprocess.check_output(["rustc", "-vV"], text=True).splitlines() if s.startswith("host: "))
+    triples = args.target or [host]
+    if any(t not in TARGETS for t in triples):
+        parser.error(f"Unsupported desktop toolchain: {host}")
+    targets = [TARGETS[t] for t in triples]
+    if len(set(targets)) != len(targets):
+        parser.error("Only one toolchain per platform directory is allowed")
+    out.mkdir(parents=True, exist_ok=True)
+    check = [sys.executable, str(TOOLS / "plugin-check")]
+    with tempfile.TemporaryDirectory(dir=out) as temp:
+        package = Path(temp) / (tool + ".yarixplugin")
+        package.mkdir()
+        shutil.copyfile(manifest, package / manifest.name)
+        for triple, target in zip(triples, targets):
+            mac = target.startswith("macos-")
+            if mac and sys.platform != "darwin":
+                parser.error("Build and sign macOS tools on a Mac")
+            env = os.environ.copy()
+            flags = env.get("CARGO_ENCODED_RUSTFLAGS", "\x1f".join(env.get("RUSTFLAGS", "").split()))
+            cargo_home = env.get("CARGO_HOME", Path.home() / ".cargo")
+            env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(filter(None, [
+                flags, f"--remap-path-prefix={Path.home()}=home",
+                f"--remap-path-prefix={cargo_home}=cargo", f"--remap-path-prefix={project}=source",
+            ]))
+            if mac:
+                env.setdefault("MACOSX_DEPLOYMENT_TARGET", "14.0")
+            subprocess.run(["cargo", "build", "--locked", "--release", "--bin", tool,
+                            "--manifest-path", str(project / "Cargo.toml"),
+                            "--target-dir", str(out / "target"), "--target", triple], env=env, check=True)
+            dest = package / "bin" / target / (tool + (".exe" if target.startswith("windows-") else ""))
+            dest.parent.mkdir(parents=True)
+            shutil.copy(out / "target" / triple / "release" / dest.name, dest)
+            if mac:
+                subprocess.run(["strip", "-x", dest], check=True)
+                subprocess.run(["codesign", "--force", "--sign", "-", dest], check=True)
+            subprocess.run([*check, package, "--target", target], check=True)
+        if TARGETS.get(host) in targets:
+            scripts = [arg for path in sorted(project.glob("check*.jsonl")) for arg in ("--script", path)]
+            subprocess.run([*check, package, *scripts], check=True)
+        else:
+            print("Foreign targets only. Run plugin-check on each destination before release.")
+        archive = out / f"{tool}-{version}-{'-'.join(targets)}.zip"
+        staging = Path(temp) / "package.zip"
+        with ZipFile(staging, "w", ZIP_DEFLATED) as z:
+            for file in sorted(package.rglob("*")):
+                if file.is_file():
+                    z.write(file, file.relative_to(temp))
+        staging.replace(archive)
+        print(archive)
+
+
+if __name__ == "__main__":
+    main()

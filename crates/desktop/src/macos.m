@@ -167,7 +167,7 @@ unsigned desktop_shortcuts(bool enabled) {
     return failed;
 }
 
-void desktop_menu(bool smoke) {
+void desktop_menu(bool smoke, bool benchmark) {
     if (actions) return;
     // Reload the bundled artwork even when the Dock has cached an older build.
     NSURL *url = [NSBundle.mainBundle URLForResource:@"AppIcon" withExtension:@"icns"];
@@ -291,6 +291,7 @@ void desktop_menu(bool smoke) {
         return;
     }
 
+    if (benchmark) return;
     MPRemoteCommandCenter *center = MPRemoteCommandCenter.sharedCommandCenter;
     remote(center.playCommand, "play");
     remote(center.pauseCommand, "pause");

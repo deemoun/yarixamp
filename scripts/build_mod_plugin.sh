@@ -1,6 +1,6 @@
 #!/bin/bash
 # ==============================================================================
-# Builds YarixAmp's module plug-in (in_mod): build/plugins/YarixAmp Modules.macampplugin
+# Builds YarixAmp's module plug-in (in_mod): build/plugins/YarixAmp Modules.yarixplugin
 #
 # Tracker modules (MOD, XM, S3M, IT and their relatives) through libopenmpt (BSD 3-clause), universal arm64 + x86_64,
 # linked statically into one small tool, scripts/in_mod/openmpt-render.c. YarixAmp runs it as a separate program to
@@ -19,7 +19,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$ROOT/build/mod-plugin"
 TARBALL="$WORK/download/libopenmpt-$VERSION+release.autotools.tar.gz"
 SRC="$WORK/src-$VERSION"
-PLUGIN="$ROOT/build/plugins/YarixAmp Modules.macampplugin"
+PLUGIN="$ROOT/build/plugins/YarixAmp Modules.yarixplugin"
 TOOL="openmpt-render"
 
 mkdir -p "$WORK/download"
@@ -44,7 +44,7 @@ build_arch() {
         ZLIB_CFLAGS="-I$(xcrun --show-sdk-path)/usr/include" ZLIB_LIBS="-lz" \
         --without-portaudio --without-portaudiocpp --without-pulseaudio --without-sndfile --without-flac \
         CC="clang -arch $arch" CXX="clang++ -arch $arch" \
-        CFLAGS="-O2 -mmacosx-version-min=$MIN_MACOS" CXXFLAGS="-O2 -mmacosx-version-min=$MIN_MACOS" \
+        CFLAGS="-O2 -mmacosx-version-min=$MIN_MACOS" CXXFLAGS="-O2 -mmacosx-version-min=$MIN_MACOS -ffile-prefix-map=$SRC=libopenmpt" \
         LDFLAGS="-mmacosx-version-min=$MIN_MACOS" PKG_CONFIG=false > configure.log
     make -j"$(sysctl -n hw.ncpu)" > make.log 2>&1
     make install >> make.log 2>&1
@@ -55,33 +55,43 @@ build_arch() {
 build_arch arm64 aarch64-apple-darwin
 build_arch x86_64 x86_64-apple-darwin
 
-rm -rf "$PLUGIN" && mkdir -p "$PLUGIN/Contents/MacOS" "$PLUGIN/Contents/Resources"
-lipo -create "$WORK/build-arm64/$TOOL" "$WORK/build-x86_64/$TOOL" -output "$PLUGIN/Contents/MacOS/$TOOL"
-strip -x "$PLUGIN/Contents/MacOS/$TOOL"
-cp "$SRC/LICENSE" "$PLUGIN/Contents/Resources/LICENSE.libopenmpt.txt"
-cat > "$PLUGIN/Contents/Resources/SOURCE.txt" <<EOF
+rm -rf "$PLUGIN" && mkdir -p "$PLUGIN/resources"
+"$ROOT/plugins/tools/stage-macos" "$PLUGIN" "$WORK/build-arm64/$TOOL" "$WORK/build-x86_64/$TOOL"
+cp "$SRC/LICENSE" "$PLUGIN/resources/LICENSE.libopenmpt.txt"
+cat > "$PLUGIN/resources/SOURCE.txt" <<EOF
 libopenmpt $VERSION (https://lib.openmpt.org), BSD 3-clause license (LICENSE.libopenmpt.txt).
 Source: https://lib.openmpt.org/files/libopenmpt/src/libopenmpt-$VERSION+release.autotools.tar.gz (SHA-256 $SHA256)
 Built by YarixAmp's scripts/build_mod_plugin.sh; no source changes. The tool: scripts/in_mod/$TOOL.c.
 EOF
-EXTENSIONS=(mod xm s3m it mptm mtm 669 stm ult med okt far amf dmf psm umx)
-cat > "$PLUGIN/Contents/Info.plist" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleIdentifier</key><string>com.yarixamp.plugin.modules</string>
-    <key>CFBundleName</key><string>YarixAmp Modules</string>
-    <key>CFBundleShortVersionString</key><string>1.0</string>
-    <key>MacAmpPluginKind</key><string>converter</string>
-    <key>MacAmpPluginRenderer</key><string>$TOOL</string>
-    <key>MacAmpPluginTitle</key><string>YarixAmp Module Decoder 1.0 (libopenmpt $VERSION) [in_mod]</string>
-    <key>MacAmpPluginAudioExtensions</key>
-    <array>$(printf '<string>%s</string>' "${EXTENSIONS[@]}")</array>
-</dict>
-</plist>
+cat > "$PLUGIN/manifest.json" <<EOF
+{
+  "formatVersion": 1,
+  "id": "com.yarixamp.plugin.modules",
+  "title": "YarixAmp Module Decoder 1.0 (libopenmpt $VERSION) [in_mod]",
+  "version": "1.0",
+  "kind": "converter",
+  "renderer": "openmpt-render",
+  "audioExtensions": [
+    "mod",
+    "xm",
+    "s3m",
+    "it",
+    "mptm",
+    "mtm",
+    "669",
+    "stm",
+    "ult",
+    "med",
+    "okt",
+    "far",
+    "amf",
+    "dmf",
+    "psm",
+    "umx"
+  ]
+}
 EOF
-codesign --force --sign - "$PLUGIN/Contents/MacOS/$TOOL"
+"$ROOT/plugins/tools/plugin-check" "$PLUGIN"
 # The release asset (docs/RELEASE.md): the bundle zipped as Finder would
 ZIP="$ROOT/build/YarixAmp-Modules-$VERSION.zip"
 rm -f "$ZIP" && (cd "$(dirname "$PLUGIN")" && ditto -c -k --norsrc --noextattr --noacl --keepParent "$(basename "$PLUGIN")" "$ZIP")

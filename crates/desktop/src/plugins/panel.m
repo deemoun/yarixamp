@@ -5,7 +5,7 @@ extern void desktop_action(const char *, double);
 
 char *desktop_plugin_choose(void) {
     NSOpenPanel *panel=[NSOpenPanel openPanel];
-    panel.title=@"Select a .macampplugin package";
+    panel.title=@"Select a .yarixplugin or .macampplugin package";
     panel.canChooseFiles=YES;
     panel.canChooseDirectories=YES;
     panel.treatsFilePackagesAsDirectories=NO;
@@ -90,23 +90,25 @@ static id decode(const char *data) {
 }
 - (void)selectPackage:(id)sender {
     NSDictionary *row=self.rows.count ? self.rows[self.packages.indexOfSelectedItem] : nil;
+    BOOL actionsOnly=[row[@"actionsOnly"] boolValue];
     BOOL enabled=[row[@"enabled"] boolValue],online=[row[@"online"] boolValue];
-    self.detail.stringValue=row[@"detail"] ?: @"Install a local .macampplugin to get started.";
-    self.status.stringValue=row ? [NSString stringWithFormat:@"%@  •  %@\n%@",enabled ? @"Enabled":@"Disabled",
+    self.detail.stringValue=row[@"detail"] ?: @"Install a .yarixplugin or .macampplugin to get started.";
+    self.status.stringValue=actionsOnly ? row[@"status"] : row ? [NSString stringWithFormat:@"%@  •  %@\n%@",enabled ? @"Enabled":@"Disabled",
         online ? @"Network allowed for this run" : @"Offline",row[@"status"]] : @"";
     self.toggle.enabled=[row[@"available"] boolValue];
     self.toggle.state=enabled ? NSControlStateValueOn : NSControlStateValueOff;
     self.showWindow.enabled=enabled && [row[@"window"] boolValue];
     self.network.enabled=enabled && [row[@"network"] boolValue];
     self.network.title=online ? @"Revoke Network" : @"Allow Network Once…";
-    self.removeButton.enabled=row && ![row[@"id"] isEqual:@"default"];
+    self.removeButton.enabled=row && !actionsOnly && ![row[@"id"] isEqual:@"default"];
     [self.settings removeAllItems];
     if ([row[@"settings"] isKindOfClass:NSArray.class]) {
         for (NSDictionary *s in row[@"settings"]) {
             [self.settings.menu addItemWithTitle:s[@"title"] action:nil keyEquivalent:@""];
         }
     }
-    self.edit.enabled=self.settings.enabled=self.settings.numberOfItems>0 && self.toggle.enabled;
+    self.edit.title=actionsOnly ? @"Run…" : @"Configure…";
+    self.edit.enabled=self.settings.enabled=self.settings.numberOfItems>0 && (actionsOnly || self.toggle.enabled);
     if (self.settings.numberOfItems) [self.settings selectItemAtIndex:0];
 }
 @end
