@@ -262,8 +262,8 @@ jobs:
           python scripts/package_windows.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $setup = Get-Item -LiteralPath "build/YarixAmp-$env:VERSION-Windows-x86_64-Setup.exe"
-          $version = $setup.VersionInfo.ProductVersion
-          if ($version -ne $env:VERSION) { throw "Expected installer $env:VERSION, got $version" }
+          $version = $setup.VersionInfo.ProductVersion.Trim()
+          if ($version -cne $env:VERSION) { throw "Expected installer '$env:VERSION', got '$version'" }
       - name: Verify Windows installation, upgrades and removal
         if: runner.os == 'Windows'
         timeout-minutes: 5
