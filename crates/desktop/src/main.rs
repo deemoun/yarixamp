@@ -1613,6 +1613,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     // Windows batch files forward %* unchanged even after SHIFT.
     args.next_if(|arg| arg == "--gui");
+    let plugin_catalog = args.next_if(|arg| arg == "--plugin-catalog").is_some();
     if args.next_if(|arg| arg == "--version").is_some() {
         println!("YarixAmp {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
@@ -1663,8 +1664,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         }) {
             Ok(Some(instance)) => Some(instance),
             Ok(None) => {
-                if plugin.is_some() {
-                    profile::warn("Quit YarixAmp before starting a session with --plugin.");
+                if plugin.is_some() || plugin_catalog {
+                    profile::warn("Quit YarixAmp before using --plugin or --plugin-catalog.");
                 }
                 return Ok(());
             }
@@ -1737,6 +1738,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         smoke,
     };
     let scratch = smoke.then(tempfile::tempdir).transpose()?;
+    app.setup.plugin_catalog = plugin_catalog;
     if let Some(dir) = &scratch {
         let exe = dir.path().join("player");
         let recovery = std::env::var_os("YARIXAMP_TEST_RECOVERY").is_some();

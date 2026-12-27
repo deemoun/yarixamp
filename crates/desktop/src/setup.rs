@@ -87,6 +87,7 @@ pub struct Setup {
     login: i32,
     page: usize,
     mods: winit::keyboard::ModifiersState,
+    pub(crate) plugin_catalog: bool,
     catalog: catalog::Catalog,
     #[cfg(feature = "wasm-plugins")]
     wasm_busy: bool,

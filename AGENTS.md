@@ -743,6 +743,7 @@ and the disposable Android WebAssembly check in android/README.md.
 
 ### Desktop plug-in catalog · Phase 14.6
 
+Keep manual installation available by default. Gate the catalog, its shortcuts and downloads behind the per-launch `--plugin-catalog` flag.
 Keep plugins/catalog.json embedded and local. Filter targets in setup/catalog.rs.
 Only Get from GitHub can download a plug-in. Do not enable redirects for other
 download callers. Verify the pinned bytes before extraction and pass the staged
@@ -1090,9 +1091,17 @@ On macOS create an empty folder under build/ and set YARIXAMP_SNAPSHOT_DIR
 to its absolute path. Run `cargo test --locked -p yarixamp-desktop --
 afterglow_is_default_and_reversible render_catalog controls_and_preview`.
 Review the synthetic Afterglow renders. Copy only afterglow.png,
-desktop-audio.png and desktop-catalog.png into guide/images/, plus
+desktop-audio.png, desktop-radio.png and desktop-catalog.png into guide/images/, plus
 library.png as desktop-library-1x.png. Use the unfiltered library view.
 Check README and manual anchors after renaming any headings.
+
+### Phase 16.6 — Desktop release candidate
+
+Keep radio actions aligned with the selected station and available pages.
+Check the enabled offline encoder for each optional Disk Writer and CD format
+before decoding. Keep the signed helper and staging checks at execution time.
+Use a clean manual build for 1.0.5 and verify draft assets against SHA256SUMS.
+Leave the prior draft, plug-in archives and Android signing keys untouched.
 
 ## Project map
 

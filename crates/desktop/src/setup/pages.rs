@@ -197,16 +197,26 @@ impl Setup {
         })
     }
 
+    fn pages(&self) -> &'static [(&'static str, NamedKey)] {
+        if self.plugin_catalog {
+            PAGES
+        } else {
+            &PAGES[..CATALOG]
+        }
+    }
+
     pub(super) fn page_key(&self, key: NamedKey) -> Option<usize> {
         if self.mods.control_key()
             && matches!(key, NamedKey::Tab | NamedKey::PageUp | NamedKey::PageDown)
         {
-            let count = PAGES.len();
+            let count = self.pages().len();
             let back = key == NamedKey::PageUp || (key == NamedKey::Tab && self.mods.shift_key());
             let step = if back { count - 1 } else { 1 };
             return Some((self.page + step) % count);
         }
-        PAGES.iter().position(|&(_, shortcut)| shortcut == key)
+        self.pages()
+            .iter()
+            .position(|&(_, shortcut)| shortcut == key)
     }
 
     pub(super) fn move_focus(&mut self, key: NamedKey) -> bool {
@@ -322,7 +332,7 @@ impl Setup {
     pub(super) fn render(&self, p: &mut Paint, state: &State, view: &View, scale: f64) {
         p.pixels.fill(p.theme.face);
         p.rect(7, 7, SIDE - 10, HEIGHT - 14, p.theme.bg);
-        for (i, &(name, _)) in PAGES.iter().enumerate() {
+        for (i, &(name, _)) in self.pages().iter().enumerate() {
             let y = 9 + i * 32;
             #[cfg(target_os = "macos")]
             if let Some(tree) = p.access.as_deref_mut() {
@@ -375,7 +385,7 @@ impl Setup {
         }
         #[cfg(any(windows, target_os = "linux"))]
         if self.page == PLUGINS {
-            return self.manager.render(p, self.focus);
+            return self.manager.render(p, self.focus, self.plugin_catalog);
         }
         p.section(7, PAGES[self.page].0);
         p.button(418, FOOTER, 78, "Close");
@@ -527,6 +537,9 @@ impl App {
     }
 
     pub(super) fn select_page(&mut self, page: usize) {
+        if page >= self.setup.pages().len() {
+            return;
+        }
         #[cfg(windows)]
         if matches!(page, FILE_TYPES | MORE_TYPES) && !self.smoke {
             self.refresh_formats();
@@ -565,8 +578,8 @@ impl App {
             return;
         }
         if x < SIDE {
-            if (9..9 + PAGES.len() * 32).contains(&y) {
-                self.select_page((y - 9) / 32);
+            if y >= 9 {
+                self.select_page((y - 9) / STEP);
             }
             return;
         }
@@ -740,6 +753,15 @@ fn settings_keyboard_navigation() {
     use NamedKey::*;
     use winit::keyboard::ModifiersState;
     let mut settings = Setup::default();
+    assert_eq!(settings.page_key(F3), None);
+    settings.mods = ModifiersState::CONTROL;
+    assert_eq!(settings.page_key(PageUp), Some(CATALOG - 1));
+    settings.page = CATALOG - 1;
+    assert_eq!(settings.page_key(Tab), Some(0));
+    settings = Setup {
+        plugin_catalog: true,
+        ..Default::default()
+    };
     for (i, &(_, key)) in PAGES.iter().enumerate() {
         assert_eq!(settings.page_key(key), Some(i));
     }

@@ -37,7 +37,7 @@ pub(super) fn stage(bundle: &Path, root: &Path) -> Result<PathBuf> {
     Ok(tools(&dest))
 }
 
-fn executable(bundle: &Path, name: &str) -> Result<()> {
+pub(crate) fn executable(bundle: &Path, name: &str) -> Result<()> {
     if matches!(name, "" | "." | "..") || name.contains(['/', '\0']) {
         return Err("Invalid tool name".into());
     }

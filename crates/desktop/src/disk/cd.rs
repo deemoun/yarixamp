@@ -410,7 +410,16 @@ impl App {
         }
         let (mut codec, mut kbps) = (0, 0);
         let Some(opts) = receive::<Options>(|ctx| unsafe {
-            desktop_export_options(1, 1, &mut 0, &mut codec, &mut kbps, ctx);
+            desktop_export_options(
+                1,
+                1,
+                offline::can_encode(&offline::helper(), "ogg"),
+                offline::can_encode(&offline::helper(), "mp3"),
+                &mut 0,
+                &mut codec,
+                &mut kbps,
+                ctx,
+            );
         })?
         else {
             return Ok(());

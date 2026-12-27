@@ -89,6 +89,15 @@ pub(crate) fn default_plugin(helper: &Path) -> Option<PathBuf> {
         })
 }
 
+pub(crate) fn can_encode(helper: &Path, ext: &str) -> bool {
+    helper.is_file()
+        && plugin_path(helper).is_some_and(|plugin| {
+            plugin.is_absolute()
+                && package::converter(&plugin, true, ext).is_some()
+                && package::executable(&plugin, "ffmpeg").is_ok()
+        })
+}
+
 pub(crate) fn stage_tools(
     helper: &Path,
     ext: &std::ffi::OsStr,

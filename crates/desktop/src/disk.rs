@@ -20,6 +20,8 @@ unsafe extern "C" {
     fn desktop_export_options(
         count: usize,
         selected: usize,
+        ogg: bool,
+        mp3: bool,
         scope: &mut usize,
         codec: &mut usize,
         kbps: &mut u32,
@@ -104,6 +106,11 @@ impl Output {
         };
         let path = stage.path().join(format!("output.{ext}"));
         let plugin = matches!(ext, "mp3" | "ogg");
+        if plugin && !offline::can_encode(host, ext) {
+            return Err(
+                "Install and enable the offline FFmpeg plug-in for MP3 or Ogg export.".into(),
+            );
+        }
         let pcm = if plugin {
             stage.path().join("input.wav")
         } else {
@@ -282,6 +289,8 @@ impl App {
             desktop_export_options(
                 list.rows.len(),
                 selected,
+                offline::can_encode(&offline::helper(), "ogg"),
+                offline::can_encode(&offline::helper(), "mp3"),
                 &mut scope,
                 &mut codec,
                 &mut kbps,
@@ -513,6 +522,7 @@ mod tests {
             codec: "mp3",
             kbps: 192,
         };
+        assert!(!offline::can_encode(Path::new("missing"), "mp3"));
         let flag = AtomicBool::new(true);
         assert!(output.write(&track, &flag, Path::new("missing")).is_err());
         flag.store(false, Ordering::Relaxed);
@@ -538,6 +548,7 @@ mod tests {
         let track = fixture(folder.path());
         let flag = AtomicBool::new(false);
         for codec in ["mp3", "ogg"] {
+            assert!(offline::can_encode(&helpers.join("PluginHost"), codec));
             let output = Output {
                 folder: folder.path().into(),
                 codec,

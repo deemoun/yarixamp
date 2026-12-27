@@ -9,7 +9,9 @@ Listen to surround recordings on stereo headphones, edit an entire album’s tag
 - **Batch tag editing.** Select several tracks in the playlist or library, press **F2**, check only the fields to change and confirm.
 - **Readable playlists.** Resize the playlist beyond its old limits. Choose separate fonts and sizes for the playlist, library and track title in **Settings → Display**.
 - **Windows and Linux.** Windows groups the player panels under one taskbar entry. Linux adds launcher and file association controls and improves track switching on Wayland.
-- **Plug-ins.** Press **F3** in Settings to browse the offline catalog. Install reviewed ZIPs from a folder. GitHub downloads depend on the separate plug-in release. [Supported platforms and SDK]({{REPO}}/blob/v{{VERSION}}/plugins/QUICKSTART.md)
+- **Radio.** Search saved stations offline. On Windows and Linux, custom station lists appear as soon as the import finishes.
+- **Mac audio export.** Disk Writer and CD ripping disable MP3 and Ogg when the required offline encoder is unavailable.
+- **Plug-ins.** Open **Plug-ins** and choose **Install…** to install a trusted local `.yarixplugin` folder. [Supported platforms and SDK]({{REPO}}/blob/v{{VERSION}}/plugins/QUICKSTART.md)
 
 **Before enabling bit-perfect playback**, turn down your DAC or amplifier. This mode requires full player volume and bypasses EQ, effects and downmix. Keep the default output mode for crossfade and gapless playback.
 
@@ -42,7 +44,7 @@ The Mac app is ad hoc signed without notarization. Windows binaries are unsigned
 
 - This release contains desktop builds only. The [Android project]({{REPO}}/blob/v{{VERSION}}/android/README.md) uses temporary test signatures.
 - AAC, H.264 and HEVC depend on installed system decoders. YarixAmp does not fetch codecs automatically.
-- Local playback and catalog browsing work offline. Update checks are opt-in. No account or telemetry.
+- Local playback and manual plug-in installation work offline. Update checks are opt-in. No account or telemetry.
 
 ## Screenshots and links
 

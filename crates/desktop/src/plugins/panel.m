@@ -92,9 +92,10 @@ static id decode(const char *data) {
     NSDictionary *row=self.rows.count ? self.rows[self.packages.indexOfSelectedItem] : nil;
     BOOL actionsOnly=[row[@"actionsOnly"] boolValue];
     BOOL enabled=[row[@"enabled"] boolValue],online=[row[@"online"] boolValue];
-    self.detail.stringValue=row[@"detail"] ?: @"Install a .yarixplugin or .macampplugin to get started.";
+    self.packages.enabled = row != nil;
+    self.detail.stringValue=row[@"detail"] ?: @"No plug-ins installed.";
     self.status.stringValue=actionsOnly ? row[@"status"] : row ? [NSString stringWithFormat:@"%@  •  %@\n%@",enabled ? @"Enabled":@"Disabled",
-        online ? @"Network allowed for this run" : @"Offline",row[@"status"]] : @"";
+        online ? @"Network allowed for this run" : @"Offline",row[@"status"]] : @"Choose Install… and select an unpacked .yarixplugin or .macampplugin from a trusted source. New plug-ins start disabled.";
     self.toggle.enabled=[row[@"available"] boolValue];
     self.toggle.state=enabled ? NSControlStateValueOn : NSControlStateValueOff;
     self.showWindow.enabled=enabled && [row[@"window"] boolValue];

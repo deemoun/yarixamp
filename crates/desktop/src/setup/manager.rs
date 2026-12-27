@@ -115,7 +115,7 @@ impl Manager {
         }
         rows
     }
-    pub(super) fn render(&self, p: &mut Paint, focus: usize) {
+    pub(super) fn render(&self, p: &mut Paint, focus: usize, catalog: bool) {
         let t = p.theme;
         p.section(7, "Plug-ins");
         p.button(418, FOOTER, 78, "Close");
@@ -127,6 +127,23 @@ impl Manager {
             t.label,
         );
         let slot = self.entries.get(self.selected);
+        if slot.is_none() {
+            p.label(20, 126, 470, "No plug-ins installed.", t.label);
+            p.label(
+                20,
+                154,
+                470,
+                "Choose Install… and select an unpacked .yarixplugin folder.",
+                t.label,
+            );
+            p.label(
+                20,
+                182,
+                470,
+                "Only install trusted plug-ins. They start disabled.",
+                t.label,
+            );
+        }
         let settings = slot.map(|s| s.item.settings()).unwrap_or_default();
         for row in self.rows() {
             let y = 70 + row * pages::STEP;
@@ -134,11 +151,19 @@ impl Manager {
                 p.rect(10, y, 3, 24, t.accent);
             }
             if row == 0 {
-                p.button(20, y, 150, "Catalog...");
+                if catalog {
+                    p.button(20, y, 150, "Catalog...");
+                }
                 #[cfg(feature = "wasm-plugins")]
                 p.button(180, y, 150, "WASM EQ...");
                 #[cfg(not(feature = "wasm-plugins"))]
-                p.label(184, y, 147, "Local folder", t.label);
+                p.label(
+                    if catalog { 184 } else { 20 },
+                    y,
+                    147,
+                    "Local folder",
+                    t.label,
+                );
                 p.button(340, y, 150, "Install...");
                 continue;
             }
@@ -281,7 +306,7 @@ impl App {
             return;
         }
         let row = (y - 70) / pages::STEP;
-        if row == 0 && x < 170 {
+        if row == 0 && (20..170).contains(&x) && self.setup.plugin_catalog {
             return self.select_page(pages::CATALOG);
         }
         #[cfg(feature = "wasm-plugins")]
@@ -289,6 +314,9 @@ impl App {
             self.setup.manager.edit = None;
             self.setup.focus = 0;
             return self.open_dropdown(0);
+        }
+        if row == 0 && x < 340 {
+            return;
         }
         if self.setup.manager.rows().contains(&row) {
             self.setup.focus = row;

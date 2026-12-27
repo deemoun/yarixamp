@@ -37,14 +37,20 @@ pub struct Directory {
     pub(super) caret: controls::SearchCaret,
     selected: usize,
     pub busy: bool,
+    pending_url: Option<String>,
+    disabled: bool,
     error: Option<String>,
 }
 
 impl Directory {
     pub fn loaded(&mut self, result: Result<Vec<Station>, String>) {
         self.busy = false;
+        let pending = self.pending_url.take();
         match result {
             Ok(rows) => {
+                if pending.as_ref() == Some(&self.query) {
+                    self.query.clear();
+                }
                 self.rows = rows;
                 self.error = None;
                 self.filter();
@@ -93,6 +99,15 @@ impl Directory {
     fn top(&self) -> usize {
         self.selected / ROWS * ROWS
     }
+    fn target(&self) -> Option<&str> {
+        if self.query.contains("://") {
+            Some(self.query.trim())
+        } else {
+            self.matches
+                .get(self.selected)
+                .map(|&i| self.rows[i].url_resolved.as_str())
+        }
+    }
     pub fn render(&self, p: &mut Paint) {
         p.label(
             15,
@@ -102,16 +117,11 @@ impl Directory {
             p.theme.label,
         );
         choices::field(p, 2, 0, "Station source", SOURCES[self.provider].1);
-        p.button(
-            308,
-            65,
-            184,
-            if self.busy {
-                "Loading..."
-            } else {
-                "Download list..."
-            },
-        );
+        if self.busy {
+            p.label(308, 65, 184, "Loading...", p.theme.label);
+        } else if !self.disabled {
+            p.button(308, 65, 184, "Download list...");
+        }
         p.label(15, 99, 63, "Search", p.theme.label);
         self.caret.draw(
             p,
@@ -158,7 +168,11 @@ impl Directory {
                 24,
                 144,
                 455,
-                if self.rows.is_empty() {
+                if self.disabled {
+                    "Enable this source in Radio filters to load stations."
+                } else if self.query.contains("://") {
+                    "Press Enter to review the stream URL."
+                } else if self.rows.is_empty() {
                     "No saved stations. Use Download list to get started."
                 } else {
                     "No matching stations."
@@ -180,27 +194,29 @@ impl Directory {
                 p.theme.label,
             );
         }
-        p.button(14, FOOTER, 40, "<");
-        #[cfg(target_os = "macos")]
-        if let Some(tree) = p.access.as_deref_mut() {
-            tree.describe_last("Previous page".into());
+        if self.top() > 0 {
+            p.button(14, FOOTER, 40, "<");
+            #[cfg(target_os = "macos")]
+            if let Some(tree) = p.access.as_deref_mut() {
+                tree.describe_last("Previous page".into());
+            }
         }
-        p.button(57, FOOTER, 40, ">");
-        #[cfg(target_os = "macos")]
-        if let Some(tree) = p.access.as_deref_mut() {
-            tree.describe_last("Next page".into());
+        if self.top() + ROWS < self.matches.len() {
+            p.button(57, FOOTER, 40, ">");
+            #[cfg(target_os = "macos")]
+            if let Some(tree) = p.access.as_deref_mut() {
+                tree.describe_last("Next page".into());
+            }
         }
-        p.button(105, FOOTER, 144, "Connect...");
-        p.button(
-            257,
-            FOOTER,
-            140,
-            if cfg!(target_os = "macos") {
-                "Open URL..."
-            } else {
-                "Play URL"
-            },
-        );
+        if !self.query.contains("://") && self.target().is_some() {
+            p.button(105, FOOTER, 144, "Connect...");
+        }
+        #[cfg(target_os = "macos")]
+        p.button(257, FOOTER, 140, "Open URL...");
+        #[cfg(not(target_os = "macos"))]
+        if self.query.contains("://") {
+            p.button(257, FOOTER, 140, "Play URL");
+        }
     }
 }
 
@@ -216,7 +232,8 @@ impl App {
         };
         let path = profile.dir.join("library.sqlite");
         let options = &self.setup.library;
-        if options.disabled_sources.get(r.provider) == Some(&true) {
+        r.disabled = options.disabled_sources.get(r.provider) == Some(&true);
+        if r.disabled {
             r.rows.clear();
             r.filter();
             r.error = Some("Source disabled in Radio filters.".into());
@@ -232,6 +249,10 @@ impl App {
         let limit = options.limit();
         let provider = SOURCES[r.provider].0;
         let proxy = self.proxy.clone();
+        #[cfg(not(target_os = "macos"))]
+        if provider == "custom" && download.is_some() {
+            r.pending_url = Some(r.query.clone());
+        }
         r.busy = true;
         std::thread::spawn(move || {
             let load = || -> Result<Vec<Station>, Box<dyn Error>> {
@@ -313,10 +334,8 @@ impl App {
     }
     fn tune_selected(&self) {
         let r = &self.setup.radio;
-        if r.query.contains("://") {
-            self.open_radio(&r.query);
-        } else if let Some(&idx) = r.matches.get(r.selected) {
-            self.open_radio(&r.rows[idx].url_resolved);
+        if let Some(url) = r.target() {
+            self.open_radio(url);
         }
     }
     pub(super) fn radio_click(&mut self, x: usize, y: usize) {
@@ -332,10 +351,14 @@ impl App {
                     r.selected = i;
                 }
             }
-            (14..54, FOOTER..FOOTER_END) => r.step(-(ROWS as isize)),
-            (57..97, FOOTER..FOOTER_END) => r.step(ROWS as isize),
-            (105..249, FOOTER..FOOTER_END) => self.tune_selected(),
-            (257..397, FOOTER..FOOTER_END) => {
+            (14..54, FOOTER..FOOTER_END) if r.top() > 0 => r.step(-(ROWS as isize)),
+            (57..97, FOOTER..FOOTER_END) if r.top() + ROWS < r.matches.len() => {
+                r.step(ROWS as isize)
+            }
+            (105..249, FOOTER..FOOTER_END) if !r.query.contains("://") => self.tune_selected(),
+            (257..397, FOOTER..FOOTER_END)
+                if cfg!(target_os = "macos") || r.query.contains("://") =>
+            {
                 let input = &self.setup.radio.query;
                 self.open_radio(if cfg!(target_os = "macos") && !input.contains("://") {
                     ""
@@ -393,4 +416,30 @@ fn offline_search_and_failed_refresh() {
     d.click_search(464);
     assert!(d.query.is_empty() && d.caret.focused);
     assert_eq!(d.matches, [0, 1]);
+}
+
+#[test]
+fn radio_targets_and_import_filters() {
+    let mut d = Directory::default();
+    assert_eq!(d.target(), None);
+    d.edit("https://example.org/stations.m3u");
+    assert_eq!(d.target(), Some(d.query.as_str()));
+    d.pending_url = Some(d.query.clone());
+    d.loaded(Err("offline".into()));
+    assert!(!d.query.is_empty());
+    let rows = || {
+        vec![Station {
+            name: "Jazz".into(),
+            url_resolved: "https://example.org/live".into(),
+            ..Default::default()
+        }]
+    };
+    d.pending_url = Some(d.query.clone());
+    d.loaded(Ok(rows()));
+    assert_eq!(d.target(), Some("https://example.org/live"));
+    d.pending_url = Some("https://example.org/stations.m3u".into());
+    d.edit("Rock");
+    d.loaded(Ok(rows()));
+    assert_eq!(d.query, "Rock");
+    assert_eq!(d.target(), None);
 }

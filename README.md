@@ -10,11 +10,11 @@ A Winamp-style music player for **macOS, Windows and Linux**, written in Rust. D
   <img src="guide/images/afterglow.png" width="375" alt="YarixAmp with the Afterglow skin, spectrum display, ten-band equalizer and playlist">
 </p>
 
-## Highlights in 1.0.4
+## Highlights in 1.0.5
 
 Listen to 5.1 and 7.1 recordings on stereo headphones, edit tags across an album with **F2**, and choose separate fonts for the playlist, library and track title. [All changes since 1.0.3](CHANGELOG.md)
 
-The screenshots show the 1.0.4 desktop build with Afterglow and sample tracks. The [Android project](android/README.md) is available for testing separately.
+The screenshots show the 1.0.5 desktop build with Afterglow and sample tracks. The [Android project](android/README.md) is available for testing separately.
 
 ## Get started
 
@@ -72,10 +72,10 @@ Press **M**, choose **Add folder** and search by artist, album or title. Choose 
 Press **U** to choose an output, adjust crossfade or set how much of the LFE channel you hear in stereo. Keep **System default rate** for everyday listening. For a compatible DAC, read the [direct output and volume precautions](MANUAL.md#audio-settings) before switching modes.
 
 <details>
-<summary>Audio settings and plug-in catalog on macOS</summary>
+<summary>Audio settings and saved radio stations on macOS</summary>
 
 <img src="guide/images/desktop-audio.png" width="48%" alt="Audio output, playback effects, crossfade and LFE mix">
-<img src="guide/images/desktop-catalog.png" width="48%" alt="Offline plug-in catalog showing which tools request network access">
+<img src="guide/images/desktop-radio.png" width="48%" alt="Local radio search with four example stations">
 
 </details>
 
@@ -92,7 +92,7 @@ For [Classic 2.91](https://skins.webamp.org/skin/2f245e741b6bd4e1a122a28489f0c7b
 - **Local audio** — Play MP3, MP2, WAV, FLAC, PCM AIFF, Apple Lossless, Ogg Vorbis, Opus, AU and MIDI on all three platforms. [Format guide](MANUAL.md#local-audio-on-macos-windows-and-linux)
 - **Internet radio** — Open **Settings → Radio directory**. Search saved stations offline and confirm a station to connect. [Radio and HLS](MANUAL.md#internet-radio)
 - **Video** — Right-click the picture to choose audio and subtitles. Double-click for fullscreen. On [Windows and Linux](MANUAL.md#local-video-on-windows-and-linux), try VP8 with Vorbis in WebM or FFV1 with FLAC in MKV. On [macOS](MANUAL.md#local-video-on-macos), MKV, WebM and AVI need the [offline converter](guide/plugins/ffmpeg.md).
-- **Find a plug-in** — Open [Settings → Plug-in catalog](MANUAL.md#desktop-plug-in-catalog) (F3) to search offline and install from a local ZIP folder. GitHub downloads require the matching plug-in release to be published separately.
+- **Install a plug-in** — Choose **YarixAmp → Plug-ins** on macOS or **Settings → Plug-ins** on Windows and Linux. Click **Install…** and select a trusted local `.yarixplugin` folder.
 - **Build a plug-in** — Use the [Rust SDK and examples](plugins/QUICKSTART.md) for macOS, Linux and Windows.
 - **Windows and Linux plug-ins** — Open Settings → Plug-ins (F11) to [install local tools](MANUAL.md#offline-plug-ins-on-windows-and-linux) and choose their permissions.
 - **macOS extras** — Explore [visualizers](MANUAL.md#visualizers-on-macos) and [optional plug-ins](guide/README.md).

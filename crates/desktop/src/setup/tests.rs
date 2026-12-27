@@ -61,9 +61,26 @@ fn controls_and_preview() {
     .iter()
     .enumerate()
     {
+        setup.plugin_catalog = *name == "catalog";
         setup.page = page;
         if page == 2 {
-            setup.radio.edit("Рок");
+            setup.radio.loaded(Ok([
+                ("Night Circuit", "US", "MP3"),
+                ("Glass Harbour", "GB", "AAC"),
+                ("Волна", "DE", "OGG"),
+                ("Skyline FM", "CA", "MP3"),
+            ]
+            .into_iter()
+            .map(|(name, country, codec)| yarixamp_core::library::Station {
+                name: name.into(),
+                countrycode: country.into(),
+                codec: codec.into(),
+                tags: "ambient".into(),
+                url_resolved: "https://radio.example.org/live".into(),
+                ..Default::default()
+            })
+            .collect()));
+            setup.radio.edit("ambient");
             setup.radio.caret.tick(std::time::Instant::now(), true);
         }
         crate::controls::panel_preview(

@@ -1,6 +1,6 @@
 # YarixAmp changelog
 
-## 1.0.4 — Unreleased
+## 1.0.5 — Unreleased
 
 ### Playback
 
@@ -11,6 +11,9 @@
 
 ### Library and desktop
 
+- Show radio connection and paging controls only when available. Clear the imported list URL after a successful custom directory refresh on Windows and Linux.
+- Disable unavailable MP3 and Ogg exports in Disk Writer and CD ripping on macOS before reading the source.
+
 - Select several tracks in the playlist or library and press **F2** to edit or clear checked fields together. The Windows and Linux File Info editor now exposes 16 fields. Writes require confirmation and audio verification.
 - Resize the playlist beyond the previous 775 × 696 limit. Choose the font and size separately for the playlist, library and scrolling title. Older profiles retain custom title sizes when switching from the legacy bitmap default.
 - Group the equalizer and playlist with the main Windows taskbar entry. Paint panels before showing them and refresh after shade changes.
@@ -19,8 +22,8 @@
 ### Plug-ins
 
 - Read JSON manifests in `.yarixplugin` packages and retain support for compatible `.macampplugin` bundles.
-- Manage isolated tools on Windows and Linux. Search the catalog offline, check archive hashes and confirm installation. Network access needs a separate grant.
-- Add a standalone Rust SDK and two cross-platform examples. The catalog includes 18 additional macOS tools. Online downloads require a separate plug-in release.
+- Install trusted local packages from the plug-in manager. Windows and Linux run supported tools offline. On macOS, network access requires a separate grant.
+- Add a standalone Rust SDK and two cross-platform examples. The optional catalog stays hidden unless the player starts with `--plugin-catalog`.
 - Keep experimental WebAssembly EQ modules disabled in standard builds.
 
 ### Android development

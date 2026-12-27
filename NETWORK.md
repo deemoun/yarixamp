@@ -87,7 +87,7 @@ or URLs enter the guest. The host reads the selected local module and stores
 a private copy only on confirmation. Android requests local documents only.
 The picker and document provider operate outside the interpreter.
 
-**Settings → Plug-in catalog** searches an embedded index. Only **Get from
+Only sessions started with `--plugin-catalog` expose **Settings → Plug-in catalog**. It searches an embedded index. Only **Get from
 GitHub…** requests the selected ZIP from
 `https://github.com/deemoun/yarixamp/releases/download/<catalog-tag>/<archive>`.
 GitHub and its asset delivery service receive the IP address, request path

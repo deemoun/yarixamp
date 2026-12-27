@@ -384,7 +384,7 @@ static NSTextField *writerLabel;
 @end
 static WriterButtons *writerButtons;
 
-bool desktop_export_options(size_t count, size_t selected, size_t *scope, size_t *codec, uint32_t *kbps, void *rip) {
+bool desktop_export_options(size_t count, size_t selected, bool ogg, bool mp3, size_t *scope, size_t *codec, uint32_t *kbps, void *rip) {
     if (!writerButtons) writerButtons = [WriterButtons new];
     NSAlert *alert = [NSAlert new];
     alert.messageText = rip ? @"Rip Audio CD" : @"Disk Writer";
@@ -408,6 +408,9 @@ bool desktop_export_options(size_t count, size_t selected, size_t *scope, size_t
         [menus addObject:menu];
         if (i==2) { label.tag=201; menu.tag=202; }
     }
+    menus[1].autoenablesItems = NO;
+    [menus[1] itemAtIndex:4].enabled = ogg;
+    [menus[1] itemAtIndex:5].enabled = mp3;
     menus[0].autoenablesItems = NO;
     for (NSMenuItem *item in menus[0].itemArray) {
         NSInteger i = [menus[0] indexOfItem:item];

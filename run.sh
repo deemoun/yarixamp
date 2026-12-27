@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root="$(cd "$(dirname "$0")" && pwd)"
+# GUI-only session flags also select the desktop on Linux.
+if [[ "${1:-}" == --plugin-catalog ]]; then set -- --gui "$@"; fi
 if [[ "$(uname -s)" == Darwin ]]; then
     if [[ -d /Applications/Xcode.app/Contents/Developer ]]; then
         export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"

@@ -7,7 +7,7 @@
 
 ## Install a desktop release
 
-Open [GitHub Releases](https://github.com/deemoun/yarixamp/releases/latest) and expand **Assets**. The examples below use 1.0.4. Match the filename and version to the release you downloaded. The source archives are for developers.
+Open [GitHub Releases](https://github.com/deemoun/yarixamp/releases/latest) and expand **Assets**. The examples below use 1.0.5. Match the filename and version to the release you downloaded. The source archives are for developers.
 
 ### Verify your download
 
@@ -15,10 +15,10 @@ Download **SHA256SUMS** from the same release. Open a terminal or PowerShell in 
 
 | Platform | Command |
 | --- | --- |
-| macOS · Apple Silicon | `shasum -a 256 YarixAmp-1.0.4-macOS-arm64.dmg` |
-| Windows · x64 | `Get-FileHash -Algorithm SHA256 .\YarixAmp-1.0.4-Windows-x86_64-Setup.exe` |
-| Linux · x86-64 | `sha256sum YarixAmp-1.0.4-Linux-x86_64.AppImage` |
-| Linux · ARM64 | `sha256sum YarixAmp-1.0.4-Linux-aarch64.AppImage` |
+| macOS · Apple Silicon | `shasum -a 256 YarixAmp-1.0.5-macOS-arm64.dmg` |
+| Windows · x64 | `Get-FileHash -Algorithm SHA256 .\YarixAmp-1.0.5-Windows-x86_64-Setup.exe` |
+| Linux · x86-64 | `sha256sum YarixAmp-1.0.5-Linux-x86_64.AppImage` |
+| Linux · ARM64 | `sha256sum YarixAmp-1.0.5-Linux-aarch64.AppImage` |
 
 The macOS app is ad hoc signed without notarization. Windows binaries are unsigned. You may see an operating system warning.
 
@@ -31,8 +31,8 @@ Quit YarixAmp before updating. Copy the [entire profile folder](#desktop-setting
 - **Linux** — Use `uname -m` to identify your architecture. Save the matching AppImage in a permanent directory on Ubuntu 24.04 or a compatible system. From that directory run the commands below. If the filename or location changes, refresh the [application launcher](#linux-launcher-and-icon).
 
 ```sh
-chmod +x "YarixAmp-1.0.4-Linux-$(uname -m).AppImage"
-"./YarixAmp-1.0.4-Linux-$(uname -m).AppImage"
+chmod +x "YarixAmp-1.0.5-Linux-$(uname -m).AppImage"
+"./YarixAmp-1.0.5-Linux-$(uname -m).AppImage"
 ```
 
 If FUSE is unavailable, append `--appimage-extract-and-run` to the second command. For the separate Android trial, see the [Android test build instructions](android/README.md#manual-apk-build). Temporary signatures prevent in-place updates across builds.
@@ -181,6 +181,14 @@ file. Installed modules never run on startup. See the [EQ interface](plugins/SDK
 to build a module.
 
 ### Desktop plug-in catalog
+
+By default, plug-in installation is manual. Open **YarixAmp → Plug-ins**
+on macOS or **Settings → Plug-ins** on Windows and Linux. Click **Install…**
+and select an unpacked `.yarixplugin` folder. macOS also accepts `.macampplugin`.
+
+To test the optional catalog, quit the player and start it with
+`./run.sh --plugin-catalog` or `run.bat --gui --plugin-catalog`.
+The flag applies only to this launch. Restart normally to hide the catalog.
 
 ![Afterglow plug-in catalog on macOS with network permission labels](guide/images/desktop-catalog.png)
 
@@ -543,6 +551,10 @@ directory** (F4 in Settings). Type a public stream address in the search
 field and choose **Play URL**, or select a saved station and choose
 **Connect**. Confirm the destination. For a custom directory, select
 **Custom M3U or PLS**, type the list URL and choose **Download list**.
+After a successful import the search box clears to show the new stations.
+A search typed while the download is running is preserved.
+
+![Radio directory with sample stations matching ambient](guide/images/desktop-radio.png)
 
 On macOS, choose **File → Open Radio Stream…**
 or **H → Play → Open radio stream…**. Paste an HTTP(S) audio, M3U, PLS or HLS URL
@@ -558,7 +570,9 @@ Type to search locally by station, genre, country, language or codec.
 Click **×** to clear the search and show all saved stations.
 Click the source list or press **Tab** to open it. Left/Right switches sources
 and Up/Down selects a station when the list is closed. Press **Enter**
-or **Connect…** to review the URL before connecting. The cache stores
+or **Connect…** to review the URL before connecting. **Connect…** appears
+only when a saved station is selected. Page arrows appear when there are
+more results in that direction. The cache stores
 full station URLs locally. Use public lists without access tokens.
 
 HLS supports packed MP3 and AAC, MPEG transport streams, fragmented MP4
@@ -929,8 +943,9 @@ silent export. Choose the output folder before pressing Play. Stop or Cancel
 discards the unfinished file and keeps completed tracks. Existing names get
 numbered alternatives.
 
-WAV, AIFF, FLAC and Apple Lossless use 16-bit audio. Apple Lossless uses an M4A container. For MP3 and Ogg Vorbis install the
-[offline FFmpeg plug-in](guide/plugins/ffmpeg.md) or use a build that includes it.
+WAV, AIFF, FLAC and Apple Lossless use 16-bit audio. Apple Lossless uses an M4A container. Disk Writer and CD ripping disable MP3 and Ogg Vorbis
+until you install and enable the [offline FFmpeg plug-in](guide/plugins/ffmpeg.md)
+with the matching encoders.
 Choose 128–320 kbps for lossy formats. Export uses the decoded source and CUE
 range, without player effects, tags or artwork. Allow space for a temporary
 WAV when using the plug-in.

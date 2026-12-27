@@ -4085,14 +4085,14 @@ checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
 
 [[package]]
 name = "yarixamp"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "yarixamp-core",
 ]
 
 [[package]]
 name = "yarixamp-android"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "jni 0.21.1",
  "ndk-context",
@@ -4102,7 +4102,7 @@ dependencies = [
 
 [[package]]
 name = "yarixamp-core"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "aes",
  "ausnd",
@@ -4146,7 +4146,7 @@ dependencies = [
 
 [[package]]
 name = "yarixamp-desktop"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "ab_glyph",
  "aws-lc-rs",
@@ -4183,7 +4183,7 @@ dependencies = [
 
 [[package]]
 name = "yarixamp-plugin-host"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "serde_json",
  "tempfile",
@@ -4194,7 +4194,7 @@ dependencies = [
 
 [[package]]
 name = "yarixamp-plugins"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "base64",
  "core-foundation 0.10.1",

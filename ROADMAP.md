@@ -3,7 +3,7 @@
 YarixAmp is an independent MIT-licensed fork of [MacAmp](https://github.com/alexrel/macamp).
 Keep the classic skinned player fast, usable offline and free of telemetry.
 
-**Release — [16.4 · Release documentation](#phase-164--release-documentation) · 1.0.4 in development.**
+**Release — [16.6 · Desktop release candidate](#phase-166--desktop-release-candidate) · 1.0.5 in preparation.**
 
 **Audio — 15.0 · Direct output and track-rate switching (hardware validation pending).**
 
@@ -11,13 +11,13 @@ Keep the classic skinned player fast, usable offline and free of telemetry.
 
 **Android — [13.11 · Monkey's Audio](#phase-1311--monkeys-audio).**
 
-**Desktop — 12.3 · Linux file associations and batch tag editing (1.0.4, in development).**
+**Desktop — 12.3 · Linux file associations and batch tag editing (1.0.5).**
 
 Android development started from desktop 1.0.4 (`67a2a0d`) on `feature/android`.
 Phase 14 development continues on `main` after the desktop and Android merges.
 Keep the [1.0 launch checklist](#phase-120--launch) for release validation.
 
-### Phase 12.1 · Stereo downmix (1.0.4, in development)
+### Phase 12.1 · Stereo downmix (1.0.5)
 
 - [x] Route 5.1 and 7.1 PCM to stereo with peak protection, adjustable LFE
   and discrete playback when the output has enough channels.
@@ -774,6 +774,8 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 
 ## Phase 14.6 — Desktop plug-in catalog
 
+- [x] Default to manual plug-in installation. Enable the catalog for one
+      session with `./run.sh --plugin-catalog`.
 - [x] Embed a searchable offline catalog in Settings (F3). Show descriptions,
       versions, access requirements and installation state for compatible tools.
 - [x] Support a local ZIP folder and explicit GitHub downloads. Pin archives
@@ -919,10 +921,19 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [x] Document file selection, checksums, portable profiles and upgrades.
 - [x] Preview release links locally with and without the Intel downloads.
 
-### Remaining release work
-- [ ] 16.5 — Clean manual builds, native playback and installed profile
-      upgrades on Windows, Linux and macOS. Review the draft
-      and publish only after explicit approval.
+## Phase 16.5 — Desktop build verification
+
+- [x] Stage the unpublished 1.0.4 draft using both Linux CI builds, a local
+      Apple Silicon build and a Windows-only rebuild with bounded installer checks.
+
+## Phase 16.6 — Desktop release candidate
+
+- [x] Default to manual plug-in installation and explain how to add a local package.
+- [x] Gate unavailable radio actions and Mac export formats. Keep custom
+      station imports visible without clearing a newer search.
+- [x] Refresh release notes, installation instructions and Afterglow screenshots.
+- [ ] Verify fresh 1.0.5 desktop packages and their checksums in a separate draft.
+- [ ] Check playback and upgrades on physical desktops. Publish only after explicit approval.
 
 ## Product ideas from [Ferramp](https://github.com/404-persona/ferramp)
 
