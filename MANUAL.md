@@ -1061,13 +1061,15 @@ differ from the app in Applications.
   those edits. A suffix like `-rc.1` marks the draft as a pre-release.
 - The default builds run on Apple Silicon, Linux x86-64, Linux ARM64 and Windows
   x64. Select **Also build separate macOS Intel** for a fifth, cross-built target.
-- Leave **video_only** off to build a release. The workflow checks the tag
+- Leave **video_only** and **windows_only** off to build a release. The workflow checks the tag
   before starting the builds and again before creating the draft. Short
   video sync checks run on Windows and Linux as part of the workspace tests.
 - Select **video_only** for the separate ten-minute 4K checks on both Linux
   architectures and Windows. This mode accepts an existing version, skips
   packaging and never creates a draft.
-- Select **clean_build** in either mode to bypass all project cache reads and
+- Select **windows_only** to rebuild and verify Windows x64 without creating a draft.
+  Leave Intel Mac and 4K checks disabled in this mode.
+- Select **clean_build** in any mode to bypass all project cache reads and
   writes for that run. Existing caches remain available for future runs.
 - After all release builds succeed, the workflow creates an **unpublished draft**
   for the selected commit. Its assets are the macOS DMG and ZIP, both Linux AppImages,

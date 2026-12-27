@@ -1,4 +1,5 @@
 """Exercise the actual release installer only on a disposable GitHub runner."""
+import faulthandler
 import os
 from pathlib import Path
 import subprocess
@@ -19,12 +20,8 @@ shortcut = profile.parent / "Microsoft/Windows/Start Menu/Programs/YarixAmp.lnk"
 key = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\com.deemoun.YarixAmp.desktop_is1"
 silent = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
 
-metadata = subprocess.check_output([
-    "powershell.exe", "-NoProfile", "-Command",
-    "(Get-Item -LiteralPath $env:YARIXAMP_SETUP).VersionInfo.ProductVersion",
-], env=dict(os.environ, YARIXAMP_SETUP=str(setup)), text=True).strip()
-if metadata != version:
-    raise SystemExit(f"Expected installer {version}, got {metadata}")
+faulthandler.dump_traceback_later(60, repeat=True)
+print("Checking the clean runner profile and file associations")
 
 
 def value(path, name=""):
@@ -93,9 +90,11 @@ with tempfile.TemporaryDirectory() as cwd:
             (["/MERGETASKS=!flac"], ()),
             (["/TASKS=" + ",".join(by_format)], by_format),
         ]:
+            print("Installing", tasks, "expecting", list(expected))
             subprocess.run([setup, *silent, *tasks], cwd=cwd, check=True, timeout=120)
             if value(key, "DisplayVersion") != version or not shortcut.is_file():
                 raise SystemExit("Missing Start menu entry or incorrect uninstall registration")
+            print("Checking associations and installed files")
             check_associations(expected)
             if expected == selected:
                 # Leave SupportedTypes stale to check that upgrades read the same list as Settings.
@@ -110,8 +109,10 @@ with tempfile.TemporaryDirectory() as cwd:
                     raise SystemExit(f"Installed file differs from {source}")
             if not tasks:
                 movie = Path.cwd() / "scripts/fixtures" / ("sync-open.mkv" if not expected else "sync-open.avi")
+                print("Testing playback of", movie.name)
                 subprocess.run([exe, "--smoke-test"], cwd=cwd, check=True, timeout=45,
                                env=dict(os.environ, YARIXAMP_TEST_MOVIE=str(movie)))
+        print("Uninstalling and checking profile preservation")
         subprocess.run([folder / "unins000.exe", *silent], cwd=cwd, check=True, timeout=120)
         if value(key, "DisplayVersion") is not None or exe.exists() or shortcut.exists():
             raise SystemExit("Incomplete uninstall")

@@ -6,6 +6,10 @@ name: YarixAmp
         description: Release version for this run (e.g. 1.2.3 or 1.2.3-rc.1). Leave blank for Cargo.toml.
         type: string
         required: false
+      windows_only:
+        description: Build and test only Windows x64 without creating a draft
+        type: boolean
+        default: false
       video_only:
         description: Run only the Windows and Linux 4K video checks without making a draft
         type: boolean
@@ -42,6 +46,10 @@ jobs:
         env:
           REQUESTED: ${{ inputs.version }}
         run: |
+          if [[ "${{ inputs.windows_only }}" == true && ( "${{ inputs.video_only }}" == true || "${{ inputs.macos_intel }}" == true ) ]]; then
+            echo "::error::Windows-only builds cannot include Intel Mac or 4K checks."
+            exit 1
+          fi
           if grep -Eq '^name = "(aac-decoder|symphonia-codec-aac|gpu-video|rust_h264)"' Cargo.lock; then exit 1; fi
           python3 -m unittest discover -s scripts/tests -p 'test_release*.py'
           version=$(python3 scripts/release_version.py --version="$REQUESTED")
@@ -67,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, ubuntu-24.04, ubuntu-24.04-arm, windows-2025]
+        os: ${{ fromJSON(inputs.windows_only && '["windows-2025"]' || '["macos-26","ubuntu-24.04","ubuntu-24.04-arm","windows-2025"]') }}
         intel: ${{ fromJSON(inputs.macos_intel && '[false,true]' || '[false]') }}
         exclude:
           - { os: ubuntu-24.04, intel: true }
@@ -246,14 +254,22 @@ jobs:
               exit 1
             fi
           done
-      - name: Build and verify the Windows x64 installer
+      - name: Build the Windows x64 installer
         if: runner.os == 'Windows'
-        shell: cmd
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          python scripts/package_windows.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $setup = Get-Item -LiteralPath "build/YarixAmp-$env:VERSION-Windows-x86_64-Setup.exe"
+          $version = $setup.VersionInfo.ProductVersion
+          if ($version -ne $env:VERSION) { throw "Expected installer $env:VERSION, got $version" }
+      - name: Verify Windows installation, upgrades and removal
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
         env:
           INSTALLER_TEST_RUNNER: ${{ runner.environment }}
-        run: |
-          python scripts/package_windows.py || exit /b 1
-          python scripts/tests/windows_installer.py || exit /b 1
+        run: python -u scripts/tests/windows_installer.py
       - name: Cross-compile Intel CLI
         if: matrix.intel
         run: |
@@ -358,7 +374,7 @@ jobs:
 
   draft:
     needs: [prepare, build]
-    if: ${{ !inputs.video_only }}
+    if: ${{ !inputs.video_only && !inputs.windows_only }}
     timeout-minutes: 15
     runs-on: ubuntu-24.04
     permissions:
