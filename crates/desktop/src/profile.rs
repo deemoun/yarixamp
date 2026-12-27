@@ -215,6 +215,16 @@ pub struct Profile {
     _lock: fs::File,
 }
 
+#[cfg(unix)]
+impl Drop for Profile {
+    fn drop(&mut self) {
+        // A concurrent fork can keep a duplicate descriptor alive until exec.
+        if let Err(error) = self._lock.unlock() {
+            eprintln!("Could not unlock the player profile: {error}");
+        }
+    }
+}
+
 pub fn resolve(path: &Path, base: Option<&Path>) -> Result<PathBuf> {
     let local = local_path(path.to_str().ok_or("Invalid profile path")?)?;
     if local.is_absolute() {
@@ -809,6 +819,22 @@ mod tests {
         assert!(Profile::open(&exe, true).is_err());
         drop(profile);
         assert!(Profile::open(&exe, true).is_ok());
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn profile_releases_lock_with_a_duplicate_descriptor() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let exe = dir.path().join("player");
+        let profile = Profile::open(&exe, true)?;
+        let duplicate = profile._lock.try_clone()?;
+        assert!(Profile::open(&exe, true).is_err());
+        drop(profile);
+        let reopened = Profile::open(&exe, true)?;
+        drop(duplicate);
+        assert!(Profile::open(&exe, true).is_err());
+        drop(reopened);
         Ok(())
     }
 
