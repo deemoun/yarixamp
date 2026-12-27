@@ -102,5 +102,5 @@ if __name__ == "__main__":
                        env=dict(os.environ, YARIXAMP_TEST_MOVIE=str(ROOT / "scripts/fixtures/open-dual.mov")))
         if system == "Windows":
             shutil.copy2(exe, archive.with_suffix(".exe"))
-            shutil.copy2(NOTICES, archive.with_suffix(".notices.txt"))
+            archive.with_suffix(".notices.txt").write_bytes((ROOT / "LICENSE").read_bytes() + b"\n" + NOTICES.read_bytes())
     print(archive)

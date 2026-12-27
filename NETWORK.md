@@ -110,7 +110,9 @@ stores consent, the last attempt time and the last automatically announced
 version. Importing settings cannot enable automatic checks.
 
 GitHub receives the IP address and standard HTTP headers. The installed version
-is compared locally. The same 20-second, 128 KiB and no-redirect limits as
+and release assets are compared locally. Only a nonempty uploaded desktop
+package matching the version, OS and CPU can trigger a notification.
+Missing downloads do not mark a version as announced. The same 20-second, 128 KiB and no-redirect limits as
 Get Classic apply. Only confirming the update prompt opens the fixed project
 releases page in the default browser. The player never downloads an installer.
 

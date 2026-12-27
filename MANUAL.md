@@ -7,7 +7,7 @@
 
 ## Install a desktop release
 
-Open [GitHub Releases](https://github.com/deemoun/yarixamp/releases/latest) and expand **Assets**. The examples below use 1.0.5. Match the filename and version to the release you downloaded. The source archives are for developers.
+Open [GitHub Releases](https://github.com/deemoun/yarixamp/releases/latest) and expand **Assets**. The examples below use 1.0.6. Match the filename and version to the release you downloaded. The source archives are for developers.
 
 ### Verify your download
 
@@ -15,10 +15,10 @@ Download **SHA256SUMS** from the same release. Open a terminal or PowerShell in 
 
 | Platform | Command |
 | --- | --- |
-| macOS · Apple Silicon | `shasum -a 256 YarixAmp-1.0.5-macOS-arm64.dmg` |
-| Windows · x64 | `Get-FileHash -Algorithm SHA256 .\YarixAmp-1.0.5-Windows-x86_64-Setup.exe` |
-| Linux · x86-64 | `sha256sum YarixAmp-1.0.5-Linux-x86_64.AppImage` |
-| Linux · ARM64 | `sha256sum YarixAmp-1.0.5-Linux-aarch64.AppImage` |
+| macOS · Apple Silicon | `shasum -a 256 YarixAmp-1.0.6-macOS-arm64.dmg` |
+| Windows · x64 | `Get-FileHash -Algorithm SHA256 .\YarixAmp-1.0.6-Windows-x86_64.msi` |
+| Linux · x86-64 | `sha256sum YarixAmp-1.0.6-Linux-x86_64.AppImage` |
+| Linux · ARM64 | `sha256sum YarixAmp-1.0.6-Linux-aarch64.AppImage` |
 
 The macOS app is ad hoc signed without notarization. Windows binaries are unsigned. You may see an operating system warning.
 
@@ -27,12 +27,12 @@ The macOS app is ad hoc signed without notarization. Windows binaries are unsign
 Quit YarixAmp before updating. Copy the [entire profile folder](#desktop-settings-and-sessions) to a backup location. A settings export omits the session, library and bookmarks. For portable installations, keep the marker and data folder beside the application. After restarting, check your playlist and settings before removing the backup.
 
 - **macOS 14 or later** — Choose `arm64` for Apple Silicon or `x86_64` for Intel when offered. Open the DMG, drag **YarixAmp.app** into **Applications**, eject the disk image and launch from Applications. [Mac updates and removal](#install-update-or-remove-yarixamp-on-macos)
-- **Windows x64** — Run Setup for your account. File associations are optional. Choose the formats you want and confirm defaults in Windows Settings. For standalone use keep the EXE and its matching notices together. [Windows installer and file types](#build-the-linux-and-windows-desktop)
+- **Windows x64** — Run the MSI for your account. File associations are optional. Choose the formats you want and confirm defaults in Windows Settings. For standalone use keep the EXE and its matching notices together. [Windows installer and file types](#build-the-linux-and-windows-desktop)
 - **Linux** — Use `uname -m` to identify your architecture. Save the matching AppImage in a permanent directory on Ubuntu 24.04 or a compatible system. From that directory run the commands below. If the filename or location changes, refresh the [application launcher](#linux-launcher-and-icon).
 
 ```sh
-chmod +x "YarixAmp-1.0.5-Linux-$(uname -m).AppImage"
-"./YarixAmp-1.0.5-Linux-$(uname -m).AppImage"
+chmod +x "YarixAmp-1.0.6-Linux-$(uname -m).AppImage"
+"./YarixAmp-1.0.6-Linux-$(uname -m).AppImage"
 ```
 
 If FUSE is unavailable, append `--appimage-extract-and-run` to the second command. For the separate Android trial, see the [Android test build instructions](android/README.md#manual-apk-build). Temporary signatures prevent in-place updates across builds.
@@ -767,8 +767,9 @@ The first launch with no saved update preference offers **Keep offline** and
 YarixAmp is running. If a check is overdue, it runs at the next launch.
 Use **Settings → General → Automatic update checks** to turn checks off,
 choose daily, weekly or every 30 days, or run **Check GitHub now...** once.
-Manual checks work with the schedule off. Only a new stable release triggers
-an automatic notification. Confirm to open the project's GitHub Releases page.
+Manual checks work with the schedule off. Automatic notifications require a newer stable
+release with a download for this operating system and architecture. A manual
+check explains when the latest release has no matching build. Confirm to open the project's GitHub Releases page.
 The player never installs updates. The schedule stays in the current profile
 and is independent of TOML imports and exports.
 
@@ -1097,7 +1098,12 @@ differ from the app in Applications.
 
 ## Build the Linux and Windows desktop
 
-On Windows x64, run the download ending in `-Windows-x86_64-Setup.exe`.
+If you installed YarixAmp with the old EXE installer, quit the player, back
+up the profile and note your file choices. Remove that edition once through
+**Settings → Apps → Installed apps** before opening the MSI. Select your
+formats again on the first MSI install. A standalone EXE needs no removal.
+
+On Windows x64, run the download ending in `-Windows-x86_64.msi`.
 It installs for the current account under `%LOCALAPPDATA%\Programs\YarixAmp`
 by default, adds YarixAmp to Start and offers a desktop shortcut. Close
 YarixAmp and run a newer installer to update it. To remove the app, open
@@ -1108,19 +1114,11 @@ shares that profile unless you use portable mode.
 On **File types and shortcuts**, select the formats you want to list
 under **Open with**. MP3, WAV, FLAC, OGG, MP2, M4A, AIF, AIFF, OPUS, OGA,
 AU, SND, MID, MIDI, KAR, RMI, M3U, M3U8, PLS, XSPF, CUE, MP4, MOV, M4V, MKV, WebM and AVI
-are all optional and unchecked on first install. Rerun Setup to review
-your previous choices or uncheck formats to remove their registration.
+are all optional and unchecked on first install. A newer MSI reads the formats currently registered by the player.
 Playlists must reference local media.
 Opening a track or playlist in File Explorer brings the running player
 for that profile to the front and replaces its queue. Portable copies
 with separate profiles can run independently.
-
-If you selected any formats, you can check **Choose YarixAmp as the default player
-in Windows Settings** on the last setup page and select **Finish**.
-If Windows opens the general **Default apps** page, search for YarixAmp.
-Choose the file types you want and confirm each change in Windows.
-You can do this later under **Settings → Apps → Default apps**.
-Silent installs leave the settings window closed.
 
 To change formats later, open **Settings → File types** (F9) or **More types** (F10).
 Each checkbox updates **Open with** immediately for your Windows account.
@@ -1159,10 +1157,10 @@ For a source build run `cargo build --locked --release -p yarixamp-desktop`.
 Use Python 3.11+ and `python3 scripts/package_desktop.py` (Windows
 `python scripts/package_desktop.py`) to package the desktop in `build/`
 and test the extracted executable in a disposable profile.
-On Windows x64, install [Inno Setup 6.3 or later](https://jrsoftware.org/isdl.php)
-and run `python scripts/package_windows.py` after packaging to create the
-installer in `build/`. If installed outside the default Inno Setup 6
-directory, add the folder containing `ISCC.exe` to PATH.
+On Windows x64, use 64-bit CPython 3.12 and run
+`py -3.12 scripts/package_windows.py` after packaging. The MSI builder
+uses the Windows-only standard library module `msilib` from that version.
+The installer and separate EXE are in `build/`.
 
 On Ubuntu install `libasound2-dev libgstreamer-plugins-base1.0-dev pkg-config libxkbcommon-x11-0 fonts-dejavu-core
 desktop-file-utils squashfs-tools curl xvfb xauth`. On x86-64 also install

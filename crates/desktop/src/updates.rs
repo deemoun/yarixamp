@@ -88,12 +88,37 @@ const API: &str = "https://api.github.com/repos/deemoun/yarixamp/releases/latest
 const RELEASES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
-fn latest(url: &str) -> Result<Version, String> {
+#[derive(serde::Deserialize)]
+struct Asset {
+    name: String,
+    state: String,
+    size: u64,
+}
+
+fn available(assets: &[Asset], version: &Version, os: &str, arch: &str) -> bool {
+    let suffixes: &[&str] = match (os, arch) {
+        ("windows", "x86_64") => &["Windows-x86_64.msi", "Windows-x86_64.exe"],
+        ("macos", "aarch64") => &["macOS-arm64.dmg", "macOS-arm64.zip"],
+        ("macos", "x86_64") => &["macOS-x86_64.dmg", "macOS-x86_64.zip"],
+        ("linux", "aarch64") => &["Linux-aarch64.AppImage"],
+        ("linux", "x86_64") => &["Linux-x86_64.AppImage"],
+        _ => return false,
+    };
+    suffixes.iter().any(|suffix| {
+        let name = format!("YarixAmp-{version}-{suffix}");
+        assets
+            .iter()
+            .any(|a| a.name == name && a.size > 0 && a.state == "uploaded")
+    })
+}
+
+fn latest(url: &str) -> Result<Option<Version>, String> {
     #[derive(serde::Deserialize)]
     struct Release {
         tag_name: String,
         draft: bool,
         prerelease: bool,
+        assets: Vec<Asset>,
     }
     let body = download::download(url)
         .map_err(|_| "Could not reach a public stable release on GitHub. Check your connection or try again later.")?;
@@ -106,7 +131,17 @@ fn latest(url: &str) -> Result<Version, String> {
         && version.pre.is_empty()
         && version.build.is_empty()
     {
-        return Ok(version);
+        if newer(&version)
+            && !available(
+                &release.assets,
+                &version,
+                std::env::consts::OS,
+                std::env::consts::ARCH,
+            )
+        {
+            return Ok(None);
+        }
+        return Ok(Some(version));
     }
     Err("GitHub returned an unexpected release tag.".into())
 }
@@ -158,9 +193,9 @@ impl App {
         self.start_check(Check::Automatic);
     }
 
-    pub(super) fn release_result(&mut self, result: Result<Version, String>) {
+    pub(super) fn release_result(&mut self, result: Result<Option<Version>, String>) {
         if self.checking_release.take() == Some(Check::Automatic) {
-            let Ok(version) = &result else {
+            let Ok(Some(version)) = &result else {
                 return;
             };
             let schedule = &mut self.setup.updates;
@@ -195,17 +230,20 @@ impl App {
     }
 }
 
-fn show(result: Result<Version, String>) {
+fn show(result: Result<Option<Version>, String>) {
     let dialog = MessageDialog::new().set_title("YarixAmp Updates");
     match result {
-        Ok(version) if newer(&version) => {
+        Ok(Some(version)) if newer(&version) => {
             if dialog.set_description(format!(
                 "YarixAmp {version} is available. You have {CURRENT}.\n\nOpen GitHub Releases to download the update?"
             )).set_buttons(MessageButtons::YesNo).show() == MessageDialogResult::Yes {
                 crate::open_browser(RELEASES);
             }
         }
-        Ok(_) => {
+        Ok(None) => {
+            dialog.set_description("The latest release has no download for this operating system and processor yet.").show();
+        }
+        Ok(Some(_)) => {
             dialog.set_description(format!("You have YarixAmp {CURRENT}. No newer stable release is available.")).show();
         }
         Err(error) => {
@@ -257,15 +295,74 @@ mod tests {
     }
 
     #[test]
+    fn downloads_must_match_platform_version_and_upload_state() {
+        let v = Version::new(1, 2, 3);
+        let withdrawn = [Asset {
+            name: format!("YarixAmp-{v}-Windows-x86_64.notices.txt"),
+            state: "uploaded".into(),
+            size: 42,
+        }];
+        assert!(!available(&withdrawn, &v, "windows", "x86_64"));
+        for (os, arch, suffix) in [
+            ("macos", "aarch64", "macOS-arm64.dmg"),
+            ("macos", "x86_64", "macOS-x86_64.zip"),
+            ("linux", "aarch64", "Linux-aarch64.AppImage"),
+            ("linux", "x86_64", "Linux-x86_64.AppImage"),
+            ("windows", "x86_64", "Windows-x86_64.msi"),
+            ("windows", "x86_64", "Windows-x86_64.exe"),
+        ] {
+            let mut assets = [Asset {
+                name: format!("YarixAmp-{v}-{suffix}"),
+                state: "uploaded".into(),
+                size: 1,
+            }];
+            assert!(available(&assets, &v, os, arch));
+            assert!(!available(
+                &assets,
+                &v,
+                os,
+                if arch == "aarch64" {
+                    "x86_64"
+                } else {
+                    "aarch64"
+                }
+            ));
+            assert!(!available(&assets, &Version::new(1, 2, 4), os, arch));
+            assets[0].state = "starter".into();
+            assert!(!available(&assets, &v, os, arch));
+            assets[0].state = "uploaded".into();
+            assets[0].size = 0;
+            assert!(!available(&assets, &v, os, arch));
+        }
+    }
+
+    #[test]
     fn check_stable_release_on_loopback() {
         let check = |tag, draft, prerelease| {
-            let body = serde_json::json!({"tag_name":tag, "draft":draft, "prerelease":prerelease});
+            let assets: Vec<_> = [
+                "Windows-x86_64.msi",
+                "Linux-x86_64.AppImage",
+                "Linux-aarch64.AppImage",
+                "macOS-arm64.zip",
+                "macOS-x86_64.dmg",
+            ]
+            .into_iter()
+            .map(|suffix| {
+                serde_json::json!({
+                    "name": format!("YarixAmp-1.10.0-{suffix}"),
+                    "state": "uploaded",
+                    "size": 1
+                })
+            })
+            .collect();
+            let body = serde_json::json!({"tag_name":tag, "draft":draft, "prerelease":prerelease, "assets":assets});
             latest(&serve("200 OK", body.to_string().as_bytes()))
         };
-        let release = check("v1.10.0", false, false).unwrap();
+        let release = check("v1.10.0", false, false).unwrap().unwrap();
         assert!(release > Version::new(1, 9, 0));
         assert!(release > Version::parse("1.10.0-rc.1").unwrap());
-        assert_eq!(release, check("1.10.0", false, false).unwrap());
+        assert_eq!(Some(release), check("1.10.0", false, false).unwrap());
+        assert_eq!(check("v999.0.0", false, false).unwrap(), None);
         assert!(check("v2.0.0", true, false).is_err());
         assert!(check("v2.0.0", false, true).is_err());
         assert!(check("v2.0.0-beta", false, false).is_err());

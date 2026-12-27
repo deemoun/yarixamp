@@ -1,6 +1,14 @@
 # YarixAmp changelog
 
-## 1.0.5 — Unreleased
+## 1.0.6 — Unreleased
+
+- Install on Windows with a per-user MSI or download the standalone EXE.
+  Remove the old EXE installation once before switching to MSI. Settings and
+  playlists stay in the existing profile. Later MSI upgrades read the current file associations.
+- Show update notifications only for a matching desktop build. Manual checks
+  explain when no download is available for this OS and architecture.
+
+## 1.0.5
 
 ### Playback
 

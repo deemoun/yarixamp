@@ -5,58 +5,40 @@ from pathlib import Path
 from scripts.package_desktop import codec_notices
 import unittest
 
-from scripts.package_windows import ROOT, icon_bytes
+from scripts.package_windows import CAPS, FORMATS, LEGACY, ROOT, guid, icon_bytes, tables
 
 
 class WindowsInstallerTests(unittest.TestCase):
-    def test_file_handlers_and_optional_defaults_page(self):
-        script = (ROOT / "scripts/windows.iss").read_text(encoding="utf-8")
-        associations = re.findall(
-            r'\\FileAssociations"; ValueType: string; ValueName: "(\.\w+)"; ValueData: "([^"]+)"',
-            script,
-        )
-        candidates = re.findall(
-            r'\\Classes\\(\.\w+)\\OpenWithProgids"; ValueType: string; ValueName: "([^"]+)"',
-            script,
-        )
-        self.assertCountEqual(associations, candidates)
+    def test_msi_file_handlers_and_upgrade(self):
+        msi = tables("1.0.6")
         source = (ROOT / "crates/desktop/src/list.rs").read_text(encoding="utf-8")
-        audio = source.split("const AUDIO_EXTENSIONS:", 1)[1].split("];", 1)[0]
-        self.assertCountEqual(
-            [ext[1:] for ext, kind in associations if kind == "YarixAmp.Audio"],
-            re.findall(r'"(\w+)"', audio),
-        )
-        video = source.split("const VIDEO_EXTENSIONS:", 1)[1].split("];", 1)[0]
-        self.assertCountEqual(
-            [ext[1:] for ext, kind in associations if kind == "YarixAmp.Video"],
-            re.findall(r'"(\w+)"', video),
-        )
-        self.assertEqual(len(associations), 28)
-        tasks = re.findall(
-            r'^Name: "(\w+)"; Description: "[^"]+"; GroupDescription: "\{cm:\w+Formats\}"; Flags: unchecked$',
-            script, re.MULTILINE,
-        )
-        self.assertCountEqual(tasks, [ext[1:] for ext, _ in associations])
-        self.assertCountEqual(tasks, re.findall(r"RestoreFormat\('(\w+)'\)", script))
-        for task in tasks:
-            rows = [line for line in script.splitlines() if line.endswith(f"; Tasks: {task}")]
-            self.assertEqual(len(rows), 3)
-            for row in rows:
-                self.assertIn(f".{task}", row)
-            self.assertIn(f"Flags: deletevalue uninsdeletevalue; Tasks: not {task}\n", script)
-        self.assertIn("UsePreviousTasks=yes", script)
-        self.assertIn("russian.VideoFormats=Видеофайлы", script)
         settings = (ROOT / "crates/desktop/src/windows/file_types.rs").read_text(encoding="utf-8")
-        types = re.search(r'const TYPES: &str = r"([^"]+)";', settings)
-        self.assertIsNotNone(types)
-        self.assertIn(f"RegValueExists(HKCU, '{types[1]}', '.' + Ext)", script)
-        self.assertNotIn("userchoice", script.lower())
-        pages = [line for line in script.splitlines() if line.startswith('Filename: "ms-settings:')]
-        self.assertEqual(len(pages), 2)
-        self.assertIn("registeredAppUser=YarixAmp", pages[0])
-        for page in pages:
-            self.assertIn("Tasks: {#FormatTasks};", page)
-            self.assertTrue({"postinstall", "unchecked", "skipifsilent"} <= set(page.split()))
+        for kind, text, field in [("Audio", source, "AUDIO_EXTENSIONS"),
+                                  ("Video", source, "VIDEO_EXTENSIONS"),
+                                  ("Playlist", settings, "PLAYLISTS")]:
+            values = text.split("const " + field + ":", 1)[1].split("];", 1)[0]
+            self.assertCountEqual(FORMATS[kind], re.findall(r'"(\w+)"', values))
+            for ext in FORMATS[kind]:
+                prop = "F" + ext.upper()
+                progid = "YarixAmp." + kind
+                self.assertIn((prop, progid), msi["CheckBox"])
+                self.assertIn((prop, 1, CAPS + r"\FileAssociations", "." + ext, 18), msi["RegLocator"])
+                self.assertTrue(any(row[1:4] == (1, rf"Software\Classes\.{ext}\OpenWithProgids", progid)
+                                    and row[-1] == prop for row in msi["Registry"]))
+        self.assertIn(CAPS + r"\FileAssociations", settings)
+        self.assertEqual(len(msi["CheckBox"]), 29)
+        self.assertTrue(all(row[1] == 1 and "userchoice" not in row[2].lower() for row in msi["Registry"]))
+        self.assertTrue(all(len(row[4] or "") <= 255 for row in msi["Component"]))
+        self.assertIn(("LEGACY", 1, LEGACY, "DisplayVersion", 18), msi["RegLocator"])
+        self.assertNotIn("CustomAction", msi)
+        self.assertEqual(dict(msi["Property"])["UpgradeCode"], dict(tables("1.0.7")["Property"])["UpgradeCode"])
+        self.assertNotEqual(guid("Product-1.0.6"), guid("Product-1.0.7"))
+        order = {action: seq for action, _, seq in msi["InstallExecuteSequence"]}
+        self.assertLess(order["AppSearch"], order["RemoveExistingProducts"])
+        self.assertLess(order["InstallInitialize"], order["RemoveExistingProducts"])
+        self.assertLess(order["RemoveExistingProducts"], order["ProcessComponents"])
+        with self.assertRaises(ValueError):
+            tables("1.0.65536")
 
     def test_codec_license_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -96,3 +78,38 @@ class WindowsInstallerTests(unittest.TestCase):
             self.assertEqual(len(image), length)
             self.assertEqual(image[:8], b"\x89PNG\r\n\x1a\n")
             self.assertEqual(struct.unpack_from(">II", image, 16), (size, size))
+
+
+class DefenderArtifactTests(unittest.TestCase):
+    def test_scan_only_matching_verified_binaries(self):
+        from hashlib import sha256
+        from zipfile import ZipFile
+        from scripts.windows_artifact import extract
+
+        player = "YarixAmp-1.0.5-Windows-x86_64.exe"
+        setup = player[:-4] + "-Setup.exe"
+        with tempfile.TemporaryDirectory() as temp:
+            archive = Path(temp) / "ci.zip"
+            output = Path(temp) / "scan"
+            for files in ([player], [player, "../" + setup], [player, setup, "extra.exe"],
+                          [player, setup.replace("1.0.5", "1.0.6")]):
+                with ZipFile(archive, "w") as package:
+                    for name in files:
+                        package.writestr(name, b"test")
+                with self.assertRaises(ValueError):
+                    extract(archive, sha256(archive.read_bytes()).hexdigest(), output)
+                self.assertFalse(output.exists())
+            msi = player[:-4] + ".msi"
+            with ZipFile(archive, "w") as package:
+                for name in [player, msi]:
+                    package.writestr(name, name.encode())
+            extract(archive, sha256(archive.read_bytes()).hexdigest(), output.parent / "msi")
+            self.assertEqual((output.parent / "msi" / msi).read_bytes(), msi.encode())
+            with ZipFile(archive, "w") as package:
+                for name in [player, setup, "LICENSE", "../ignore.ps1"]:
+                    package.writestr(name, name.encode())
+            with self.assertRaises(ValueError):
+                extract(archive, "0" * 64, output)
+            extract(archive, sha256(archive.read_bytes()).hexdigest(), output)
+            self.assertEqual({f.name: f.read_bytes() for f in output.iterdir()},
+                             {player: player.encode(), setup: setup.encode()})

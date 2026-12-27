@@ -3,7 +3,7 @@
 YarixAmp is an independent MIT-licensed fork of [MacAmp](https://github.com/alexrel/macamp).
 Keep the classic skinned player fast, usable offline and free of telemetry.
 
-**Release — [16.6 · Desktop release candidate](#phase-166--desktop-release-candidate) · 1.0.5 staged as an unpublished draft.**
+**Release — [1.0.6 · Windows MSI and desktop updates](#106--windows-msi-and-desktop-updates) in development.**
 
 **Audio — 15.0 · Direct output and track-rate switching (hardware validation pending).**
 
@@ -939,7 +939,19 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       from the same commit passed local packaging and profile upgrade checks.
 - [x] Reproduce the Unix profile lock issue with a duplicate descriptor
       and verify immediate reopening after relocation.
-- [ ] Check playback and upgrades on physical desktops. Publish only after explicit approval.
+- [x] Match the original Windows artifact to its upload digest and both
+      public EXEs. Add pre-install Defender checks and a manual artifact rescan.
+- [ ] Verify the new checks on Windows and resolve the reported installer
+      detection before restoring Windows downloads.
+- [ ] Check playback and upgrades on physical desktops.
+
+## 1.0.6 — Windows MSI and desktop updates
+
+- [x] Replace the Inno Setup build with a per-user MSI, keep the standalone
+      EXE and include the MIT license with its dependency notices.
+- [x] Match uploaded desktop packages by OS, architecture and version before announcing updates.
+- [ ] Validate Defender, interactive format selection, migration from the old
+      installer, MSI upgrades, repair and uninstall on Windows before release.
 
 ## Product ideas from [Ferramp](https://github.com/404-persona/ferramp)
 

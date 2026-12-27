@@ -71,15 +71,31 @@ icon positions in scripts/package_macos.py.
 
 ## Windows x64 installer
 
-The manual Windows job uses Inno Setup to package the tested standalone
+The manual Windows job uses CPython 3.12 x64 and Windows Installer to package the tested standalone
 desktop executable, the project LICENSE and an ICO containing the original
-YarixAmp PNGs from `assets/macos/AppIcon.appiconset`. Keep both the installer
+YarixAmp PNGs from `assets/macos/AppIcon.appiconset`. Keep both the per-user MSI
 and standalone executable in the draft and checksum list. The installer
 registers only the file types selected by the current user. The player can
 change those selections in Settings → File types. It can open
 Windows Default apps on request. Installation and removal leave the user's
 defaults and profile alone. No dependencies are downloaded during setup.
 Windows packages are unsigned.
+
+The Windows build updates Microsoft Defender definitions and scans the MSI
+and standalone EXE before testing installation. It checks their hashes again before upload.
+Detections, scan errors and definitions older than 48 hours block packaging
+for release. The hosted scanner uses a custom [report-only scan](https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus)
+to include archives and ignore runner exclusions. This does not reproduce
+every cloud or on-access verdict on a user's PC.
+
+To recheck a retained artifact, select **Windows Defender rescan** in Actions.
+Copy the artifact ID and ZIP SHA-256 from the final Windows X64 upload step
+of the original build. Use the outer archive digest, not an EXE hash.
+The manual job checks the archive digest and scans the installer and player
+without running them, rebuilding or uploading anything to Releases.
+For 1.0.5, the [Windows job](https://github.com/deemoun/yarixamp/actions/runs/52056498420/job/160959514293)
+recorded ID `17955535026` and digest
+`d3994a2ac39862874709248fa96cf69007a4262a6387b4bb6dab4fd200cc0243`.
 
 ## Windows and Linux video
 
@@ -95,7 +111,7 @@ The build disables automatic dependency discovery, networking, protocols,
 programs, devices, filters, muxers and encoders. It checks the license,
 decoder and demuxer flags before compilation. Packaging includes the license
 in both notice inventories. The standalone Windows executable has a matching
-notices download.
+notices download that includes the project MIT license.
 
 ### Rebuilding and relinking
 

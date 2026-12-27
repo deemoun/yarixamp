@@ -514,7 +514,7 @@ changing their inputs. Follow PERFORMANCE.md for the generated file.
 Keep scripts/video-codecs.txt aligned with the reviewed codec set and
 check DISTRIBUTION.md before adding any decoder.
 Keep per-format choices
-aligned across list.rs, setup/pages.rs, windows.iss and installer tests.
+aligned across list.rs, setup/pages.rs, package_windows.py and installer tests.
 
 ### Linux and Windows desktop
 
@@ -531,8 +531,8 @@ build run `scripts/package_desktop.py` with Python 3.11+ to verify the extracted
 app outside the checkout. Linux CI uses Xvfb and Weston. Test real desktops and
 physical audio outputs separately. Ship DejaVu Sans and its package notice in both Linux desktop formats.
 On Windows run `python scripts/package_windows.py` after packaging.
-Keep the Inno Setup AppId stable and the per-user install separate from
-the roaming profile. Keep Windows file handlers in `scripts/windows.iss`
+Keep the MSI UpgradeCode stable and the per-user install separate from
+the roaming profile. Keep Windows file handlers in `scripts/package_windows.py`
 aligned with the desktop loader and crates/desktop/src/windows/file_types.rs.
 Exercise registry edits under a unique test key only. Require per-format opt-in for Open with and let users
 choose defaults in Windows Settings. Run `scripts/tests/windows_installer.py` only on a
@@ -1102,6 +1102,18 @@ Check the enabled offline encoder for each optional Disk Writer and CD format
 before decoding. Keep the signed helper and staging checks at execution time.
 Use a clean manual build for 1.0.5 and verify draft assets against SHA256SUMS.
 Leave the prior draft, plug-in archives and Android signing keys untouched.
+
+Keep the Defender scan before the first installer test and verify the MSI and EXE
+hashes again before upload. Keep the manual Windows Defender rescan read-only.
+Never run recovered binaries. Use the original artifact ID and ZIP digest
+from the upload log. A missing scan or stale definitions must fail the job.
+
+### Desktop 1.0.6
+
+Build the MSI with CPython 3.12 x64 on Windows. Keep legacy EXE support
+limited to detection and read-only Defender rescans. Never launch a legacy
+uninstaller from MSI. Test opt-in formats and profile retention across MSI
+upgrades. Require matching uploaded release assets before notifying.
 
 ## Project map
 

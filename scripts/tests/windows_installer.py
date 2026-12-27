@@ -1,6 +1,7 @@
 """Exercise the actual release installer only on a disposable GitHub runner."""
 import faulthandler
 import os
+import sys
 from pathlib import Path
 import subprocess
 import tempfile
@@ -12,14 +13,18 @@ if os.getenv("INSTALLER_TEST_RUNNER") != "github-hosted" or os.getenv("GITHUB_AC
 version = os.environ["VERSION"]
 build = Path.cwd() / "build"
 standalone = build / f"YarixAmp-{version}-Windows-x86_64.exe"
-setup = standalone.with_name(standalone.stem + "-Setup.exe")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from package_windows import LEGACY, guid, package
+
+setup = standalone.with_suffix(".msi")
+if not standalone.with_suffix(".notices.txt").read_bytes().startswith(Path("LICENSE").read_bytes()):
+    raise SystemExit("Missing portable MIT license")
 folder = Path(os.environ["LOCALAPPDATA"]) / "Programs/YarixAmp"
 exe = folder / "YarixAmp.exe"
 profile = Path(os.environ["APPDATA"]) / "YarixAmp Desktop"
 shortcut = profile.parent / "Microsoft/Windows/Start Menu/Programs/YarixAmp.lnk"
-key = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\com.deemoun.YarixAmp.desktop_is1"
-silent = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
-
+uninstall = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
+key = uninstall + "\\" + guid("Product-" + version)
 faulthandler.dump_traceback_later(60, repeat=True)
 print("Checking the clean runner profile and file associations")
 
@@ -72,7 +77,7 @@ def check_associations(selected=()):
             raise SystemExit(f"Changed an existing default at {location}")
 
 
-if value(key, "DisplayVersion") is not None or any(p.exists() for p in (folder, shortcut, profile)):
+if value(LEGACY, "DisplayVersion") or value(key, "DisplayVersion") or any(p.exists() for p in (folder, shortcut, profile)):
     raise SystemExit("Refusing to touch an existing installation or profile")
 check_associations()
 
@@ -82,43 +87,68 @@ with tempfile.TemporaryDirectory() as cwd:
     marker.write_bytes(b"keep")
     try:
         selected = ("mp3", "opus", "midi", "mp4", "mkv", "avi", "webm", "m3u8")
-        for tasks, expected in [
-            ([], ()),
-            (["/TASKS=" + ",".join(selected)], selected),
-            ([], ("mp3", "opus", "midi", "mp4", "mkv", "avi", "webm", "ogg")),  # Pick up a later change in the player.
-            (["/TASKS=flac"], ("flac",)),
-            (["/MERGETASKS=!flac"], ()),
-            (["/TASKS=" + ",".join(by_format)], by_format),
-        ]:
-            print("Installing", tasks, "expecting", list(expected))
-            subprocess.run([setup, *silent, *tasks], cwd=cwd, check=True, timeout=120)
-            if value(key, "DisplayVersion") != version or not shortcut.is_file():
+        def run(action, path, *options, expected=0):
+            log = Path(cwd) / "installer.log"
+            result = subprocess.run(["msiexec.exe", action, path, "/qn", "/norestart", "/l*v", log, *options],
+                                    cwd=cwd, timeout=90)
+            if result.returncode != expected:
+                print(log.read_text(encoding="utf-16" if log.read_bytes().startswith(b"\xff\xfe") else "mbcs",
+                                    errors="replace")[-8000:])
+                raise SystemExit(f"Unexpected MSI result {result.returncode}, expected {expected}")
+            if marker.read_bytes() != b"keep":
+                raise SystemExit("Installer modified the profile")
+
+        def verify():
+            if value(key, "DisplayVersion") != version.split("-", 1)[0] or not shortcut.is_file():
                 raise SystemExit("Missing Start menu entry or incorrect uninstall registration")
-            print("Checking associations and installed files")
-            check_associations(expected)
-            if expected == selected:
-                # Leave SupportedTypes stale to check that upgrades read the same list as Settings.
-                path = capabilities + r"\FileAssociations"
-                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE) as entry:
-                    winreg.DeleteValue(entry, ".m3u8")
-                    winreg.SetValueEx(entry, ".ogg", 0, winreg.REG_SZ, "YarixAmp.Audio")
             for source, dest in [(standalone, exe), (Path("LICENSE"), folder / "LICENSE"),
                                  (build / "Rust-notices.txt", folder / "Rust-notices.txt"),
                                  (build / "YarixAmp.ico", folder / "YarixAmp.ico")]:
                 if source.read_bytes() != dest.read_bytes():
                     raise SystemExit(f"Installed file differs from {source}")
-            if not tasks:
-                movie = Path.cwd() / "scripts/fixtures" / ("sync-open.mkv" if not expected else "sync-open.avi")
-                print("Testing playback of", movie.name)
-                subprocess.run([exe, "--smoke-test"], cwd=cwd, check=True, timeout=45,
-                               env=dict(os.environ, YARIXAMP_TEST_MOVIE=str(movie)))
-        print("Uninstalling and checking profile preservation")
-        subprocess.run([folder / "unins000.exe", *silent], cwd=cwd, check=True, timeout=120)
+
+        def choices(types):
+            return ["F" + ext.upper() + "=1" for ext in types]
+
+        print("Checking default opt-out, repair and uninstall")
+        run("/i", setup)
+        verify()
+        check_associations()
+        exe.unlink()
+        run("/fa", setup)
+        verify()
+        run("/x", setup)
+        check_associations()
+
+        print("Checking migration from a disposable older MSI")
+        old = Path(cwd) / "previous.msi"
+        package(standalone, "0.0.1", old)
+        run("/i", old, *choices(selected))
+        check_associations(selected)
+        path = capabilities + r"\FileAssociations"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE) as entry:
+            winreg.DeleteValue(entry, ".m3u8")
+            winreg.SetValueEx(entry, ".ogg", 0, winreg.REG_SZ, "YarixAmp.Audio")
+        run("/i", setup)
+        verify()
+        check_associations((*selected[:-1], "ogg"))
+        if value(uninstall + "\\" + guid("Product-0.0.1"), "DisplayVersion"):
+            raise SystemExit("Previous MSI still registered")
+        run("/i", old, expected=1603)
+        run("/x", setup)
+        check_associations()
+
+        print("Checking all formats and installed playback")
+        run("/i", setup, *choices(by_format))
+        check_associations(by_format)
+        for name in ("sync-open.mkv", "sync-open.avi"):
+            movie = Path.cwd() / "scripts/fixtures" / name
+            subprocess.run([exe, "--smoke-test"], cwd=cwd, check=True, timeout=45,
+                           env=dict(os.environ, YARIXAMP_TEST_MOVIE=str(movie)))
+        run("/x", setup)
         if value(key, "DisplayVersion") is not None or exe.exists() or shortcut.exists():
             raise SystemExit("Incomplete uninstall")
         check_associations()
-        if marker.read_bytes() != b"keep":
-            raise SystemExit("Installer modified the profile")
     finally:
         marker.unlink(missing_ok=True)
         if profile.exists() and not any(profile.iterdir()):

@@ -10,7 +10,9 @@ A Winamp-style music player for **macOS, Windows and Linux**, written in Rust. D
   <img src="guide/images/afterglow.png" width="375" alt="YarixAmp with the Afterglow skin, spectrum display, ten-band equalizer and playlist">
 </p>
 
-## Highlights in 1.0.5
+## Highlights in 1.0.6
+
+Windows offers a per-user MSI and a separate portable EXE. Desktop update notifications now require a download for your platform.
 
 Listen to 5.1 and 7.1 recordings on stereo headphones, edit tags across an album with **F2**, and choose separate fonts for the playlist, library and track title. [All changes since 1.0.3](CHANGELOG.md)
 
@@ -25,7 +27,7 @@ Open the [latest desktop release](https://github.com/deemoun/yarixamp/releases/l
 | System | File to choose | Installation |
 | --- | --- | --- |
 | macOS 14 Sonoma or later · Apple Silicon | `…-macOS-arm64.dmg` | Open the disk image and drag YarixAmp to Applications. [Install or update](MANUAL.md#install-update-or-remove-yarixamp-on-macos) |
-| Windows · x64 | `…-Windows-x86_64-Setup.exe` | Run the installer for your account. Select only the formats you want to open with YarixAmp. Choose defaults in Windows Settings. |
+| Windows · x64 | `…-Windows-x86_64.msi` | [Switching from the old installer?](MANUAL.md#build-the-linux-and-windows-desktop) Run the MSI for your account. Select only the formats you want to open with YarixAmp. Choose defaults in Windows Settings. |
 | Linux · Intel or AMD 64-bit | `…-Linux-x86_64.AppImage` | Allow the file to run as a program in its properties, then open it. |
 | Linux · ARM64 | `…-Linux-aarch64.AppImage` | Mark the AppImage executable and open it on an ARM64 desktop. |
 

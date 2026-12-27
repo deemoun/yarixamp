@@ -165,7 +165,7 @@ enum Message {
     OpenFiles(Vec<PathBuf>),
     #[cfg(target_os = "linux")]
     Defaults(usize, Result<(), String>),
-    Release(Result<semver::Version, String>),
+    Release(Result<Option<semver::Version>, String>),
     SkinDownload(Result<PathBuf, String>),
     Museum(museum::Update),
     #[cfg(feature = "wasm-plugins")]
