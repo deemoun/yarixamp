@@ -251,7 +251,11 @@ Call `tick` and drain `poll_event` on the control thread. Handle completion
 once using the current track ID and overlap. The queue retains at most 64
 events and combines consecutive position updates. Use `track()` and `status()`
 for the current state. Keep CLI parsing in the CLI.
-Use `seek_target` before changing playback. Reject live seeks.
+Use `seek_target` for local playback. Reject direct seeks on live decks.
+Keep HTTP and HLS decoding on the producer in core/live.rs. Route desktop
+episode seeks through Tuner and live seeks through the bounded PCM window.
+Keep the stream list in memory, separate from the local queue. Never restore
+stream URLs on launch. Test with loopback servers and disposable profiles.
 Test both decks with an in-memory mixer and run the Mac suite for bridge changes.
 
 Keep decoded surround PCM in standard speaker order. Route both current
@@ -268,6 +272,29 @@ only prepares the next source. Advance the queue at the boundary and retain
 the playing deck. Keep scheduler locks, file opening and event polling off
 the render thread. Run `cargo test --locked --workspace --test player` for
 sample continuity and fade envelopes. Phase 5 needs native device tests.
+
+### Desktop stream recovery
+
+Keep recovery in live.rs and live/episode.rs on the producer thread.
+Use the tuner lifetime for cancelable waits. Keep live reconnection separate
+from HLS sequence retries and validated podcast byte ranges. Do not mark a
+failed transfer as played. Use loopback fixtures for disconnects and EOF.
+Do not add background connections or hardcoded service shortcuts.
+
+### Desktop podcast subscriptions
+
+Keep RSS parsing and bounded transfers in live/podcast.rs and the profile
+index, temporary downloads and UI in setup/podcasts.rs. Fetch only on
+explicit action. Never request artwork or reconnect on offline playback.
+Keep new profiles and the RSS input empty. Never ship preset feed URLs.
+Test with loopback feeds. The ignored radio_t test additionally requires
+YARIXAMP_TEST_RADIO_T=1 and downloads a real episode into a disposable profile.
+Keep it out of automated runs.
+Match downloaded episodes only inside the profile Podcasts directory.
+Share episode_id between online and offline playback. Keep playback history
+in session.json and leave the confirmed download queue in memory. Check
+episode_stream_to_download with a local audio device and a loopback server.
+Delete only indexed, confirmed copies. Preserve the subscription and marks.
 
 ### Native windows and skins
 
@@ -996,6 +1023,8 @@ Use a local session bus in media/mpris.rs. Never replace another profile's
 bus name. Keep file paths and station URLs out of metadata. Check Linux
 integration only on an isolated bus with
 `YARIXAMP_TEST_MPRIS=1 dbus-run-session -- cargo test --locked -p yarixamp-desktop --bin yarixamp-desktop media::mpris::isolated_session -- --ignored --exact`.
+Test rfd with a disposable file chooser portal and a timeout:
+`YARIXAMP_TEST_PORTAL=1 timeout 90 dbus-run-session -- cargo test --locked -p yarixamp-desktop --bin yarixamp-desktop portal_test::isolated_chooser -- --ignored --exact`.
 Run `cargo test --locked -p yarixamp-desktop media::` for shared controls.
 Check headset and lock-screen behavior separately on actual desktops.
 
@@ -1110,9 +1139,12 @@ from the upload log. A missing scan or stale definitions must fail the job.
 
 ### Desktop 1.0.6
 
-Build the MSI with CPython 3.12 x64 on Windows. Keep legacy EXE support
-limited to detection and read-only Defender rescans. Never launch a legacy
-uninstaller from MSI. Test opt-in formats and profile retention across MSI
+Build the MSI with CPython 3.12 x64 and Rust MSVC on Windows. Snapshot
+registered formats in AppSearch before showing migration only for an existing
+per-user Inno installation. Keep scripts/windows_migration.rs limited to the
+fixed Settings URI and checking the uninstall key. Never run an uninstall
+command from the registry. Require user confirmation in Windows Settings.
+Test silent refusal and format retention using disposable keys. Verify MSI
 upgrades. Require matching uploaded release assets before notifying.
 
 ## Project map

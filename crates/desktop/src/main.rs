@@ -27,6 +27,8 @@ mod offline;
 mod plugins;
 #[cfg(any(windows, target_os = "linux"))]
 mod portable_plugin;
+#[cfg(all(test, target_os = "linux"))]
+mod portal_test;
 mod presets;
 mod profile;
 #[cfg(target_os = "macos")]
@@ -203,6 +205,7 @@ enum Message {
     Finder(PathBuf, Option<bool>),
     #[cfg(target_os = "macos")]
     TypesChanged(String),
+    Podcasts(Result<setup::podcasts::Update, &'static str>),
     Stations(Result<Vec<yarixamp_core::library::Station>, String>),
     Outputs(Result<Vec<(String, String)>, String>),
     Library(library::Update),
@@ -373,6 +376,18 @@ impl App {
             d.window.request_redraw();
         }
     }
+    fn adjust_speed(&self, step: i16) {
+        let mut sound = self.state.sound;
+        sound.speed_percent = if step == 0 {
+            100
+        } else {
+            sound
+                .speed_percent
+                .saturating_add_signed(step)
+                .clamp(50, 200)
+        };
+        self.send(Command::Effects(sound));
+    }
     fn transport(&mut self, i: usize) {
         match i {
             0 => self.send(Command::Step(true)),
@@ -415,17 +430,9 @@ impl App {
                 }
             }
             Some(Drag::Scroll) => {
-                let max = self
-                    .view
-                    .editor
-                    .list
-                    .rows
-                    .len()
-                    .saturating_sub(self.view.rows());
                 let track = self.view.size(p).1 - 76;
-                self.view
-                    .scroll
-                    .set((y - 29).clamp(0, track as i32) as usize * max / track);
+                let (scroll, max) = self.view.playlist_scroll(&self.state);
+                scroll.set((y - 29).clamp(0, track as i32) as usize * max / track);
                 self.win(p).request_redraw();
             }
             Some(Drag::Volume) => self.send(Command::Volume(if shade {
@@ -453,7 +460,7 @@ impl App {
         let (w, h) = self.view.size(p);
         let right = w as i32 - x;
         let bottom = h as i32 - y;
-        if p == Panel::Playlist && self.view.menu.is_none() && self.playlist_click(x, y) {
+        if p == Panel::Playlist && self.view.menu.is_none() && self.playlist_click(x, y, el) {
             return;
         }
         if let Some(menu) = self.view.menu {
@@ -571,8 +578,8 @@ impl App {
         self.redraw();
     }
     fn scroll(&mut self, delta: isize) {
-        let row = self.view.scroll.row().saturating_add_signed(delta);
-        self.view.scroll.set(row.min(self.view.max_scroll()));
+        let (scroll, max) = self.view.playlist_scroll(&self.state);
+        scroll.set(scroll.row().saturating_add_signed(delta).min(max));
         self.win(Panel::Playlist).request_redraw();
     }
     fn close(&mut self, p: Panel, el: &ActiveEventLoop) {
@@ -651,6 +658,9 @@ impl App {
                 ));
             }
             Key::Character(c) => match c.to_ascii_lowercase().as_str() {
+                "[" => self.adjust_speed(-10),
+                "]" => self.adjust_speed(10),
+                "\\" => self.adjust_speed(0),
                 "," => self.show_settings(el),
                 "f" if p == Panel::Eq => self.open_presets(),
                 "g" if p == Panel::Eq => self.send(Command::AutoEq),
@@ -834,6 +844,7 @@ impl ApplicationHandler<Message> for App {
                     && !self.view.editor.list.rows.is_empty();
                 return;
             }
+            Message::Podcasts(result) => return self.podcasts_ready(result),
             Message::Stations(rows) => {
                 self.setup.radio.loaded(rows);
                 self.setup.redraw();
@@ -893,7 +904,7 @@ impl ApplicationHandler<Message> for App {
                 // Keep the preview through queued playback ticks until this seek completes.
                 if s.current != self.state.current
                     || s.status == Status::Stopped
-                    || s.station.is_some()
+                    || s.station.as_ref().map(|v| &v.0) != self.state.station.as_ref().map(|v| &v.0)
                 {
                     if matches!(self.drag, Some(Drag::Seek(_))) {
                         self.drag = None;
@@ -901,6 +912,7 @@ impl ApplicationHandler<Message> for App {
                     self.view.seek_preview = None;
                 } else if let Some(Drag::Seek(seek)) = &mut self.drag {
                     if let Some(target) = self.view.seek_preview
+                        && !s.podcast
                         && seek.sample(&s, target, scrubbed, std::time::Instant::now())
                     {
                         self.send(Command::Scrub(s.current, target));
@@ -950,7 +962,12 @@ impl ApplicationHandler<Message> for App {
             self.setup.active_output(&state);
             macos::output_menu(&self.setup.devices, state.output.as_deref());
         }
-        if old.sound != state.sound
+        if (self.setup.podcasts_visible()
+            && (old.episode != state.episode
+                || !std::sync::Arc::ptr_eq(&old.listened, &state.listened)
+                || !std::sync::Arc::ptr_eq(&old.podcasts, &state.podcasts)
+                || (state.episode.is_some() && old.position as u64 != state.position as u64)))
+            || old.sound != state.sound
             || old.output_hz != state.output_hz
             || old.output != state.output
             || old.error != state.error
@@ -968,14 +985,30 @@ impl ApplicationHandler<Message> for App {
             || old.volume != state.volume
             || old.balance != state.balance;
         let seconds = |s: &State| {
-            if self.view.remaining && s.station.is_none() {
+            if self.view.remaining && (s.station.is_none() || s.podcast) {
                 (s.duration - s.position) as usize
             } else {
-                s.position as usize
+                (s.position + s.window_start) as usize
             }
         };
-        let playlist_changed =
-            preview_finished || changed || seconds(old) != seconds(&state) || self.view.shade[2];
+        let stream_changed = old.station != state.station || old.stream_index != state.stream_index;
+        if stream_changed && state.station.is_some() {
+            self.view.editor.dialog = None;
+            let rows = self.view.rows();
+            self.view.stream_scroll.reveal(state.stream_index, rows);
+        }
+        let playlist_changed = stream_changed
+            || (state.station.is_some()
+                && (old.title != state.title
+                    || old.stream_speed != state.stream_speed
+                    || old.podcast != state.podcast
+                    || (!state.podcast
+                        && (state.duration - state.position).round()
+                            != (old.duration - old.position).round())))
+            || preview_finished
+            || changed
+            || seconds(old) != seconds(&state)
+            || self.view.shade[2];
         for (d, dirty) in self
             .displays
             .iter()
@@ -1471,7 +1504,7 @@ impl ApplicationHandler<Message> for App {
                 ..
             } => {
                 if std::mem::take(&mut self.view.editor.track_menu) && p == Panel::Playlist {
-                    self.finish_playlist_menu();
+                    self.finish_playlist_menu(el);
                 }
                 if self.drag.is_some() && self.source == p {
                     self.slide(p, true);
@@ -1493,14 +1526,9 @@ impl ApplicationHandler<Message> for App {
                     } else {
                         1
                     };
-                    let max = self.view.max_scroll();
-                    if self.view.scroll.wheel(
-                        delta,
-                        scale,
-                        self.view.display.playlist_size,
-                        lines,
-                        max,
-                    ) {
+                    let height = self.view.display.playlist_size;
+                    let (scroll, max) = self.view.playlist_scroll(&self.state);
+                    if scroll.wheel(delta, scale, height, lines, max) {
                         self.win(p).request_redraw();
                     }
                 } else {

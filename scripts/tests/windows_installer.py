@@ -1,10 +1,13 @@
 """Exercise the actual release installer only on a disposable GitHub runner."""
+import ctypes
 import faulthandler
 import os
 import sys
 from pathlib import Path
 import subprocess
 import tempfile
+from unittest.mock import patch
+import uuid
 import winreg
 
 if os.getenv("INSTALLER_TEST_RUNNER") != "github-hosted" or os.getenv("GITHUB_ACTIONS") != "true":
@@ -14,6 +17,7 @@ version = os.environ["VERSION"]
 build = Path.cwd() / "build"
 standalone = build / f"YarixAmp-{version}-Windows-x86_64.exe"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import package_windows
 from package_windows import LEGACY, guid, package
 
 setup = standalone.with_suffix(".msi")
@@ -77,6 +81,52 @@ def check_associations(selected=()):
             raise SystemExit(f"Changed an existing default at {location}")
 
 
+def check_inno_migration(cwd, run):
+    # Redirect both searches and the embedded helper to a unique, disposable registry tree.
+    root = winreg.HKEY_CURRENT_USER
+    fixture = rf"Software\YarixAmpTest-{uuid.uuid4()}"
+    legacy = fixture + r"\Legacy"
+    types = fixture + r"\FileAssociations"
+    test_msi = Path(cwd) / "transition.msi"
+    with patch.object(package_windows, "LEGACY", legacy), patch.object(package_windows, "CAPS", fixture):
+        package(standalone, "0.0.2", test_msi)
+    api = ctypes.WinDLL("msi.dll")
+    session = ctypes.c_uint()
+    previous_ui = api.MsiSetInternalUI(2, None)  # No UI on a hosted runner.
+    try:
+        with winreg.CreateKey(root, legacy) as k:
+            winreg.SetValueEx(k, "DisplayVersion", 0, winreg.REG_SZ, "1.0.3")
+        with winreg.CreateKey(root, types) as k:
+            winreg.SetValueEx(k, ".mp3", 0, winreg.REG_SZ, "YarixAmp.Audio")
+            winreg.SetValueEx(k, ".cue", 0, winreg.REG_SZ, "YarixAmp.Playlist")
+        run("/i", test_msi, expected=1603)
+        if exe.exists() or value(legacy, "DisplayVersion") != "1.0.3":
+            raise SystemExit("Silent setup changed the previous installation")
+        if api.MsiOpenPackageW(str(test_msi), ctypes.byref(session)):
+            raise SystemExit("Could not open the transition MSI")
+        if api.MsiDoActionW(session, "AppSearch"):
+            raise SystemExit("MSI association search failed")
+        for removed in (False, True):
+            if removed:
+                winreg.DeleteKey(root, types)
+                winreg.DeleteKey(root, legacy)
+            if api.MsiDoActionW(session, "CheckRemoval"):
+                raise SystemExit("MSI removal check failed")
+            if api.MsiEvaluateConditionW(session, "LegacyRemoved") != int(removed):
+                raise SystemExit("Incorrect legacy removal state")
+            if api.MsiEvaluateConditionW(session, 'LEGACY AND FMP3 = "YarixAmp.Audio" AND FCUE = "YarixAmp.Playlist" AND NOT FOGG') != 1:
+                raise SystemExit("Migration lost or added file associations")
+    finally:
+        if session.value:
+            api.MsiCloseHandle(session)
+        api.MsiSetInternalUI(previous_ui, None)
+        for path in (types, legacy, fixture):
+            try:
+                winreg.DeleteKey(root, path)
+            except FileNotFoundError:
+                pass
+
+
 if value(LEGACY, "DisplayVersion") or value(key, "DisplayVersion") or any(p.exists() for p in (folder, shortcut, profile)):
     raise SystemExit("Refusing to touch an existing installation or profile")
 check_associations()
@@ -110,6 +160,8 @@ with tempfile.TemporaryDirectory() as cwd:
         def choices(types):
             return ["F" + ext.upper() + "=1" for ext in types]
 
+        print("Checking Inno migration, silent refusal and retained choices")
+        check_inno_migration(cwd, run)
         print("Checking default opt-out, repair and uninstall")
         run("/i", setup)
         verify()

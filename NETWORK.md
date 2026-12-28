@@ -166,7 +166,44 @@ Each request allows up to four redirects. Each hop
 rejects embedded credentials and HTTPS downgrades. The station receives
 the URL request and `Icy-MetaData: 1`. Prefer HTTPS. ICY station, genre,
 bitrate and song information come from the same response. There is no
-automatic directory refresh, artwork lookup, automatic reconnect or URL history.
+automatic directory refresh, artwork lookup or automatic reconnect at startup.
+During desktop playback, temporary connection errors and HTTP 408, 500,
+502, 503 or 504 may trigger three retries after 0.5, 1 and 2 seconds.
+This applies to opening a stream, fetching an HLS part or reload, and
+reopening a broken episode response. Byte ranges are checked against the
+original size and a changed ETag stops playback. A server ignoring Range
+can require reading the file again up to the saved byte.
+An apparent live radio disconnection can reopen the selected URL, including
+redirects and linked playlists. The three-attempt radio budget resets after
+30 seconds of stable audio. Paused radio still buffers. Stop, switching
+sources or quitting cancels pending retries. A request already in flight
+may take until its read timeout to return. No retry is saved across launches.
+The desktop stream playlist retains up to 32 explicitly opened URLs in RAM
+until Stop, Back or the end of playback. Choosing an entry or using Next
+or Previous can request it again. Seeking can reopen the selected URL and
+request additional ranges or HLS segments. Live timeshift retains up to
+32 MiB of PCM in memory. With session and position saving enabled, the
+session stores at most 64 SHA-256 URL fingerprints and episode positions.
+A fingerprint can be matched against a known URL. No URL is restored or
+requested from this data.
+Desktop **Settings → Podcasts** reads the local index on first use. New
+profiles have no preset feeds. Subscribe and Refresh fetch one RSS feed on request
+(up to 4 MiB). No automatic polling, image lookup or episode prefetch occurs.
+Stream follows the radio rules above. Download requests the selected audio
+enclosure only (up to 512 MiB). Requests use the same redirect limits and
+HTTPS policy. Redirects and enclosures may point to other hosts.
+
+Unlike temporary stream entries, subscribed feed and episode URLs, titles,
+dates and sizes are stored in the profile’s podcasts.json (16 MiB limit).
+Use public links only. Query strings and embedded credentials are excluded,
+but paths can still identify users. Downloaded audio and its index entries
+survive unsubscribe. Play offline uses the local file only. Confirmed
+downloads run sequentially. Canceling the active request lets the next
+confirmed download start. The pending queue is never restored at launch.
+Session restoration stores up to 4,096 played episode URL fingerprints.
+Downloaded copies share the same position fingerprints as streams.
+Deleting a copy keeps this history. No listening data is sent to a feed.
+
 Only encoded audio frames go to the installed AAC decoder. It receives
 no station URL, playlist, credentials or HLS key. Radio playback does not
 write temporary audio files or request codecs. The separate Radio Recorder

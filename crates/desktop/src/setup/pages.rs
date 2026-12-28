@@ -39,9 +39,11 @@ const PAGES: &[(&str, NamedKey)] = &[
     ("Bookmarks", NamedKey::F11),
     #[cfg(target_os = "macos")]
     ("Radio filters", NamedKey::F12),
+    ("Podcasts", NamedKey::F13),
     ("Plug-in catalog", NamedKey::F3),
 ];
 pub(super) const CATALOG: usize = PAGES.len() - 1;
+pub(super) const PODCASTS: usize = CATALOG - 1;
 pub(super) const DISPLAY: usize = if cfg!(target_os = "macos") { 4 } else { 3 };
 pub(super) const PLAYBACK: usize = DISPLAY + 1;
 const LOOK: &[&str] = &[
@@ -391,6 +393,8 @@ impl Setup {
         p.button(418, FOOTER, 78, "Close");
         if self.page == 2 {
             return self.radio.render(p);
+        } else if self.page == PODCASTS {
+            return self.podcasts.render(p, state);
         } else if self.page == CATALOG {
             return self.catalog.render(p);
         }
@@ -560,6 +564,9 @@ impl App {
             self.setup.catalog.dismiss();
         }
         self.setup.page = page;
+        if page == PODCASTS {
+            self.load_podcasts();
+        }
         if page == CATALOG {
             self.refresh_catalog();
             self.setup.catalog.caret.reset();
@@ -593,6 +600,8 @@ impl App {
         }
         if self.setup.page == 2 {
             return self.radio_click(x, y);
+        } else if self.setup.page == PODCASTS {
+            return self.podcast_click(x, y);
         } else if self.setup.page == CATALOG {
             return self.catalog_click(x, y);
         }
@@ -787,7 +796,7 @@ fn settings_keyboard_navigation() {
         settings.page = 0;
     }
     assert_eq!(settings.page_key(F5), None);
-    assert_eq!(settings.page_key(F13), None);
+    assert_eq!(settings.page_key(F13), Some(PODCASTS));
     assert_eq!(settings.page_key(F3), Some(CATALOG));
     assert_eq!(settings.page_key(Tab), None);
     assert_eq!(settings.page_key(PageUp), None);

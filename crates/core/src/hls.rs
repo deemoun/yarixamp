@@ -37,6 +37,8 @@ pub struct Playlist {
     pub preferred_variant: Option<Url>,
     #[serde(skip)]
     pub parts: Vec<Part>,
+    #[serde(skip)]
+    pub durations: Vec<f64>,
     pub segments: Vec<Url>,
     pub media_sequence: usize,
     pub target_duration: f64,
@@ -67,6 +69,7 @@ pub fn parse(text: &str, base: &Url, next: Option<usize>) -> Option<Playlist> {
         variants: vec![],
         audio_renditions: vec![],
         preferred_variant: None,
+        durations: vec![],
         segments: vec![],
         parts: vec![],
         media_sequence: 0,
@@ -81,6 +84,7 @@ pub fn parse(text: &str, base: &Url, next: Option<usize>) -> Option<Playlist> {
     let mut range = None;
     let mut pending = None;
     let mut best = None;
+    let mut duration = None;
     let resolve = |s: &str| {
         if s.trim().is_empty() {
             return None;
@@ -128,6 +132,15 @@ pub fn parse(text: &str, base: &Url, next: Option<usize>) -> Option<Playlist> {
                 {
                     p.target_duration = t.clamp(0., 3600.);
                 }
+            }
+            "#EXTINF" => {
+                duration = args
+                    .split(',')
+                    .next()?
+                    .trim()
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|d| *d > 0. && *d <= 86400.)
             }
             "#EXT-X-ENDLIST" => p.is_ended = true,
             "#EXT-X-KEY" => match attr(args, "METHOD")? {
@@ -205,6 +218,7 @@ pub fn parse(text: &str, base: &Url, next: Option<usize>) -> Option<Playlist> {
                         key: key.clone(),
                         init: init.clone(),
                     });
+                    p.durations.push(duration.take().unwrap_or_default());
                     p.segments.push(url);
                 }
             }

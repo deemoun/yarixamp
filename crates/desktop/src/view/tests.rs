@@ -568,6 +568,8 @@ fn seek_preview_follows_pointer_and_ignores_playback_ticks() {
     assert!(view.seek_grab(&state, 100.).is_none());
     state.status = Status::Playing;
     state.station = Some(("radio".into(), String::new()));
+    assert!(view.seek_grab(&state, 100.).is_some());
+    state.duration = 0.;
     assert!(view.seek_grab(&state, 100.).is_none());
 }
 
@@ -720,4 +722,42 @@ fn playlist_scroll_moves_content_without_moving_the_frame() {
             }
         }
     }
+}
+
+#[test]
+fn stream_playlist_hides_local_rows_without_changing_selection() {
+    let mut canvas = Canvas::preview();
+    let mut v = View::default();
+    v.editor
+        .list
+        .insert(crate::list::load(vec!["local.flac".into()]).unwrap(), true);
+    v.editor.list.select(0, false, false);
+    let mut s = State::default();
+    let local = canvas.draw(&s, &v, Panel::Playlist).to_vec();
+    s.station = Some(("radio".into(), "Test FM".into()));
+    s.streams = std::sync::Arc::new(vec!["Test FM".into(), "Episode".into()]);
+    s.title = "Test FM".into();
+    s.status = Status::Playing;
+    s.duration = 45.;
+    s.position = 25.;
+    let radio = canvas.draw(&s, &v, Panel::Playlist).to_vec();
+    if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
+        let w = WIDTH * 2;
+        let h = HEIGHT * 2;
+        let mut frame = vec![0; w * h];
+        canvas.draw_scaled(&s, &v, Panel::Playlist, &mut frame, w);
+        image::RgbImage::from_fn(w as u32, h as u32, |x, y| {
+            let [_, r, g, b] = frame[y as usize * w + x as usize].to_be_bytes();
+            image::Rgb([r, g, b])
+        })
+        .save(std::path::PathBuf::from(dir).join("stream-queue.png"))
+        .unwrap();
+    }
+    assert_ne!(local, radio);
+    let empty = View::default();
+    assert_eq!(radio, canvas.draw(&s, &empty, Panel::Playlist));
+    s.station = None;
+    s.status = Status::Stopped;
+    s.position = 0.;
+    assert_eq!(local, canvas.draw(&s, &v, Panel::Playlist));
 }

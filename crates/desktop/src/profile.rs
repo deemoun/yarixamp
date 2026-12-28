@@ -4,7 +4,6 @@ pub(crate) mod launcher;
 mod paths;
 use crate::{App, Command, INTERFACE_SCALES, SCALES, State, is_skin, list::Row};
 pub(crate) use bookmarks::confirm;
-#[cfg(target_os = "macos")]
 pub(crate) use bookmarks::public_station;
 #[cfg(target_os = "linux")]
 pub(crate) use paths::appimage_exe;
@@ -198,6 +197,10 @@ pub struct Settings {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Session {
+    #[serde(default)]
+    podcasts: Vec<([u8; 32], f64)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    listened: Vec<[u8; 32]>,
     version: u32,
     visible: [bool; 3],
     shade: [bool; 3],
@@ -323,6 +326,11 @@ impl Profile {
     fn load_session(&self) -> Result<Session> {
         let mut s: Session = serde_json::from_slice(&fs::read(self.dir.join("session.json"))?)?;
         if s.version != 1
+            || s.podcasts.len() > 64
+            || s.listened.len() > 4096
+            || s.podcasts
+                .iter()
+                .any(|(_, pos)| !(0.0..=u32::MAX as f64).contains(pos))
             || !s.visible[0]
             || !crate::view::valid_playlist_extra(s.extra)
             || s.origins
@@ -541,9 +549,18 @@ impl App {
         {
             self.apply_settings(settings, true)?;
         }
+        self.send(Command::PodcastFolder(profile.dir.join("Podcasts")));
         if self.view.restore_session
             && let Some(s) = profile.recover("session.json", |_| profile.load_session())?
         {
+            self.send(Command::PodcastPositions(
+                if self.view.resume_position {
+                    s.podcasts
+                } else {
+                    vec![]
+                },
+                s.listened,
+            ));
             self.origins = s.origins;
             self.view.visible = s.visible;
             self.view.shade = s.shade;
@@ -651,6 +668,12 @@ impl App {
                 vec![]
             };
             let s = Session {
+                listened: state.listened.as_ref().clone(),
+                podcasts: if settings.resume_position {
+                    state.podcasts.as_ref().clone()
+                } else {
+                    vec![]
+                },
                 version: 1,
                 visible: self.view.visible,
                 shade: self.view.shade,
@@ -856,6 +879,8 @@ mod tests {
         row.track.end = Some(12.);
         row.duration = 7.;
         let mut session = Session {
+            podcasts: vec![([17; 32], 42.5)],
+            listened: vec![[18; 32]],
             version: 1,
             visible: [true, false, true],
             shade: [false, false, true],
@@ -887,6 +912,8 @@ mod tests {
         fs::rename(root, &moved)?;
         let profile = Profile::open(&moved.join(exe), false)?;
         let restored = profile.load_session()?;
+        assert_eq!(restored.podcasts, session.podcasts);
+        assert_eq!(restored.listened, session.listened);
         assert_eq!(restored.extra, session.extra);
         assert_eq!(restored.current, 1);
         assert_eq!(restored.position, 3.);

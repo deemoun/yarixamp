@@ -5,13 +5,14 @@ Listen to surround recordings on stereo headphones, edit an entire album’s tag
 ## Highlights since 1.0.3
 
 - **Updates.** Desktop notifications require a download for your OS and architecture.
-- **Windows setup.** The new per-user MSI remembers your current format choices on later MSI upgrades.
+- **Windows setup.** The per-user MSI carries over your registered file types from Inno Setup and earlier MSI releases.
 - **Stereo downmix.** Center and surround channels now reach your stereo speakers on 5.1 and 7.1 recordings. Adjust the low-frequency effects channel under **Settings → Audio → LFE mix**.
 - **Direct audio.** Match the output rate to the track or request bit-perfect stereo on compatible devices. Windows also supports WASAPI Exclusive and installed ASIO drivers. [Output requirements]({{REPO}}/blob/v{{VERSION}}/MANUAL.md#audio-settings)
 - **Batch tag editing.** Select several tracks in the playlist or library, press **F2**, check only the fields to change and confirm.
 - **Readable playlists.** Resize the playlist beyond its old limits. Choose separate fonts and sizes for the playlist, library and track title in **Settings → Display**.
 - **Windows and Linux.** Windows groups the player panels under one taskbar entry. Linux adds launcher and file association controls and improves track switching on Wayland.
-- **Radio.** Search saved stations offline. On Windows and Linux, custom station lists appear as soon as the import finishes.
+- **Podcasts.** Open **Settings → Podcasts** to subscribe, browse cached episodes, track played episodes and manage downloads. Continue listening online or offline from the same position. Feeds refresh only on request.
+- **Radio.** The player buffers through network stalls and retries temporary connection failures. Search saved stations offline. On Windows and Linux, custom station lists appear as soon as the import finishes.
 - **Mac audio export.** Disk Writer and CD ripping disable MP3 and Ogg when the required offline encoder is unavailable.
 - **Plug-ins.** Open **Plug-ins** and choose **Install…** to install a trusted local `.yarixplugin` folder. [Supported platforms and SDK]({{REPO}}/blob/v{{VERSION}}/plugins/QUICKSTART.md)
 
@@ -37,7 +38,7 @@ Listen to surround recordings on stereo headphones, edit an entire album’s tag
 2. Upgrading from 1.0.3? Quit the player and back up your [whole profile]({{REPO}}/blob/v{{VERSION}}/MANUAL.md#desktop-settings-and-sessions). Keep the portable marker and data folder together if you use portable mode.
 
 - **macOS** — Open the DMG and drag YarixAmp to Applications.
-- **Windows** — If upgrading from the EXE installer, quit YarixAmp and remove the previous installation in Windows Settings first. Your profile stays in place. Run the MSI and choose your formats. For standalone use, keep the EXE and notices together.
+- **Windows** — Quit YarixAmp and open the MSI first. If the wizard detects Inno Setup, keep it open while you confirm removal in Windows Settings. Return to the wizard, select **Check again** and review your formats. Your profile stays in place. For standalone use, keep the EXE and notices together.
 - **Linux** — Mark the AppImage executable and open it on Ubuntu 24.04 or a compatible desktop.
 
 The Mac app is ad hoc signed without notarization. Windows binaries are unsigned. Your OS may show a warning.

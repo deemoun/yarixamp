@@ -64,6 +64,7 @@ pub struct View {
     pub shade: [bool; 3],
     pub extra: (usize, usize),
     pub scroll: crate::scroll::Scroll,
+    pub stream_scroll: crate::scroll::Scroll,
     pub seek_preview: Option<f64>,
     pub pressed: Option<usize>,
     pub remaining: bool,
@@ -86,7 +87,7 @@ impl View {
     }
 
     pub fn seek_grab(&self, s: &State, x: f64) -> Option<f64> {
-        if s.status == Status::Stopped || s.station.is_some() || s.duration <= 0. {
+        if s.status == Status::Stopped || s.duration <= 0. {
             return None;
         }
         let left = 16. + 219. * (self.position(s) / s.duration).clamp(0., 1.);
@@ -123,6 +124,15 @@ impl View {
         22..(22 + self.rows() * self.display.playlist_size).min(HEIGHT + self.extra.1 - 38)
     }
 
+    pub fn playlist_scroll(&mut self, s: &State) -> (&mut crate::scroll::Scroll, usize) {
+        if s.station.is_some() {
+            let max = s.streams.len().saturating_sub(self.rows());
+            (&mut self.stream_scroll, max)
+        } else {
+            let max = self.max_scroll();
+            (&mut self.scroll, max)
+        }
+    }
     pub fn max_scroll(&self) -> usize {
         self.editor.list.rows.len().saturating_sub(self.rows())
     }
@@ -480,7 +490,8 @@ impl Canvas {
         } else {
             s.position
         };
-        let seconds = if v.remaining && s.station.is_none() {
+        let position = position + s.window_start;
+        let seconds = if v.remaining && (s.station.is_none() || s.podcast) {
             (s.duration - position).max(0.)
         } else {
             position
@@ -763,7 +774,7 @@ impl Canvas {
             26,
             28,
         );
-        if v.remaining && s.station.is_none() {
+        if v.remaining && (s.station.is_none() || s.podcast) {
             self.tile("NUMBERS", (20, 6), (5, 1), (40, 32));
         }
         for (x, n) in [

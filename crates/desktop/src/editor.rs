@@ -307,6 +307,24 @@ impl App {
     }
     pub fn playlist_key(&mut self, p: Panel, key: &Key) -> bool {
         let k = key.as_ref();
+        if self.state.station.is_some() {
+            if p == Panel::Playlist {
+                match k {
+                    Key::Named(NamedKey::ArrowUp | NamedKey::ArrowDown) => {
+                        self.scroll(if k == Key::Named(NamedKey::ArrowUp) {
+                            -1
+                        } else {
+                            1
+                        })
+                    }
+                    Key::Named(NamedKey::Escape) => self.send(Command::Stop),
+                    Key::Named(NamedKey::Enter) => self.send(Command::Toggle),
+                    _ => return false,
+                }
+                return true;
+            }
+            return false;
+        }
         let ed = &mut self.view.editor;
         let ctrl = ed.mods.control_key() || ed.mods.super_key();
         if p == Panel::Playlist
@@ -426,6 +444,9 @@ impl App {
 }
 impl App {
     pub fn row_menu(&mut self) -> bool {
+        if self.state.station.is_some() {
+            return false;
+        }
         let (x, y) = self.point(Panel::Playlist);
         let (w, h) = self.view.size(Panel::Playlist);
         if h == 14
@@ -452,9 +473,45 @@ impl App {
         self.redraw();
         true
     }
-    pub fn playlist_click(&mut self, x: i32, y: i32) -> bool {
+    pub fn playlist_click(
+        &mut self,
+        x: i32,
+        y: i32,
+        _el: &winit::event_loop::ActiveEventLoop,
+    ) -> bool {
         let area = self.view.playlist_area();
         let (w, h) = self.view.size(Panel::Playlist);
+        if self.state.station.is_some() {
+            if h > 14 && (12..w as i32 - 19).contains(&x) && area.contains(&(y as usize)) {
+                let i = self
+                    .view
+                    .stream_scroll
+                    .at(y as usize - 22, self.view.display.playlist_size);
+                if i < self.state.streams.len() {
+                    if i == self.state.stream_index {
+                        self.send(Command::Toggle);
+                    } else {
+                        self.send(Command::StreamRow(i));
+                    }
+                }
+                return true;
+            }
+            if h > 14 && (11..=30).contains(&(h as i32 - y)) {
+                match x {
+                    #[cfg(target_os = "macos")]
+                    10..=35 => self.open_radio(""),
+                    #[cfg(not(target_os = "macos"))]
+                    10..=35 => self.open_settings(_el, 2),
+                    39..=64 => self.adjust_speed(-10),
+                    68..=93 => self.adjust_speed(0),
+                    97..=122 => self.adjust_speed(10),
+                    _ if (22..=47).contains(&(w as i32 - x)) => self.send(Command::Stop),
+                    _ => return false,
+                }
+                return true;
+            }
+            return false;
+        }
         let ed = &mut self.view.editor;
         if let Some(dialog) = &mut ed.dialog {
             match dialog {
@@ -541,7 +598,7 @@ impl App {
         }
         false
     }
-    pub fn finish_playlist_menu(&mut self) {
+    pub fn finish_playlist_menu(&mut self, el: &winit::event_loop::ActiveEventLoop) {
         if let Some(Dialog::Menu(n)) = self.view.editor.dialog {
             let (x, y) = self.point(Panel::Playlist);
             let (w, h) = self.view.size(Panel::Playlist);
@@ -549,7 +606,7 @@ impl App {
             if (a..a + 126).contains(&(x as usize))
                 && (b..b + MENUS[n].len() * 12).contains(&(y as usize))
             {
-                self.playlist_click(x, y);
+                self.playlist_click(x, y, el);
             }
         }
     }

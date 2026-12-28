@@ -150,7 +150,7 @@ impl Tree {
                 );
             }
             if !short {
-                if s.station.is_none() && s.duration > 0. && s.status != Status::Stopped {
+                if s.duration > 0. && s.status != Status::Stopped {
                     t.slider(
                         "Playback position",
                         "seek",
@@ -232,7 +232,28 @@ impl Tree {
                 );
             }
         }
-        if p == Panel::Playlist && !short {
+        if p == Panel::Playlist && !short && s.station.is_some() {
+            let height = v.display.playlist_size;
+            for (n, _, clip) in v
+                .stream_scroll
+                .visible(v.playlist_area(), height, s.streams.len())
+            {
+                t.add(
+                    &s.streams[n],
+                    &format!("ax-stream-{n}"),
+                    [13, clip.start, w - 34, clip.len()],
+                );
+            }
+            for (x, label, action) in [
+                (10, "Open stream", "ax-stream-add"),
+                (39, "Slower", "ax-slower"),
+                (68, "Normal speed", "ax-normal"),
+                (97, "Faster", "ax-faster"),
+                (w - 47, "Stop and return to local playlist", "ax-local"),
+            ] {
+                t.add(label, action, [x, h - 30, 26, 20]);
+            }
+        } else if p == Panel::Playlist && !short {
             let list = &v.editor.list;
             let height = v.display.playlist_size;
             for (n, y, clip) in v.scroll.visible(v.playlist_area(), height, list.rows.len()) {
@@ -385,6 +406,20 @@ impl App {
             _ if key.starts_with("ax-gain-") => {
                 if let Some(i) = index {
                     self.send(Command::Gain(i, value as f32))
+                }
+            }
+            "ax-stream-add" => self.open_radio(""),
+            "ax-slower" => self.adjust_speed(-10),
+            "ax-normal" => self.adjust_speed(0),
+            "ax-faster" => self.adjust_speed(10),
+            "ax-local" => self.send(Command::Stop),
+            _ if key.starts_with("ax-stream-") => {
+                if let Some(i) = index {
+                    self.send(if i == self.state.stream_index {
+                        Command::Toggle
+                    } else {
+                        Command::StreamRow(i)
+                    });
                 }
             }
             _ if key.starts_with("ax-row-") => {

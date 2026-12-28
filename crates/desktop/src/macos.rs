@@ -5,6 +5,21 @@ use std::sync::OnceLock;
 use winit::event_loop::EventLoopProxy;
 use winit::keyboard::{KeyCode, PhysicalKey};
 
+pub fn feed_paste() -> Option<String> {
+    unsafe extern "C" {
+        fn desktop_feed_paste(out: *mut c_char, capacity: usize) -> bool;
+    }
+    let mut buf = [0; 8193];
+    unsafe {
+        desktop_feed_paste(buf.as_mut_ptr(), buf.len()).then(|| {
+            CStr::from_ptr(buf.as_ptr())
+                .to_string_lossy()
+                .trim()
+                .to_owned()
+        })
+    }
+}
+
 pub fn load_frames(layout: &windows::Geometry) {
     unsafe extern "C" {
         fn desktop_load_frames(data: *const c_char);
@@ -110,6 +125,7 @@ pub fn now_playing(old: &State, new: &State) {
                 && old.duration == new.duration
                 && old.station.is_some() == new.station.is_some()
                 && playing_labels(old) == playing_labels(new)
+                && old.stream_speed == new.stream_speed
                 && old.sound.speed_percent == new.sound.speed_percent
                 && (new.position - old.position).abs() < 0.25))
     {
@@ -120,7 +136,11 @@ pub fn now_playing(old: &State, new: &State) {
         (new.status != Status::Stopped).then(|| CString::new(name.replace('\0', "")).unwrap());
     let artist = CString::new(artist.replace('\0', "")).unwrap();
     let rate = if new.status == Status::Playing {
-        new.sound.speed_percent as f64 / 100.
+        f64::from(if new.station.is_some() {
+            new.stream_speed
+        } else {
+            new.sound.speed_percent
+        }) / 100.
     } else {
         0.
     };
@@ -131,7 +151,7 @@ pub fn now_playing(old: &State, new: &State) {
             new.duration,
             new.position,
             rate,
-            new.station.is_some(),
+            new.station.is_some() && !new.podcast,
         )
     };
 }

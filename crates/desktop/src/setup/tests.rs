@@ -10,7 +10,7 @@ fn controls_and_preview() {
             assert!(s.valid());
         }
     }
-    let state = State {
+    let mut state = State {
         output_hz: Some(192000),
         sound: Sound {
             speed_percent: 115,
@@ -56,6 +56,7 @@ fn controls_and_preview() {
         "radio-filters",
         #[cfg(not(target_os = "macos"))]
         "plugins",
+        "podcasts",
         "catalog",
     ]
     .iter()
@@ -63,6 +64,16 @@ fn controls_and_preview() {
     {
         setup.plugin_catalog = *name == "catalog";
         setup.page = page;
+        if page == pages::PODCASTS {
+            setup.podcasts.preview();
+            let id = |n| {
+                audio::episode_id(
+                    &url::Url::parse(&format!("https://example.org/episode-{n}.mp3")).unwrap(),
+                )
+            };
+            state.listened = std::sync::Arc::new(vec![id(1043)]);
+            state.podcasts = std::sync::Arc::new(vec![(id(1044), 438.)]);
+        }
         if page == 2 {
             setup.radio.loaded(Ok([
                 ("Night Circuit", "US", "MP3"),
@@ -94,5 +105,19 @@ fn controls_and_preview() {
                 assert!(p.pixels.contains(&theme.accent));
             },
         );
+        if page == pages::PODCASTS {
+            setup.podcasts.switch(1);
+            crate::controls::panel_preview(
+                "desktop-podcast-downloads",
+                theme,
+                &font,
+                WIDTH,
+                HEIGHT,
+                |p| {
+                    setup.render(p, &state, &View::default(), 1.5);
+                    assert!(p.pixels.contains(&theme.accent));
+                },
+            );
+        }
     }
 }

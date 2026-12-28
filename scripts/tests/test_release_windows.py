@@ -30,7 +30,6 @@ class WindowsInstallerTests(unittest.TestCase):
         self.assertTrue(all(row[1] == 1 and "userchoice" not in row[2].lower() for row in msi["Registry"]))
         self.assertTrue(all(len(row[4] or "") <= 255 for row in msi["Component"]))
         self.assertIn(("LEGACY", 1, LEGACY, "DisplayVersion", 18), msi["RegLocator"])
-        self.assertNotIn("CustomAction", msi)
         self.assertEqual(dict(msi["Property"])["UpgradeCode"], dict(tables("1.0.7")["Property"])["UpgradeCode"])
         self.assertNotEqual(guid("Product-1.0.6"), guid("Product-1.0.7"))
         order = {action: seq for action, _, seq in msi["InstallExecuteSequence"]}
@@ -39,6 +38,30 @@ class WindowsInstallerTests(unittest.TestCase):
         self.assertLess(order["RemoveExistingProducts"], order["ProcessComponents"])
         with self.assertRaises(ValueError):
             tables("1.0.65536")
+
+    def test_migration_requires_interactive_legacy_install(self):
+        msi = tables("1.0.6")
+        ui = {name: (condition, order) for name, condition, order in msi["InstallUISequence"]}
+        gate, order = ui["Migrate"]
+        self.assertLess(ui["AppSearch"][1], order)
+        self.assertLess(order, ui["LaunchConditions"][1])
+        self.assertLess(order, ui["Formats"][1])
+        for clause in ("LEGACY", "NOT Installed", "NOT REMOVE", "NOT LegacyRemoved", "UILevel = 5"):
+            self.assertIn(clause, gate.split(" AND "))
+        execute = {name: order for name, _, order in msi["InstallExecuteSequence"]}
+        self.assertLess(execute["AppSearch"], execute["CheckRemoval"])
+        self.assertLess(execute["CheckRemoval"], execute["LaunchConditions"])
+        self.assertNotIn("OpenApps", execute)
+        self.assertNotIn("OpenApps", ui)
+        self.assertEqual(msi["CustomAction"], [(action, 1, "Migration", action)
+                                               for action in ("OpenApps", "CheckRemoval")])
+        self.assertIn(("Migrate", "Next", "EndDialog", "Return", "LegacyRemoved", 1), msi["ControlEvent"])
+        self.assertIn(("Migrate", "Cancel", "EndDialog", "Exit", "1", 1), msi["ControlEvent"])
+        self.assertIn(("Migrate", "Next", "Disable", "NOT LegacyRemoved"), msi["ControlCondition"])
+        self.assertTrue(any(condition == "Installed OR NOT LEGACY OR LegacyRemoved"
+                            for condition, _ in msi["LaunchCondition"]))
+        self.assertNotIn("UninstallString", str(msi))
+        self.assertTrue(all(key != LEGACY for _, _, key, *_ in msi["Registry"]))
 
     def test_codec_license_gate(self):
         with tempfile.TemporaryDirectory() as tmp:

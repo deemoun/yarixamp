@@ -452,7 +452,7 @@ player. Select YarixAmp in the panel if another app has taken over.
 YarixAmp reports the title, artist, duration, position and playback speed
 to macOS Now Playing, Windows System Media Transport Controls (SMTC)
 or Linux MPRIS. Seek from the system panel when it provides a timeline.
-Live radio has no seek bar. The system may display these labels on the
+Live radio uses the in-player timeshift bar. The system may display these labels on the
 lock screen.
 
 Linux desktops with a local D-Bus session can also change volume and
@@ -560,8 +560,65 @@ On macOS, choose **File → Open Radio Stream…**
 or **H → Play → Open radio stream…**. Paste an HTTP(S) audio, M3U, PLS or HLS URL
 and click **Connect Once**. Each station needs a new confirmation.
 **Stop** cancels the connection. Pause can continue buffering.
-The local queue stays available. Press Play after stopping to return to it.
 Stop radio before switching output devices.
+
+#### Streams and podcast episodes
+
+Open **Settings → Podcasts**. Enter the public RSS address of your podcast.
+Choose **Subscribe** and confirm. The arrows beside the title switch feeds.
+**Refresh** checks the selected feed once. The cached list remains available
+if the server is down. Use the wheel, arrow keys or footer arrows to browse.
+
+- **Stream** opens the selected episode through the radio player.
+- **Download** saves one episode in the profile’s Podcasts folder. You can
+  cancel while downloading. **Play offline** selects the local copy or appends
+  it to the local playlist and starts playback. It never retries online.
+- **Downloads** includes saved episodes even after **Unsubscribe** or when
+  a publisher removes an episode from its feed. Check the total size here.
+  Stop local playback before using **Delete copy**. After confirmation this
+  removes the managed file and its local playlist rows, keeping the feed and
+  listening history.
+- While a file downloads, select another episode and choose **Queue**.
+  Up to 32 confirmed episodes can wait behind the active transfer. Use
+  **Unqueue** to remove a waiting episode or **Cancel active** to skip to
+  the next one. Pending requests are discarded on quit.
+- The elapsed time follows the same episode between streaming and the
+  downloaded copy. A completed episode shows **Played** and restarts at
+  the beginning. **Mark played** and **Mark unplayed** change the label
+  without losing an unfinished position. Session restoration keeps up to
+  4,096 marks across clean exits. Enable position saving too for the last
+  64 unfinished positions. A changed episode URL counts as a new episode.
+
+Use public UTF-8 RSS feeds with MP3, FLAC, Ogg or WAV enclosures. Feed and
+episode addresses with embedded credentials or query strings are excluded.
+The limits are 4 MiB and 1,000 supported items per feed and 512 MiB per file.
+
+For a direct episode URL use **Radio directory**. The playlist switches to streams
+while connected. **ADD** opens another URL. Choose a row or press Next or
+Previous to switch between up to 32 streams opened in this listening session.
+Click the current row to pause or resume. **BACK** or Stop clears the stream
+list and restores the local playlist. Press Play to resume local listening.
+
+- Drag the seek bar or use Left and Right to move five seconds. For a file
+  with a known length and decodable duration, the player requests byte ranges.
+  Seeking can be approximate for VBR audio and slow without server range
+  support. For completed HLS playlists, seeking uses segment durations.
+- **Buffering...** means playback is waiting for about 1.5 seconds of audio
+  after running out. The episode clock holds its place. **Reconnecting...**
+  means the player is trying to rejoin a live station. It keeps the recent
+  audio already received. Audio missed during the outage cannot be recovered
+  from a live station. Stop cancels retries. If recovery fails, reopen the URL.
+- During live radio the bar covers up to 90 seconds of recent audio, limited
+  to 32 MiB of stereo PCM. The row shows the delay or LIVE. Pause keeps
+  recording into memory and the oldest samples expire. Drag right to catch up.
+- **SLOW**, **1X** and **FAST** change the playback speed in Audio settings.
+  Use `[` and `]` for 10 percentage point steps or `\` for normal speed.
+  The range is 50–200%. Live playback returns to 100% near the live edge.
+  Bit-perfect output always plays at normal speed.
+- The display uses ICY bitrate or a frame estimate for MP3 and AAC streams.
+  Episodes show average bitrate when available. A missing value stays blank.
+- With session restoration and position saving enabled, reopening the same
+  episode URL resumes from a saved position. This never opens a URL at startup.
 
 All desktops support **Settings → Radio directory**. On macOS you can also choose **File → Radio Directory…**.
 Select Radio Browser, SomaFM, Icecast / Xiph or a custom M3U/PLS source.
@@ -1098,10 +1155,22 @@ differ from the app in Applications.
 
 ## Build the Linux and Windows desktop
 
-If you installed YarixAmp with the old EXE installer, quit the player, back
-up the profile and note your file choices. Remove that edition once through
-**Settings → Apps → Installed apps** before opening the MSI. Select your
-formats again on the first MSI install. A standalone EXE needs no removal.
+**Switching from Inno Setup:** Close the player, back up your profile and
+open the MSI **before** removing the old version. Only an existing per-user
+Inno installation triggers the migration page. The wizard remembers your
+registered formats for this session.
+
+1. Leave the wizard open and select **Open Installed apps**.
+2. In Windows Settings, find **YarixAmp** and confirm **Uninstall** only if
+   you want to proceed. Opening Settings alone does not remove anything.
+3. Return to the wizard and select **Check again**. Once removal is confirmed,
+   choose **Next**, review the preselected formats and select **Install**.
+
+You can cancel before uninstalling to keep the old version. After removal,
+closing the wizard discards the format selection and does not restore the
+old version. Your profile remains in place. Windows controls default apps,
+so you may need to confirm your defaults again. Silent migration is blocked.
+Standalone copies and ordinary MSI upgrades skip this page.
 
 On Windows x64, run the download ending in `-Windows-x86_64.msi`.
 It installs for the current account under `%LOCALAPPDATA%\Programs\YarixAmp`
@@ -1159,7 +1228,7 @@ Use Python 3.11+ and `python3 scripts/package_desktop.py` (Windows
 and test the extracted executable in a disposable profile.
 On Windows x64, use 64-bit CPython 3.12 and run
 `py -3.12 scripts/package_windows.py` after packaging. The MSI builder
-uses the Windows-only standard library module `msilib` from that version.
+uses the Rust MSVC toolchain for its migration helper and the Windows-only module `msilib` from that version.
 The installer and separate EXE are in `build/`.
 
 On Ubuntu install `libasound2-dev libgstreamer-plugins-base1.0-dev pkg-config libxkbcommon-x11-0 fonts-dejavu-core

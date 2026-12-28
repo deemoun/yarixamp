@@ -1,4 +1,5 @@
 mod radio;
+pub(crate) use radio::episode_id;
 mod sound;
 pub use sound::{Sound, Visual};
 use std::{
@@ -27,6 +28,10 @@ pub enum Command {
     Route(u8),
     CycleVisual,
     Tune(url::Url),
+    StreamRow(usize),
+    PodcastFolder(std::path::PathBuf),
+    PodcastPositions(Vec<([u8; 32], f64)>, Vec<[u8; 32]>),
+    MarkPlayed([u8; 32], bool),
     AudioTrack(u64, u32),
     Restore(Rows, usize, f64, Vec<usize>),
     Snapshot(mpsc::Sender<(State, Vec<usize>)>),
@@ -78,6 +83,14 @@ pub struct State {
     pub presets: Arc<Vec<Preset>>,
     pub current: u64,
     pub station: Option<(Arc<str>, String)>,
+    pub streams: Arc<Vec<String>>,
+    pub stream_index: usize,
+    pub podcast: bool,
+    pub episode: Option<[u8; 32]>,
+    pub listened: Arc<Vec<[u8; 32]>>,
+    pub podcasts: Arc<Vec<([u8; 32], f64)>>,
+    pub stream_speed: u16,
+    pub window_start: f64,
     pub title: String,
     pub error: Option<String>,
     pub status: Status,
@@ -117,6 +130,14 @@ impl Default for State {
             presets: Default::default(),
             current: 0,
             station: None,
+            streams: Default::default(),
+            stream_index: 0,
+            podcast: false,
+            episode: None,
+            listened: Default::default(),
+            podcasts: Default::default(),
+            stream_speed: 100,
+            window_start: 0.,
             title: "Drop files or press O".into(),
             status: Status::Stopped,
             error: None,
@@ -165,6 +186,10 @@ struct Audio {
     isolated: Option<playback::isolated::Decoder>,
     pending_info: Option<mpsc::Receiver<metadata::Metadata>>,
     radio: Option<yarixamp_core::live::Tuner>,
+    stream_urls: Vec<url::Url>,
+    podcast_folder: Option<std::path::PathBuf>,
+    seek_paused: bool,
+    caught_up: bool,
     output: Option<playback::Output>,
     tracks: Rows,
     queue: Queue,
@@ -392,6 +417,10 @@ impl Audio {
                 self.movie_audio = _index;
             }
         }
+        self.ui.episode = self.download_id(&track.path);
+        if let Some(id) = self.ui.episode {
+            self.resume = self.ui.saved_position(id);
+        }
         if let Some(position) = self.resume.take()
             && position > 0.
             && position < self.session.player().duration()
@@ -530,6 +559,19 @@ impl Audio {
             }
         }
         match command {
+            PodcastFolder(dir) => self.podcast_folder = Some(dir),
+            PodcastPositions(saved, played) => {
+                self.ui.podcasts = Arc::new(saved);
+                self.ui.listened = Arc::new(played);
+            }
+            MarkPlayed(id, value) => self.ui.mark_played(id, value),
+            StreamRow(index) => {
+                if self.radio.is_some()
+                    && let Some(url) = self.stream_urls.get(index)
+                {
+                    return self.handle(Tune(url.clone()));
+                }
+            }
             Tune(url) => {
                 self.direct_next = None;
                 self.pending_info = None;
@@ -577,6 +619,7 @@ impl Audio {
                 }
             }
             Snapshot(reply) => {
+                self.remember_episode();
                 #[cfg(target_os = "macos")]
                 {
                     self.conversion = None;
@@ -786,6 +829,14 @@ impl Audio {
                 self.start_track(0., None, prepared)?;
             }
             Select(..) => {}
+            Step(back) if self.radio.is_some() => {
+                let count = self.stream_urls.len();
+                if count <= 1 {
+                    return Ok(());
+                }
+                let i = (self.ui.stream_index + if back { count - 1 } else { 1 }) % count;
+                self.handle(StreamRow(i))?;
+            }
             Step(back) => {
                 self.resume = None;
                 if self.queue.advance(back, 1., seed()).is_some() {
@@ -793,6 +844,9 @@ impl Audio {
                 }
             }
             Scrub(track, _) if track != self.ui.current => {}
+            Scrub(_, fraction) | Seek(fraction) if self.radio.is_some() => {
+                self.seek_stream(fraction)
+            }
             Scrub(_, fraction) | Seek(fraction)
                 if self.ui.station.is_none()
                     && self.session.player().status() != Status::Stopped =>
@@ -1011,6 +1065,7 @@ impl Audio {
             if let Event::Finished { id, overlap } = e
                 && id == self.session.player().track().id
             {
+                self.finish_episode();
                 if !self.stop_after
                     && !self.ui.manual
                     && let Some(i) = self.queue.advance(false, 1., seed())
@@ -1557,11 +1612,12 @@ pub fn spawn(proxy: EventLoopProxy<Message>) -> mpsc::Sender<Command> {
             let converting = false;
             let cmd = if pending.is_some() {
                 pending.take()
-            } else if converting
-                || a.ui.status == Status::Playing
-                || (a.ui.station.is_some() && a.ui.status == Status::Stopped)
-            {
-                let interval = a.session.poll_interval(Duration::from_millis(33));
+            } else if converting || a.ui.status == Status::Playing || a.ui.station.is_some() {
+                let interval = if a.ui.status == Status::Paused {
+                    Duration::from_millis(250)
+                } else {
+                    a.session.poll_interval(Duration::from_millis(33))
+                };
                 match rx.recv_timeout(interval) {
                     Ok(c) => Some(c),
                     Err(mpsc::RecvTimeoutError::Timeout) => None,
@@ -1646,19 +1702,14 @@ pub fn spawn(proxy: EventLoopProxy<Message>) -> mpsc::Sender<Command> {
                 );
             }
             a.ui.status = a.session.player().status();
-            if a.ui.station.is_some() {
-                a.ui.duration = 0.;
-                a.ui.position = if a.ui.status == Status::Stopped {
-                    0.
+            if a.ui.station.is_none() {
+                if let (Some(position), Some(i)) = (a.resume, a.queue.current()) {
+                    a.ui.duration = a.tracks[i].duration;
+                    a.ui.position = position;
                 } else {
-                    a.session.position()
-                };
-            } else if let (Some(position), Some(i)) = (a.resume, a.queue.current()) {
-                a.ui.duration = a.tracks[i].duration;
-                a.ui.position = position;
-            } else {
-                a.ui.duration = a.session.player().duration();
-                a.ui.position = a.session.position();
+                    a.ui.duration = a.session.player().duration();
+                    a.ui.position = a.session.position();
+                }
             }
             #[cfg(target_os = "macos")]
             if let Some(job) = &a.conversion {

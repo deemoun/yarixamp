@@ -340,6 +340,11 @@ void desktop_work_area(NSScreen *screen, int32_t *bounds) {
     bounds[3] = NSHeight(frame);
 }
 
+bool desktop_feed_paste(char *out, size_t capacity) {
+    NSString *text = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];
+    return [text getCString:out maxLength:capacity encoding:NSUTF8StringEncoding];
+}
+
 int desktop_radio(const char *initial, char *out, size_t capacity, bool directory) {
     NSAlert *alert = [NSAlert new];
     alert.messageText = directory ? @"Custom Radio Directory" : @"Internet Radio";

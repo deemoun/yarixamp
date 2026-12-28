@@ -1,8 +1,10 @@
 """Build the per-user installer from the smoke-tested Windows x64 executable."""
 from collections import defaultdict
+import os
 from pathlib import Path
-import uuid
 import struct
+import subprocess
+import uuid
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,7 +59,8 @@ def tables(version):
                     (UPGRADE, numeric, None, None, 2, None, "NEWER")]
     t["LaunchCondition"] = [
         ("Installed OR NOT NEWER", "A newer version of YarixAmp is installed."),
-        ("Installed OR NOT LEGACY", "Close YarixAmp and uninstall the previous EXE edition in Windows Settings first. Your profile stays in place."),
+        ("Installed OR NOT LEGACY OR LegacyRemoved",
+         "Close YarixAmp and run the MSI interactively to migrate the previous EXE installation."),
         ("NOT ALLUSERS", "Install YarixAmp for the current user only."),
     ]
 
@@ -85,7 +88,7 @@ def tables(version):
                               "YarixAmp", None, "YarixAmp.ico", 0, 1, "PlayerDir"))
     t["RemoveFile"] = [("EmptyFolder", "Main", None, "PlayerDir", 2)]
 
-    # A single modal page runs before costing, so unchecked boxes remove prior choices.
+    # AppSearch snapshots format choices before Inno removes its registry entries.
     controls = []
     def control(name, kind, x, y, width, text, prop=None):
         controls.append(("Formats", name, kind, x, y, width, 16, 3, prop, text, None, None))
@@ -137,6 +140,44 @@ def tables(version):
                     focus[0], "Install", "Cancel")]
     t["ControlEvent"] = [("Formats", btn, "EndDialog", result, "1", 1)
                          for btn, result in [("Install", "Return"), ("Cancel", "Exit")]]
+    t["CustomAction"] = [(action, 1, "Migration", action) for action in ("OpenApps", "CheckRemoval")]
+    t["Dialog"].append(("Migrate", 50, 50, 408, 188, 7, "YarixAmp - Switch to Windows Installer",
+                        "Settings", "Cancel", "Cancel"))
+    t["Control"] += [
+        ("Migrate", "Intro", "Text", 14, 12, 380, 30, 3, None,
+         "YarixAmp [LEGACY] is installed. Close the player. Your settings and playlists stay in your profile. "
+         "You can review your file types on the next page.", None, None),
+        ("Migrate", "Instructions", "Text", 14, 48, 380, 38, 3, None,
+         "Keep this wizard open. In Windows Settings > Apps > Installed apps, choose YarixAmp, "
+         "select Uninstall and confirm. When removal finishes, return here and check again.", None, None),
+        ("Migrate", "Settings", "PushButton", 14, 92, 140, 20, 3, None, "Open &Installed apps", "Check", None),
+        ("Migrate", "Check", "PushButton", 162, 92, 106, 20, 3, None, "&Check again", "Next", None),
+        ("Migrate", "Waiting", "Text", 14, 122, 380, 18, 3, None,
+         "Waiting for removal. Cancel exits without installing the new version.", None, None),
+        ("Migrate", "Pending", "Text", 14, 122, 380, 18, 2, None,
+         "Removal is not confirmed. Finish uninstalling YarixAmp and check again.", None, None),
+        ("Migrate", "Ready", "Text", 14, 122, 380, 18, 2, None,
+         "Previous installation removed. Choose Next to review your file types.", None, None),
+        ("Migrate", "Next", "PushButton", 240, 154, 73, 20, 1, None, "&Next", "Cancel", None),
+        ("Migrate", "Cancel", "PushButton", 321, 154, 73, 20, 3, None, "Cancel", "Settings", None),
+    ]
+    t["ControlCondition"] = [
+        ("Migrate", "Next", "Enable", "LegacyRemoved"),
+        ("Migrate", "Next", "Disable", "NOT LegacyRemoved"),
+        ("Migrate", "Waiting", "Hide", "LegacyRemoved OR Checked"),
+        ("Migrate", "Ready", "Show", "LegacyRemoved"),
+        ("Migrate", "Ready", "Hide", "NOT LegacyRemoved"),
+        ("Migrate", "Waiting", "Show", "NOT LegacyRemoved AND NOT Checked"),
+        ("Migrate", "Pending", "Show", "Checked AND NOT LegacyRemoved"),
+        ("Migrate", "Pending", "Hide", "LegacyRemoved"),
+    ]
+    t["ControlEvent"] += [
+        ("Migrate", "Settings", "DoAction", "OpenApps", "LEGACY AND NOT LegacyRemoved", 1),
+        ("Migrate", "Check", "DoAction", "CheckRemoval", "LEGACY", 1),
+        ("Migrate", "Check", "[Checked]", "1", "1", 2),
+        ("Migrate", "Next", "EndDialog", "Return", "LegacyRemoved", 1),
+        ("Migrate", "Cancel", "EndDialog", "Exit", "1", 1),
+    ]
     t["TextStyle"] = [("Normal", "Segoe UI", 9, None, 0)]
     t["Property"] = [("UpgradeCode", UPGRADE), ("ARPPRODUCTICON", "YarixAmp.ico"),
                      ("ARPURLINFOABOUT", "https://github.com/deemoun/yarixamp"),
@@ -147,7 +188,12 @@ def tables(version):
         t[table] = [("FindRelatedProducts", None, 200), ("AppSearch", None, 400),
                     ("LaunchConditions", None, 450), ("CostInitialize", None, 800),
                     ("FileCost", None, 900), ("CostFinalize", None, 1000)]
-    t["InstallUISequence"] += [("Formats", "NOT Installed AND NOT REMOVE", 700), ("ExecuteAction", None, 1300)]
+    t["InstallUISequence"] += [
+        ("CheckRemoval", "LEGACY AND NOT Installed", 410),
+        ("Migrate", "LEGACY AND NOT LegacyRemoved AND NOT Installed AND NOT REMOVE AND NOT NEWER AND NOT ALLUSERS AND UILevel = 5", 425),
+        ("Formats", "NOT Installed AND NOT REMOVE", 700), ("ExecuteAction", None, 1300)]
+    # MSI skips the second AppSearch after full UI. Recheck the live key before writing files.
+    t["InstallExecuteSequence"].append(("CheckRemoval", "LEGACY AND NOT Installed", 425))
     t["InstallExecuteSequence"] += [(action, None, order) for order, action in [
         (1400, "InstallValidate"), (1500, "InstallInitialize"), (1510, "RemoveExistingProducts"),
         (1600, "ProcessComponents"), (1800, "UnpublishFeatures"), (2600, "RemoveRegistryValues"),
@@ -165,6 +211,11 @@ def package(exe, version, installer):
     if not msi.AMD64:
         raise SystemExit("Use x64 Python 3.12 on Windows")
     data = tables(version)
+    helper = exe.with_name("windows_migration.dll")
+    subprocess.run(["rustc", "--edition=2024", "--crate-type=cdylib", "--target=x86_64-pc-windows-msvc",
+                    "-Ctarget-feature=+crt-static", "-Cpanic=abort", "-O", ROOT / "scripts/windows_migration.rs",
+                    "-o", helper], env={**os.environ, "YARIXAMP_INNO_KEY": LEGACY}, check=True)
+    data["Binary"] = [("Migration", msi.Binary(str(helper)))]
     db = msi.init_database(str(installer), schema, "YarixAmp", guid("Product-" + version),
                            version.split("-", 1)[0], "Dmitry Yarygin")
     summary = db.GetSummaryInformation(1)

@@ -81,6 +81,13 @@ Windows Default apps on request. Installation and removal leave the user's
 defaults and profile alone. No dependencies are downloaded during setup.
 Windows packages are unsigned.
 
+The MSI embeds a Rust x64 helper built with the MSVC toolchain. It opens
+Installed apps on request and checks whether the previous Inno registration
+still exists. Only Windows handles removal with user consent. Verify that
+canceling before removal keeps the old installation, that the MSI refuses
+silent migration and that the format page retains the existing choices after
+removal. See [migration steps](MANUAL.md#build-the-linux-and-windows-desktop).
+
 The Windows build updates Microsoft Defender definitions and scans the MSI
 and standalone EXE before testing installation. It checks their hashes again before upload.
 Detections, scan errors and definitions older than 48 hours block packaging
@@ -281,8 +288,11 @@ The comparison ran locally without sending the dependency list to a service.
   identified an older bundled SQLite. The lock now uses rusqlite 0.41.1
   and libsqlite3-sys 0.39.1. macOS continues to link system SQLite.
   The test Mac reported 3.54.0. Check the OS library on older Macs.
-- The remaining matches were maintenance notices for `paste`, `ttf-parser`,
-  `zvariant`, `zbus_names` and `zvariant_derive`. The first two occur in
-  the Mac desktop graph. Track upstream replacements with Lofty and
+- For 1.0.6, Linux uses zbus 6.9.0 for MPRIS and the tray
+  (RUSTSEC-2026-0724). rfd 0.18 uses system libdbus for the desktop portal
+  instead of ashpd. The workspace lockfile no longer includes zvariant,
+  zbus_names or zvariant_derive.
+- The remaining workspace matches were maintenance notices for `paste` and
+  `ttf-parser`. Both occur in the Mac desktop graph. Track upstream replacements with Lofty and
   ab_glyph. Repeat the advisory review at release time, including native
   libraries and optional tools outside Cargo.lock.

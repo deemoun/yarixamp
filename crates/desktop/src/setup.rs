@@ -11,6 +11,7 @@ mod choices;
 #[cfg(any(windows, target_os = "linux"))]
 mod manager;
 mod pages;
+pub(crate) mod podcasts;
 mod radio;
 #[cfg(feature = "wasm-plugins")]
 pub(crate) mod wasm;
@@ -88,6 +89,7 @@ pub struct Setup {
     page: usize,
     mods: winit::keyboard::ModifiersState,
     pub(crate) plugin_catalog: bool,
+    podcasts: podcasts::Podcasts,
     catalog: catalog::Catalog,
     #[cfg(feature = "wasm-plugins")]
     wasm_busy: bool,
@@ -186,6 +188,9 @@ impl Setup {
     }
     pub fn ready(&self) -> bool {
         !self.loading && self.display.as_ref().is_some_and(|d| d.painted)
+    }
+    pub(crate) fn podcasts_visible(&self) -> bool {
+        self.display.is_some() && self.page == pages::PODCASTS
     }
     pub fn redraw(&self) {
         if let Some(d) = &self.display {
@@ -533,7 +538,7 @@ impl App {
                 }
             }
             WindowEvent::MouseWheel { delta, .. }
-                if matches!(self.setup.page, 2 | pages::CATALOG) =>
+                if matches!(self.setup.page, 2 | pages::PODCASTS | pages::CATALOG) =>
             {
                 let dy = match delta {
                     winit::event::MouseScrollDelta::LineDelta(_, y) => y,
@@ -542,6 +547,8 @@ impl App {
                 let step = -dy.signum() as isize;
                 if self.setup.page == 2 {
                     self.setup.radio.step(step);
+                } else if self.setup.page == pages::PODCASTS {
+                    self.setup.podcasts.step(step);
                 } else {
                     self.setup.catalog.step(step);
                 }
@@ -570,6 +577,9 @@ impl App {
                 }
                 match key {
                     Key::Named(Escape) => self.setup.close(),
+                    key if self.setup.page == pages::PODCASTS => {
+                        self.podcast_key(key, event.repeat)
+                    }
                     key if self.setup.page == pages::CATALOG => self.catalog_key(key, event.repeat),
                     key if self.setup.page == 2 => self.radio_key(key, event.repeat),
                     Key::Named(key) if self.setup.move_focus(key) => {}

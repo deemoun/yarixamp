@@ -950,8 +950,55 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [x] Replace the Inno Setup build with a per-user MSI, keep the standalone
       EXE and include the MIT license with its dependency notices.
 - [x] Match uploaded desktop packages by OS, architecture and version before announcing updates.
+- [x] Show the migration wizard only for an existing Inno installation. Preserve
+      the file selection in the MSI session while Windows confirms removal.
+- [x] Update Linux MPRIS and tray support to zbus 6.9 and remove the old
+      indirect zbus dependency from file dialogs. Test on a private session bus.
 - [ ] Validate Defender, interactive format selection, migration from the old
       installer, MSI upgrades, repair and uninstall on Windows before release.
+
+## Phase 17.0 — Desktop streams and podcast episodes
+
+- [x] Keep the local queue and selection intact while a stream list is active.
+- [x] Read episode titles, duration and bitrate. Seek with HTTP byte ranges
+      or completed HLS segments and save episode positions without storing URLs.
+- [x] Add bounded live timeshift, speed controls and live-edge catch-up.
+- [x] Exercise HTTP range validation, sequential fallback, HLS, ICY, paused
+      seeks, stream controls and playlist restoration with loopback fixtures.
+- [ ] Verify native output on Linux and Windows and long sessions with real
+      stations before release.
+
+## Phase 17.1 — Desktop RSS podcasts
+
+- [x] Subscribe, switch feeds, refresh manually and browse cached episodes.
+- [x] Stream through the existing transport or download, validate and play
+      local copies. Keep downloads after unsubscribe.
+- [x] Test interrupted downloads, failed refresh and offline playback on loopback.
+- [x] Verify Radio-T 1044 in a disposable profile. Start streaming at 60 seconds
+      (128 kbps), download all 140,043,393 bytes and decode local audio after
+      unsubscribing and reopening the index.
+- [ ] Check native playback and interaction on Windows and Linux.
+
+## Phase 17.2 — Desktop podcast history and download management
+
+- [x] Share resume positions across direct streams and profile downloads.
+      Clear the position at completion. Support manual played and unplayed marks.
+- [x] Queue confirmed transfers, cancel individual requests, show disk use
+      and remove a selected offline copy with confirmation.
+- [x] Test session relocation, managed file deletion and a muted MP3 switch
+      from loopback streaming to local playback through completion on macOS.
+- [ ] Repeat native transport and download UI checks on Windows and Linux.
+
+## Phase 17.3 — Desktop stream recovery
+
+- [x] Refill the audio buffer after starvation without advancing episode time.
+      Show buffering and reconnecting in the player.
+- [x] Retry temporary failures with bounded delays. Preserve live timeshift,
+      continue interrupted HTTP files at the next byte and retry HLS segments
+      without advancing the sequence.
+- [x] Test disconnects, temporary server errors, changed files, cancellation,
+      short final buffers and normal end of playback on loopback.
+- [ ] Exercise unstable Wi-Fi and actual device changes on all desktop platforms.
 
 ## Product ideas from [Ferramp](https://github.com/404-persona/ferramp)
 

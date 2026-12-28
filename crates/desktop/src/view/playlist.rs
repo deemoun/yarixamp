@@ -54,22 +54,48 @@ impl Canvas {
         self.rect(0, 20, w, foot - 20, bg);
         let ed = &v.editor;
         let list = &ed.list;
-        let first = v.scroll.row();
+        let online = s.station.is_some();
+        let scroll = if online { v.stream_scroll } else { v.scroll };
+        let count = if online {
+            s.streams.len()
+        } else {
+            list.rows.len()
+        };
+        let first = scroll.row();
         let height = v.display.playlist_size;
         let font = crate::controls::music_font(v.display.playlist_font);
         let metrics = font
             .filter(|_| labels.is_none())
             .map(|f| crate::controls::TextLine::music(f, height, height));
-        let shift = v.scroll.offset(height);
+        let shift = scroll.offset(height);
         let area = v.playlist_area();
-        for (row, top, clip) in v.scroll.visible(area.clone(), height, list.rows.len()) {
-            let item = &list.rows[row];
-            let selected_row = list.selected[row] != 0;
-            let paper = if selected_row { selected } else { bg };
-            let playing = match &ed.opening {
-                Some((id, _)) => item.id == *id,
-                None => s.station.is_none() && item.id == s.current,
+        for (row, top, clip) in scroll.visible(area.clone(), height, count) {
+            let (mut label, duration, selected_row, playing) = if online {
+                let active = row == s.stream_index;
+                (
+                    if active {
+                        s.title.clone()
+                    } else {
+                        s.streams[row].clone()
+                    },
+                    if active && s.podcast {
+                        s.duration as usize
+                    } else {
+                        0
+                    },
+                    active,
+                    active,
+                )
+            } else {
+                let item = &list.rows[row];
+                (
+                    item.label(),
+                    item.duration as usize,
+                    list.selected[row] != 0,
+                    ed.opening.as_ref().map_or(s.current, |v| v.0) == item.id,
+                )
             };
+            let paper = if selected_row { selected } else { bg };
             let ink = if playing {
                 if selected_row {
                     t.selected_text
@@ -81,22 +107,31 @@ impl Canvas {
             } else {
                 normal
             };
-            let duration = item.duration as usize;
-            let time = if duration > 0 {
+            let time = if online && playing && !s.podcast && s.duration > 0. {
+                if s.duration - s.position > 1.5 {
+                    format!("-{}s", (s.duration - s.position).round() as usize)
+                } else {
+                    "LIVE".into()
+                }
+            } else if duration > 0 {
                 format!("{:>3}:{:02}", duration / 60, duration % 60)
             } else {
                 "  --:--".to_owned()
             };
             self.rect(13, top, w - 34, height - 1, paper);
-            let mut label = item.label();
             if v.display.underscores {
                 label = label.replace('_', " ");
             }
             if v.display.spaces {
                 label = label.replace("%20", " ");
             }
-            if v.display.extensions
-                && let Some(ext) = item.track.path.extension().and_then(|e| e.to_str())
+            if !online
+                && v.display.extensions
+                && let Some(ext) = list.rows[row]
+                    .track
+                    .path
+                    .extension()
+                    .and_then(|e| e.to_str())
                 && !label
                     .to_lowercase()
                     .ends_with(&format!(".{}", ext.to_lowercase()))
@@ -136,11 +171,12 @@ impl Canvas {
                 self.label(&label, 16, y, (w - 74) / 5, (paper, ink));
                 self.label(&time, w - 54, y, 6, (paper, ink));
             }
-            if row == list.focus {
+            if !online && row == list.focus {
                 self.rect(13, top + 1, 2, height - 3, ink);
             }
         }
-        if let Some(mark) = ed.marker
+        if !online
+            && let Some(mark) = ed.marker
             && (first..=first + v.rows()).contains(&mark)
         {
             self.rect(13, 21 + (mark - first) * height - shift, w - 34, 1, current);
@@ -194,9 +230,9 @@ impl Canvas {
             self.sprite("PL_LEFT_TILE", 0, y);
             self.sprite("PL_RIGHT_TILE", w - 20, y);
         }
-        let max = v.max_scroll();
+        let max = count.saturating_sub(v.rows());
         if max > 0 {
-            let offset = v.scroll.thumb(foot - 38, max);
+            let offset = scroll.thumb(foot - 38, max);
             self.sprite("PL_SCROLL_THUMB", w - 15, 20 + offset);
         }
         self.sprite("PL_BOT_LEFT", 0, foot);
@@ -204,7 +240,33 @@ impl Canvas {
             self.sprite("PL_BOT_TILE", x, foot);
         }
         self.sprite("PL_BOT_RIGHT", w - 150, foot);
-        let count = if ed.busy {
+        if online {
+            for (x, label) in [
+                (10, "ADD"),
+                (39, "SLOW"),
+                (68, "1X"),
+                (97, "FAST"),
+                (w - 47, "BACK"),
+            ] {
+                self.rect(x, foot + 8, 26, 20, t.edge);
+                self.rect(x + 1, foot + 9, 24, 18, t.face);
+                self.label(
+                    label,
+                    x + (26 - label.len() * 5) / 2,
+                    foot + 15,
+                    label.len(),
+                    (t.face, t.label),
+                );
+            }
+        }
+        let count = if online {
+            format!(
+                "{}/{} STREAMS {}%",
+                s.stream_index + 1,
+                count,
+                s.stream_speed
+            )
+        } else if ed.busy {
             "LOADING...".to_owned()
         } else {
             format!(
@@ -215,8 +277,11 @@ impl Canvas {
         };
         self.text(&count, w - 143, foot + 10, 18, 0);
         self.text(clock, w - 83, foot + 24, 5, 0);
-        if v.editor.list.rows.is_empty() {
+        if !online && v.editor.list.rows.is_empty() {
             self.label("DROP MEDIA FILES HERE", 18, 25, 45, (bg, normal));
+        }
+        if online {
+            return;
         }
         if let Some(dialog) = &ed.dialog {
             let text = |s: &str| {
