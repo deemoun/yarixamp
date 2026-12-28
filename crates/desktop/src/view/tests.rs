@@ -189,9 +189,14 @@ fn classic_window_and_panels() {
         menu_kind: Menu::Presets(0),
         ..Default::default()
     };
-    let first = canvas.draw(&state, &view, Panel::Eq).to_vec();
+    let kind = view.popup_kind().unwrap();
+    let (w, h) = kind.size();
+    let mut first = vec![0; w * h];
+    canvas.draw_popup(kind, &view, &state, &mut first, w);
     view.menu_kind = Menu::Presets(19);
-    assert_ne!(first, canvas.draw(&state, &view, Panel::Eq));
+    let mut second = vec![0; w * h];
+    canvas.draw_popup(kind, &view, &state, &mut second, w);
+    assert!(first != second);
     view.menu = None;
     view.menu_kind = Menu::Main;
     let normal = canvas.draw(&state, &view, Panel::Main).to_vec();
@@ -207,14 +212,17 @@ fn classic_window_and_panels() {
     assert_ne!(normal, canvas.draw(&state, &view, Panel::Main));
     view.pressed = None;
     let mut preview = Canvas::preview();
+    view.modern = preview.modern();
     for (name, panel) in [
         ("main", Panel::Main),
         ("context", Panel::Main),
+        ("context-playback", Panel::Main),
         ("eq", Panel::Eq),
         ("presets", Panel::Eq),
         ("user-presets", Panel::Eq),
         ("name-preset", Panel::Eq),
         ("playlist", Panel::Playlist),
+        ("playlist-menu", Panel::Playlist),
         ("playing", Panel::Main),
     ] {
         view.menu_kind = match name {
@@ -235,7 +243,11 @@ fn classic_window_and_panels() {
             }
             _ => Menu::Main,
         };
-        view.menu = (name == "context" || view.menu_kind != Menu::Main).then_some(panel);
+        if name == "context-playback" {
+            assert!(view.context.hit(10, 28, 0));
+        }
+        view.editor.dialog = (name == "playlist-menu").then_some(crate::editor::Dialog::Menu(3));
+        view.menu = (name.starts_with("context") || view.menu_kind != Menu::Main).then_some(panel);
         view.visible[panel as usize] = true;
         if panel != Panel::Main {
             state.status = Status::Playing;
@@ -269,7 +281,7 @@ fn classic_window_and_panels() {
         }
         let d = preview.scale();
         let frame = preview.draw(&state, &view, panel);
-        assert_eq!(frame.len(), WIDTH * HEIGHT * d * d);
+        assert_eq!(frame.len(), view.size(panel).0 * view.size(panel).1 * d * d);
         if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
             for (zoom, suffix) in [
                 (1., "-1x"),
@@ -281,12 +293,19 @@ fn classic_window_and_panels() {
                 (3., ""),
                 (4., "-4x"),
             ] {
+                let popup = view.popup_kind();
+                let (w, h) = popup.map_or(view.size(panel), |kind| kind.size());
+                let zoom = if popup.is_some() { zoom * 1.1 } else { zoom };
                 let (w, h) = (
-                    (WIDTH as f64 * zoom).round() as usize,
-                    (HEIGHT as f64 * zoom).round() as usize,
+                    (w as f64 * zoom).round() as usize,
+                    (h as f64 * zoom).round() as usize,
                 );
                 let mut pixels = vec![0; w * h];
-                preview.draw_scaled(&state, &view, panel, &mut pixels, w);
+                if let Some(kind) = popup {
+                    preview.draw_popup(kind, &view, &state, &mut pixels, w);
+                } else {
+                    preview.draw_scaled(&state, &view, panel, &mut pixels, w);
+                }
                 image::RgbaImage::from_fn(w as u32, h as u32, |x, y| {
                     let [_, r, g, b] = pixels[y as usize * w + x as usize].to_be_bytes();
                     image::Rgba([r, g, b, 255])
@@ -297,6 +316,39 @@ fn classic_window_and_panels() {
         }
     }
 
+    if view.modern {
+        state.bars = std::array::from_fn(|i| ((i * 7) % 19 + 1) as f32 / 20.);
+        state.peaks = state.bars;
+        for (name, tab, theme, short) in [
+            ("normal", 0, 0, false),
+            ("options", 1, 0, false),
+            ("themes", 2, 1, false),
+            ("expanded", 0, 0, false),
+            ("compact", 0, 0, true),
+        ] {
+            view.large_visual = name == "expanded";
+            view.shade = [short; 3];
+            view.drawer_tab = tab;
+            view.display.modern_theme = theme;
+            let w = 708;
+            let mut stack = Vec::new();
+            for panel in PANELS {
+                let n = stack.len();
+                stack.resize(n + w * view.size(panel).1 * 2, 0);
+                preview.draw_scaled(&state, &view, panel, &mut stack[n..], w);
+            }
+            if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
+                image::RgbImage::from_fn(w as u32, (stack.len() / w) as u32, |x, y| {
+                    let [_, r, g, b] = stack[y as usize * w + x as usize].to_be_bytes();
+                    image::Rgb([r, g, b])
+                })
+                .save(std::path::PathBuf::from(dir).join(format!("modern-{name}.png")))
+                .unwrap();
+            }
+        }
+        view.shade = [false; 3];
+    }
+    view.modern = false;
     use crate::editor::Dialog;
     let rows = canvas.draw(&state, &view, Panel::Playlist).to_vec();
     for dialog in (0..5)
@@ -304,7 +356,21 @@ fn classic_window_and_panels() {
         .chain([Dialog::Jump("glass".into())])
     {
         view.editor.dialog = Some(dialog);
-        assert_ne!(rows, canvas.draw(&state, &view, Panel::Playlist));
+        if let Some(kind) = view.popup_kind() {
+            assert_eq!(rows, canvas.draw(&state, &view, Panel::Playlist));
+            let (w, h) = kind.size();
+            let mut pixels = vec![0; w * h];
+            canvas.draw_popup(kind, &view, &state, &mut pixels, w);
+            assert!(
+                pixels
+                    .chunks_exact(w)
+                    .skip(4)
+                    .take(16)
+                    .any(|row| row[8..w - 8].iter().any(|&c| c != canvas.theme.face))
+            );
+        } else {
+            assert_ne!(rows, canvas.draw(&state, &view, Panel::Playlist));
+        }
     }
     view.editor.dialog = None;
     let custom =
@@ -355,7 +421,10 @@ fn classic_window_and_panels() {
     assert_eq!(canvas.theme.accent, 0x152048);
     assert_eq!(canvas.theme.selected_text, 0xffffff);
     view.menu = Some(Panel::Main);
-    let menu = canvas.draw(&state, &view, Panel::Main);
+    let kind = view.popup_kind().unwrap();
+    let (w, h) = kind.size();
+    let mut menu = vec![0; w * h];
+    canvas.draw_popup(kind, &view, &state, &mut menu, w);
     assert!(menu.contains(&0x152048));
     view.menu = None;
     assert!(!canvas.select(Some(&hd.with_extension("bad"))));
@@ -568,6 +637,8 @@ fn seek_preview_follows_pointer_and_ignores_playback_ticks() {
     assert!(view.seek_grab(&state, 100.).is_none());
     state.status = Status::Playing;
     state.station = Some(("radio".into(), String::new()));
+    assert!(view.seek_grab(&state, 100.).is_some());
+    state.duration = 0.;
     assert!(view.seek_grab(&state, 100.).is_none());
 }
 
@@ -720,4 +791,42 @@ fn playlist_scroll_moves_content_without_moving_the_frame() {
             }
         }
     }
+}
+
+#[test]
+fn stream_playlist_hides_local_rows_without_changing_selection() {
+    let mut canvas = Canvas::preview();
+    let mut v = View::default();
+    v.editor
+        .list
+        .insert(crate::list::load(vec!["local.flac".into()]).unwrap(), true);
+    v.editor.list.select(0, false, false);
+    let mut s = State::default();
+    let local = canvas.draw(&s, &v, Panel::Playlist).to_vec();
+    s.station = Some(("radio".into(), "Test FM".into()));
+    s.streams = std::sync::Arc::new(vec!["Test FM".into(), "Episode".into()]);
+    s.title = "Test FM".into();
+    s.status = Status::Playing;
+    s.duration = 45.;
+    s.position = 25.;
+    let radio = canvas.draw(&s, &v, Panel::Playlist).to_vec();
+    if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
+        let w = WIDTH * 2;
+        let h = HEIGHT * 2;
+        let mut frame = vec![0; w * h];
+        canvas.draw_scaled(&s, &v, Panel::Playlist, &mut frame, w);
+        image::RgbImage::from_fn(w as u32, h as u32, |x, y| {
+            let [_, r, g, b] = frame[y as usize * w + x as usize].to_be_bytes();
+            image::Rgb([r, g, b])
+        })
+        .save(std::path::PathBuf::from(dir).join("stream-queue.png"))
+        .unwrap();
+    }
+    assert_ne!(local, radio);
+    let empty = View::default();
+    assert_eq!(radio, canvas.draw(&s, &empty, Panel::Playlist));
+    s.station = None;
+    s.status = Status::Stopped;
+    s.position = 0.;
+    assert_eq!(local, canvas.draw(&s, &v, Panel::Playlist));
 }

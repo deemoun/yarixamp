@@ -193,7 +193,7 @@ fn readable(text: u32, bg: u32) -> u32 {
     }
 }
 
-fn mix(a: u32, b: u32, percent: u32) -> u32 {
+pub(crate) fn mix(a: u32, b: u32, percent: u32) -> u32 {
     let channel = |shift: u32| {
         (((a >> shift & 255) * (100 - percent) + (b >> shift & 255) * percent) / 100) << shift
     };

@@ -27,6 +27,8 @@ mod offline;
 mod plugins;
 #[cfg(any(windows, target_os = "linux"))]
 mod portable_plugin;
+#[cfg(all(test, target_os = "linux"))]
+mod portal_test;
 mod presets;
 mod profile;
 #[cfg(target_os = "macos")]
@@ -165,7 +167,7 @@ enum Message {
     OpenFiles(Vec<PathBuf>),
     #[cfg(target_os = "linux")]
     Defaults(usize, Result<(), String>),
-    Release(Result<semver::Version, String>),
+    Release(Result<Option<semver::Version>, String>),
     SkinDownload(Result<PathBuf, String>),
     Museum(museum::Update),
     #[cfg(feature = "wasm-plugins")]
@@ -203,6 +205,7 @@ enum Message {
     Finder(PathBuf, Option<bool>),
     #[cfg(target_os = "macos")]
     TypesChanged(String),
+    Podcasts(Result<setup::podcasts::Update, &'static str>),
     Stations(Result<Vec<yarixamp_core::library::Station>, String>),
     Outputs(Result<Vec<(String, String)>, String>),
     Library(library::Update),
@@ -214,6 +217,7 @@ enum Message {
     ),
 }
 struct App {
+    popup: Option<windows::popup::Popup>,
     #[cfg(any(windows, target_os = "linux"))]
     plugin: Option<portable_plugin::Running>,
     #[cfg(target_os = "macos")]
@@ -346,6 +350,23 @@ impl App {
         self.reset_cursors();
     }
     fn reset_cursors(&mut self) {
+        let modern = self.canvas.modern();
+        if self.view.modern != modern {
+            self.finish_drag();
+            self.view.modern = modern;
+            self.view.large_visual = false;
+            self.view.drawer_tab = 0;
+            if self.displays[0].is_some() {
+                self.resize();
+                if modern && self.view.visible[1] && !self.stacked {
+                    let frames = self.frames();
+                    self.place(layout::recover(
+                        layout::drawer(frames, frames[1]),
+                        &self.monitors,
+                    ));
+                }
+            }
+        }
         self.setup.skin_name = self.canvas.selection().map(museum::skin_name);
         self.refresh_museum();
         #[cfg(target_os = "macos")]
@@ -373,6 +394,23 @@ impl App {
             d.window.request_redraw();
         }
     }
+    fn jump_seconds(&self, seconds: i32) {
+        if let Some(target) = self.state.relative_seek(seconds) {
+            self.send(Command::Seek(target));
+        }
+    }
+    fn adjust_speed(&self, step: i16) {
+        let mut sound = self.state.sound;
+        sound.speed_percent = if step == 0 {
+            100
+        } else {
+            sound
+                .speed_percent
+                .saturating_add_signed(step)
+                .clamp(50, 200)
+        };
+        self.send(Command::Effects(sound));
+    }
     fn transport(&mut self, i: usize) {
         match i {
             0 => self.send(Command::Step(true)),
@@ -388,8 +426,15 @@ impl App {
         }
     }
     fn seek_x(&self) -> f64 {
-        let d = self.displays[Panel::Main as usize].as_ref().unwrap();
-        d.cursor.x * view::WIDTH as f64 / self.panel_rect(Panel::Main).w.max(1) as f64
+        let p = self.source;
+        let d = self.displays[self.display_index(p)].as_ref().unwrap();
+        let width = self.view.size(p).0 as f64;
+        let x = d.cursor.x * width / self.panel_rect(p).w.max(1) as f64;
+        if p == Panel::Playlist && self.view.modern {
+            24. + (x - 34.) * 218. / (width - 111.)
+        } else {
+            x
+        }
     }
     fn slide(&mut self, p: Panel, release: bool) {
         if let Some(Drag::Seek(seek)) = self.drag {
@@ -408,25 +453,40 @@ impl App {
             Some(Drag::Rows(i, start)) => self.drag_rows(i, start, y, release),
             Some(Drag::Move(start, cursor)) if !release => self.move_group(p, start, cursor),
             Some(Drag::Resize(right, bottom)) => {
-                let extra = view::playlist_extra(x.saturating_add(right), y.saturating_add(bottom));
+                let (dx, dy) = if self.view.modern {
+                    (354 - view::WIDTH as i32, 280 - view::HEIGHT as i32)
+                } else {
+                    (0, 0)
+                };
+                let extra = view::playlist_extra(
+                    x.saturating_add(right).saturating_sub(dx),
+                    y.saturating_add(bottom).saturating_sub(dy),
+                );
                 if self.view.extra != extra {
                     self.view.extra = extra;
                     self.resize();
                 }
             }
             Some(Drag::Scroll) => {
-                let max = self
-                    .view
-                    .editor
-                    .list
-                    .rows
-                    .len()
-                    .saturating_sub(self.view.rows());
-                let track = self.view.size(p).1 - 76;
-                self.view
-                    .scroll
-                    .set((y - 29).clamp(0, track as i32) as usize * max / track);
+                let (top, track) = if self.view.modern {
+                    (50, self.view.size(p).1 - 85)
+                } else {
+                    (29, self.view.size(p).1 - 76)
+                };
+                let (scroll, max) = self.view.playlist_scroll(&self.state);
+                scroll.set((y - top).clamp(0, track as i32) as usize * max / track);
                 self.win(p).request_redraw();
+            }
+            Some(Drag::Volume) if self.view.modern => self.send(Command::Volume(if shade {
+                (x - 172) as f32 / 40.
+            } else {
+                (x - 193) as f32 / 65.
+            })),
+            Some(Drag::Balance) if self.view.modern => {
+                self.send(Command::Balance((x - 56) as f32 / 27.))
+            }
+            Some(Drag::Gain(i)) if self.view.modern => {
+                self.send(Command::Gain(i, (45. - y as f32) * 24. / 57.))
             }
             Some(Drag::Volume) => self.send(Command::Volume(if shade {
                 (x - 62) as f32 / 94.
@@ -453,13 +513,10 @@ impl App {
         let (w, h) = self.view.size(p);
         let right = w as i32 - x;
         let bottom = h as i32 - y;
-        if p == Panel::Playlist && self.view.menu.is_none() && self.playlist_click(x, y) {
+        if p == Panel::Playlist && self.view.menu.is_none() && self.playlist_click(x, y, el) {
             return;
         }
         if let Some(menu) = self.view.menu {
-            if menu == p && self.view.menu_kind == Menu::Main {
-                return self.context_mouse(p, true, el);
-            }
             if menu == p && (62..213).contains(&x) && (6..105).contains(&y) {
                 let i = ((y - 6) / 9) as usize;
                 if matches!(self.view.menu_kind, Menu::NamePreset | Menu::Rename(_)) {
@@ -467,24 +524,6 @@ impl App {
                         6 => self.name_key(&Key::Named(NamedKey::Enter)),
                         8 => self.view.menu = None,
                         _ => {}
-                    }
-                } else if let Menu::Presets(index) = self.view.menu_kind {
-                    if i == 0 {
-                        self.preset_key(
-                            index,
-                            &Key::Named(if x < 111 {
-                                NamedKey::ArrowLeft
-                            } else {
-                                NamedKey::ArrowRight
-                            }),
-                        );
-                    } else {
-                        let row = index / presets::PAGE * presets::PAGE + i - 1;
-                        if row >= presets::USERS && x >= 193 {
-                            self.delete_preset(row);
-                        } else {
-                            self.select_preset(row);
-                        }
                     }
                 }
             } else {
@@ -494,7 +533,72 @@ impl App {
             return;
         }
         self.view.menu_kind = Menu::Main;
-        if y < 14 {
+        if self.view.modern {
+            use view::modern::Hit::*;
+            match self.view.modern_hit(p, x, y) {
+                Close => self.close(p, el),
+                Shade => self.shade(p),
+                Minimize => self.minimize(),
+                Menu(group) => {
+                    self.open_context(p, false);
+                    self.view.context.group = group;
+                }
+                Move => self.begin_move(p),
+                About => self.show_dialog(el, support::Kind::About),
+                Tab(i) => self.view.drawer_tab = i,
+                Theme(i) => {
+                    if i < self.canvas.skin().modern_themes.len() {
+                        self.view.display.modern_theme = i
+                    }
+                }
+                Option(i) => {
+                    let d = &mut self.view.display;
+                    let on = match i {
+                        0 => &mut d.tips,
+                        1 => &mut d.marquee,
+                        2 => &mut d.peaks,
+                        3 => &mut d.snap,
+                        4 => &mut d.numbers,
+                        _ => &mut self.view.remaining,
+                    };
+                    *on ^= true;
+                }
+                Transport(i) => self.view.pressed = Some(i),
+                Volume => self.drag = Some(Drag::Volume),
+                Balance => self.drag = Some(Drag::Balance),
+                Seek => {
+                    self.drag = self
+                        .view
+                        .seek_grab(&self.state, self.seek_x())
+                        .map(|grab| Drag::Seek(SeekDrag::new(grab)))
+                }
+                Mute => self.send(Command::Mute),
+                Shuffle => self.send(Command::Shuffle),
+                Repeat => self.send(Command::Repeat),
+                Expand => {
+                    self.view.large_visual ^= true;
+                    self.resize();
+                }
+                Visual => self.send(Command::CycleVisual),
+                Clock => self.view.remaining ^= true,
+                Library => self.open_library(el),
+                Playlist => self.toggle(Panel::Playlist),
+                Drawer => self.toggle(Panel::Eq),
+                Eq => self.send(Command::Eq),
+                Auto => self.send(Command::AutoEq),
+                Presets => self.open_presets(),
+                Gain(i) => self.drag = Some(Drag::Gain(i)),
+                Sort | List(_) if self.state.station.is_some() => {}
+                Sort => self.view.editor.dialog = Some(editor::Dialog::Menu(3)),
+                List(i) => {
+                    self.view.editor.track_menu = !self.view.display.single_click;
+                    self.view.editor.dialog = Some(editor::Dialog::Menu(i));
+                }
+                Resize => self.drag = Some(Drag::Resize(right, bottom)),
+                Scroll => self.drag = Some(Drag::Scroll),
+                Blank => {}
+            }
+        } else if y < 14 {
             match (p, right) {
                 (_, 1..=11) => self.close(p, el),
                 (_, 12..=21) => self.shade(p),
@@ -571,8 +675,8 @@ impl App {
         self.redraw();
     }
     fn scroll(&mut self, delta: isize) {
-        let row = self.view.scroll.row().saturating_add_signed(delta);
-        self.view.scroll.set(row.min(self.view.max_scroll()));
+        let (scroll, max) = self.view.playlist_scroll(&self.state);
+        scroll.set(scroll.row().saturating_add_signed(delta).min(max));
         self.win(Panel::Playlist).request_redraw();
     }
     fn close(&mut self, p: Panel, el: &ActiveEventLoop) {
@@ -645,12 +749,12 @@ impl App {
             Key::Named(k @ (NamedKey::ArrowLeft | NamedKey::ArrowRight))
                 if self.state.duration > 0. =>
             {
-                let secs = if k == NamedKey::ArrowLeft { -5. } else { 5. };
-                self.send(Command::Seek(
-                    (self.state.position + secs) / self.state.duration,
-                ));
+                self.jump_seconds(self.state.arrow_seconds(k == NamedKey::ArrowLeft));
             }
             Key::Character(c) => match c.to_ascii_lowercase().as_str() {
+                "[" => self.adjust_speed(-10),
+                "]" => self.adjust_speed(10),
+                "\\" => self.adjust_speed(0),
                 "," => self.show_settings(el),
                 "f" if p == Panel::Eq => self.open_presets(),
                 "g" if p == Panel::Eq => self.send(Command::AutoEq),
@@ -834,6 +938,7 @@ impl ApplicationHandler<Message> for App {
                     && !self.view.editor.list.rows.is_empty();
                 return;
             }
+            Message::Podcasts(result) => return self.podcasts_ready(result),
             Message::Stations(rows) => {
                 self.setup.radio.loaded(rows);
                 self.setup.redraw();
@@ -893,7 +998,7 @@ impl ApplicationHandler<Message> for App {
                 // Keep the preview through queued playback ticks until this seek completes.
                 if s.current != self.state.current
                     || s.status == Status::Stopped
-                    || s.station.is_some()
+                    || s.station.as_ref().map(|v| &v.0) != self.state.station.as_ref().map(|v| &v.0)
                 {
                     if matches!(self.drag, Some(Drag::Seek(_))) {
                         self.drag = None;
@@ -901,6 +1006,7 @@ impl ApplicationHandler<Message> for App {
                     self.view.seek_preview = None;
                 } else if let Some(Drag::Seek(seek)) = &mut self.drag {
                     if let Some(target) = self.view.seek_preview
+                        && !s.podcast
                         && seek.sample(&s, target, scrubbed, std::time::Instant::now())
                     {
                         self.send(Command::Scrub(s.current, target));
@@ -950,7 +1056,12 @@ impl ApplicationHandler<Message> for App {
             self.setup.active_output(&state);
             macos::output_menu(&self.setup.devices, state.output.as_deref());
         }
-        if old.sound != state.sound
+        if (self.setup.podcasts_visible()
+            && (old.episode != state.episode
+                || !std::sync::Arc::ptr_eq(&old.listened, &state.listened)
+                || !std::sync::Arc::ptr_eq(&old.podcasts, &state.podcasts)
+                || (state.episode.is_some() && old.position as u64 != state.position as u64)))
+            || old.sound != state.sound
             || old.output_hz != state.output_hz
             || old.output != state.output
             || old.error != state.error
@@ -968,14 +1079,30 @@ impl ApplicationHandler<Message> for App {
             || old.volume != state.volume
             || old.balance != state.balance;
         let seconds = |s: &State| {
-            if self.view.remaining && s.station.is_none() {
+            if self.view.remaining && (s.station.is_none() || s.podcast) {
                 (s.duration - s.position) as usize
             } else {
-                s.position as usize
+                (s.position + s.window_start) as usize
             }
         };
-        let playlist_changed =
-            preview_finished || changed || seconds(old) != seconds(&state) || self.view.shade[2];
+        let stream_changed = old.station != state.station || old.stream_index != state.stream_index;
+        if stream_changed && state.station.is_some() {
+            self.view.editor.dialog = None;
+            let rows = self.view.rows();
+            self.view.stream_scroll.reveal(state.stream_index, rows);
+        }
+        let playlist_changed = stream_changed
+            || (state.station.is_some()
+                && (old.title != state.title
+                    || old.stream_speed != state.stream_speed
+                    || old.podcast != state.podcast
+                    || (!state.podcast
+                        && (state.duration - state.position).round()
+                            != (old.duration - old.position).round())))
+            || preview_finished
+            || changed
+            || seconds(old) != seconds(&state)
+            || self.view.shade[2];
         for (d, dirty) in self
             .displays
             .iter()
@@ -1051,6 +1178,7 @@ impl ApplicationHandler<Message> for App {
             return;
         }
         self.sync_windows(el);
+        self.sync_popup(el);
         if std::mem::take(&mut self.check_monitors) {
             self.sync_monitors(el);
         }
@@ -1090,6 +1218,9 @@ impl ApplicationHandler<Message> for App {
                 .all(|d| d.as_ref().is_some_and(|d| d.painted))
             && (!self.check_audio || self.state.position > 0. || self.state.error.is_some())
         {
+            if std::env::var_os("YARIXAMP_TEST_POPUP").is_some() && !self.verify_popup(el) {
+                return;
+            }
             #[cfg(not(target_os = "macos"))]
             if let Some(screen) = &self.video {
                 if !screen.display.painted {
@@ -1225,6 +1356,9 @@ impl ApplicationHandler<Message> for App {
             {
                 self.send(cmd);
             }
+            return;
+        }
+        if self.popup_event(el, id, &mut event) {
             return;
         }
         self.auxiliary_event(id, &mut event);
@@ -1379,6 +1513,15 @@ impl ApplicationHandler<Message> for App {
         {
             return;
         }
+        if matches!(
+            event,
+            WindowEvent::CursorLeft { .. }
+                | WindowEvent::MouseInput { .. }
+                | WindowEvent::Focused(false)
+                | WindowEvent::KeyboardInput { .. }
+        ) {
+            self.panel_hover(p, false);
+        }
         match event {
             WindowEvent::ScaleFactorChanged {
                 scale_factor,
@@ -1408,14 +1551,16 @@ impl ApplicationHandler<Message> for App {
                 self.redraw();
             }
             WindowEvent::Focused(false) => {
-                self.view.editor.track_menu = false;
+                if self.popup.is_none() {
+                    self.view.editor.track_menu = false;
+                }
                 self.view.editor.mods = Default::default();
                 if self.source == p {
                     self.finish_drag();
                     self.view.editor.marker = None;
                     self.view.pressed = None;
                 }
-                if self.stacked || self.view.menu == Some(p) {
+                if self.popup.is_none() && (self.stacked || self.view.menu == Some(p)) {
                     self.view.menu = None;
                 }
                 self.redraw();
@@ -1425,25 +1570,13 @@ impl ApplicationHandler<Message> for App {
                 self.view.editor.append_drop = p == Panel::Playlist;
                 self.files.push(path);
             }
-            WindowEvent::CursorLeft { .. } => {
-                #[cfg(target_os = "macos")]
-                if p == Panel::Main {
-                    self.main_hover(false)
-                }
-                self.cursors.leave(p)
-            }
+            WindowEvent::CursorLeft { .. } => self.cursors.leave(p),
             WindowEvent::CursorMoved { position, .. } => {
                 self.displays[i].as_mut().unwrap().cursor = position;
                 if self.source == p && matches!(self.drag, Some(Drag::Seek(_))) {
                     return self.slide(p, false);
                 }
-                #[cfg(target_os = "macos")]
-                if p == Panel::Main {
-                    self.main_hover(true)
-                }
-                if self.view.menu == Some(p) && self.view.menu_kind == Menu::Main {
-                    return self.context_mouse(p, false, el);
-                }
+                self.panel_hover(p, true);
                 if matches!(self.drag, Some(Drag::Move(..))) {
                     if self.source == p {
                         self.slide(p, false);
@@ -1470,16 +1603,19 @@ impl ApplicationHandler<Message> for App {
                 state: ElementState::Released,
                 ..
             } => {
-                if std::mem::take(&mut self.view.editor.track_menu) && p == Panel::Playlist {
-                    self.finish_playlist_menu();
-                }
+                self.view.editor.track_menu = false;
                 if self.drag.is_some() && self.source == p {
                     self.slide(p, true);
                 }
                 self.finish_drag();
                 if let Some(i) = self.view.pressed.take() {
                     let (x, y) = self.point(p);
-                    if button(x, y) == Some(i) {
+                    let released = if self.view.modern {
+                        self.view.modern_hit(p, x, y) == view::modern::Hit::Transport(i)
+                    } else {
+                        button(x, y) == Some(i)
+                    };
+                    if released {
                         self.transport(i);
                     }
                     self.redraw();
@@ -1493,14 +1629,9 @@ impl ApplicationHandler<Message> for App {
                     } else {
                         1
                     };
-                    let max = self.view.max_scroll();
-                    if self.view.scroll.wheel(
-                        delta,
-                        scale,
-                        self.view.display.playlist_size,
-                        lines,
-                        max,
-                    ) {
+                    let height = self.view.display.playlist_size;
+                    let (scroll, max) = self.view.playlist_scroll(&self.state);
+                    if scroll.wheel(delta, scale, height, lines, max) {
                         self.win(p).request_redraw();
                     }
                 } else {
@@ -1680,6 +1811,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let skin = skin::load_wsz(include_bytes!("../../../resources/Afterglow.wsz"))
         .ok_or("Invalid built-in Afterglow skin")?;
     let mut app = App {
+        popup: None,
         #[cfg(target_os = "macos")]
         plugins: Default::default(),
         #[cfg(any(windows, target_os = "linux"))]
@@ -1771,6 +1903,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     if let Some(profile) = &app.profile {
         app.setup.updates = updates::Schedule::read(&profile.dir);
+        if !smoke {
+            app.load_podcasts();
+        }
     }
     #[cfg(feature = "benchmark")]
     if let Ok(scale) = std::env::var("YARIXAMP_BENCH_SCALE") {
@@ -1793,6 +1928,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     if let Some(path) = plugin {
         app.start_plugin(path);
     }
+    app.view.modern = app.canvas.modern();
     el.run_app(&mut app)?;
     if let Some(dir) = scratch {
         app.profile = None;

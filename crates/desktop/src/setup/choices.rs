@@ -26,6 +26,7 @@ enum Choice {
     Skin(Option<PathBuf>),
     File,
     Classic,
+    Modern,
     Updates(Frequency),
     Check,
     Value(usize),
@@ -340,6 +341,13 @@ impl App {
             {
                 items.push(("Get Classic online...".into(), Choice::Classic));
             }
+            if self
+                .profile
+                .as_ref()
+                .is_some_and(|p| !p.dir.join(museum::MODERN_FILE).is_file())
+            {
+                items.push(("Get Winamp Modern online...".into(), Choice::Modern));
+            }
         } else {
             for freq in [
                 Frequency::Off,
@@ -370,6 +378,7 @@ impl App {
             Choice::Skin(path) => self.change_skin(path.as_deref()),
             Choice::File => self.pick_skin(),
             Choice::Classic => self.classic(true),
+            Choice::Modern => self.modern(),
             Choice::Updates(frequency) => self.set_updates(frequency),
             Choice::Check => self.check_updates(),
             Choice::Value(i) => self.select_option(i),

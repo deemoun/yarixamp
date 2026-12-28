@@ -5,6 +5,21 @@ use std::sync::OnceLock;
 use winit::event_loop::EventLoopProxy;
 use winit::keyboard::{KeyCode, PhysicalKey};
 
+pub fn feed_paste() -> Option<String> {
+    unsafe extern "C" {
+        fn desktop_feed_paste(out: *mut c_char, capacity: usize) -> bool;
+    }
+    let mut buf = [0; 8193];
+    unsafe {
+        desktop_feed_paste(buf.as_mut_ptr(), buf.len()).then(|| {
+            CStr::from_ptr(buf.as_ptr())
+                .to_string_lossy()
+                .trim()
+                .to_owned()
+        })
+    }
+}
+
 pub fn load_frames(layout: &windows::Geometry) {
     unsafe extern "C" {
         fn desktop_load_frames(data: *const c_char);
@@ -110,6 +125,7 @@ pub fn now_playing(old: &State, new: &State) {
                 && old.duration == new.duration
                 && old.station.is_some() == new.station.is_some()
                 && playing_labels(old) == playing_labels(new)
+                && old.stream_speed == new.stream_speed
                 && old.sound.speed_percent == new.sound.speed_percent
                 && (new.position - old.position).abs() < 0.25))
     {
@@ -120,7 +136,11 @@ pub fn now_playing(old: &State, new: &State) {
         (new.status != Status::Stopped).then(|| CString::new(name.replace('\0', "")).unwrap());
     let artist = CString::new(artist.replace('\0', "")).unwrap();
     let rate = if new.status == Status::Playing {
-        new.sound.speed_percent as f64 / 100.
+        f64::from(if new.station.is_some() {
+            new.stream_speed
+        } else {
+            new.sound.speed_percent
+        }) / 100.
     } else {
         0.
     };
@@ -131,7 +151,7 @@ pub fn now_playing(old: &State, new: &State) {
             new.duration,
             new.position,
             rate,
-            new.station.is_some(),
+            new.station.is_some() && !new.podcast,
         )
     };
 }
@@ -338,6 +358,7 @@ impl App {
             "skin" => self.pick_skin(),
             "skin-museum" => self.open_museum(el),
             "skin-classic" => self.classic(true),
+            "skin-modern" => self.modern(),
             "skin-afterglow" => self.change_skin(None),
             "bookmark" | "bookmark-selection" => {
                 if let Err(e) = self.bookmark(name == "bookmark-selection") {
@@ -507,47 +528,12 @@ impl App {
             unsafe { desktop_visibility(self.view.display.menu_bar, self.view.display.hide_dock) }
         }
     }
-    pub fn main_hover(&mut self, inside: bool) {
+    pub(crate) fn native_tip(&self, panel: Panel, tip: &str) {
         use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
         unsafe extern "C" {
             fn desktop_tip(view: *mut std::ffi::c_void, text: *const c_char);
         }
-        let (x, y) = self.point(Panel::Main);
-        let active = inside && !self.view.shade[0] && self.view.menu.is_none();
-        let hover = active && (7..=21).contains(&x) && (20..=65).contains(&y);
-        if self.view.hover_clutter != hover {
-            self.view.hover_clutter = hover;
-            if !self.view.display.clutter {
-                self.win(Panel::Main).request_redraw()
-            }
-        }
-        let tip = if active && self.view.display.tips {
-            match (x, y) {
-                (24..=99, 43..=58) => "Change visualization",
-                (10..=18, 47..=54) => "Change player size",
-                (39..=99, 26..=39) => "Elapsed or remaining time",
-                (107..=174, 57..=69) => "Volume",
-                (177..=214, 57..=69) => "Balance",
-                (16..=263, 72..=81) => "Seek",
-                (219..=241, 58..=69) => "Equalizer",
-                (242..=264, 58..=69) => "Playlist",
-                (164..=209, 89..=103) => "Shuffle",
-                (210..=237, 89..=103) => "Repeat",
-                (253..=265, 91..=105) => {
-                    if !self.setup.library.bolt_library {
-                        "About"
-                    } else {
-                        "Media Library"
-                    }
-                }
-                _ => button(x, y).map_or("", |i| {
-                    ["Previous", "Play", "Pause", "Stop", "Next", "Open files"][i]
-                }),
-            }
-        } else {
-            ""
-        };
-        if let Ok(handle) = self.win(Panel::Main).window_handle()
+        if let Ok(handle) = self.win(panel).window_handle()
             && let RawWindowHandle::AppKit(raw) = handle.as_raw()
         {
             let text = CString::new(tip).unwrap();

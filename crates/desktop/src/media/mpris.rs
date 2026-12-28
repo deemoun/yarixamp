@@ -3,16 +3,12 @@ use super::{
     session::{Now, SendAction, Shared},
 };
 use std::collections::HashMap;
-use zbus::{
-    blocking::Connection,
-    fdo,
-    zvariant::{ObjectPath, Value},
-};
+use zbus::{Connection, ObjectPath, Variant, block_on, fdo};
 
 const PATH: &str = "/org/mpris/MediaPlayer2";
 const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
 const NAME: &str = "org.mpris.MediaPlayer2.yarixamp";
-type Properties = HashMap<&'static str, Value<'static>>;
+type Properties = HashMap<&'static str, Variant<'static>>;
 
 struct Root;
 
@@ -213,16 +209,18 @@ impl Player {
     }
 }
 
-fn connect(state: Shared, send: SendAction) -> zbus::Result<Connection> {
+async fn connect(state: Shared, send: SendAction) -> zbus::Result<Connection> {
     let conn = super::local_bus()?
-        .serve_at(PATH, Root)?
-        .serve_at(PATH, Player { state, send })?
-        .build()?;
-    let flags = fdo::RequestNameFlags::DoNotQueue.into();
-    match conn.request_name_with_flags(NAME, flags) {
+        .serve_at(PATH, Root)
+        .serve_at(PATH, Player { state, send })
+        .build()
+        .await?;
+    let flags = fdo::RequestNameFlags::DO_NOT_QUEUE;
+    match conn.request_name_with_flags(NAME, flags).await {
         Ok(_) => {}
         Err(zbus::Error::NameTaken) => {
-            conn.request_name_with_flags(format!("{NAME}.instance{}", std::process::id()), flags)?;
+            conn.request_name_with_flags(format!("{NAME}.instance{}", std::process::id()), flags)
+                .await?;
         }
         Err(e) => return Err(e),
     }
@@ -235,7 +233,7 @@ pub(super) fn run(
     rx: std::sync::mpsc::Receiver<()>,
 ) -> zbus::Result<()> {
     let mut old = state.lock().unwrap().clone();
-    let conn = connect(state.clone(), send)?;
+    let conn = block_on(connect(state.clone(), send))?;
     while rx.recv().is_ok() {
         let now = state.lock().unwrap().clone();
         let mut changed = Properties::new();
@@ -263,26 +261,26 @@ pub(super) fn run(
             changed.insert("Rate", now.rate.into());
         }
         if !changed.is_empty() {
-            conn.emit_signal(
+            block_on(conn.emit_signal(
                 None::<&str>,
                 PATH,
                 "org.freedesktop.DBus.Properties",
                 "PropertiesChanged",
                 &(PLAYER, changed, Vec::<String>::new()),
-            )?;
+            ))?;
         }
         if now.duration > 0.
             && old.duration > 0.
             && old.id == now.id
             && (now.position - position(&old)).abs() > 0.2
         {
-            conn.emit_signal(
+            block_on(conn.emit_signal(
                 None::<&str>,
                 PATH,
                 PLAYER,
                 "Seeked",
                 &(micros(now.position),),
-            )?;
+            ))?;
         }
         old = now;
     }
@@ -293,7 +291,7 @@ pub(super) fn run(
 #[ignore = "requires a disposable dbus-run-session"]
 fn isolated_session() {
     use std::sync::{Arc, Mutex, mpsc};
-    use zbus::{blocking::Proxy, zvariant::OwnedValue};
+    use zbus::{OwnedVariant, Proxy};
     assert_eq!(std::env::var("YARIXAMP_TEST_MPRIS").as_deref(), Ok("1"));
     let now = Now::new(&crate::State {
         current: 7,
@@ -306,59 +304,80 @@ fn isolated_session() {
     let id = track(&now);
     let state = Arc::new(Mutex::new(now));
     let (tx, rx) = mpsc::channel();
-    let service = connect(
-        state.clone(),
-        Arc::new(move |action| tx.send(action).unwrap()),
-    )
-    .unwrap();
-    let other = connect(state.clone(), Arc::new(|_| {})).unwrap();
-    let client = Connection::session().unwrap();
-    let player = Proxy::new(&client, NAME, PATH, PLAYER).unwrap();
-    let root = Proxy::new(&client, NAME, PATH, "org.mpris.MediaPlayer2").unwrap();
-    assert_eq!(root.get_property::<String>("Identity").unwrap(), "YarixAmp");
-    assert_eq!(
-        player.get_property::<String>("PlaybackStatus").unwrap(),
-        "Paused"
-    );
-    let mut tags = player
-        .get_property::<HashMap<String, OwnedValue>>("Metadata")
+    block_on(async {
+        let service = connect(
+            state.clone(),
+            Arc::new(move |action| tx.send(action).unwrap()),
+        )
+        .await
         .unwrap();
-    assert_eq!(
-        String::try_from(tags.remove("xesam:title").unwrap()).unwrap(),
-        "Мой трек.flac"
-    );
-    assert!(!tags.contains_key("xesam:url"));
-    assert_eq!(player.get_property::<i64>("Position").unwrap(), 10_000_000);
-    for (method, expected) in [
-        ("Play", Action::Play),
-        ("Pause", Action::Pause),
-        ("PlayPause", Action::Toggle),
-        ("Next", Action::Next),
-        ("Previous", Action::Previous),
-        ("Stop", Action::Stop),
-    ] {
-        player.call::<_, _, ()>(method, &()).unwrap();
-        assert_eq!(rx.try_recv().unwrap(), expected);
-    }
-    player.call::<_, _, ()>("Seek", &(-2_000_000_i64,)).unwrap();
-    assert_eq!(rx.try_recv().unwrap(), Action::Seek(7, 8.));
-    player
-        .call::<_, _, ()>("SetPosition", &(&id, 15_000_000_i64))
-        .unwrap();
-    assert_eq!(rx.try_recv().unwrap(), Action::Seek(7, 15.));
-    player.set_property("Volume", 0.25_f64).unwrap();
-    assert_eq!(rx.try_recv().unwrap(), Action::Volume(0.25));
-    state.lock().unwrap().id = 8;
-    player
-        .call::<_, _, ()>("SetPosition", &(&id, 5_i64))
-        .unwrap();
-    state.lock().unwrap().duration = 0.;
-    player.call::<_, _, ()>("Seek", &(2_i64,)).unwrap();
-    assert!(
+        let other = connect(state.clone(), Arc::new(|_| {})).await.unwrap();
+        let client = Connection::session().await.unwrap();
+        let player = Proxy::new(&client, NAME, PATH, PLAYER).await.unwrap();
+        let root = Proxy::new(&client, NAME, PATH, "org.mpris.MediaPlayer2")
+            .await
+            .unwrap();
+        assert_eq!(
+            root.get_property::<String>("Identity").await.unwrap(),
+            "YarixAmp"
+        );
+        assert_eq!(
+            player
+                .get_property::<String>("PlaybackStatus")
+                .await
+                .unwrap(),
+            "Paused"
+        );
+        let mut tags = player
+            .get_property::<HashMap<String, OwnedVariant>>("Metadata")
+            .await
+            .unwrap();
+        assert_eq!(
+            String::try_from(tags.remove("xesam:title").unwrap()).unwrap(),
+            "Мой трек.flac"
+        );
+        assert!(!tags.contains_key("xesam:url"));
+        assert_eq!(
+            player.get_property::<i64>("Position").await.unwrap(),
+            10_000_000
+        );
+        for (method, expected) in [
+            ("Play", Action::Play),
+            ("Pause", Action::Pause),
+            ("PlayPause", Action::Toggle),
+            ("Next", Action::Next),
+            ("Previous", Action::Previous),
+            ("Stop", Action::Stop),
+        ] {
+            player.call::<_, _, ()>(method, &()).await.unwrap();
+            assert_eq!(rx.try_recv().unwrap(), expected);
+        }
         player
-            .call::<_, _, ()>("OpenUri", &("https://example.invalid/",))
-            .is_err()
-    );
-    assert!(rx.try_recv().is_err());
-    drop((service, other));
+            .call::<_, _, ()>("Seek", &(-2_000_000_i64,))
+            .await
+            .unwrap();
+        assert_eq!(rx.try_recv().unwrap(), Action::Seek(7, 8.));
+        player
+            .call::<_, _, ()>("SetPosition", &(&id, 15_000_000_i64))
+            .await
+            .unwrap();
+        assert_eq!(rx.try_recv().unwrap(), Action::Seek(7, 15.));
+        player.set_property("Volume", 0.25_f64).await.unwrap();
+        assert_eq!(rx.try_recv().unwrap(), Action::Volume(0.25));
+        state.lock().unwrap().id = 8;
+        player
+            .call::<_, _, ()>("SetPosition", &(&id, 5_i64))
+            .await
+            .unwrap();
+        state.lock().unwrap().duration = 0.;
+        player.call::<_, _, ()>("Seek", &(2_i64,)).await.unwrap();
+        assert!(
+            player
+                .call::<_, _, ()>("OpenUri", &("https://example.invalid/",))
+                .await
+                .is_err()
+        );
+        assert!(rx.try_recv().is_err());
+        drop((service, other));
+    });
 }

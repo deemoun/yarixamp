@@ -10,18 +10,38 @@ use std::path::PathBuf;
 use std::{fs, io::Write, path::Path};
 
 pub const FILE: &str = "Skins/Classic.wsz";
+const MODERN: &str = "aeb178ce767a7783b4926453e89f6a2a";
+pub(crate) const MODERN_FILE: &str =
+    "Skins/Museum - Winamp Modern - aeb178ce767a7783b4926453e89f6a2a.wal";
+const MODERN_HASH: [u8; 32] = [
+    0xca, 0x6f, 0x36, 0x17, 0xc4, 0xfc, 0x4a, 0x64, 0x28, 0x32, 0x8d, 0x32, 0x3d, 0x6e, 0x66, 0x31,
+    0x83, 0x2c, 0x5c, 0x28, 0x98, 0x1c, 0x9a, 0x3, 0x75, 0xbb, 0xe, 0x1a, 0x23, 0x92, 0xd8, 0xf1,
+];
 const CLASSIC: &str = "2f245e741b6bd4e1a122a28489f0c7b7";
 const HASH: [u8; 32] = [
     0xcb, 0x2e, 0x53, 0x61, 0xa5, 0x20, 0x88, 0x78, 0x85, 0x5a, 0xe2, 0xc6, 0xc4, 0xa8, 0x42, 0xdf,
     0x6c, 0xb7, 0x15, 0x90, 0xb2, 0xc4, 0x40, 0x5f, 0xe8, 0x77, 0x62, 0x58, 0xc8, 0x2e, 0x59, 0xbb,
 ];
 fn install(path: &Path, url: &str, hash: Option<&[u8]>) -> Result<(), Box<dyn std::error::Error>> {
-    let bytes = download::bounded(url, if hash.is_some() { 128 << 10 } else { 8 << 20 })?;
+    let wal = path.extension().is_some_and(|ext| ext == "wal");
+    let bytes = download::bounded(
+        url,
+        if hash.is_some() && !wal {
+            128 << 10
+        } else {
+            8 << 20
+        },
+    )?;
     if hash.is_some_and(|h| digest(&SHA256, &bytes).as_ref() != h) {
-        return Err("The Skin Museum file does not match the verified Classic skin.".into());
+        return Err("The Skin Museum file does not match the verified skin.".into());
     }
-    if !skin::load_wsz(&bytes).is_some_and(|s| Canvas::valid_main(&s)) {
-        return Err("The download is not a usable classic skin.".into());
+    let decoded = if wal {
+        skin::load_wal(&bytes)
+    } else {
+        skin::load_wsz(&bytes)
+    };
+    if !decoded.is_some_and(|s| Canvas::valid_main(&s)) {
+        return Err("The download is not a usable skin.".into());
     }
     save(path, &bytes)
 }
@@ -87,6 +107,17 @@ impl App {
         self.download_skin(path, CLASSIC, None);
     }
 
+    pub(crate) fn modern(&mut self) {
+        let Some(profile) = &self.profile else {
+            return profile::warn("Winamp Modern needs a writable profile.");
+        };
+        let path = profile.dir.join(MODERN_FILE);
+        if path.is_file() {
+            return self.change_skin(Some(&path));
+        }
+        self.download_skin(path, MODERN, None);
+    }
+
     fn download_skin(
         &mut self,
         path: PathBuf,
@@ -97,12 +128,19 @@ impl App {
             return;
         }
         self.apply_download = Some(true);
-        let hash = (id == CLASSIC).then_some(HASH.as_slice());
-        let url = format!("https://r2.webampskins.org/skins/{id}.wsz");
+        let (ext, hash) = match id {
+            MODERN => ("wal", Some(MODERN_HASH.as_slice())),
+            CLASSIC => ("wsz", Some(HASH.as_slice())),
+            _ => ("wsz", None),
+        };
+        let url = format!("https://r2.webampskins.org/skins/{id}.{ext}");
         let proxy = self.proxy.clone();
         std::thread::spawn(move || {
             let result = if let Some(wal) = wal {
                 match wal.get() {
+                    Some(bytes) if hash.is_some_and(|h| digest(&SHA256, bytes).as_ref() != h) => {
+                        Err("Skin checksum mismatch.".into())
+                    }
                     Some(bytes) => save(&path, bytes),
                     None => Err("This WAL skin could not be previewed.".into()),
                 }
@@ -163,6 +201,28 @@ mod tests {
             assert!(validate_removal(&dir, &link).is_err());
         }
         assert_eq!(fs::read(&path).unwrap(), b"test");
+    }
+
+    #[test]
+    #[ignore = "requires YARIXAMP_TEST_MODERN pointing to the original Museum WAL"]
+    fn verified_modern_install() {
+        let bytes = fs::read(std::env::var_os("YARIXAMP_TEST_MODERN").unwrap()).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(MODERN_FILE);
+        install(&path, &serve("200 OK", &bytes), Some(&MODERN_HASH)).unwrap();
+        let loaded = skin::load(&path).unwrap();
+        assert!(Canvas::valid_main(&loaded));
+        assert_eq!(loaded.modern_themes.len(), 8);
+        for key in [
+            "player.button.next",
+            "player.display.center",
+            "drawer.eq.bg",
+            "shade.pl.seek",
+        ] {
+            assert!(loaded.images.contains_key(key), "{key}");
+        }
+        remove_download(&tmp.path().join("Skins"), &path).unwrap();
+        assert!(!path.exists());
     }
 
     #[test]

@@ -1,0 +1,35 @@
+name: Windows Defender rescan
+"on":
+  workflow_dispatch:
+    inputs:
+      artifact_id:
+        description: Windows X64 artifact ID from the upload step (not the run ID)
+        type: string
+        required: true
+      artifact_sha256:
+        description: SHA256 digest of the uploaded artifact ZIP from the same step
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  scan:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Verify the original artifact and extract only the player and installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+          ARTIFACT_SHA256: ${{ inputs.artifact_sha256 }}
+        run: python -I scripts/windows_artifact.py
+      - name: Scan without running the binaries
+        shell: powershell
+        run: ./scripts/scan_windows.ps1 -Directory scan

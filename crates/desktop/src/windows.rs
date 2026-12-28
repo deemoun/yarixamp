@@ -6,6 +6,7 @@ mod geometry;
 pub(crate) mod instance;
 #[cfg(windows)]
 pub(crate) mod instance;
+pub(crate) mod popup;
 use super::*;
 pub(crate) use geometry::Geometry;
 use layout::{Frames, Rect};
@@ -24,6 +25,25 @@ pub(super) fn position(x: i32, y: i32) -> winit::dpi::Position {
     }
 }
 pub(super) fn monitor(m: winit::monitor::MonitorHandle) -> Rect {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO};
+        use winit::platform::windows::MonitorHandleExtWindows;
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: winit owns the monitor handle and info has the required size.
+        if unsafe { GetMonitorInfoW(m.hmonitor() as _, &mut info) } != 0 {
+            let r = info.rcWork;
+            return Rect {
+                x: r.left,
+                y: r.top,
+                w: r.right - r.left,
+                h: r.bottom - r.top,
+            };
+        }
+    }
     #[cfg(target_os = "macos")]
     if let Some(area) = macos::work_area(&m) {
         return area;
@@ -344,6 +364,13 @@ impl App {
         if self.tray.hidden {
             return;
         }
+        let drawer_changed =
+            self.view.modern && !self.stacked && self.displays[1].is_some() != self.view.visible[1];
+        let old_drawer = if drawer_changed {
+            self.frames()[1]
+        } else {
+            None
+        };
         for p in PANELS {
             let i = p as usize;
             if (self.stacked && i != 0) || self.view.visible[i] == self.displays[i].is_some() {
@@ -439,6 +466,12 @@ impl App {
                 self.win(p).set_visible(true);
             }
         }
+        if drawer_changed {
+            self.place(layout::recover(
+                layout::drawer(self.frames(), old_drawer),
+                &self.monitors,
+            ));
+        }
     }
     pub(super) fn level(&self) -> WindowLevel {
         if self.view.pinned {
@@ -449,7 +482,7 @@ impl App {
     }
     pub fn size(&self, p: Panel) -> LogicalSize<f64> {
         let (w, h) = self.view.size(p);
-        let scale = if p == Panel::Eq && !self.view.display.eq_linked {
+        let scale = if p == Panel::Eq && !self.view.modern && !self.view.display.eq_linked {
             1.
         } else {
             self.scale
@@ -560,7 +593,7 @@ impl App {
             mask_size.width,
             mask_size.height,
             self.view.shade[p as usize],
-            self.view.menu == Some(p),
+            self.view.menu == Some(p) && self.view.popup_kind().is_none(),
         );
         if d.mask_key != Some(key) {
             let mask = if key.3 {
@@ -582,12 +615,20 @@ impl App {
         {
             let mut tree = accessibility::Tree::skin(p, &self.state, &self.view);
             if p == Panel::Main && !key.2 && !key.3 {
-                let (name, action) = if self.setup.library.bolt_library {
+                let (name, action) = if !self.view.modern && self.setup.library.bolt_library {
                     ("Media Library", "library")
                 } else {
                     ("About YarixAmp", "about")
                 };
-                tree.add(name, action, [253, 91, 13, 15]);
+                tree.add(
+                    name,
+                    action,
+                    if self.view.modern {
+                        [323, 136 + self.view.visual_height(), 18, 20]
+                    } else {
+                        [253, 91, 13, 15]
+                    },
+                );
             }
             d.accessible(tree);
         }
@@ -895,22 +936,26 @@ impl App {
         if changed && self.stacked {
             self.displays[0].as_mut().unwrap().painted = false;
         }
-        if changed && !cfg!(target_os = "macos") {
-            if let Some(Drag::Move(start, cursor)) = self.drag {
-                self.move_group(self.source, start, cursor);
-            } else {
-                self.place(layout::reflow(frames, new));
-            }
-        }
         let screens: Vec<_> = el.available_monitors().map(monitor).collect();
-        if !screens.is_empty() && self.monitors != screens {
+        let rearranged = !screens.is_empty() && self.monitors != screens;
+        if rearranged {
             self.monitors = screens;
             if self.displays.iter().any(Option::is_none) {
                 self.restore_positions(el);
             }
             self.recover_panels();
-            if !matches!(self.drag, Some(Drag::Move(..))) {
-                self.place(layout::recover(self.frames(), &self.monitors));
+        }
+        let resized = changed && !cfg!(target_os = "macos");
+        if !self.stacked && (resized || rearranged) {
+            if let Some(Drag::Move(start, cursor)) = self.drag {
+                self.move_group(self.source, start, cursor);
+            } else {
+                let target = if resized {
+                    layout::reflow(frames, new)
+                } else {
+                    self.frames()
+                };
+                self.place(layout::recover(target, &self.monitors));
             }
         }
     }

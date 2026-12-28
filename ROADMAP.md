@@ -3,7 +3,7 @@
 YarixAmp is an independent MIT-licensed fork of [MacAmp](https://github.com/alexrel/macamp).
 Keep the classic skinned player fast, usable offline and free of telemetry.
 
-**Release — [16.6 · Desktop release candidate](#phase-166--desktop-release-candidate) · 1.0.5 staged as an unpublished draft.**
+**Release — [1.0.6 · Windows MSI and desktop updates](#106--windows-msi-and-desktop-updates) in development.**
 
 **Audio — 15.0 · Direct output and track-rate switching (hardware validation pending).**
 
@@ -11,7 +11,7 @@ Keep the classic skinned player fast, usable offline and free of telemetry.
 
 **Android — [13.11 · Monkey's Audio](#phase-1311--monkeys-audio).**
 
-**Desktop — 12.3 · Linux file associations and batch tag editing (1.0.5).**
+**Desktop — 17.6 · Winamp Modern desktop layout (1.0.6).**
 
 Android development started from desktop 1.0.4 (`67a2a0d`) on `feature/android`.
 Phase 14 development continues on `main` after the desktop and Android merges.
@@ -939,7 +939,105 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       from the same commit passed local packaging and profile upgrade checks.
 - [x] Reproduce the Unix profile lock issue with a duplicate descriptor
       and verify immediate reopening after relocation.
-- [ ] Check playback and upgrades on physical desktops. Publish only after explicit approval.
+- [x] Match the original Windows artifact to its upload digest and both
+      public EXEs. Add pre-install Defender checks and a manual artifact rescan.
+- [ ] Verify the new checks on Windows and resolve the reported installer
+      detection before restoring Windows downloads.
+- [ ] Check playback and upgrades on physical desktops.
+
+## 1.0.6 — Windows MSI and desktop updates
+
+- [x] Move player and playlist menus outside the skin bounds with DPI-aware
+      sizing, keyboard navigation and monitor-edge placement where supported.
+- [x] Replace the Inno Setup build with a per-user MSI, keep the standalone
+      EXE and include the MIT license with its dependency notices.
+- [x] Match uploaded desktop packages by OS, architecture and version before announcing updates.
+- [x] Show the migration wizard only for an existing Inno installation. Preserve
+      the file selection in the MSI session while Windows confirms removal.
+- [x] Update Linux MPRIS and tray support to zbus 6.9 and remove the old
+      indirect zbus dependency from file dialogs. Test on a private session bus.
+- [ ] Validate Defender, interactive format selection, migration from the old
+      installer, MSI upgrades, repair and uninstall on Windows before release.
+
+## Phase 17.0 — Desktop streams and podcast episodes
+
+- [x] Keep the local queue and selection intact while a stream list is active.
+- [x] Read episode titles, duration and bitrate. Seek with HTTP byte ranges
+      or completed HLS segments and save episode positions without storing URLs.
+- [x] Add bounded live timeshift, speed controls and live-edge catch-up.
+- [x] Exercise HTTP range validation, sequential fallback, HLS, ICY, paused
+      seeks, stream controls and playlist restoration with loopback fixtures.
+- [ ] Verify native output on Linux and Windows and long sessions with real
+      stations before release.
+
+## Phase 17.1 — Desktop RSS podcasts
+
+- [x] Subscribe, switch feeds, refresh manually and browse cached episodes.
+- [x] Stream through the existing transport or download, validate and play
+      local copies. Keep downloads after unsubscribe.
+- [x] Test interrupted downloads, failed refresh and offline playback on loopback.
+- [x] Verify Radio-T 1044 in a disposable profile. Start streaming at 60 seconds
+      (128 kbps), download all 140,043,393 bytes and decode local audio after
+      unsubscribing and reopening the index.
+- [ ] Check native playback and interaction on Windows and Linux.
+
+## Phase 17.2 — Desktop podcast history and download management
+
+- [x] Share resume positions across direct streams and profile downloads.
+      Clear the position at completion. Support manual played and unplayed marks.
+- [x] Queue confirmed transfers, cancel individual requests, show disk use
+      and remove a selected offline copy with confirmation.
+- [x] Test session relocation, managed file deletion and a muted MP3 switch
+      from loopback streaming to local playback through completion on macOS.
+- [ ] Repeat native transport and download UI checks on Windows and Linux.
+
+## Phase 17.3 — Desktop stream recovery
+
+- [x] Refill the audio buffer after starvation without advancing episode time.
+      Show buffering and reconnecting in the player.
+- [x] Retry temporary failures with bounded delays. Preserve live timeshift,
+      continue interrupted HTTP files at the next byte and retry HLS segments
+      without advancing the sequence.
+- [x] Test disconnects, temporary server errors, changed files, cancellation,
+      short final buffers and normal end of playback on loopback.
+- [ ] Exercise unstable Wi-Fi and actual device changes on all desktop platforms.
+
+## Phase 17.4 — Desktop podcast controls, OPML and sleep timer
+
+- [x] Seek back 15 seconds or forward 30 seconds in episodes and live buffers.
+      Keep five-second arrow steps for other local tracks.
+- [x] Remember speed per feed for streams and offline copies. Verify pitch
+      compensation with a 440 Hz signal at 0.75×, 1.25×, 1.5× and 2×.
+- [x] Merge and export OPML subscriptions offline in Settings → Podcasts.
+      Fetch episodes only on explicit refresh.
+- [x] Stop playback after 15, 30, 45 or 60 minutes. Test cancellation and
+      simulated expiry without marking unfinished episodes played.
+- [ ] Check native file pickers and playback on Windows and Linux, and
+      exercise a full sleep timer interval on hardware.
+
+## Phase 17.5 — Desktop menus, Settings and multi-monitor docking
+
+- [x] Open EQ presets in a separate skin-aware popup with keyboard, wheel
+      and pointer navigation. Test initial focus and dismissal on macOS.
+- [x] Share player, equalizer and playlist tooltip targets. Update Settings
+      navigation, shortcut labels and General controls for the active skin.
+- [x] Preserve docked groups that fit after display removal. Check fractional
+      scaling, negative coordinates and screen-edge snapping in layout tests.
+- [x] Add an optional verified Winamp Modern download and reuse its local
+      artwork offline. Keep Afterglow as the default and MAKI disabled.
+- [ ] Test physical monitor transitions across different DPIs on macOS,
+      Windows and Linux. Check popup focus and tooltip placement on Windows,
+      X11 and native Wayland.
+
+## Phase 17.6 — Winamp Modern desktop layout
+
+- [x] Recognize the original WAL bitmap layout and use its player, transport,
+      compact mode, expanded display and resizable playlist on desktop.
+- [x] Dock the CONFIG drawer and keep its equalizer, options and saved color
+      theme selection in sync with the desktop controls.
+- [x] Check local WAL installation, rendering at multiple scales, control
+      targets and drawer alignment. Smoke-test on macOS.
+- [ ] Exercise the layout on Windows, X11 and Wayland with physical displays.
 
 ## Product ideas from [Ferramp](https://github.com/404-persona/ferramp)
 

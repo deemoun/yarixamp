@@ -87,7 +87,7 @@ impl Action {
             Self::Previous => Command::Step(true),
             Self::Seek(id, seconds)
                 if id == state.current
-                    && state.station.is_none()
+                    && (state.station.is_none() || state.podcast)
                     && state.status != Status::Stopped
                     && seconds.is_finite()
                     && state.duration.is_finite()
@@ -133,7 +133,16 @@ fn media_commands_and_stale_seeks() {
         duration: 90.,
         ..Default::default()
     };
-    assert_eq!(key(NamedKey::MediaPlayPause), Some(Action::Toggle));
+    for (button, action) in [
+        (NamedKey::MediaPlay, Action::Play),
+        (NamedKey::MediaPause, Action::Pause),
+        (NamedKey::MediaPlayPause, Action::Toggle),
+        (NamedKey::MediaStop, Action::Stop),
+        (NamedKey::MediaTrackNext, Action::Next),
+        (NamedKey::MediaTrackPrevious, Action::Previous),
+    ] {
+        assert_eq!(key(button), Some(action));
+    }
     assert!(matches!(
         Action::Play.command(&s),
         Some(Command::RemotePlay)
@@ -158,7 +167,7 @@ fn media_commands_and_stale_seeks() {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) fn local_bus() -> zbus::Result<zbus::blocking::connection::Builder<'static>> {
+pub(crate) fn local_bus() -> zbus::Result<zbus::connection::Builder<'static>> {
     if let Ok(bus) = std::env::var("DBUS_SESSION_BUS_ADDRESS")
         && (!bus.starts_with("unix:") || bus.contains(';'))
     {
@@ -166,5 +175,5 @@ pub(crate) fn local_bus() -> zbus::Result<zbus::blocking::connection::Builder<'s
             "A local session bus is required".into(),
         ));
     }
-    zbus::blocking::connection::Builder::session()
+    Ok(zbus::connection::Builder::session())
 }

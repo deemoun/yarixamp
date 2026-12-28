@@ -14,7 +14,9 @@ const SEARCH: [usize; 4] = [75, 99, 417, 24];
 impl Setup {
     pub fn blink_search(&mut self, el: &ActiveEventLoop) {
         if let Some(d) = &self.display {
-            let caret = if self.page == pages::CATALOG {
+            let caret = if self.page == pages::PODCASTS {
+                &mut self.podcasts.caret
+            } else if self.page == pages::CATALOG {
                 &mut self.catalog.caret
             } else {
                 &mut self.radio.caret
@@ -22,7 +24,9 @@ impl Setup {
             caret.blink(
                 d,
                 el,
-                matches!(self.page, 2 | pages::CATALOG) && self.dropdown.is_none() && caret.focused,
+                matches!(self.page, 2 | pages::PODCASTS | pages::CATALOG)
+                    && self.dropdown.is_none()
+                    && caret.focused,
             );
         }
     }

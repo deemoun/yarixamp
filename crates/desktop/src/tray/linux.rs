@@ -1,12 +1,10 @@
 // StatusNotifierItem and DBusMenu use the user's local session bus, independent of MPRIS.
 use super::*;
+use futures_util::StreamExt;
 use std::{collections::HashMap, sync::Arc};
 use zbus::{
-    MatchRule,
-    blocking::{Connection, MessageIterator, Proxy, fdo::DBusProxy},
-    fdo,
-    message::Type,
-    zvariant::{ObjectPath, Value},
+    Connection, MatchRule, MessageStream, ObjectPath, Proxy, Variant, block_on, fdo,
+    fdo::DBusProxy, message::Type,
 };
 
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
@@ -14,8 +12,8 @@ const WATCH_PATH: &str = "/StatusNotifierWatcher";
 const ITEM: &str = "/StatusNotifierItem";
 const MENU_PATH: &str = "/Menu";
 type Dispatch = Arc<dyn Fn(Action) + Send + Sync>;
-type Props = HashMap<&'static str, Value<'static>>;
-type Layout = (i32, Props, Vec<Value<'static>>);
+type Props = HashMap<&'static str, Variant<'static>>;
+type Layout = (i32, Props, Vec<Variant<'static>>);
 type Pixmap = (i32, i32, Vec<u8>);
 
 struct Indicator(Dispatch);
@@ -134,19 +132,19 @@ impl Menu {
             .filter_map(|id| Some((id, props(id, &names).ok()?)))
             .collect()
     }
-    fn get_property(&self, id: i32, name: &str) -> fdo::Result<Value<'static>> {
+    fn get_property(&self, id: i32, name: &str) -> fdo::Result<Variant<'static>> {
         props(id, &[])?
             .remove(name)
             .ok_or_else(|| fdo::Error::InvalidArgs("Unknown menu property".into()))
     }
-    fn event(&self, id: i32, event: &str, _data: Value<'_>, _time: u32) {
+    fn event(&self, id: i32, event: &str, _data: Variant<'_>, _time: u32) {
         if event == "clicked"
             && let Some(action) = item(id)
         {
             (self.0)(action);
         }
     }
-    fn event_group(&self, events: Vec<(i32, &str, Value<'_>, u32)>) -> Vec<i32> {
+    fn event_group(&self, events: Vec<(i32, &str, Variant<'_>, u32)>) -> Vec<i32> {
         let mut errors = vec![];
         for (id, event, data, time) in events {
             if id != 0 && item(id).is_none() {
@@ -165,42 +163,50 @@ impl Menu {
     }
 }
 
-fn register(conn: &Connection, add: bool) -> zbus::Result<bool> {
-    let owner = DBusProxy::new(conn)?.get_name_owner(WATCHER.try_into()?)?;
-    let watcher = Proxy::new(conn, owner.as_str(), WATCH_PATH, WATCHER)?;
+async fn register(conn: &Connection, add: bool) -> zbus::Result<bool> {
+    let owner = DBusProxy::new(conn)
+        .await?
+        .get_name_owner(WATCHER.try_into()?)
+        .await?;
+    let watcher = Proxy::new(conn, owner.as_str(), WATCH_PATH, WATCHER).await?;
     if add {
-        watcher.call::<_, _, ()>("RegisterStatusNotifierItem", &(ITEM,))?;
+        watcher
+            .call::<_, _, ()>("RegisterStatusNotifierItem", &(ITEM,))
+            .await?;
     }
-    watcher.get_property("IsStatusNotifierHostRegistered")
+    watcher.get_property("IsStatusNotifierHostRegistered").await
 }
 
-fn serve(send: Dispatch) -> zbus::Result<()> {
+async fn serve(send: Dispatch) -> zbus::Result<()> {
     let conn = crate::media::local_bus()?
         .method_timeout(std::time::Duration::from_secs(3))
-        .serve_at(ITEM, Indicator(send.clone()))?
-        .serve_at(MENU_PATH, Menu(send.clone()))?
-        .build()?;
-    let bus = DBusProxy::new(&conn)?;
-    let messages = MessageIterator::from(&conn);
+        .serve_at(ITEM, Indicator(send.clone()))
+        .serve_at(MENU_PATH, Menu(send.clone()))
+        .build()
+        .await?;
+    let bus = DBusProxy::new(&conn).await?;
+    let mut messages = MessageStream::from(&conn);
     let signal = || MatchRule::builder().msg_type(Type::Signal);
     bus.add_match_rule(
         signal()
-            .sender("org.freedesktop.DBus")?
-            .interface("org.freedesktop.DBus")?
-            .member("NameOwnerChanged")?
-            .arg(0, WATCHER)?
-            .build(),
-    )?;
+            .sender("org.freedesktop.DBus")
+            .interface("org.freedesktop.DBus")
+            .member("NameOwnerChanged")
+            .arg(0, WATCHER)
+            .build()?,
+    )
+    .await?;
     bus.add_match_rule(
         signal()
-            .sender(WATCHER)?
-            .path(WATCH_PATH)?
-            .interface(WATCHER)?
-            .build(),
-    )?;
-    let mut ready = register(&conn, true);
+            .sender(WATCHER)
+            .path(WATCH_PATH)
+            .interface(WATCHER)
+            .build()?,
+    )
+    .await?;
+    let mut ready = register(&conn, true).await;
     send(Available(ready.as_ref().is_ok_and(|v| *v)));
-    for message in messages {
+    while let Some(message) = messages.next().await {
         let message = message?;
         let header = message.header();
         if header.message_type() != Type::Signal {
@@ -211,7 +217,7 @@ fn serve(send: Dispatch) -> zbus::Result<()> {
             Some("StatusNotifierHostRegistered" | "StatusNotifierHostUnregistered") => false,
             _ => continue,
         };
-        ready = register(&conn, owner || ready.is_err());
+        ready = register(&conn, owner || ready.is_err()).await;
         send(Available(ready.as_ref().is_ok_and(|v| *v)));
     }
     Ok(())
@@ -224,7 +230,7 @@ pub(super) fn start(proxy: EventLoopProxy<Message>) {
             let send: Dispatch = Arc::new(move |action| {
                 let _ = proxy.send_event(Message::Tray(action));
             });
-            let _ = serve(send.clone());
+            let _ = block_on(serve(send.clone()));
             send(Available(false));
         });
 }
@@ -233,7 +239,7 @@ pub(super) fn start(proxy: EventLoopProxy<Message>) {
 #[ignore = "requires a private dbus-run-session"]
 fn isolated_tray() {
     use std::sync::mpsc;
-    use zbus::zvariant::OwnedValue;
+    use zbus::OwnedVariant;
     assert_eq!(std::env::var("YARIXAMP_TEST_TRAY").as_deref(), Ok("1"));
     struct Watcher(mpsc::Sender<String>);
     #[zbus::interface(name = "org.kde.StatusNotifierWatcher")]
@@ -254,32 +260,47 @@ fn isolated_tray() {
     let (owner, service) = mpsc::channel();
     let (tx, rx) = mpsc::channel();
     let wait = std::time::Duration::from_secs(5);
-    let host = crate::media::local_bus()
-        .unwrap()
-        .serve_at(WATCH_PATH, Watcher(owner))
-        .unwrap()
-        .build()
-        .unwrap();
+    let host = block_on(
+        crate::media::local_bus()
+            .unwrap()
+            .serve_at(WATCH_PATH, Watcher(owner))
+            .build(),
+    )
+    .unwrap();
     std::thread::spawn(move || {
-        let _ = serve(Arc::new(move |a| {
+        let _ = block_on(serve(Arc::new(move |a| {
             let _ = tx.send(a);
-        }));
+        })));
     });
     assert_eq!(rx.recv_timeout(wait).unwrap(), Available(false));
-    host.request_name(WATCHER).unwrap();
+    block_on(host.request_name(WATCHER)).unwrap();
     let name = service.recv_timeout(wait).unwrap();
     assert_eq!(rx.recv_timeout(wait).unwrap(), Available(true));
-    let icon = Proxy::new(&host, name.as_str(), ITEM, "org.kde.StatusNotifierItem").unwrap();
-    assert_eq!(icon.get_property::<String>("Title").unwrap(), "YarixAmp");
-    let pixels = icon.get_property::<Vec<Pixmap>>("IconPixmap").unwrap();
+    let icon = block_on(Proxy::new(
+        &host,
+        name.as_str(),
+        ITEM,
+        "org.kde.StatusNotifierItem",
+    ))
+    .unwrap();
+    assert_eq!(
+        block_on(icon.get_property::<String>("Title")).unwrap(),
+        "YarixAmp"
+    );
+    let pixels = block_on(icon.get_property::<Vec<Pixmap>>("IconPixmap")).unwrap();
     assert_eq!(pixels[0].2.len(), 32 * 32 * 4);
-    icon.call::<_, _, ()>("Activate", &(1_i32, 2_i32)).unwrap();
+    block_on(icon.call::<_, _, ()>("Activate", &(1_i32, 2_i32))).unwrap();
     assert_eq!(rx.recv_timeout(wait).unwrap(), Activate);
-    let menu = Proxy::new(&host, name.as_str(), MENU_PATH, "com.canonical.dbusmenu").unwrap();
-    type Row = (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>);
-    let (_, (_, _, rows)): (u32, Row) = menu
-        .call("GetLayout", &(0_i32, -1_i32, Vec::<String>::new()))
-        .unwrap();
+    let menu = block_on(Proxy::new(
+        &host,
+        name.as_str(),
+        MENU_PATH,
+        "com.canonical.dbusmenu",
+    ))
+    .unwrap();
+    type Row = (i32, HashMap<String, OwnedVariant>, Vec<OwnedVariant>);
+    let (_, (_, _, rows)): (u32, Row) =
+        block_on(menu.call("GetLayout", &(0_i32, -1_i32, Vec::<String>::new()))).unwrap();
     assert_eq!(rows.len(), MENU.len());
     for (row, (expected, label)) in rows.into_iter().zip(MENU) {
         let (id, mut props, _) = Row::try_from(row).unwrap();
@@ -287,10 +308,10 @@ fn isolated_tray() {
             String::try_from(props.remove("label").unwrap()).unwrap(),
             *label
         );
-        menu.call::<_, _, ()>("Event", &(id, "clicked", Value::from(0_i32), 0_u32))
+        block_on(menu.call::<_, _, ()>("Event", &(id, "clicked", Variant::from(0_i32), 0_u32)))
             .unwrap();
         assert_eq!(rx.recv_timeout(wait).unwrap(), *expected);
     }
-    host.release_name(WATCHER).unwrap();
+    block_on(host.release_name(WATCHER)).unwrap();
     assert_eq!(rx.recv_timeout(wait).unwrap(), Available(false));
 }

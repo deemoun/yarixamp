@@ -7,7 +7,7 @@
 
 ## Install a desktop release
 
-Open [GitHub Releases](https://github.com/deemoun/yarixamp/releases/latest) and expand **Assets**. The examples below use 1.0.5. Match the filename and version to the release you downloaded. The source archives are for developers.
+Open [GitHub Releases](https://github.com/deemoun/yarixamp/releases/latest) and expand **Assets**. The examples below use 1.0.6. Match the filename and version to the release you downloaded. The source archives are for developers.
 
 ### Verify your download
 
@@ -15,10 +15,10 @@ Download **SHA256SUMS** from the same release. Open a terminal or PowerShell in 
 
 | Platform | Command |
 | --- | --- |
-| macOS · Apple Silicon | `shasum -a 256 YarixAmp-1.0.5-macOS-arm64.dmg` |
-| Windows · x64 | `Get-FileHash -Algorithm SHA256 .\YarixAmp-1.0.5-Windows-x86_64-Setup.exe` |
-| Linux · x86-64 | `sha256sum YarixAmp-1.0.5-Linux-x86_64.AppImage` |
-| Linux · ARM64 | `sha256sum YarixAmp-1.0.5-Linux-aarch64.AppImage` |
+| macOS · Apple Silicon | `shasum -a 256 YarixAmp-1.0.6-macOS-arm64.dmg` |
+| Windows · x64 | `Get-FileHash -Algorithm SHA256 .\YarixAmp-1.0.6-Windows-x86_64.msi` |
+| Linux · x86-64 | `sha256sum YarixAmp-1.0.6-Linux-x86_64.AppImage` |
+| Linux · ARM64 | `sha256sum YarixAmp-1.0.6-Linux-aarch64.AppImage` |
 
 The macOS app is ad hoc signed without notarization. Windows binaries are unsigned. You may see an operating system warning.
 
@@ -27,12 +27,12 @@ The macOS app is ad hoc signed without notarization. Windows binaries are unsign
 Quit YarixAmp before updating. Copy the [entire profile folder](#desktop-settings-and-sessions) to a backup location. A settings export omits the session, library and bookmarks. For portable installations, keep the marker and data folder beside the application. After restarting, check your playlist and settings before removing the backup.
 
 - **macOS 14 or later** — Choose `arm64` for Apple Silicon or `x86_64` for Intel when offered. Open the DMG, drag **YarixAmp.app** into **Applications**, eject the disk image and launch from Applications. [Mac updates and removal](#install-update-or-remove-yarixamp-on-macos)
-- **Windows x64** — Run Setup for your account. File associations are optional. Choose the formats you want and confirm defaults in Windows Settings. For standalone use keep the EXE and its matching notices together. [Windows installer and file types](#build-the-linux-and-windows-desktop)
+- **Windows x64** — Run the MSI for your account. File associations are optional. Choose the formats you want and confirm defaults in Windows Settings. For standalone use keep the EXE and its matching notices together. [Windows installer and file types](#build-the-linux-and-windows-desktop)
 - **Linux** — Use `uname -m` to identify your architecture. Save the matching AppImage in a permanent directory on Ubuntu 24.04 or a compatible system. From that directory run the commands below. If the filename or location changes, refresh the [application launcher](#linux-launcher-and-icon).
 
 ```sh
-chmod +x "YarixAmp-1.0.5-Linux-$(uname -m).AppImage"
-"./YarixAmp-1.0.5-Linux-$(uname -m).AppImage"
+chmod +x "YarixAmp-1.0.6-Linux-$(uname -m).AppImage"
+"./YarixAmp-1.0.6-Linux-$(uname -m).AppImage"
 ```
 
 If FUSE is unavailable, append `--appimage-extract-and-run` to the second command. For the separate Android trial, see the [Android test build instructions](android/README.md#manual-apk-build). Temporary signatures prevent in-place updates across builds.
@@ -84,7 +84,7 @@ The classic catalog uses the Museum's content filter. WAL uploads can be
 unrated. Each WAL page downloads up to six archives (8 MiB each) into memory
 to show how they will look in YarixAmp. Installation saves the previewed copy.
 
-**Modern WAL compatibility** maps supported Wasabi artwork, transport buttons,
+**Other WAL skins** use the standard layout. YarixAmp maps supported Wasabi artwork, transport buttons,
 slider handles and colors onto the standard player, equalizer and playlist.
 Missing controls use matching native fallbacks. Freeform layouts, MAKI scripts,
 animations and external engines are unsupported. A skin with no usable
@@ -102,6 +102,19 @@ your selection. If the file is missing at startup, Afterglow takes over
 without a download. To uninstall Classic, switch to Afterglow and remove
 that file. A failed download leaves the current skin in place.
 
+Choose **Skins → Get Winamp Modern** or **Settings → General → Player skin →
+Get Winamp Modern online...** for the Museum WAL. The first selection
+downloads and checks the archive. Subsequent selections use the installed
+copy. Remove it under **Skin Museum → Installed**.
+
+**Winamp Modern** uses a dedicated desktop layout. Click **PL** for the
+resizable playlist or **ML** for the media library. Use the arrow beside
+the display to expand the visualization. Open **CONFIG** beside the volume
+control for **Equalizer**, **Options** and **Color Themes**. The player
+remembers your color choice. You can also press **K** to open the original
+WAL offline. Controls and menus use YarixAmp commands. Colors can differ
+from Winamp 5 and the player does not execute MAKI scripts.
+
 Right-click the player and choose **Windows → About YarixAmp** for credits
 and the project link. On macOS you can also use the application menu.
 
@@ -116,6 +129,9 @@ tracks, the arrow keys seek and adjust volume, **S/R** toggle shuffle and
 repeat, **E/P** show the equalizer or playlist, and **D** cycles through 1x to 4x.
 Drag the seek bar to hear the music as you move. Release to land on the
 selected time. Dragging while paused keeps playback paused.
+Hover over controls for help, including EQ frequencies and playlist actions.
+Toggle **Player tooltips** in **Settings → Playback** on Windows and Linux
+or **Settings → Interface** on macOS.
 Click the clock to show remaining time. **Q** quits.
 
 On macOS, swipe vertically on the trackpad to scroll the playlist, library
@@ -452,7 +468,7 @@ player. Select YarixAmp in the panel if another app has taken over.
 YarixAmp reports the title, artist, duration, position and playback speed
 to macOS Now Playing, Windows System Media Transport Controls (SMTC)
 or Linux MPRIS. Seek from the system panel when it provides a timeline.
-Live radio has no seek bar. The system may display these labels on the
+Live radio uses the in-player timeshift bar. The system may display these labels on the
 lock screen.
 
 Linux desktops with a local D-Bus session can also change volume and
@@ -560,8 +576,83 @@ On macOS, choose **File → Open Radio Stream…**
 or **H → Play → Open radio stream…**. Paste an HTTP(S) audio, M3U, PLS or HLS URL
 and click **Connect Once**. Each station needs a new confirmation.
 **Stop** cancels the connection. Pause can continue buffering.
-The local queue stays available. Press Play after stopping to return to it.
 Stop radio before switching output devices.
+
+#### Streams and podcast episodes
+
+Open **Settings → Podcasts**. Enter the public RSS address of your podcast.
+Choose **Subscribe** and confirm. The arrows beside the title switch feeds.
+**Refresh** checks the selected feed once. The cached list remains available
+if the server is down. Use the wheel, arrow keys or footer arrows to browse.
+
+- **Import OPML** merges subscriptions from a local UTF-8 file, including
+  nested folders. Duplicate and unsupported URLs are skipped. Choose a feed
+  and click **Refresh** to load its episodes. **Export OPML** saves feed
+  names and URLs only. The file limit is 16 MiB and each import can add
+  up to 4,096 feeds.
+- **Stream** opens the selected episode through the radio player.
+- **Download** saves one episode in the profile’s Podcasts folder. You can
+  cancel while downloading. **Play offline** selects the local copy or appends
+  it to the local playlist and starts playback. It never retries online.
+- **Downloads** includes saved episodes even after **Unsubscribe** or when
+  a publisher removes an episode from its feed. Check the total size here.
+  Stop local playback before using **Delete copy**. After confirmation this
+  removes the managed file and its local playlist rows, keeping the feed and
+  listening history.
+- While a file downloads, select another episode and choose **Queue**.
+  Up to 32 confirmed episodes can wait behind the active transfer. Use
+  **Unqueue** to remove a waiting episode or **Cancel active** to skip to
+  the next one. Pending requests are discarded on quit.
+- The elapsed time follows the same episode between streaming and the
+  downloaded copy. A completed episode shows **Played** and restarts at
+  the beginning. **Mark played** and **Mark unplayed** change the label
+  without losing an unfinished position. Session restoration keeps up to
+  4,096 marks across clean exits. Enable position saving too for the last
+  64 unfinished positions. A changed episode URL counts as a new episode.
+
+Use public UTF-8 RSS feeds with MP3, FLAC, Ogg or WAV enclosures. Feed and
+episode addresses with embedded credentials or query strings are excluded.
+The limits are 4 MiB and 1,000 supported items per feed and 512 MiB per file.
+
+For a direct episode URL use **Radio directory**. The playlist switches to streams
+while connected. **ADD** opens another URL. Choose a row or press Next or
+Previous to switch between up to 32 streams opened in this listening session.
+Click the current row to pause or resume. **BACK** or Stop clears the stream
+list and restores the local playlist. Press Play to resume local listening.
+
+- In the player, Left jumps back 15 seconds and Right jumps forward 30
+  seconds for streams and podcast downloads. Jumps stay within the available
+  audio. Other local tracks keep five-second steps. The **Playback** menu
+  also offers both jumps. In Settings → Podcasts the arrows switch feeds.
+  For a file
+  with a known length and decodable duration, the player requests byte ranges.
+  Seeking can be approximate for VBR audio and slow without server range
+  support. For completed HLS playlists, seeking uses segment durations.
+- **Buffering...** means playback is waiting for about 1.5 seconds of audio
+  after running out. The episode clock holds its place. **Reconnecting...**
+  means the player is trying to rejoin a live station. It keeps the recent
+  audio already received. Audio missed during the outage cannot be recovered
+  from a live station. Stop cancels retries. If recovery fails, reopen the URL.
+- During live radio the bar covers up to 90 seconds of recent audio, limited
+  to 32 MiB of stereo PCM. The row shows the delay or LIVE. Pause keeps
+  recording into memory and the oldest samples expire. Drag right to catch up.
+- **SLOW**, **1X** and **FAST** change the playback speed in Audio settings.
+  Use `[` and `]` for 10 percentage point steps or `\` for normal speed.
+  The range is 50–200%. Speed changes preserve the selected pitch. During an
+  episode, the − and + buttons in Podcasts adjust the playing episode and
+  clicking the percentage resets it to 100%. The speed follows the RSS feed
+  across episodes and downloads. Direct episodes outside a feed use their
+  individual URL. Local music keeps its own speed. Live playback returns to
+  100% near the live edge.
+  Bit-perfect output always plays at normal speed.
+- Right-click the player and choose **Options → Sleep timer** for 15, 30,
+  45 or 60 minutes. The timer continues during pause and track changes.
+  Choose **Off** to cancel it without stopping. Stop or quit clears it.
+  Expiry stops playback, leaving unfinished episodes unplayed.
+- The display uses ICY bitrate or a frame estimate for MP3 and AAC streams.
+  Episodes show average bitrate when available. A missing value stays blank.
+- With session restoration and position saving enabled, reopening the same
+  episode URL resumes from a saved position. This never opens a URL at startup.
 
 All desktops support **Settings → Radio directory**. On macOS you can also choose **File → Radio Directory…**.
 Select Radio Browser, SomaFM, Icecast / Xiph or a custom M3U/PLS source.
@@ -617,7 +708,9 @@ session restore. Files under the portable root move with the player.
 
 Press **E** and click **Presets** or press **F** in the equalizer. Choose
 **Flat** to reset the preamp and ten bands or select one of 17 built-in
-presets. Click the header or press **Left/Right** to change pages.
+presets. The menu opens outside the equalizer. Click **Prev** or **Next**
+or press **Left/Right** or **Page Up/Page Down** to change pages.
+Use the mouse wheel or trackpad to move through the list.
 **Up/Down** move the selection, **Enter** applies it and **Esc** cancels.
 The EQ on/off switch stays unchanged. Page two loads the first preset from
 a Winamp EQF library or saves the current gains as a single preset.
@@ -767,8 +860,9 @@ The first launch with no saved update preference offers **Keep offline** and
 YarixAmp is running. If a check is overdue, it runs at the next launch.
 Use **Settings → General → Automatic update checks** to turn checks off,
 choose daily, weekly or every 30 days, or run **Check GitHub now...** once.
-Manual checks work with the schedule off. Only a new stable release triggers
-an automatic notification. Confirm to open the project's GitHub Releases page.
+Manual checks work with the schedule off. Automatic notifications require a newer stable
+release with a download for this operating system and architecture. A manual
+check explains when the latest release has no matching build. Confirm to open the project's GitHub Releases page.
 The player never installs updates. The schedule stays in the current profile
 and is independent of TOML imports and exports.
 
@@ -1097,7 +1191,24 @@ differ from the app in Applications.
 
 ## Build the Linux and Windows desktop
 
-On Windows x64, run the download ending in `-Windows-x86_64-Setup.exe`.
+**Switching from Inno Setup:** Close the player, back up your profile and
+open the MSI **before** removing the old version. Only an existing per-user
+Inno installation triggers the migration page. The wizard remembers your
+registered formats for this session.
+
+1. Leave the wizard open and select **Open Installed apps**.
+2. In Windows Settings, find **YarixAmp** and confirm **Uninstall** only if
+   you want to proceed. Opening Settings alone does not remove anything.
+3. Return to the wizard and select **Check again**. Once removal is confirmed,
+   choose **Next**, review the preselected formats and select **Install**.
+
+You can cancel before uninstalling to keep the old version. After removal,
+closing the wizard discards the format selection and does not restore the
+old version. Your profile remains in place. Windows controls default apps,
+so you may need to confirm your defaults again. Silent migration is blocked.
+Standalone copies and ordinary MSI upgrades skip this page.
+
+On Windows x64, run the download ending in `-Windows-x86_64.msi`.
 It installs for the current account under `%LOCALAPPDATA%\Programs\YarixAmp`
 by default, adds YarixAmp to Start and offers a desktop shortcut. Close
 YarixAmp and run a newer installer to update it. To remove the app, open
@@ -1108,19 +1219,11 @@ shares that profile unless you use portable mode.
 On **File types and shortcuts**, select the formats you want to list
 under **Open with**. MP3, WAV, FLAC, OGG, MP2, M4A, AIF, AIFF, OPUS, OGA,
 AU, SND, MID, MIDI, KAR, RMI, M3U, M3U8, PLS, XSPF, CUE, MP4, MOV, M4V, MKV, WebM and AVI
-are all optional and unchecked on first install. Rerun Setup to review
-your previous choices or uncheck formats to remove their registration.
+are all optional and unchecked on first install. A newer MSI reads the formats currently registered by the player.
 Playlists must reference local media.
 Opening a track or playlist in File Explorer brings the running player
 for that profile to the front and replaces its queue. Portable copies
 with separate profiles can run independently.
-
-If you selected any formats, you can check **Choose YarixAmp as the default player
-in Windows Settings** on the last setup page and select **Finish**.
-If Windows opens the general **Default apps** page, search for YarixAmp.
-Choose the file types you want and confirm each change in Windows.
-You can do this later under **Settings → Apps → Default apps**.
-Silent installs leave the settings window closed.
 
 To change formats later, open **Settings → File types** (F9) or **More types** (F10).
 Each checkbox updates **Open with** immediately for your Windows account.
@@ -1159,10 +1262,10 @@ For a source build run `cargo build --locked --release -p yarixamp-desktop`.
 Use Python 3.11+ and `python3 scripts/package_desktop.py` (Windows
 `python scripts/package_desktop.py`) to package the desktop in `build/`
 and test the extracted executable in a disposable profile.
-On Windows x64, install [Inno Setup 6.3 or later](https://jrsoftware.org/isdl.php)
-and run `python scripts/package_windows.py` after packaging to create the
-installer in `build/`. If installed outside the default Inno Setup 6
-directory, add the folder containing `ISCC.exe` to PATH.
+On Windows x64, use 64-bit CPython 3.12 and run
+`py -3.12 scripts/package_windows.py` after packaging. The MSI builder
+uses the Rust MSVC toolchain for its migration helper and the Windows-only module `msilib` from that version.
+The installer and separate EXE are in `build/`.
 
 On Ubuntu install `libasound2-dev libgstreamer-plugins-base1.0-dev pkg-config libxkbcommon-x11-0 fonts-dejavu-core
 desktop-file-utils squashfs-tools curl xvfb xauth`. On x86-64 also install

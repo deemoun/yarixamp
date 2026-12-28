@@ -1206,3 +1206,35 @@ fn a_live_end_fade_only_yields_to_a_viable_overlap() {
         assert_eq!(output.nth(5999), Some(expected));
     }
 }
+
+#[test]
+fn podcast_speed_preserves_voice_pitch() {
+    use rodio::{buffer::SamplesBuffer, mixer::mixer};
+    let rate = 48000.try_into().unwrap();
+    let channels = 2.try_into().unwrap();
+    for speed in [0.75, 1.25, 1.5, 2.] {
+        let (bus, output) = mixer(channels, rate);
+        let samples = (0..144000)
+            .flat_map(|i| [(std::f32::consts::TAU * 440. * i as f32 / 48000.).sin() * 0.5; 2])
+            .collect::<Vec<_>>();
+        let mut session = Session::default();
+        session.player().set_speed(speed, 0.);
+        session
+            .load(
+                &bus,
+                Box::new(SamplesBuffer::new(channels, rate, samples)),
+                true,
+                0.,
+            )
+            .unwrap();
+        session.tick(0.);
+        let wave: Vec<_> = output.step_by(2).skip(12000).take(24000).collect();
+        let hz = 2 * wave.windows(2).filter(|v| v[0] < 0. && v[1] >= 0.).count();
+        assert!(hz.abs_diff(440) <= 6, "{speed}x: {hz} Hz");
+        assert!(
+            (session.position() - 0.75 * f64::from(speed)).abs() < 0.05,
+            "{speed}x: {}",
+            session.position()
+        );
+    }
+}

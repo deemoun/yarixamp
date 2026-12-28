@@ -236,7 +236,7 @@ fn ranged_mp3_and_encrypted_audio() {
             socket.write_all(body).unwrap();
         }
     });
-    let audio = super::connect(&url, None).unwrap();
+    let audio = super::connect(&url, None, &mut super::Playback::default()).unwrap();
     use rodio::Source;
     let hz = audio.sample_rate().get() as usize;
     let channels = audio.channels().get() as usize;
@@ -315,7 +315,7 @@ fn ranged_aac_and_encrypted_audio() {
             socket.write_all(body).unwrap();
         }
     });
-    let audio = super::connect(&url, None).unwrap();
+    let audio = super::connect(&url, None, &mut super::Playback::default()).unwrap();
     use rodio::Source;
     let hz = audio.sample_rate().get() as usize;
     let channels = audio.channels().get() as usize;

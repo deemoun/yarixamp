@@ -170,6 +170,8 @@ pub struct Cursors {
     current: Option<(Panel, &'static str)>,
     step: usize,
     next: Option<Instant>,
+    #[cfg(not(target_os = "macos"))]
+    pending_tip: Option<(Panel, &'static str, Instant)>,
 }
 impl App {
     pub fn update_cursor(&mut self, el: &ActiveEventLoop, p: Panel) {
@@ -231,6 +233,23 @@ impl App {
             c.next = Some(Instant::now() + time);
         }
         el.set_control_flow(c.next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+        #[cfg(not(target_os = "macos"))]
+        if let Some((p, text, when)) = c.pending_tip {
+            if Instant::now() >= when {
+                c.pending_tip = None;
+                if self.displays[self.display_index(p)].is_some()
+                    && self.view.menu.is_none()
+                    && self.drag.is_none()
+                    && self.view.display.tips
+                {
+                    let (x, y) = self.point(p);
+                    self.view.tip = Some((p, x, y, text));
+                    self.win(p).request_redraw();
+                }
+            } else if c.next.is_none_or(|n| n > when) {
+                el.set_control_flow(ControlFlow::WaitUntil(when));
+            }
+        }
     }
 }
 impl Cursors {
@@ -370,4 +389,154 @@ fn animated_cursor_sequence_and_timing() {
         );
     }
     assert!(decode(&data[..data.len() - 1]).is_none());
+}
+
+fn tooltip(
+    p: Panel,
+    (x, y): (i32, i32),
+    (w, h): (usize, usize),
+    stream: bool,
+    library: bool,
+) -> &'static str {
+    let right = w as i32 - x;
+    let bottom = h as i32 - y;
+    if y < 14 {
+        return match (p, right) {
+            (_, 1..=11) => "Close",
+            (_, 12..=21) => "Toggle compact view",
+            (Panel::Main, 22..=31) => "Minimize",
+            (Panel::Main, _) if (4..=15).contains(&x) && h > 14 => "Player menu",
+            _ => "",
+        };
+    }
+    match p {
+        Panel::Main => match (x, y) {
+            (24..=99, 43..=58) => "Change visualization",
+            (10..=18, 47..=54) => "Change player size",
+            (39..=99, 26..=39) => "Elapsed or remaining time",
+            (107..=174, 57..=69) => "Volume",
+            (177..=214, 57..=69) => "Balance",
+            (16..=263, 72..=81) => "Seek",
+            (219..=241, 58..=69) => "Equalizer",
+            (242..=264, 58..=69) => "Playlist",
+            (164..=209, 89..=103) => "Shuffle",
+            (210..=237, 89..=103) => "Repeat",
+            (253..=265, 91..=105) => {
+                if library {
+                    "Media library"
+                } else {
+                    "About YarixAmp"
+                }
+            }
+            _ => crate::button(x, y).map_or("", |i| {
+                ["Previous", "Play", "Pause", "Stop", "Next", "Open files"][i]
+            }),
+        },
+        Panel::Eq => match (x, y) {
+            (14..=39, 18..=30) => "Enable or bypass equalizer",
+            (40..=71, 18..=29) => "Load presets by genre",
+            (217..=261, 18..=30) => "Equalizer presets",
+            (_, 38..=100) => crate::view::BANDS
+                .iter()
+                .position(|&a| (a..a + 14).contains(&(x as usize)))
+                .map_or("", |i| {
+                    [
+                        "Preamp", "60 Hz", "170 Hz", "310 Hz", "600 Hz", "1 kHz", "3 kHz", "6 kHz",
+                        "12 kHz", "14 kHz", "16 kHz",
+                    ][i]
+                }),
+            _ => "",
+        },
+        Panel::Playlist if (11..=30).contains(&bottom) => match (stream, x) {
+            (true, 10..=35) => "Open stream",
+            (true, 39..=64) => "Slower",
+            (true, 68..=93) => "Normal speed",
+            (true, 97..=122) => "Faster",
+            (true, _) if (22..=47).contains(&right) => "Return to local playlist",
+            (false, 10..=36) => "Add files or folders",
+            (false, 39..=65) => "Remove from playlist",
+            (false, 68..=94) => "Selection",
+            (false, 97..=123) => "Track actions and sorting",
+            (false, _) if (21..=47).contains(&right) => "Open or save playlist",
+            _ => "",
+        },
+        _ => "",
+    }
+}
+
+impl App {
+    pub(crate) fn panel_hover(&mut self, p: Panel, inside: bool) {
+        let pos = self.point(p);
+        let active = inside
+            && self.drag.is_none()
+            && self.view.menu.is_none()
+            && self.view.editor.dialog.is_none();
+        let clutter = active
+            && !self.view.modern
+            && p == Panel::Main
+            && (7..=21).contains(&pos.0)
+            && (20..=65).contains(&pos.1);
+        if self.view.hover_clutter != clutter {
+            self.view.hover_clutter = clutter;
+            if !self.view.display.clutter {
+                self.win(Panel::Main).request_redraw();
+            }
+        }
+        let tip = if active && self.view.display.tips {
+            if self.view.modern
+                && !(p == Panel::Playlist
+                    && self.state.station.is_some()
+                    && self.view.size(p).1 as i32 - pos.1 <= 30)
+            {
+                self.view.modern_hit(p, pos.0, pos.1).tip()
+            } else {
+                tooltip(
+                    p,
+                    pos,
+                    self.view.size(p),
+                    self.state.station.is_some(),
+                    self.setup.library.bolt_library,
+                )
+            }
+        } else {
+            ""
+        };
+        #[cfg(target_os = "macos")]
+        self.native_tip(p, tip);
+        #[cfg(not(target_os = "macos"))]
+        {
+            if self
+                .view
+                .tip
+                .is_some_and(|(panel, _, _, text)| panel == p && text == tip)
+            {
+                return;
+            }
+            if self.view.tip.take().is_some() {
+                self.redraw();
+            }
+            self.cursors.pending_tip =
+                (!tip.is_empty()).then(|| (p, tip, Instant::now() + Duration::from_millis(500)));
+        }
+    }
+}
+
+#[test]
+fn tips_follow_playlist_mode_and_panel_size() {
+    assert_eq!(
+        tooltip(Panel::Eq, (245, 74), (275, 116), false, false),
+        "16 kHz"
+    );
+    assert_eq!(
+        tooltip(Panel::Playlist, (42, 230), (360, 250), false, false),
+        "Remove from playlist"
+    );
+    assert_eq!(
+        tooltip(Panel::Playlist, (42, 230), (360, 250), true, false),
+        "Slower"
+    );
+    assert_eq!(
+        tooltip(Panel::Eq, (233, 22), (275, 116), false, false),
+        "Equalizer presets"
+    );
 }

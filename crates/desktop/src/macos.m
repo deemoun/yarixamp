@@ -208,6 +208,7 @@ void desktop_menu(bool smoke, bool benchmark) {
     item(skins, @"Skin Museum…", @"", @"skin-museum");
     item(skins, @"Afterglow", @"", @"skin-afterglow");
     item(skins, @"Get Classic from Skin Museum", @"", @"skin-classic");
+    item(skins, @"Get Winamp Modern from Skin Museum", @"", @"skin-modern");
     [skins addItem:NSMenuItem.separatorItem];
     item(skins, @"Load Skin…", @"k", @"skin");
     item(file, @"Close Window", @"w", @"close");
@@ -338,6 +339,11 @@ void desktop_work_area(NSScreen *screen, int32_t *bounds) {
     bounds[1] = CGDisplayBounds(CGMainDisplayID()).size.height - NSMaxY(frame);
     bounds[2] = NSWidth(frame);
     bounds[3] = NSHeight(frame);
+}
+
+bool desktop_feed_paste(char *out, size_t capacity) {
+    NSString *text = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];
+    return [text getCString:out maxLength:capacity encoding:NSUTF8StringEncoding];
 }
 
 int desktop_radio(const char *initial, char *out, size_t capacity, bool directory) {

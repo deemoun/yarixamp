@@ -57,6 +57,7 @@ impl App {
     }
 
     pub fn open_presets(&mut self) {
+        self.view.drawer_tab = 0;
         if self.view.shade[Panel::Eq as usize] {
             self.shade(Panel::Eq);
         }
@@ -80,8 +81,17 @@ impl App {
             Key::Named(NamedKey::ArrowDown) => {
                 self.view.menu_kind = Menu::Presets((index + 1) % len)
             }
-            Key::Named(k @ (NamedKey::ArrowLeft | NamedKey::ArrowRight)) => {
-                self.view.menu_kind = Menu::Presets(page(index, len, k == NamedKey::ArrowLeft))
+            Key::Named(
+                k @ (NamedKey::ArrowLeft
+                | NamedKey::ArrowRight
+                | NamedKey::PageUp
+                | NamedKey::PageDown),
+            ) => {
+                self.view.menu_kind = Menu::Presets(page(
+                    index,
+                    len,
+                    matches!(k, NamedKey::ArrowLeft | NamedKey::PageUp),
+                ))
             }
             _ => return,
         }
@@ -93,6 +103,7 @@ impl App {
             && let Some(preset) = self.view.presets.get(index - USERS)
         {
             let name = preset.name.clone();
+            self.popup = None;
             if confirm("Delete", &name) {
                 self.edit_presets(presets::Edit::Delete(&name));
             }
@@ -146,9 +157,11 @@ impl App {
         if index >= USERS + self.view.presets.len() {
             return;
         }
+        self.popup = None;
         if index == NAME {
             self.view.edit_name.clear();
             self.view.menu_kind = Menu::NamePreset;
+            self.win(Panel::Eq).focus_window();
             return;
         }
         self.view.menu = None;

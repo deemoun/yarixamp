@@ -53,40 +53,34 @@ pub enum Action {
     Save,
 }
 pub const MENUS: [&[(&str, Action)]; 5] = [
-    &[("ADD FILES", Action::Add), ("ADD FOLDER", Action::Folder)],
+    &[("Add files", Action::Add), ("Add folder", Action::Folder)],
     &[
-        ("REMOVE SELECTED", Action::Remove),
-        ("KEEP SELECTED", Action::Crop),
-        ("REMOVE DUPLICATES", Action::Unique),
-        ("CLEAR LIST", Action::Clear),
+        ("Remove selected", Action::Remove),
+        ("Keep selected", Action::Crop),
+        ("Remove duplicates", Action::Unique),
+        ("Clear list", Action::Clear),
     ],
     &[
-        ("SELECT ALL", Action::All),
-        ("SELECT NONE", Action::None),
-        ("INVERT SELECTION", Action::Invert),
+        ("Select all", Action::All),
+        ("Select none", Action::None),
+        ("Invert selection", Action::Invert),
     ],
     &[
-        ("JUMP TO TRACK", Action::Jump),
-        ("FILE INFO / TAGS", Action::Tags),
-        ("BOOKMARK SELECTED", Action::Bookmark),
-        ("MOVE UP", Action::Up),
-        ("MOVE DOWN", Action::Down),
-        ("SORT BY TITLE", Action::Sort),
-        ("REVERSE LIST", Action::Reverse),
+        ("Jump to track", Action::Jump),
+        ("File info / tags", Action::Tags),
+        ("Bookmark selected", Action::Bookmark),
+        ("Move up", Action::Up),
+        ("Move down", Action::Down),
+        ("Sort by title", Action::Sort),
+        ("Reverse list", Action::Reverse),
         #[cfg(target_os = "macos")]
-        ("PLUG-IN ACTIONS...", Action::PluginMenu),
+        ("Plug-in actions...", Action::PluginMenu),
     ],
     &[
-        ("OPEN PLAYLIST", Action::Open),
-        ("SAVE PLAYLIST", Action::Save),
+        ("Open playlist", Action::Open),
+        ("Save playlist", Action::Save),
     ],
 ];
-pub fn menu_rect(n: usize, w: usize, h: usize) -> (usize, usize) {
-    (
-        if n == 4 { w - 134 } else { 10 + n * 29 },
-        h.saturating_sub(34 + MENUS[n].len() * 12).max(2),
-    )
-}
 fn alert(msg: impl ToString) {
     rfd::MessageDialog::new()
         .set_title("YarixAmp Playlist")
@@ -307,6 +301,24 @@ impl App {
     }
     pub fn playlist_key(&mut self, p: Panel, key: &Key) -> bool {
         let k = key.as_ref();
+        if self.state.station.is_some() {
+            if p == Panel::Playlist {
+                match k {
+                    Key::Named(NamedKey::ArrowUp | NamedKey::ArrowDown) => {
+                        self.scroll(if k == Key::Named(NamedKey::ArrowUp) {
+                            -1
+                        } else {
+                            1
+                        })
+                    }
+                    Key::Named(NamedKey::Escape) => self.send(Command::Stop),
+                    Key::Named(NamedKey::Enter) => self.send(Command::Toggle),
+                    _ => return false,
+                }
+                return true;
+            }
+            return false;
+        }
         let ed = &mut self.view.editor;
         let ctrl = ed.mods.control_key() || ed.mods.super_key();
         if p == Panel::Playlist
@@ -426,9 +438,13 @@ impl App {
 }
 impl App {
     pub fn row_menu(&mut self) -> bool {
+        if self.state.station.is_some() {
+            return false;
+        }
         let (x, y) = self.point(Panel::Playlist);
-        let (w, h) = self.view.size(Panel::Playlist);
-        if h == 14
+        let (w, _) = self.view.size(Panel::Playlist);
+        let area = self.view.playlist_area();
+        if self.view.shade[2]
             || !(12..w as i32 - 19).contains(&x)
             || !self.view.playlist_area().contains(&(y as usize))
         {
@@ -437,7 +453,7 @@ impl App {
         let i = self
             .view
             .scroll
-            .at(y as usize - 22, self.view.display.playlist_size);
+            .at(y as usize - area.start, self.view.display.playlist_size);
         let ed = &mut self.view.editor;
         if i >= ed.list.rows.len() {
             return false;
@@ -452,23 +468,52 @@ impl App {
         self.redraw();
         true
     }
-    pub fn playlist_click(&mut self, x: i32, y: i32) -> bool {
+    pub fn playlist_click(
+        &mut self,
+        x: i32,
+        y: i32,
+        _el: &winit::event_loop::ActiveEventLoop,
+    ) -> bool {
         let area = self.view.playlist_area();
         let (w, h) = self.view.size(Panel::Playlist);
+        if self.view.shade[2] {
+            return false;
+        }
+        if self.state.station.is_some() {
+            if h > 14 && (12..w as i32 - 19).contains(&x) && area.contains(&(y as usize)) {
+                let i = self
+                    .view
+                    .stream_scroll
+                    .at(y as usize - area.start, self.view.display.playlist_size);
+                if i < self.state.streams.len() {
+                    if i == self.state.stream_index {
+                        self.send(Command::Toggle);
+                    } else {
+                        self.send(Command::StreamRow(i));
+                    }
+                }
+                return true;
+            }
+            if h > 14 && (11..=30).contains(&(h as i32 - y)) {
+                match x {
+                    #[cfg(target_os = "macos")]
+                    10..=35 => self.open_radio(""),
+                    #[cfg(not(target_os = "macos"))]
+                    10..=35 => self.open_settings(_el, 2),
+                    39..=64 => self.adjust_speed(-10),
+                    68..=93 => self.adjust_speed(0),
+                    97..=122 => self.adjust_speed(10),
+                    _ if (22..=47).contains(&(w as i32 - x)) => self.send(Command::Stop),
+                    _ => return false,
+                }
+                return true;
+            }
+            return false;
+        }
         let ed = &mut self.view.editor;
         if let Some(dialog) = &mut ed.dialog {
             match dialog {
-                Dialog::Menu(n) => {
-                    let (a, b) = menu_rect(*n, w, h);
-                    if (a..a + 126).contains(&(x as usize))
-                        && y >= b as i32
-                        && let Some((_, action)) = MENUS[*n].get((y as usize - b) / 12)
-                    {
-                        self.action(*action);
-                    } else {
-                        ed.dialog = None;
-                    }
-                }
+                Dialog::Menu(_) => ed.dialog = None,
                 Dialog::Jump(_) => {
                     if (56..69).contains(&y) && (24..251).contains(&x) {
                         if x < 64 {
@@ -486,10 +531,7 @@ impl App {
             self.redraw();
             return true;
         }
-        if h == 14 {
-            return false;
-        }
-        if (11..=30).contains(&(h as i32 - y)) {
+        if !self.view.modern && (11..=30).contains(&(h as i32 - y)) {
             let n = match x {
                 10..=36 => Some(0),
                 39..=65 => Some(1),
@@ -509,7 +551,7 @@ impl App {
             let i = self
                 .view
                 .scroll
-                .at(y as usize - 22, self.view.display.playlist_size);
+                .at(y as usize - area.start, self.view.display.playlist_size);
             let Some(row) = ed.list.rows.get(i) else {
                 return true;
             };
@@ -541,24 +583,12 @@ impl App {
         }
         false
     }
-    pub fn finish_playlist_menu(&mut self) {
-        if let Some(Dialog::Menu(n)) = self.view.editor.dialog {
-            let (x, y) = self.point(Panel::Playlist);
-            let (w, h) = self.view.size(Panel::Playlist);
-            let (a, b) = menu_rect(n, w, h);
-            if (a..a + 126).contains(&(x as usize))
-                && (b..b + MENUS[n].len() * 12).contains(&(y as usize))
-            {
-                self.playlist_click(x, y);
-            }
-        }
-    }
     pub fn drag_rows(&mut self, i: usize, start: i32, y: i32, release: bool) {
-        let h = self.view.size(Panel::Playlist).1 as i32;
-        if !release && y < 21 {
+        let area = self.view.playlist_area();
+        if !release && y < area.start as i32 - 1 {
             self.scroll(-1)
         }
-        if !release && y > h - 39 {
+        if !release && y >= area.end as i32 {
             self.scroll(1)
         }
         let ed = &mut self.view.editor;
@@ -568,8 +598,8 @@ impl App {
                 self.view
                     .scroll
                     .at(
-                        (y - 22 + self.view.display.playlist_size.div_ceil(2) as i32).max(0)
-                            as usize,
+                        (y - area.start as i32 + self.view.display.playlist_size.div_ceil(2) as i32)
+                            .max(0) as usize,
                         self.view.display.playlist_size,
                     )
                     .min(ed.list.rows.len()),

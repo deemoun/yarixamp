@@ -1,6 +1,38 @@
 # YarixAmp changelog
 
-## 1.0.5 — Unreleased
+## 1.0.6 — Unreleased
+
+- Browse EQ presets in a larger popup, see control hints and navigate
+  Settings with a skin-matched sidebar and visible keyboard shortcuts.
+- Keep docked panels together when a disconnected display's layout fits
+  the remaining screen. Respect the Windows taskbar while snapping.
+- Install Winamp Modern on demand from the Skin Museum. Use its dedicated
+  desktop layout, CONFIG drawer, color themes and resizable playlist.
+- Skip back 15 seconds or ahead 30 seconds in desktop podcasts and buffered radio.
+  Remember pitch-compensated playback speed per feed across streams and downloads.
+- Import and export OPML subscriptions offline in Settings → Podcasts.
+- Set a 15, 30, 45 or 60 minute sleep timer under Options → Sleep timer.
+
+- Open player and playlist menus in separate, skin-matched popups with larger
+  rows that follow interface scaling and display DPI independently of player zoom.
+- Recover desktop radio, HLS and podcast playback from temporary connection
+  failures and refill the buffer before resuming after a stall.
+- Resume the same episode online or offline, mark episodes played or unplayed,
+  queue downloads and remove individual offline copies.
+- Subscribe to RSS podcasts on desktop, refresh episodes manually and keep
+  downloads available offline after unsubscribing.
+- Play direct podcast URLs in a separate desktop stream playlist. Seek and
+  resume episodes, adjust playback speed, view bitrate and rewind live radio.
+- Fix a Linux D-Bus issue that could interrupt media controls and tray
+  communication. Update the file chooser to remove the affected dependency.
+- Install on Windows with a per-user MSI or download the standalone EXE.
+  The migration wizard remembers file types before you confirm removal of
+  the old Inno Setup installation in Windows Settings. Settings and playlists
+  stay in the existing profile. Later MSI upgrades read the current file associations.
+- Show update notifications only for a matching desktop build. Manual checks
+  explain when no download is available for this OS and architecture.
+
+## 1.0.5
 
 ### Playback
 

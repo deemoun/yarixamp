@@ -32,6 +32,37 @@ impl Radio {
             .load(Acquire)
             .saturating_sub(self.head.load(Acquire))
     }
+    pub(crate) fn elapsed(&self) -> f64 {
+        self.head.load(Acquire) as f64 / self.rate as f64
+    }
+    pub(crate) fn window(&self) -> (f64, f64) {
+        let tail = self.tail.load(Acquire);
+        let start = tail.saturating_sub(self.capacity as u64);
+        let rate = f64::from(self.rate);
+        (
+            (self.head.load(Acquire).clamp(start, tail) - start) as f64 / rate,
+            (tail - start) as f64 / rate,
+        )
+    }
+
+    pub(crate) fn rewind_to(&self, fraction: f64) {
+        let tail = self.tail.load(Acquire);
+        let start = tail.saturating_sub(self.capacity as u64);
+        let target = start + ((tail - start) as f64 * fraction.clamp(0., 1.)) as u64;
+        self.head.store(
+            target
+                .min(tail.saturating_sub(u64::from(self.rate) / 2))
+                .max(start),
+            Release,
+        );
+    }
+
+    pub(crate) fn slide(&self, incoming: usize) {
+        let oldest =
+            (self.tail.load(Acquire) + incoming as u64).saturating_sub(self.capacity as u64);
+        self.head.fetch_max(oldest, AcqRel);
+    }
+
     fn storage(&self) -> &[AtomicU64] {
         self.data
             .get_or_init(|| (0..self.capacity).map(|_| AtomicU64::new(0)).collect())
@@ -116,4 +147,23 @@ fn radio_preroll_and_underrun() {
         (left[5999], right[5999], left[6000], right[6000]),
         (0.2, 0.4, 0., 0.)
     );
+}
+
+#[test]
+fn timeshift_tracks_eviction_and_keeps_live_preroll() {
+    let r = Radio::new(8, 16);
+    let samples: Vec<_> = (0..16).map(|n| n as f32).collect();
+    r.play();
+    assert!(r.push(&samples, &samples));
+    r.rewind_to(1.);
+    assert_eq!(r.window(), (1.5, 2.));
+    r.rewind_to(0.);
+    r.slide(4);
+    assert!(r.push(&[16.; 4], &[16.; 4]));
+    let mut out = [0.; 4];
+    assert!(r.pull(&mut out, &mut [0.; 4]));
+    assert_eq!(out, [4., 5., 6., 7.]);
+    r.rewind_to(0.5);
+    assert!(r.pull(&mut out, &mut [0.; 4]));
+    assert_eq!(out, [12., 13., 14., 15.]);
 }

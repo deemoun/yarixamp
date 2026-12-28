@@ -35,22 +35,32 @@ impl Now {
             playing_labels(s)
         };
         let clean = |text: &str| text.chars().filter(|c| !c.is_control()).take(512).collect();
-        let duration =
-            if s.status != Status::Stopped && s.station.is_none() && s.duration.is_finite() {
-                s.duration.max(0.)
-            } else {
-                0.
-            };
+        let duration = if s.status != Status::Stopped
+            && (s.station.is_none() || s.podcast)
+            && s.duration.is_finite()
+        {
+            s.duration.max(0.)
+        } else {
+            0.
+        };
         Self {
             id: s.current,
             playable: s.playing_row.is_some() || s.station.is_some() || s.status != Status::Stopped,
-            queued: s.playing_row.is_some(),
+            queued: if s.station.is_some() {
+                s.streams.len() > 1
+            } else {
+                s.playing_row.is_some()
+            },
             status: s.status,
             title: clean(title),
             artist: clean(artist),
             duration,
             position: s.position.max(0.).min(duration),
-            rate: f64::from(s.sound.speed_percent) / 100.,
+            rate: f64::from(if s.station.is_some() {
+                s.stream_speed
+            } else {
+                s.sound.speed_percent
+            }) / 100.,
             #[cfg(target_os = "linux")]
             volume: s.volume.into(),
             #[cfg(target_os = "linux")]
@@ -118,6 +128,7 @@ impl Controls {
                 && s.current == old.current
                 && s.playing_row.is_some() == old.playing_row.is_some()
                 && s.volume == old.volume
+                && s.stream_speed == old.stream_speed
                 && s.sound.speed_percent == old.sound.speed_percent
                 && s.duration == old.duration
                 && s.station.is_some() == old.station.is_some()

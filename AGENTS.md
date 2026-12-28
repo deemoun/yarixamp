@@ -251,7 +251,11 @@ Call `tick` and drain `poll_event` on the control thread. Handle completion
 once using the current track ID and overlap. The queue retains at most 64
 events and combines consecutive position updates. Use `track()` and `status()`
 for the current state. Keep CLI parsing in the CLI.
-Use `seek_target` before changing playback. Reject live seeks.
+Use `seek_target` for local playback. Reject direct seeks on live decks.
+Keep HTTP and HLS decoding on the producer in core/live.rs. Route desktop
+episode seeks through Tuner and live seeks through the bounded PCM window.
+Keep the stream list in memory, separate from the local queue. Never restore
+stream URLs on launch. Test with loopback servers and disposable profiles.
 Test both decks with an in-memory mixer and run the Mac suite for bridge changes.
 
 Keep decoded surround PCM in standard speaker order. Route both current
@@ -269,6 +273,36 @@ the playing deck. Keep scheduler locks, file opening and event polling off
 the render thread. Run `cargo test --locked --workspace --test player` for
 sample continuity and fade envelopes. Phase 5 needs native device tests.
 
+### Desktop stream recovery
+
+Keep recovery in live.rs and live/episode.rs on the producer thread.
+Use the tuner lifetime for cancelable waits. Keep live reconnection separate
+from HLS sequence retries and validated podcast byte ranges. Do not mark a
+failed transfer as played. Use loopback fixtures for disconnects and EOF.
+Do not add background connections or hardcoded service shortcuts.
+
+### Desktop podcast subscriptions
+
+Keep RSS parsing and bounded transfers in live/podcast.rs and the profile
+index, temporary downloads and UI in setup/podcasts.rs. Fetch only on
+explicit action. Never request artwork or reconnect on offline playback.
+Keep new profiles and the RSS input empty. Never ship preset feed URLs.
+Test with loopback feeds. The ignored radio_t test additionally requires
+YARIXAMP_TEST_RADIO_T=1 and downloads a real episode into a disposable profile.
+Keep it out of automated runs.
+Match downloaded episodes only inside the profile Podcasts directory.
+Share episode_id between online and offline playback. Keep playback history
+in session.json and leave the confirmed download queue in memory. Check
+episode_stream_to_download with a local audio device and a loopback server.
+Delete only indexed, confirmed copies. Preserve the subscription and marks.
+
+Phase 17.4 keeps OPML import and export local on the podcast worker. Never
+fetch imported feeds, follow OPML includes or export listening data. Pass
+episode-to-feed fingerprints to the audio worker. Keep podcast-speeds.json
+separate from the global speed and session restore. Reuse Player::set_speed
+for pitch compensation. Keep sleep deadlines in memory on the audio worker,
+route expiry through Stop and test expiry without waiting in real time.
+
 ### Native windows and skins
 
 Keep Afterglow as the only bundled skin and default (`None`). Accept the
@@ -279,7 +313,7 @@ Use Display::panel_dpi for the library and support dialogs. Use YarixCheck and Y
 saved zoom and default new profiles to 1.5×. Confirm removal and validate the
 download inside the profile's Skins directory before touching the file.
 Open Installed locally. Only explicit online searches, pagination, installation
-and Get Classic may contact the Museum. Build URLs from fixed hosts and validated
+and explicit Classic or Winamp Modern downloads may contact the Museum. Build URLs from fixed hosts and validated
 IDs. Map static WAL resources in crates/core/src/skin/wal.rs. Never execute
 MAKI or resolve external resources. WAL previews and installs share validated
 archive bytes only on the requested page. Keep restoration, hotkeys and automated tests offline. Regenerate
@@ -289,7 +323,19 @@ Refresh public previews using the phase 16.4 procedure below.
 
 Keep `./run.sh --gui` as a macOS alias. The player in `crates/desktop` uses
 winit for events, softbuffer for pixels and rfd for local file selection.
-Keep hit testing in skin coordinates. Send commands to the audio worker
+Keep hit testing in skin coordinates. Keep transient menus in windows/popup.rs
+and view/context.rs, independent of saved window geometry and player zoom.
+Use YARIXAMP_TEST_POPUP=1 with --smoke-test to verify the main and EQ menus,
+page navigation and dismissal. Keep preset hit tests and labels in view/context.rs.
+Share tooltip targets in cursor.rs and use the current playlist mode. Keep
+Settings navigation, focus and accessibility on the same sidebar geometry.
+Test mixed DPI and monitor removal in layout.rs. Keep the original Modern WAL
+outside Git. Set YARIXAMP_TEST_MODERN to its path for the ignored
+verified_modern_install loopback test. Keep Winamp Modern drawing and hit
+targets together in view/modern.rs. Check the CONFIG drawer seam in layout.rs.
+Use YARIXAMP_PREVIEW_SKIN and YARIXAMP_SNAPSHOT_DIR with a local Modern WAL
+for desktop previews. Preserve static fallback for other WAL layouts.
+Send commands to the audio worker
 and reuse the shared Session, Queue and Player. Keep playback local and
 independent of legacy settings. Run `cargo test --locked -p yarixamp-desktop`
 for headless checks. Set `YARIXAMP_SNAPSHOT_DIR` to an existing directory
@@ -514,7 +560,7 @@ changing their inputs. Follow PERFORMANCE.md for the generated file.
 Keep scripts/video-codecs.txt aligned with the reviewed codec set and
 check DISTRIBUTION.md before adding any decoder.
 Keep per-format choices
-aligned across list.rs, setup/pages.rs, windows.iss and installer tests.
+aligned across list.rs, setup/pages.rs, package_windows.py and installer tests.
 
 ### Linux and Windows desktop
 
@@ -531,8 +577,8 @@ build run `scripts/package_desktop.py` with Python 3.11+ to verify the extracted
 app outside the checkout. Linux CI uses Xvfb and Weston. Test real desktops and
 physical audio outputs separately. Ship DejaVu Sans and its package notice in both Linux desktop formats.
 On Windows run `python scripts/package_windows.py` after packaging.
-Keep the Inno Setup AppId stable and the per-user install separate from
-the roaming profile. Keep Windows file handlers in `scripts/windows.iss`
+Keep the MSI UpgradeCode stable and the per-user install separate from
+the roaming profile. Keep Windows file handlers in `scripts/package_windows.py`
 aligned with the desktop loader and crates/desktop/src/windows/file_types.rs.
 Exercise registry edits under a unique test key only. Require per-format opt-in for Open with and let users
 choose defaults in Windows Settings. Run `scripts/tests/windows_installer.py` only on a
@@ -996,6 +1042,8 @@ Use a local session bus in media/mpris.rs. Never replace another profile's
 bus name. Keep file paths and station URLs out of metadata. Check Linux
 integration only on an isolated bus with
 `YARIXAMP_TEST_MPRIS=1 dbus-run-session -- cargo test --locked -p yarixamp-desktop --bin yarixamp-desktop media::mpris::isolated_session -- --ignored --exact`.
+Test rfd with a disposable file chooser portal and a timeout:
+`YARIXAMP_TEST_PORTAL=1 timeout 90 dbus-run-session -- cargo test --locked -p yarixamp-desktop --bin yarixamp-desktop portal_test::isolated_chooser -- --ignored --exact`.
 Run `cargo test --locked -p yarixamp-desktop media::` for shared controls.
 Check headset and lock-screen behavior separately on actual desktops.
 
@@ -1102,6 +1150,21 @@ Check the enabled offline encoder for each optional Disk Writer and CD format
 before decoding. Keep the signed helper and staging checks at execution time.
 Use a clean manual build for 1.0.5 and verify draft assets against SHA256SUMS.
 Leave the prior draft, plug-in archives and Android signing keys untouched.
+
+Keep the Defender scan before the first installer test and verify the MSI and EXE
+hashes again before upload. Keep the manual Windows Defender rescan read-only.
+Never run recovered binaries. Use the original artifact ID and ZIP digest
+from the upload log. A missing scan or stale definitions must fail the job.
+
+### Desktop 1.0.6
+
+Build the MSI with CPython 3.12 x64 and Rust MSVC on Windows. Snapshot
+registered formats in AppSearch before showing migration only for an existing
+per-user Inno installation. Keep scripts/windows_migration.rs limited to the
+fixed Settings URI and checking the uninstall key. Never run an uninstall
+command from the registry. Require user confirmation in Windows Settings.
+Test silent refusal and format retention using disposable keys. Verify MSI
+upgrades. Require matching uploaded release assets before notifying.
 
 ## Project map
 

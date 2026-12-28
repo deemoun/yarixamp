@@ -5,23 +5,49 @@ use std::collections::BTreeSet;
 
 type Assets = BTreeMap<String, Vec<u8>>;
 
+#[derive(Default, Clone, Debug)]
+pub struct Theme {
+    pub name: String,
+    groups: BTreeMap<String, ([i16; 3], u8)>,
+}
+impl Theme {
+    pub fn tint(&self, group: &str, rgb: [u8; 3]) -> [u8; 3] {
+        let Some((gain, gray)) = self.groups.get(group) else {
+            return rgb;
+        };
+        let [r, g, b] = rgb.map(i32::from);
+        let luma = (r * 77 + g * 150 + b * 29) / 256;
+        std::array::from_fn(|i| {
+            let value = match gray {
+                1 => luma,
+                2 => 255 - luma,
+                _ => i32::from(rgb[i]),
+            };
+            (value * (4096 + i32::from(gain[i])) / 4096).clamp(0, 255) as u8
+        })
+    }
+}
+
 #[derive(Default)]
 struct Elements {
     bitmaps: BTreeMap<String, Bitmap>,
     buttons: BTreeMap<String, (String, String)>,
     colors: BTreeMap<String, String>,
     background: String,
+    themes: Vec<Theme>,
 }
 
 struct Bitmap {
     file: String,
     rect: [Option<u32>; 4],
+    group: String,
 }
 
 impl Bitmap {
     fn region(file: &str, x: u32, y: u32, w: u32, h: u32) -> Self {
         Self {
             file: file.into(),
+            group: "titlebar".into(),
             rect: [x, y, w, h].map(Some),
         }
     }
@@ -116,8 +142,48 @@ fn elements(files: &Assets, root: &str) -> Option<Elements> {
                 "bitmap" if attr("id").is_some() => {
                     let rect = ["x", "y", "w", "h"]
                         .map(|key| attr(key).map(|v| v.parse().unwrap_or(u32::MAX)));
-                    out.bitmaps
-                        .insert(value("id"), Bitmap { file: file(), rect });
+                    out.bitmaps.insert(
+                        value("id"),
+                        Bitmap {
+                            file: file(),
+                            rect,
+                            group: value("gammagroup"),
+                        },
+                    );
+                }
+                "gammaset" if path == "xml/color-presets.xml" && out.themes.len() < 8 => {
+                    let mut theme = Theme {
+                        name: attr("id").unwrap_or("").chars().take(28).collect(),
+                        ..Default::default()
+                    };
+                    for item in node
+                        .children()
+                        .filter(|c| c.has_tag_name("gammagroup"))
+                        .take(64)
+                    {
+                        let Some(id) = item.attribute("id").filter(|s| s.len() <= 64) else {
+                            continue;
+                        };
+                        let mut values = item.attribute("value").unwrap_or("").split(',');
+                        let gain = std::array::from_fn(|_| {
+                            values
+                                .next()
+                                .and_then(|s| s.trim().parse::<i16>().ok())
+                                .unwrap_or(0)
+                        });
+                        theme.groups.insert(
+                            id.to_ascii_lowercase(),
+                            (
+                                gain,
+                                item.attribute("gray")
+                                    .and_then(|s| s.parse().ok())
+                                    .unwrap_or(0),
+                            ),
+                        );
+                    }
+                    if !theme.name.is_empty() {
+                        out.themes.push(theme);
+                    }
                 }
                 "color" => {
                     out.colors.insert(value("id"), value("value"));
@@ -193,6 +259,14 @@ pub(super) fn decode(files: Assets) -> Option<Skin> {
             Bitmap::region("mainframe.png", 0, 26, 141, 45),
         );
     }
+    // MainFrame uses Wasabi-prefixed elements outside standalone XML namespaces.
+    if e.bitmaps.contains_key("drawer.eq.bg") {
+        for (part, x) in [(".left", 0), ("", 10), (".right", 43)] {
+            e.bitmaps
+                .entry(format!("wasabi.frame.top{part}"))
+                .or_insert_with(|| Bitmap::region("window/titlebar.png", x, 0, 10, 18));
+        }
+    }
     let mut remaining = super::MAX_PIXELS;
     let mut cache = BTreeMap::new();
     let mut sprite = |id: &str, w, h| {
@@ -217,6 +291,13 @@ pub(super) fn decode(files: Assets) -> Option<Skin> {
         let [x, y, width, height] = bitmap.map_or([None; 4], |b| b.rect);
         let (x, y) = (x.unwrap_or(0), y.unwrap_or(0));
         let (width, height) = (width.unwrap_or(img.width()), height.unwrap_or(img.height()));
+        if w == 0 && h == 0 {
+            // Some original regions extend past the last pixel of the sheet.
+            let width = width.min(img.width().checked_sub(x)?);
+            let height = height.min(img.height().checked_sub(y)?);
+            return (width > 0 && height > 0)
+                .then(|| crop_imm(img, x, y, width, height).to_image());
+        }
         if width == 0
             || height == 0
             || x.checked_add(width)? > img.width()
@@ -224,6 +305,7 @@ pub(super) fn decode(files: Assets) -> Option<Skin> {
         {
             return None;
         }
+
         if w < 25 && (width > height * 2 || height > width * 2) {
             return None;
         }
@@ -367,5 +449,64 @@ pub(super) fn decode(files: Assets) -> Option<Skin> {
         used = true;
     }
     skin.images.insert("MAIN".into(), main);
+    // Winamp Modern has distinct normal, drawer, playlist and shade sheets.
+    // Only collect bounded bitmap regions. No layout scripts are evaluated.
+    if [
+        "player.main.left",
+        "player.pl.topleft",
+        "drawer.eq.bg",
+        "shade.bg.left",
+    ]
+    .iter()
+    .all(|id| e.bitmaps.contains_key(*id))
+    {
+        let mut atlas = BTreeMap::new();
+        let mut pixels = 1_048_576u32;
+        for (id, b) in &e.bitmaps {
+            let [_, _, Some(w), Some(h)] = b.rect else {
+                continue;
+            };
+            if w > 512
+                || h > 200
+                || id.len() > 80
+                || id.ends_with(".hover")
+                || !([
+                    "player.",
+                    "drawer.",
+                    "wasabi.frame.top",
+                    "wasabi.button.",
+                    "wasabi.menubar.",
+                    "button.menu.",
+                    "shade.",
+                    "bitmapfont.player.",
+                ]
+                .iter()
+                .any(|prefix| id.starts_with(prefix)))
+            {
+                continue;
+            }
+            if pixels < w * h || atlas.len() >= 512 {
+                break;
+            }
+            if let Some(img) = sprite(id, 0, 0) {
+                pixels -= w * h;
+                skin.gamma_groups.insert(id.clone(), b.group.clone());
+                atlas.insert(id.clone(), img);
+            }
+        }
+        if [
+            ("player.main.left", (180, 126)),
+            ("drawer.eq.bg", (318, 89)),
+            ("player.button.play", (30, 29)),
+            ("player.pl.topleft", (6, 5)),
+            ("shade.bg.left", (303, 25)),
+        ]
+        .iter()
+        .all(|(key, size)| atlas.get(*key).is_some_and(|im| im.dimensions() == *size))
+        {
+            skin.images.extend(atlas);
+            skin.modern_themes = e.themes;
+        }
+    }
     used.then_some(skin)
 }

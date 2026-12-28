@@ -88,6 +88,13 @@ impl<R: Read> Aac<R> {
         }
         Ok(s)
     }
+    pub(super) fn bitrate(&self) -> u32 {
+        let size = (u32::from(self.packet[3] & 3) << 11)
+            | (u32::from(self.packet[4]) << 3)
+            | u32::from(self.packet[5] >> 5);
+        let hz = RATES[usize::from(self.config >> 7 & 15)];
+        (size * hz + 64000) / 128000
+    }
     fn fill(&mut self) -> Result<bool, &'static str> {
         // Limit startup and lookahead if an installed decoder stops producing PCM.
         for _ in 0..32 {
