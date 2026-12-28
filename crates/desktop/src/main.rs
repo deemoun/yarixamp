@@ -217,6 +217,7 @@ enum Message {
     ),
 }
 struct App {
+    popup: Option<windows::popup::Popup>,
     #[cfg(any(windows, target_os = "linux"))]
     plugin: Option<portable_plugin::Running>,
     #[cfg(target_os = "macos")]
@@ -464,9 +465,6 @@ impl App {
             return;
         }
         if let Some(menu) = self.view.menu {
-            if menu == p && self.view.menu_kind == Menu::Main {
-                return self.context_mouse(p, true, el);
-            }
             if menu == p && (62..213).contains(&x) && (6..105).contains(&y) {
                 let i = ((y - 6) / 9) as usize;
                 if matches!(self.view.menu_kind, Menu::NamePreset | Menu::Rename(_)) {
@@ -1084,6 +1082,7 @@ impl ApplicationHandler<Message> for App {
             return;
         }
         self.sync_windows(el);
+        self.sync_popup(el);
         if std::mem::take(&mut self.check_monitors) {
             self.sync_monitors(el);
         }
@@ -1123,6 +1122,9 @@ impl ApplicationHandler<Message> for App {
                 .all(|d| d.as_ref().is_some_and(|d| d.painted))
             && (!self.check_audio || self.state.position > 0. || self.state.error.is_some())
         {
+            if std::env::var_os("YARIXAMP_TEST_POPUP").is_some() && !self.verify_popup(el) {
+                return;
+            }
             #[cfg(not(target_os = "macos"))]
             if let Some(screen) = &self.video {
                 if !screen.display.painted {
@@ -1258,6 +1260,9 @@ impl ApplicationHandler<Message> for App {
             {
                 self.send(cmd);
             }
+            return;
+        }
+        if self.popup_event(el, id, &mut event) {
             return;
         }
         self.auxiliary_event(id, &mut event);
@@ -1441,14 +1446,16 @@ impl ApplicationHandler<Message> for App {
                 self.redraw();
             }
             WindowEvent::Focused(false) => {
-                self.view.editor.track_menu = false;
+                if self.popup.is_none() {
+                    self.view.editor.track_menu = false;
+                }
                 self.view.editor.mods = Default::default();
                 if self.source == p {
                     self.finish_drag();
                     self.view.editor.marker = None;
                     self.view.pressed = None;
                 }
-                if self.stacked || self.view.menu == Some(p) {
+                if self.popup.is_none() && (self.stacked || self.view.menu == Some(p)) {
                     self.view.menu = None;
                 }
                 self.redraw();
@@ -1473,9 +1480,6 @@ impl ApplicationHandler<Message> for App {
                 #[cfg(target_os = "macos")]
                 if p == Panel::Main {
                     self.main_hover(true)
-                }
-                if self.view.menu == Some(p) && self.view.menu_kind == Menu::Main {
-                    return self.context_mouse(p, false, el);
                 }
                 if matches!(self.drag, Some(Drag::Move(..))) {
                     if self.source == p {
@@ -1503,9 +1507,7 @@ impl ApplicationHandler<Message> for App {
                 state: ElementState::Released,
                 ..
             } => {
-                if std::mem::take(&mut self.view.editor.track_menu) && p == Panel::Playlist {
-                    self.finish_playlist_menu(el);
-                }
+                self.view.editor.track_menu = false;
                 if self.drag.is_some() && self.source == p {
                     self.slide(p, true);
                 }
@@ -1708,6 +1710,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let skin = skin::load_wsz(include_bytes!("../../../resources/Afterglow.wsz"))
         .ok_or("Invalid built-in Afterglow skin")?;
     let mut app = App {
+        popup: None,
         #[cfg(target_os = "macos")]
         plugins: Default::default(),
         #[cfg(any(windows, target_os = "linux"))]

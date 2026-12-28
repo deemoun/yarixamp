@@ -210,11 +210,13 @@ fn classic_window_and_panels() {
     for (name, panel) in [
         ("main", Panel::Main),
         ("context", Panel::Main),
+        ("context-playback", Panel::Main),
         ("eq", Panel::Eq),
         ("presets", Panel::Eq),
         ("user-presets", Panel::Eq),
         ("name-preset", Panel::Eq),
         ("playlist", Panel::Playlist),
+        ("playlist-menu", Panel::Playlist),
         ("playing", Panel::Main),
     ] {
         view.menu_kind = match name {
@@ -235,7 +237,11 @@ fn classic_window_and_panels() {
             }
             _ => Menu::Main,
         };
-        view.menu = (name == "context" || view.menu_kind != Menu::Main).then_some(panel);
+        if name == "context-playback" {
+            assert!(view.context.hit(10, 28, 0));
+        }
+        view.editor.dialog = (name == "playlist-menu").then_some(crate::editor::Dialog::Menu(3));
+        view.menu = (name.starts_with("context") || view.menu_kind != Menu::Main).then_some(panel);
         view.visible[panel as usize] = true;
         if panel != Panel::Main {
             state.status = Status::Playing;
@@ -281,12 +287,19 @@ fn classic_window_and_panels() {
                 (3., ""),
                 (4., "-4x"),
             ] {
+                let popup = view.popup_kind();
+                let (w, h) = popup.map_or((WIDTH, HEIGHT), |kind| kind.size());
+                let zoom = if popup.is_some() { zoom * 1.1 } else { zoom };
                 let (w, h) = (
-                    (WIDTH as f64 * zoom).round() as usize,
-                    (HEIGHT as f64 * zoom).round() as usize,
+                    (w as f64 * zoom).round() as usize,
+                    (h as f64 * zoom).round() as usize,
                 );
                 let mut pixels = vec![0; w * h];
-                preview.draw_scaled(&state, &view, panel, &mut pixels, w);
+                if let Some(kind) = popup {
+                    preview.draw_popup(kind, &view, &state, &mut pixels, w);
+                } else {
+                    preview.draw_scaled(&state, &view, panel, &mut pixels, w);
+                }
                 image::RgbaImage::from_fn(w as u32, h as u32, |x, y| {
                     let [_, r, g, b] = pixels[y as usize * w + x as usize].to_be_bytes();
                     image::Rgba([r, g, b, 255])
@@ -304,7 +317,21 @@ fn classic_window_and_panels() {
         .chain([Dialog::Jump("glass".into())])
     {
         view.editor.dialog = Some(dialog);
-        assert_ne!(rows, canvas.draw(&state, &view, Panel::Playlist));
+        if let Some(kind) = view.popup_kind() {
+            assert_eq!(rows, canvas.draw(&state, &view, Panel::Playlist));
+            let (w, h) = kind.size();
+            let mut pixels = vec![0; w * h];
+            canvas.draw_popup(kind, &view, &state, &mut pixels, w);
+            assert!(
+                pixels
+                    .chunks_exact(w)
+                    .skip(4)
+                    .take(16)
+                    .any(|row| row[8..w - 8].iter().any(|&c| c != canvas.theme.face))
+            );
+        } else {
+            assert_ne!(rows, canvas.draw(&state, &view, Panel::Playlist));
+        }
     }
     view.editor.dialog = None;
     let custom =
@@ -355,7 +382,10 @@ fn classic_window_and_panels() {
     assert_eq!(canvas.theme.accent, 0x152048);
     assert_eq!(canvas.theme.selected_text, 0xffffff);
     view.menu = Some(Panel::Main);
-    let menu = canvas.draw(&state, &view, Panel::Main);
+    let kind = view.popup_kind().unwrap();
+    let (w, h) = kind.size();
+    let mut menu = vec![0; w * h];
+    canvas.draw_popup(kind, &view, &state, &mut menu, w);
     assert!(menu.contains(&0x152048));
     view.menu = None;
     assert!(!canvas.select(Some(&hd.with_extension("bad"))));

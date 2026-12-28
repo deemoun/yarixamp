@@ -1,4 +1,4 @@
-mod context;
+pub(crate) mod context;
 use crate::audio::State;
 use ab_glyph::{Font as _, ScaleFont};
 use std::collections::HashMap;
@@ -440,12 +440,15 @@ impl Canvas {
         let dpi = (pixels.len() / width) as f32 / h as f32;
         // Draw text at display resolution unless a menu or drag marker must cover it.
         let defer = match p {
-            Panel::Playlist => v.editor.dialog.is_none() && v.editor.marker.is_none(),
+            Panel::Playlist => {
+                !matches!(v.editor.dialog, Some(crate::editor::Dialog::Jump(_)))
+                    && v.editor.marker.is_none()
+            }
             Panel::Main => {
                 !v.shade[0] && crate::controls::music_font(v.display.title_face()).is_some()
             }
             Panel::Eq => false,
-        } && v.menu != Some(p)
+        } && (v.menu != Some(p) || v.menu_kind == Menu::Main)
             && width != stride
             && (width as f32 / w as f32 - dpi).abs() < 0.02;
         let mut labels = Vec::new();
@@ -562,11 +565,7 @@ impl Canvas {
                 Panel::Eq => self.equalizer(s, v),
                 Panel::Playlist => self.playlist(s, v, (w, h), &clock, labels),
             }
-            if v.menu == Some(p) {
-                if v.menu_kind == Menu::Main {
-                    self.context(v, s, p);
-                    return &self.pixels;
-                }
+            if v.menu == Some(p) && v.menu_kind != Menu::Main {
                 let t = self.theme;
                 self.rect(62, 5, 151, 102, t.edge);
                 self.rect(63, 6, 149, 100, t.face);

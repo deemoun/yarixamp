@@ -53,40 +53,34 @@ pub enum Action {
     Save,
 }
 pub const MENUS: [&[(&str, Action)]; 5] = [
-    &[("ADD FILES", Action::Add), ("ADD FOLDER", Action::Folder)],
+    &[("Add files", Action::Add), ("Add folder", Action::Folder)],
     &[
-        ("REMOVE SELECTED", Action::Remove),
-        ("KEEP SELECTED", Action::Crop),
-        ("REMOVE DUPLICATES", Action::Unique),
-        ("CLEAR LIST", Action::Clear),
+        ("Remove selected", Action::Remove),
+        ("Keep selected", Action::Crop),
+        ("Remove duplicates", Action::Unique),
+        ("Clear list", Action::Clear),
     ],
     &[
-        ("SELECT ALL", Action::All),
-        ("SELECT NONE", Action::None),
-        ("INVERT SELECTION", Action::Invert),
+        ("Select all", Action::All),
+        ("Select none", Action::None),
+        ("Invert selection", Action::Invert),
     ],
     &[
-        ("JUMP TO TRACK", Action::Jump),
-        ("FILE INFO / TAGS", Action::Tags),
-        ("BOOKMARK SELECTED", Action::Bookmark),
-        ("MOVE UP", Action::Up),
-        ("MOVE DOWN", Action::Down),
-        ("SORT BY TITLE", Action::Sort),
-        ("REVERSE LIST", Action::Reverse),
+        ("Jump to track", Action::Jump),
+        ("File info / tags", Action::Tags),
+        ("Bookmark selected", Action::Bookmark),
+        ("Move up", Action::Up),
+        ("Move down", Action::Down),
+        ("Sort by title", Action::Sort),
+        ("Reverse list", Action::Reverse),
         #[cfg(target_os = "macos")]
-        ("PLUG-IN ACTIONS...", Action::PluginMenu),
+        ("Plug-in actions...", Action::PluginMenu),
     ],
     &[
-        ("OPEN PLAYLIST", Action::Open),
-        ("SAVE PLAYLIST", Action::Save),
+        ("Open playlist", Action::Open),
+        ("Save playlist", Action::Save),
     ],
 ];
-pub fn menu_rect(n: usize, w: usize, h: usize) -> (usize, usize) {
-    (
-        if n == 4 { w - 134 } else { 10 + n * 29 },
-        h.saturating_sub(34 + MENUS[n].len() * 12).max(2),
-    )
-}
 fn alert(msg: impl ToString) {
     rfd::MessageDialog::new()
         .set_title("YarixAmp Playlist")
@@ -515,17 +509,7 @@ impl App {
         let ed = &mut self.view.editor;
         if let Some(dialog) = &mut ed.dialog {
             match dialog {
-                Dialog::Menu(n) => {
-                    let (a, b) = menu_rect(*n, w, h);
-                    if (a..a + 126).contains(&(x as usize))
-                        && y >= b as i32
-                        && let Some((_, action)) = MENUS[*n].get((y as usize - b) / 12)
-                    {
-                        self.action(*action);
-                    } else {
-                        ed.dialog = None;
-                    }
-                }
+                Dialog::Menu(_) => ed.dialog = None,
                 Dialog::Jump(_) => {
                     if (56..69).contains(&y) && (24..251).contains(&x) {
                         if x < 64 {
@@ -597,18 +581,6 @@ impl App {
             return true;
         }
         false
-    }
-    pub fn finish_playlist_menu(&mut self, el: &winit::event_loop::ActiveEventLoop) {
-        if let Some(Dialog::Menu(n)) = self.view.editor.dialog {
-            let (x, y) = self.point(Panel::Playlist);
-            let (w, h) = self.view.size(Panel::Playlist);
-            let (a, b) = menu_rect(n, w, h);
-            if (a..a + 126).contains(&(x as usize))
-                && (b..b + MENUS[n].len() * 12).contains(&(y as usize))
-            {
-                self.playlist_click(x, y, el);
-            }
-        }
     }
     pub fn drag_rows(&mut self, i: usize, start: i32, y: i32, release: bool) {
         let h = self.view.size(Panel::Playlist).1 as i32;

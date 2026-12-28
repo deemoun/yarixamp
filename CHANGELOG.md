@@ -2,6 +2,8 @@
 
 ## 1.0.6 — Unreleased
 
+- Open player and playlist menus in separate, skin-matched popups with larger
+  rows that follow interface scaling and display DPI independently of player zoom.
 - Recover desktop radio, HLS and podcast playback from temporary connection
   failures and refill the buffer before resuming after a stall.
 - Resume the same episode online or offline, mark episodes played or unplayed,

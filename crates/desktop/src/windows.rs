@@ -6,6 +6,7 @@ mod geometry;
 pub(crate) mod instance;
 #[cfg(windows)]
 pub(crate) mod instance;
+pub(crate) mod popup;
 use super::*;
 pub(crate) use geometry::Geometry;
 use layout::{Frames, Rect};
@@ -560,7 +561,7 @@ impl App {
             mask_size.width,
             mask_size.height,
             self.view.shade[p as usize],
-            self.view.menu == Some(p),
+            self.view.menu == Some(p) && self.view.menu_kind != Menu::Main,
         );
         if d.mask_key != Some(key) {
             let mask = if key.3 {

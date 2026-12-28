@@ -316,7 +316,9 @@ Refresh public previews using the phase 16.4 procedure below.
 
 Keep `./run.sh --gui` as a macOS alias. The player in `crates/desktop` uses
 winit for events, softbuffer for pixels and rfd for local file selection.
-Keep hit testing in skin coordinates. Send commands to the audio worker
+Keep hit testing in skin coordinates. Keep transient menus in windows/popup.rs
+and view/context.rs, independent of saved window geometry and player zoom.
+Use YARIXAMP_TEST_POPUP=1 with --smoke-test to verify first paint and dismissal. Send commands to the audio worker
 and reuse the shared Session, Queue and Player. Keep playback local and
 independent of legacy settings. Run `cargo test --locked -p yarixamp-desktop`
 for headless checks. Set `YARIXAMP_SNAPSHOT_DIR` to an existing directory

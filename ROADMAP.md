@@ -947,6 +947,8 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 
 ## 1.0.6 — Windows MSI and desktop updates
 
+- [x] Move player and playlist menus outside the skin bounds with DPI-aware
+      sizing, keyboard navigation and monitor-edge placement where supported.
 - [x] Replace the Inno Setup build with a per-user MSI, keep the standalone
       EXE and include the MIT license with its dependency notices.
 - [x] Match uploaded desktop packages by OS, architecture and version before announcing updates.

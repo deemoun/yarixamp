@@ -1,5 +1,5 @@
 use super::*;
-use crate::editor::{Dialog, MENUS, menu_rect};
+use crate::editor::Dialog;
 
 pub(super) struct RowLabel {
     label: String,
@@ -295,14 +295,7 @@ impl Canvas {
             };
             let caption = (t.face, t.accent);
             match dialog {
-                Dialog::Menu(n) => {
-                    let (x, y) = menu_rect(*n, w, h);
-                    self.rect(x - 1, y - 1, 128, MENUS[*n].len() * 12 + 2, t.edge);
-                    self.rect(x, y, 126, MENUS[*n].len() * 12, t.bg);
-                    for (i, (label, _)) in MENUS[*n].iter().enumerate() {
-                        self.label(label, x + 5, y + 3 + i * 12, 23, (t.bg, t.ink));
-                    }
-                }
+                Dialog::Menu(_) => {}
                 Dialog::Jump(query) => {
                     self.rect(24, 22, 227, 49, t.face);
                     self.label(
