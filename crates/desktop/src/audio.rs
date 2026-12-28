@@ -20,7 +20,13 @@ use yarixamp_core::{
 };
 
 use crate::{Message, list::Rows};
+pub(crate) type PodcastFeeds = std::collections::HashMap<[u8; 32], [u8; 32]>;
+pub(crate) type PodcastSpeeds = Vec<([u8; 32], u16)>;
+
 pub enum Command {
+    Sleep(u16),
+    PodcastFeeds(PodcastFeeds),
+    PodcastSpeeds(PodcastSpeeds),
     Configure(Box<crate::profile::Settings>),
     Effects(Sound),
     Output(Option<String>),
@@ -45,7 +51,6 @@ pub enum Command {
     #[cfg(target_os = "macos")]
     PluginFade,
     Toggle,
-    #[cfg(target_os = "macos")]
     Mute,
     Play,
     Pause,
@@ -86,6 +91,9 @@ pub struct State {
     pub streams: Arc<Vec<String>>,
     pub stream_index: usize,
     pub podcast: bool,
+    pub sleep: Option<(std::time::Instant, u16)>,
+    pub podcast_speeds: Arc<PodcastSpeeds>,
+    pub general_speed: Option<u16>,
     pub episode: Option<[u8; 32]>,
     pub listened: Arc<Vec<[u8; 32]>>,
     pub podcasts: Arc<Vec<([u8; 32], f64)>>,
@@ -133,6 +141,9 @@ impl Default for State {
             streams: Default::default(),
             stream_index: 0,
             podcast: false,
+            sleep: None,
+            podcast_speeds: Default::default(),
+            general_speed: None,
             episode: None,
             listened: Default::default(),
             podcasts: Default::default(),
@@ -187,6 +198,7 @@ struct Audio {
     pending_info: Option<mpsc::Receiver<metadata::Metadata>>,
     radio: Option<yarixamp_core::live::Tuner>,
     stream_urls: Vec<url::Url>,
+    feed_ids: PodcastFeeds,
     podcast_folder: Option<std::path::PathBuf>,
     seek_paused: bool,
     caught_up: bool,
@@ -200,7 +212,6 @@ struct Audio {
     resume: Option<f64>,
     presets: Arc<Vec<Preset>>,
     genre: String,
-    #[cfg(target_os = "macos")]
     before_mute: Option<f32>,
     #[cfg(target_os = "macos")]
     audio_language: String,
@@ -367,6 +378,8 @@ impl Audio {
             return Err("Bit-perfect requires stereo PCM".into());
         }
         self.ensure_output(prepared.as_ref().map(PreparedTrack::format))?;
+        let episode = self.download_id(&self.tracks[i].track.path);
+        self.set_episode(episode);
         let track = &self.tracks[i].track;
         let bus = self.output.as_ref().unwrap().mixer();
         #[cfg(target_os = "macos")]
@@ -417,7 +430,6 @@ impl Audio {
                 self.movie_audio = _index;
             }
         }
-        self.ui.episode = self.download_id(&track.path);
         if let Some(id) = self.ui.episode {
             self.resume = self.ui.saved_position(id);
         }
@@ -559,6 +571,21 @@ impl Audio {
             }
         }
         match command {
+            Sleep(minutes) => {
+                self.ui.sleep = (minutes != 0).then(|| {
+                    (
+                        std::time::Instant::now() + Duration::from_secs(u64::from(minutes) * 60),
+                        minutes,
+                    )
+                });
+            }
+            PodcastFeeds(ids) => {
+                self.feed_ids = ids;
+                if self.ui.episode.is_some() {
+                    self.set_episode(self.ui.episode);
+                }
+            }
+            PodcastSpeeds(speeds) => self.ui.podcast_speeds = Arc::new(speeds),
             PodcastFolder(dir) => self.podcast_folder = Some(dir),
             PodcastPositions(saved, played) => {
                 self.ui.podcasts = Arc::new(saved);
@@ -780,7 +807,6 @@ impl Audio {
                 self.handle(action)?;
             }
             RemotePlay | RemotePause | Toggle => {}
-            #[cfg(target_os = "macos")]
             Mute => {
                 let volume = if self.ui.volume > 0. {
                     self.before_mute = Some(self.ui.volume);
@@ -809,6 +835,7 @@ impl Audio {
                 let _ = done.send(());
             }
             Stop => {
+                self.ui.sleep = None;
                 self.pending_info = None;
                 self.isolated = None;
                 #[cfg(target_os = "macos")]
@@ -936,6 +963,13 @@ impl Audio {
     }
 
     fn tick(&mut self) -> Result<()> {
+        if self
+            .ui
+            .sleep
+            .is_some_and(|(deadline, _)| std::time::Instant::now() >= deadline)
+        {
+            self.handle(Command::Stop)?;
+        }
         if self.output.as_ref().is_some_and(playback::Output::failed) {
             self.output = None;
             return Err("Audio output lost. Check the device and restart playback.".into());
@@ -1623,12 +1657,22 @@ pub fn spawn(proxy: EventLoopProxy<Message>) -> mpsc::Sender<Command> {
                     Err(mpsc::RecvTimeoutError::Timeout) => None,
                     Err(_) => break,
                 }
-            } else if a.follows_rate() && a.output.is_some() {
+            } else if a.ui.sleep.is_some() || (a.follows_rate() && a.output.is_some()) {
                 // Paused exclusive streams still hold the device and can be unplugged.
-                match rx.recv_timeout(Duration::from_millis(250)) {
+                let poll_device = a.follows_rate() && a.output.is_some();
+                let timeout = a.ui.sleep.map_or(Duration::MAX, |(deadline, _)| {
+                    deadline.saturating_duration_since(std::time::Instant::now())
+                });
+                let interval = if poll_device {
+                    timeout.min(Duration::from_millis(250))
+                } else {
+                    timeout
+                };
+                match rx.recv_timeout(interval) {
                     Ok(c) => Some(c),
                     Err(mpsc::RecvTimeoutError::Timeout)
-                        if a.output.as_ref().is_some_and(playback::Output::failed) =>
+                        if interval == timeout
+                            || a.output.as_ref().is_some_and(playback::Output::failed) =>
                     {
                         None
                     }

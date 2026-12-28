@@ -2,6 +2,17 @@
 
 ## 1.0.6 — Unreleased
 
+- Browse EQ presets in a larger popup, see control hints and navigate
+  Settings with a skin-matched sidebar and visible keyboard shortcuts.
+- Keep docked panels together when a disconnected display's layout fits
+  the remaining screen. Respect the Windows taskbar while snapping.
+- Install Winamp Modern on demand from the Skin Museum. Use its dedicated
+  desktop layout, CONFIG drawer, color themes and resizable playlist.
+- Skip back 15 seconds or ahead 30 seconds in desktop podcasts and buffered radio.
+  Remember pitch-compensated playback speed per feed across streams and downloads.
+- Import and export OPML subscriptions offline in Settings → Podcasts.
+- Set a 15, 30, 45 or 60 minute sleep timer under Options → Sleep timer.
+
 - Open player and playlist menus in separate, skin-matched popups with larger
   rows that follow interface scaling and display DPI independently of player zoom.
 - Recover desktop radio, HLS and podcast playback from temporary connection

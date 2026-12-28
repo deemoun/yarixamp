@@ -296,6 +296,13 @@ in session.json and leave the confirmed download queue in memory. Check
 episode_stream_to_download with a local audio device and a loopback server.
 Delete only indexed, confirmed copies. Preserve the subscription and marks.
 
+Phase 17.4 keeps OPML import and export local on the podcast worker. Never
+fetch imported feeds, follow OPML includes or export listening data. Pass
+episode-to-feed fingerprints to the audio worker. Keep podcast-speeds.json
+separate from the global speed and session restore. Reuse Player::set_speed
+for pitch compensation. Keep sleep deadlines in memory on the audio worker,
+route expiry through Stop and test expiry without waiting in real time.
+
 ### Native windows and skins
 
 Keep Afterglow as the only bundled skin and default (`None`). Accept the
@@ -306,7 +313,7 @@ Use Display::panel_dpi for the library and support dialogs. Use YarixCheck and Y
 saved zoom and default new profiles to 1.5×. Confirm removal and validate the
 download inside the profile's Skins directory before touching the file.
 Open Installed locally. Only explicit online searches, pagination, installation
-and Get Classic may contact the Museum. Build URLs from fixed hosts and validated
+and explicit Classic or Winamp Modern downloads may contact the Museum. Build URLs from fixed hosts and validated
 IDs. Map static WAL resources in crates/core/src/skin/wal.rs. Never execute
 MAKI or resolve external resources. WAL previews and installs share validated
 archive bytes only on the requested page. Keep restoration, hotkeys and automated tests offline. Regenerate
@@ -318,7 +325,17 @@ Keep `./run.sh --gui` as a macOS alias. The player in `crates/desktop` uses
 winit for events, softbuffer for pixels and rfd for local file selection.
 Keep hit testing in skin coordinates. Keep transient menus in windows/popup.rs
 and view/context.rs, independent of saved window geometry and player zoom.
-Use YARIXAMP_TEST_POPUP=1 with --smoke-test to verify first paint and dismissal. Send commands to the audio worker
+Use YARIXAMP_TEST_POPUP=1 with --smoke-test to verify the main and EQ menus,
+page navigation and dismissal. Keep preset hit tests and labels in view/context.rs.
+Share tooltip targets in cursor.rs and use the current playlist mode. Keep
+Settings navigation, focus and accessibility on the same sidebar geometry.
+Test mixed DPI and monitor removal in layout.rs. Keep the original Modern WAL
+outside Git. Set YARIXAMP_TEST_MODERN to its path for the ignored
+verified_modern_install loopback test. Keep Winamp Modern drawing and hit
+targets together in view/modern.rs. Check the CONFIG drawer seam in layout.rs.
+Use YARIXAMP_PREVIEW_SKIN and YARIXAMP_SNAPSHOT_DIR with a local Modern WAL
+for desktop previews. Preserve static fallback for other WAL layouts.
+Send commands to the audio worker
 and reuse the shared Session, Queue and Player. Keep playback local and
 independent of legacy settings. Run `cargo test --locked -p yarixamp-desktop`
 for headless checks. Set `YARIXAMP_SNAPSHOT_DIR` to an existing directory

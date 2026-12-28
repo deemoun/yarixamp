@@ -125,6 +125,11 @@ Linux and Windows use ureq. The download allows 20 seconds, 128 KiB and no redir
 must match before installation. Startup, hotkeys and subsequent selections
 use local files only. No skin catalog request or download retry runs automatically.
 
+**Get Winamp Modern** uses the same explicit download policy with a fixed
+[WAL archive](https://r2.webampskins.org/skins/aeb178ce767a7783b4926453e89f6a2a.wal)
+and an 8 MiB limit. Verify the pinned SHA-256 and static skin before saving.
+Selecting an installed copy requires no request. Never run MAKI scripts.
+
 **Skin Museum** opens its Installed view offline. Local searches and previews
 read the profile's Skins folder and bundled Afterglow.
 
@@ -186,7 +191,12 @@ request additional ranges or HLS segments. Live timeshift retains up to
 session stores at most 64 SHA-256 URL fingerprints and episode positions.
 A fingerprint can be matched against a known URL. No URL is restored or
 requested from this data.
-Desktop **Settings → Podcasts** reads the local index on first use. New
+Desktop reads the local podcast index at startup to match offline copies
+to feed speeds. OPML import reads a local file and never follows links or
+fetches feeds. Export writes only feed titles and public URLs. Review URLs
+before sharing. The profile's podcast-speeds.json stores up to 4,096 feed
+or direct episode URL fingerprints and percentages on clean exit. Saved
+episodes retain feed fingerprints in podcasts.json after unsubscribe. New
 profiles have no preset feeds. Subscribe and Refresh fetch one RSS feed on request
 (up to 4 MiB). No automatic polling, image lookup or episode prefetch occurs.
 Stream follows the radio rules above. Download requests the selected audio

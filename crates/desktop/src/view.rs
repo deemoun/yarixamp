@@ -1,4 +1,5 @@
 pub(crate) mod context;
+pub(crate) mod modern;
 use crate::audio::State;
 use ab_glyph::{Font as _, ScaleFont};
 use std::collections::HashMap;
@@ -53,6 +54,9 @@ pub enum Menu {
 }
 #[derive(Default)]
 pub struct View {
+    pub modern: bool,
+    pub drawer_tab: usize,
+    pub large_visual: bool,
     #[cfg(target_os = "macos")]
     pub access_focus: Option<(Panel, [usize; 4])>,
     pub display: crate::profile::DisplayOptions,
@@ -70,6 +74,8 @@ pub struct View {
     pub remaining: bool,
     pub pinned: bool,
     pub hover_clutter: bool,
+    #[cfg(not(target_os = "macos"))]
+    pub tip: Option<(Panel, i32, i32, &'static str)>,
     pub global_shortcuts: bool,
     pub menu: Option<Panel>,
     pub menu_kind: Menu,
@@ -86,26 +92,46 @@ impl View {
             .map_or(s.position, |fraction| fraction * s.duration)
     }
 
+    fn seek_bounds(&self) -> (f64, f64, f64) {
+        if self.modern {
+            (6., 218., 36.)
+        } else {
+            (16., 219., 29.)
+        }
+    }
     pub fn seek_grab(&self, s: &State, x: f64) -> Option<f64> {
         if s.status == Status::Stopped || s.duration <= 0. {
             return None;
         }
-        let left = 16. + 219. * (self.position(s) / s.duration).clamp(0., 1.);
+        let (start, travel, thumb) = self.seek_bounds();
+        let left = start + travel * (self.position(s) / s.duration).clamp(0., 1.);
         // Keep the point under the cursor when grabbing the thumb off-center.
-        Some(if (left.floor()..left.floor() + 29.).contains(&x) {
+        Some(if (left.floor()..left.floor() + thumb).contains(&x) {
             x - left
         } else {
-            14.
+            (thumb / 2.).floor()
         })
     }
 
     pub fn preview_seek(&mut self, x: f64, grab: f64) -> f64 {
-        let fraction = ((x - 16. - grab) / 219.).clamp(0., 1.);
+        let (start, travel, _) = self.seek_bounds();
+        let fraction = ((x - start - grab) / travel).clamp(0., 1.);
         self.seek_preview = Some(fraction);
         fraction
     }
 
     pub fn size(&self, p: Panel) -> (usize, usize) {
+        if self.modern {
+            let (w, h) = match p {
+                Panel::Main => (354, 164 + self.visual_height()),
+                Panel::Eq => (354, 116),
+                Panel::Playlist => (
+                    (354 + self.extra.0).min(MAX_PLAYLIST),
+                    (280 + self.extra.1).min(MAX_PLAYLIST),
+                ),
+            };
+            return (w, if self.shade[p as usize] { 25 } else { h });
+        }
         let (dx, dy) = if p == Panel::Playlist {
             self.extra
         } else {
@@ -121,7 +147,8 @@ impl View {
         )
     }
     pub fn playlist_area(&self) -> std::ops::Range<usize> {
-        22..(22 + self.rows() * self.display.playlist_size).min(HEIGHT + self.extra.1 - 38)
+        let start = if self.modern { 41 } else { 22 };
+        start..start + self.rows() * self.display.playlist_size
     }
 
     pub fn playlist_scroll(&mut self, s: &State) -> (&mut crate::scroll::Scroll, usize) {
@@ -138,12 +165,18 @@ impl View {
     }
 
     pub fn rows(&self) -> usize {
-        (HEIGHT + self.extra.1 - 38 - 22) / self.display.playlist_size
+        let available = if self.modern {
+            (280 + self.extra.1).min(MAX_PLAYLIST) - 41 - 26
+        } else {
+            HEIGHT + self.extra.1 - 38 - 22
+        };
+        available / self.display.playlist_size
     }
 }
 
 pub struct Canvas {
     pixels: Vec<u32>,
+    modern_theme: usize,
     pub theme: crate::controls::Palette,
     base: Skin,
     custom: Option<Skin>,
@@ -157,6 +190,7 @@ impl Canvas {
     pub fn new(base: Skin) -> Self {
         Self {
             pixels: vec![],
+            modern_theme: 0,
             theme: crate::controls::Palette::new(&base),
             base,
             custom: None,
@@ -474,6 +508,47 @@ impl Canvas {
                 label.draw(&mut paint, w, line);
             }
         }
+        #[cfg(not(target_os = "macos"))]
+        if let Some((panel, x, y, text)) = v.tip
+            && panel == p
+            && v.display.tips
+            && v.menu.is_none()
+            && h >= 24
+            && let Some(font) = crate::controls::music_font(0)
+        {
+            let mut paint = crate::controls::Paint {
+                theme: self.theme,
+                font,
+                pixels,
+                width,
+                dpi,
+            };
+            let line = crate::controls::TextLine::music(font, 13, 18);
+            let face = font.as_scaled(line.size);
+            let len = (text
+                .chars()
+                .map(|c| face.h_advance(face.glyph_id(c)))
+                .sum::<f32>()
+                .ceil() as usize
+                + 14)
+                .min(w);
+            let left = (x.max(0) as usize).min(w - len);
+            let top = if y + 34 < h as i32 {
+                (y + 12).max(0) as usize
+            } else {
+                (y - 24).max(0) as usize
+            }
+            .min(h - 20);
+            paint.rect(left, top, len, 20, self.theme.accent);
+            paint.rect(left + 1, top + 1, len - 2, 18, self.theme.bg);
+            paint.clipped_label(
+                line,
+                [left + 7, top + 1, len - 12],
+                text,
+                self.theme.ink,
+                top..top + 20,
+            );
+        }
     }
 
     fn draw_inner(
@@ -484,6 +559,7 @@ impl Canvas {
         labels: Option<&mut Vec<playlist::RowLabel>>,
     ) -> &[u32] {
         let (w, h) = v.size(p);
+        self.modern_theme = v.display.modern_theme;
         self.density = self.scale();
         self.stride = w * self.density;
         self.pixels.resize(self.stride * h * self.density, 0);
@@ -505,7 +581,9 @@ impl Canvas {
             0
         };
         let clock = format!("{:02}:{:02}", seconds / 60, seconds % 60);
-        if h == 14 {
+        if v.modern && v.shade[p as usize] {
+            self.modern_shade(s, v, p, w);
+        } else if h == 14 {
             match p {
                 Panel::Main => {
                     self.sprite(
@@ -561,11 +639,13 @@ impl Canvas {
             }
         } else {
             match p {
+                Panel::Main if v.modern => self.modern_player(s, v, &clock, labels.is_some()),
+                Panel::Eq if v.modern => self.modern_eq(s, v),
                 Panel::Main => self.main_window(s, v, seconds, scroll, labels.is_some()),
                 Panel::Eq => self.equalizer(s, v),
                 Panel::Playlist => self.playlist(s, v, (w, h), &clock, labels),
             }
-            if v.menu == Some(p) && v.menu_kind != Menu::Main {
+            if v.menu == Some(p) && v.popup_kind().is_none() {
                 let t = self.theme;
                 self.rect(62, 5, 151, 102, t.edge);
                 self.rect(63, 6, 149, 100, t.face);
@@ -594,36 +674,6 @@ impl Canvas {
                     self.label(&text, 68, 35, 27, (t.selected, t.selected_text));
                     self.label("ENTER  SAVE", 68, 62, 27, (t.face, t.label));
                     self.label("ESC    CANCEL", 68, 80, 27, (t.face, t.label));
-                    return &self.pixels;
-                }
-                if let Menu::Presets(index) = v.menu_kind {
-                    use crate::presets::{PAGE, USERS, label};
-                    let first = index / PAGE * PAGE;
-                    let count = USERS + v.presets.len();
-                    let header = format!(
-                        "PREV    {}/{}    NEXT",
-                        first / PAGE + 1,
-                        count.div_ceil(PAGE)
-                    );
-                    self.label(&header, 68, 8, 27, (t.bg, t.accent));
-                    for row in first..(first + PAGE).min(count) {
-                        let colors = if row == index {
-                            (t.selected, t.selected_text)
-                        } else {
-                            (t.face, t.label)
-                        };
-                        let y = 17 + (row - first) * 9;
-                        self.label(
-                            label(row, &v.presets),
-                            68,
-                            y,
-                            if row >= USERS { 25 } else { 27 },
-                            colors,
-                        );
-                        if row >= USERS {
-                            self.label("X", 198, y, 1, (t.face, t.highlight));
-                        }
-                    }
                     return &self.pixels;
                 }
             }
@@ -664,13 +714,20 @@ impl Canvas {
             return false;
         };
         let title = Self::title(s, v);
-        let line = crate::controls::TextLine::music(font, v.display.font_size as usize, 14);
+        let (bounds, clip, color) = if v.modern {
+            let y = 83 + v.visual_height();
+            ([14, y, 295], y..y + 18, 0xe1edff)
+        } else {
+            ([112, 23, 150], 23..37, theme.display.0)
+        };
+        let span = bounds[2] as f32;
+        let line = crate::controls::TextLine::music(font, v.display.font_size as usize, clip.len());
         let scaled = font.as_scaled(line.size);
         let chars = title.chars().filter(|c| !c.is_control());
         let measure = |c| scaled.h_advance(scaled.glyph_id(c));
         let length = chars.clone().map(measure).sum::<f32>();
         let gap = "     ";
-        let offset = if v.display.marquee && v.editor.opening.is_none() && length > 150. {
+        let offset = if v.display.marquee && v.editor.opening.is_none() && length > span {
             (v.position(s).max(0.) * 20.) as f32 % (length + gap.chars().map(measure).sum::<f32>())
         } else {
             0.
@@ -684,18 +741,18 @@ impl Canvas {
             width,
             dpi,
         };
-        if length > 150. && !v.display.marquee {
-            paint.clipped_label(line, [112, 23, 150], title, theme.display.0, 23..37);
+        if length > span && !v.display.marquee {
+            paint.clipped_label(line, bounds, title, color, clip);
             return true;
         }
         let repeat = (offset > 0.).then(|| chars.clone()).into_iter().flatten();
         paint.draw_label(
             line,
-            [112, 23, 150],
+            bounds,
             chars.chain(gap.chars()).chain(repeat),
-            theme.display.0,
-            23..37,
-            Some(offset - (150. - length).max(0.) / 2.),
+            color,
+            clip,
+            Some(offset - (span - length).max(0.) / 2.),
         );
         true
     }

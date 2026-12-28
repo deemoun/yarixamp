@@ -53,10 +53,14 @@ pub fn drag(
         a.x += delta.0;
         a.y += delta.1;
         if let Some(s) = screen {
-            consider(&mut edge[0], s.x - a.x);
-            consider(&mut edge[0], s.right() - a.right());
-            consider(&mut edge[1], s.y - a.y);
-            consider(&mut edge[1], s.bottom() - a.bottom());
+            if a.y < s.bottom() && a.bottom() > s.y {
+                consider(&mut edge[0], s.x - a.x);
+                consider(&mut edge[0], s.right() - a.right());
+            }
+            if a.x < s.right() && a.right() > s.x {
+                consider(&mut edge[1], s.y - a.y);
+                consider(&mut edge[1], s.bottom() - a.bottom());
+            }
         }
         for (j, b) in start.iter().enumerate() {
             let Some(b) = b else { continue };
@@ -88,6 +92,44 @@ pub fn drag(
         }
     }
     result
+}
+
+/// Open the Modern drawer below the transport, moving only an attached playlist.
+pub fn drawer(mut frames: Frames, old: Option<Rect>) -> Frames {
+    let Some(main) = frames[0] else { return frames };
+    let mut seam = main.bottom();
+    if let Some(eq) = &mut frames[1] {
+        eq.x = main.x;
+        eq.y = seam;
+        seam = eq.bottom();
+    }
+    if let Some(list) = &mut frames[2]
+        && list.x == main.x
+        && (list.y == main.bottom()
+            || old.is_some_and(|eq| eq.x == list.x && list.y == eq.bottom()))
+    {
+        list.y = seam;
+    }
+    frames
+}
+
+#[test]
+fn modern_drawer_keeps_playlist_seam() {
+    let r = |y, h| {
+        Some(Rect {
+            x: -440,
+            y,
+            w: 443,
+            h,
+        })
+    };
+    let start = [r(30, 205), r(800, 145), r(235, 350)];
+    let mut opened = drawer(start, None);
+    assert_eq!(opened, [start[0], r(235, 145), r(380, 350)]);
+    let old = opened[1].take();
+    assert_eq!(drawer(opened, old)[2], start[2]);
+    opened[2] = r(700, 350);
+    assert_eq!(drawer(opened, old)[2], opened[2]);
 }
 
 /// Rebuild connected components from their original seams after zoom or shade.
@@ -231,18 +273,45 @@ fn zoom_and_screen_edges() {
 
 /// Keep a usable piece of the title bar accessible after a display disappears.
 pub fn recover(frames: Frames, screens: &[Rect]) -> Frames {
+    let reachable = |f: Rect| {
+        screens.iter().any(|s| {
+            f.x.max(s.x) + 48 <= f.right().min(s.right()) && f.y >= s.y && f.y + 14 <= s.bottom()
+        })
+    };
+    let closest = |f: Rect| {
+        screens.iter().min_by_key(|s| {
+            f.x.abs_diff(f.x.clamp(s.x, s.right()))
+                .saturating_add(f.y.abs_diff(f.y.clamp(s.y, s.bottom())))
+        })
+    };
+    // Preserve spacing when the entire player was on a disconnected display.
+    if !frames.into_iter().flatten().any(reachable)
+        && let Some(anchor) = frames[0]
+        && let Some(s) = closest(anchor)
+    {
+        let mut left = anchor.x;
+        let mut top = anchor.y;
+        let mut right = anchor.right();
+        let mut bottom = anchor.bottom();
+        for f in frames.into_iter().flatten() {
+            left = left.min(f.x);
+            top = top.min(f.y);
+            right = right.max(f.right());
+            bottom = bottom.max(f.bottom());
+        }
+        if right - left <= s.w && bottom - top <= s.h {
+            let dx = 0.clamp(s.x - left, s.right() - right);
+            let dy = 0.clamp(s.y - top, s.bottom() - bottom);
+            return drag(frames, 0, (dx, dy), 0, None);
+        }
+    }
     let mut result = frames;
     for (i, frame) in frames.iter().enumerate() {
         let Some(mut f) = *frame else { continue };
-        if screens.iter().any(|s| {
-            f.x.max(s.x) + 48 <= f.right().min(s.right()) && f.y >= s.y && f.y + 14 <= s.bottom()
-        }) {
+        if reachable(f) {
             continue;
         }
-        let Some(s) = screens
-            .iter()
-            .min_by_key(|s| s.x.abs_diff(f.x).saturating_add(s.y.abs_diff(f.y)))
-        else {
+        let Some(s) = closest(f) else {
             continue;
         };
         f.x = f.x.clamp(s.x, (s.right() - f.w).max(s.x));
@@ -334,6 +403,25 @@ fn mixed_dpi_and_monitor_removal() {
     assert_ne!(recovered[1], recovered[2]);
     assert!(recovered.iter().flatten().all(|w| w.right() <= 0));
     assert_eq!(recover(start, &[]), start);
+    let docked = [
+        panel(-1110, 14, 413, 174),
+        panel(-697, 14, 413, 174),
+        panel(-1110, 188, 826, 550),
+    ];
+    assert_eq!(
+        recover(docked, &screens[1..]),
+        [
+            panel(0, 14, 413, 174),
+            panel(413, 14, 413, 174),
+            panel(0, 188, 826, 550)
+        ]
+    );
+    let split = [
+        panel(160, 160, 413, 174),
+        panel(3, -450, 413, 174),
+        panel(-605, 5, 413, 174),
+    ];
+    assert_eq!(drag(split, 0, (0, 0), 10, Some(screens[1])), split);
 }
 
 #[test]

@@ -17,6 +17,8 @@ unsafe extern "C" {
     fn desktop_login_settings();
 }
 pub(super) const STEP: usize = 32;
+const NAV_TOP: usize = 62;
+const NAV_STEP: usize = 40;
 const PAGES: &[(&str, NamedKey)] = &[
     ("General", NamedKey::F1),
     ("Audio", NamedKey::F2),
@@ -85,6 +87,8 @@ const PLAY: &[&str] = &[
     "Link equalizer to player size",
     #[cfg(target_os = "macos")]
     "Single-click playlist menus",
+    #[cfg(not(target_os = "macos"))]
+    "Player tooltips",
 ];
 #[cfg(target_os = "macos")]
 const VIDEO: &[&str] = &[
@@ -168,6 +172,8 @@ impl Setup {
             #[cfg(not(target_os = "macos"))]
             (DISPLAY, 10) => d.marquee,
             (DISPLAY, 0..LIST_FONT) => *{ d }.flag(i),
+            #[cfg(not(target_os = "macos"))]
+            (PLAYBACK, 5) => d.tips,
             (PLAYBACK, _) => [
                 state.shuffle,
                 state.repeat,
@@ -263,7 +269,7 @@ impl Setup {
             7 => &[
                 "Snap distance",
                 "Always show clutter bar",
-                "Main window tooltips",
+                "Player tooltips",
                 "Scroll long titles",
                 "Show leading zero in clock",
                 "Show playlist extensions",
@@ -331,31 +337,62 @@ impl Setup {
             _ => &[],
         }
     }
+    pub(super) fn navigation(&self, x: usize, y: usize) -> Option<usize> {
+        let i = y.checked_sub(NAV_TOP)? / NAV_STEP;
+        ((9..SIDE - 5).contains(&x) && i < self.pages().len()).then_some(i)
+    }
     pub(super) fn render(&self, p: &mut Paint, state: &State, view: &View, scale: f64) {
         p.pixels.fill(p.theme.face);
         p.rect(7, 7, SIDE - 10, HEIGHT - 14, p.theme.bg);
-        for (i, &(name, _)) in self.pages().iter().enumerate() {
-            let y = 9 + i * 32;
+        let t = p.theme;
+        for (i, h) in [8, 16, 24, 12, 20, 10].into_iter().enumerate() {
+            p.rect(
+                21 + i * 5,
+                32 - h / 2,
+                3,
+                h,
+                controls::mix(t.accent, t.ink, (i * 20) as u32),
+            );
+        }
+        p.sized_label(22., 60, 17, SIDE - 68, "YarixAmp", t.accent);
+        p.rect(18, 53, SIDE - 34, 1, controls::mix(t.bg, t.ink, 24));
+        for (i, &(name, key)) in self.pages().iter().enumerate() {
+            let y = NAV_TOP + i * NAV_STEP;
+            let selected = i == self.page;
             #[cfg(target_os = "macos")]
             if let Some(tree) = p.access.as_deref_mut() {
-                tree.click(name, [9, y, SIDE - 14, 30]);
-                if self.page == i {
+                tree.click(name, [9, y, SIDE - 14, NAV_STEP]);
+                if selected {
                     tree.describe_last(format!("{name}, selected"));
                 }
             }
-            if i == self.page {
-                p.rect(9, y, SIDE - 14, 30, p.theme.selected);
-                p.rect(9, y, 3, 30, p.theme.accent);
-            }
-            p.label(
-                15,
-                y + 4,
-                SIDE - 24,
-                name,
-                if i == self.page {
-                    p.theme.selected_text
+            let color = if selected {
+                p.rect(9, y, SIDE - 14, NAV_STEP - 2, t.selected);
+                p.rect(9, y, 4, NAV_STEP - 2, t.accent);
+                t.selected_text
+            } else {
+                if self.nav_hover == Some(i) {
+                    p.rect(
+                        9,
+                        y,
+                        SIDE - 14,
+                        NAV_STEP - 2,
+                        controls::mix(t.bg, t.ink, 12),
+                    );
+                }
+                t.ink
+            };
+            p.label(21, y + 7, SIDE - 60, name, color);
+            p.sized_label(
+                14.,
+                SIDE - 36,
+                y + 9,
+                30,
+                &format!("{key:?}"),
+                if selected {
+                    color
                 } else {
-                    p.theme.ink
+                    controls::mix(t.bg, color, 74)
                 },
             );
         }
@@ -389,8 +426,10 @@ impl Setup {
         if self.page == PLUGINS {
             return self.manager.render(p, self.focus, self.plugin_catalog);
         }
-        p.section(7, PAGES[self.page].0);
-        p.button(418, FOOTER, 78, "Close");
+        p.rect(9, 7, 488, 28, p.theme.bg);
+        p.rect(9, 7, 4, 28, p.theme.accent);
+        p.sized_label(20., 20, 7, 464, PAGES[self.page].0, p.theme.accent);
+        p.action(418, FOOTER, 78, "Close", true);
         if self.page == 2 {
             return self.radio.render(p);
         } else if self.page == PODCASTS {
@@ -424,6 +463,22 @@ impl Setup {
         );
         for (i, name) in self.options().iter().enumerate() {
             let y = 70 + i * self.row_step();
+            if self.page == 0 {
+                let shade = if self.focus == i {
+                    12
+                } else if matches!(i,4..=7|11..) {
+                    6
+                } else {
+                    3
+                };
+                p.rect(
+                    9,
+                    y - 3,
+                    488,
+                    30,
+                    controls::mix(p.theme.face, p.theme.label, shade),
+                );
+            }
             if self.focus == i {
                 p.rect(10, y, 3, 24, p.theme.accent);
             }
@@ -585,8 +640,8 @@ impl App {
             return;
         }
         if x < SIDE {
-            if y >= 9 {
-                self.select_page((y - 9) / STEP);
+            if let Some(page) = self.setup.navigation(x, y) {
+                self.select_page(page);
             }
             return;
         }
@@ -676,13 +731,20 @@ impl App {
                 self.redraw();
                 return;
             }
+            #[cfg(target_os = "macos")]
             PLAYBACK if i == 5 => {
                 self.view.display.eq_linked ^= true;
                 self.resize();
                 return;
             }
+            #[cfg(target_os = "macos")]
             PLAYBACK if i == 6 => {
                 self.view.display.single_click ^= true;
+                return;
+            }
+            #[cfg(not(target_os = "macos"))]
+            PLAYBACK if i == 5 => {
+                self.view.display.tips ^= true;
                 return;
             }
             PLAYBACK => {
@@ -860,4 +922,18 @@ impl Setup {
         }
         self.redraw();
     }
+}
+
+#[test]
+fn navigation_matches_visible_sections() {
+    let mut setup = Setup::default();
+    assert_eq!(setup.navigation(21, NAV_TOP - 1), None);
+    for i in 0..CATALOG {
+        assert_eq!(setup.navigation(21, NAV_TOP + i * NAV_STEP + 12), Some(i));
+    }
+    let y = NAV_TOP + CATALOG * NAV_STEP;
+    assert_eq!(setup.navigation(21, y), None);
+    setup.plugin_catalog = true;
+    assert_eq!(setup.navigation(21, y), Some(CATALOG));
+    assert!(y + NAV_STEP <= HEIGHT - 7);
 }

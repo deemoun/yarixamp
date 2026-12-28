@@ -71,6 +71,7 @@ fn controls_and_preview() {
                     &url::Url::parse(&format!("https://example.org/episode-{n}.mp3")).unwrap(),
                 )
             };
+            state.episode = Some(id(1042));
             state.listened = std::sync::Arc::new(vec![id(1043)]);
             state.podcasts = std::sync::Arc::new(vec![(id(1044), 438.)]);
         }

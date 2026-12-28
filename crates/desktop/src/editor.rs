@@ -442,8 +442,9 @@ impl App {
             return false;
         }
         let (x, y) = self.point(Panel::Playlist);
-        let (w, h) = self.view.size(Panel::Playlist);
-        if h == 14
+        let (w, _) = self.view.size(Panel::Playlist);
+        let area = self.view.playlist_area();
+        if self.view.shade[2]
             || !(12..w as i32 - 19).contains(&x)
             || !self.view.playlist_area().contains(&(y as usize))
         {
@@ -452,7 +453,7 @@ impl App {
         let i = self
             .view
             .scroll
-            .at(y as usize - 22, self.view.display.playlist_size);
+            .at(y as usize - area.start, self.view.display.playlist_size);
         let ed = &mut self.view.editor;
         if i >= ed.list.rows.len() {
             return false;
@@ -475,12 +476,15 @@ impl App {
     ) -> bool {
         let area = self.view.playlist_area();
         let (w, h) = self.view.size(Panel::Playlist);
+        if self.view.shade[2] {
+            return false;
+        }
         if self.state.station.is_some() {
             if h > 14 && (12..w as i32 - 19).contains(&x) && area.contains(&(y as usize)) {
                 let i = self
                     .view
                     .stream_scroll
-                    .at(y as usize - 22, self.view.display.playlist_size);
+                    .at(y as usize - area.start, self.view.display.playlist_size);
                 if i < self.state.streams.len() {
                     if i == self.state.stream_index {
                         self.send(Command::Toggle);
@@ -527,10 +531,7 @@ impl App {
             self.redraw();
             return true;
         }
-        if h == 14 {
-            return false;
-        }
-        if (11..=30).contains(&(h as i32 - y)) {
+        if !self.view.modern && (11..=30).contains(&(h as i32 - y)) {
             let n = match x {
                 10..=36 => Some(0),
                 39..=65 => Some(1),
@@ -550,7 +551,7 @@ impl App {
             let i = self
                 .view
                 .scroll
-                .at(y as usize - 22, self.view.display.playlist_size);
+                .at(y as usize - area.start, self.view.display.playlist_size);
             let Some(row) = ed.list.rows.get(i) else {
                 return true;
             };
@@ -583,11 +584,11 @@ impl App {
         false
     }
     pub fn drag_rows(&mut self, i: usize, start: i32, y: i32, release: bool) {
-        let h = self.view.size(Panel::Playlist).1 as i32;
-        if !release && y < 21 {
+        let area = self.view.playlist_area();
+        if !release && y < area.start as i32 - 1 {
             self.scroll(-1)
         }
-        if !release && y > h - 39 {
+        if !release && y >= area.end as i32 {
             self.scroll(1)
         }
         let ed = &mut self.view.editor;
@@ -597,8 +598,8 @@ impl App {
                 self.view
                     .scroll
                     .at(
-                        (y - 22 + self.view.display.playlist_size.div_ceil(2) as i32).max(0)
-                            as usize,
+                        (y - area.start as i32 + self.view.display.playlist_size.div_ceil(2) as i32)
+                            .max(0) as usize,
                         self.view.display.playlist_size,
                     )
                     .min(ed.list.rows.len()),

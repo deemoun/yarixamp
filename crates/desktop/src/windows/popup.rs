@@ -2,32 +2,10 @@
 use super::*;
 use crate::view::context::PopupKind;
 
-fn work_area(m: winit::monitor::MonitorHandle) -> Rect {
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO};
-        use winit::platform::windows::MonitorHandleExtWindows;
-        let mut info = MONITORINFO {
-            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        // SAFETY: winit owns the monitor handle and info has the required size.
-        if unsafe { GetMonitorInfoW(m.hmonitor() as _, &mut info) } != 0 {
-            let r = info.rcWork;
-            return Rect {
-                x: r.left,
-                y: r.top,
-                w: r.right - r.left,
-                h: r.bottom - r.top,
-            };
-        }
-    }
-    monitor(m)
-}
-
 pub(crate) struct Popup {
     kind: PopupKind,
     display: Display,
+    scroll: f64,
 }
 
 fn place(screen: Rect, anchor: (i32, i32), w: i32, h: i32) -> (i32, i32) {
@@ -77,6 +55,7 @@ impl App {
         };
         let p = match kind {
             PopupKind::Player(p) => p,
+            PopupKind::Presets => Panel::Eq,
             PopupKind::List(_) => Panel::Playlist,
         };
         if !self.view.visible[p as usize] || self.displays[self.display_index(p)].is_none() {
@@ -111,7 +90,7 @@ impl App {
             .with_inner_size(size)
             .with_window_level(WindowLevel::AlwaysOnTop);
         if !self.stacked
-            && let Some(screen) = owner.current_monitor().map(work_area)
+            && let Some(screen) = owner.current_monitor().map(monitor)
         {
             let factor = owner.scale_factor() / units(owner.scale_factor());
             let cursor = self.cursor_in_desktop(p);
@@ -144,7 +123,11 @@ impl App {
         let mut display = Display::new(el, attrs, "popup");
         display.logical_size = size;
         display.window.focus_window();
-        self.popup = Some(Popup { kind, display });
+        self.popup = Some(Popup {
+            kind,
+            display,
+            scroll: 0.,
+        });
     }
 
     pub(crate) fn verify_popup(&mut self, el: &ActiveEventLoop) -> bool {
@@ -166,7 +149,17 @@ impl App {
             d.window.scale_factor()
         );
         assert!(size.height > 116.);
-        self.key(Panel::Main, Key::Named(NamedKey::Escape), el);
+        if self.popup.as_ref().unwrap().kind != PopupKind::Presets {
+            self.key(Panel::Main, Key::Named(NamedKey::Escape), el);
+            self.open_presets();
+            self.sync_popup(el);
+            return false;
+        }
+        self.key(Panel::Eq, Key::Named(NamedKey::PageDown), el);
+        assert!(
+            matches!(self.view.menu_kind, Menu::Presets(i) if (crate::presets::PAGE..2*crate::presets::PAGE).contains(&i))
+        );
+        self.key(Panel::Eq, Key::Named(NamedKey::Escape), el);
         self.sync_popup(el);
         assert!(self.popup.is_none());
         true
@@ -176,7 +169,7 @@ impl App {
         self.popup = None;
         self.view.editor.track_menu = false;
         match self.view.popup_kind() {
-            Some(PopupKind::Player(_)) => self.view.menu = None,
+            Some(PopupKind::Player(_) | PopupKind::Presets) => self.view.menu = None,
             Some(PopupKind::List(_)) => self.view.editor.dialog = None,
             None => {}
         }
@@ -193,7 +186,7 @@ impl App {
                 self.dismiss_popup();
                 self.action(editor::MENUS[n][row].1);
             }
-            None => {}
+            None | Some(PopupKind::Presets) => {}
         }
         self.redraw();
     }
@@ -257,6 +250,9 @@ impl App {
                 }
                 return true;
             }
+            // AppKit can queue an initial blur before the new menu takes focus.
+            #[cfg(target_os = "macos")]
+            WindowEvent::Focused(false) if m.display.window.has_focus() => return true,
             WindowEvent::CloseRequested | WindowEvent::Focused(false) => self.dismiss_popup(),
             WindowEvent::CursorMoved { position, .. } => {
                 m.display.cursor = *position;
@@ -273,15 +269,47 @@ impl App {
                 if *state == ElementState::Pressed || tracking {
                     let (x, y) = m.point(m.display.cursor);
                     kind.hover(&mut self.view, x, y);
-                    self.activate_popup(el);
+                    if kind == PopupKind::Presets {
+                        self.preset_click(x, y);
+                    } else {
+                        self.activate_popup(el);
+                    }
                 }
             }
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
                 ..
             } => self.dismiss_popup(),
+            WindowEvent::MouseWheel { delta, .. } if kind == PopupKind::Presets => {
+                let dy = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => *y as f64,
+                    MouseScrollDelta::PixelDelta(pos) => {
+                        m.scroll += pos.y / (30. * m.display.window.scale_factor());
+                        let steps = m.scroll.trunc();
+                        m.scroll -= steps;
+                        steps
+                    }
+                };
+                if let Menu::Presets(index) = self.view.menu_kind
+                    && dy != 0.
+                {
+                    self.preset_key(
+                        index,
+                        &Key::Named(if dy > 0. {
+                            NamedKey::ArrowUp
+                        } else {
+                            NamedKey::ArrowDown
+                        }),
+                    );
+                }
+            }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 match kind {
+                    PopupKind::Presets => {
+                        if let Menu::Presets(index) = self.view.menu_kind {
+                            self.preset_key(index, &event.logical_key);
+                        }
+                    }
                     PopupKind::Player(p) => self.context_key(p, &event.logical_key, el),
                     PopupKind::List(n) => {
                         let len = editor::MENUS[n].len();

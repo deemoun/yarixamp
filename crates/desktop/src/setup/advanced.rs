@@ -76,7 +76,7 @@ impl App {
                 1 => d.clutter ^= true,
                 2 => {
                     d.tips ^= true;
-                    self.main_hover(false)
+                    self.panel_hover(Panel::Main, false)
                 }
                 3 => d.marquee ^= true,
                 4 => d.zero ^= true,

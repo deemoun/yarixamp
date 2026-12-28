@@ -83,16 +83,18 @@ Press **U** to choose an output, adjust crossfade or set how much of the LFE cha
 
 ## Make it yours
 
-**Afterglow** comes with every build. Press **K** to open a local WSZ, MSZ or WAL file. [Modern skins](MANUAL.md#choose-a-skin) adapt static artwork to the player layout. [Download Afterglow separately](resources/Afterglow.wsz).
+**Afterglow** comes with every build. Press **K** to open a local WSZ, MSZ or WAL file. [Winamp Modern](MANUAL.md#choose-a-skin) has a dedicated desktop layout. Other WAL skins adapt static artwork to the standard player. [Download Afterglow separately](resources/Afterglow.wsz).
 
 Right-click and choose **Skins → Skin Museum**. It opens offline. Select **Classic online** or **WAL online**, search, preview a skin and choose **Install & apply**. Manage saved skins under **Installed**.
+
+Choose **Skins → Get Winamp Modern** to download the verified WAL once and use it offline. Open **CONFIG** beside the volume control for the equalizer, options and color themes.
 
 For [Classic 2.91](https://skins.webamp.org/skin/2f245e741b6bd4e1a122a28489f0c7b7), choose **Skins → Get Classic (Museum)**. After the optional download, press **0** for Classic or **9** for Afterglow, even offline.
 
 ## Music, radio and video
 
 - **Local audio** — Play MP3, MP2, WAV, FLAC, PCM AIFF, Apple Lossless, Ogg Vorbis, Opus, AU and MIDI on all three platforms. [Format guide](MANUAL.md#local-audio-on-macos-windows-and-linux)
-- **Radio and podcasts** — Subscribe to a public RSS feed and queue downloads in **Settings → Podcasts**. Switch between streaming and offline copies without losing your place. Open a direct episode URL, adjust speed, seek within recordings or rewind live radio by up to 90 seconds. Open **Settings → Radio directory**. Search saved stations offline and confirm a station to connect. [Radio and HLS](MANUAL.md#internet-radio)
+- **Radio and podcasts** — Subscribe to a public RSS feed and queue downloads in **Settings → Podcasts**. Import or export OPML subscriptions offline. Switch between streams and downloads without losing your place or preferred podcast speed. Use **Options → Sleep timer** to stop after 15–60 minutes. Open a direct episode URL, adjust speed, seek within recordings or rewind live radio by up to 90 seconds. Open **Settings → Radio directory**. Search saved stations offline and confirm a station to connect. [Radio and HLS](MANUAL.md#internet-radio)
 - **Video** — Right-click the picture to choose audio and subtitles. Double-click for fullscreen. On [Windows and Linux](MANUAL.md#local-video-on-windows-and-linux), try VP8 with Vorbis in WebM or FFV1 with FLAC in MKV. On [macOS](MANUAL.md#local-video-on-macos), MKV, WebM and AVI need the [offline converter](guide/plugins/ffmpeg.md).
 - **Install a plug-in** — Choose **YarixAmp → Plug-ins** on macOS or **Settings → Plug-ins** on Windows and Linux. Click **Install…** and select a trusted local `.yarixplugin` folder.
 - **Build a plug-in** — Use the [Rust SDK and examples](plugins/QUICKSTART.md) for macOS, Linux and Windows.

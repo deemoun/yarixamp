@@ -12,7 +12,8 @@ use url::Url;
 use yarixamp_core::live::podcast::{self, Episode, Feed};
 
 const SEARCH: [usize; 4] = [14, 35, 377, 24];
-const ROWS: usize = 13;
+const ROWS: usize = 11;
+const BOTTOM: usize = TOP + ROWS * 23;
 const TOP: usize = 139;
 const INDEX_LIMIT: u64 = 16 << 20;
 
@@ -20,9 +21,15 @@ const INDEX_LIMIT: u64 = 16 << 20;
 pub(crate) struct Library {
     feeds: Vec<Feed>,
     saved: Vec<Episode>,
+    #[serde(default)]
+    saved_feeds: Vec<([u8; 32], [u8; 32])>,
+    #[serde(skip)]
+    ids: audio::PodcastFeeds,
 }
 
 enum Task {
+    Import(PathBuf),
+    Export(PathBuf),
     Load,
     Subscribe(Url),
     Remove(Url),
@@ -31,6 +38,8 @@ enum Task {
     Play(Episode),
 }
 pub(crate) enum Update {
+    Exported,
+    Imported(Library, usize, usize),
     Progress(u64),
     Library(Library, Option<Url>),
     Play(Arc<list::Row>),
@@ -80,6 +89,123 @@ fn local(path: &Path, episode: &Episode) -> Result<playback::Track, &'static str
 }
 
 impl Library {
+    fn index_feeds(&mut self) {
+        self.ids = self.saved_feeds.iter().copied().collect();
+        for f in &self.feeds {
+            let key = audio::episode_id(&f.url);
+            for ep in &f.episodes {
+                self.ids.insert(audio::episode_id(&ep.url), key);
+            }
+        }
+        self.saved_feeds = self
+            .saved
+            .iter()
+            .filter_map(|ep| {
+                let id = audio::episode_id(&ep.url);
+                Some((id, *self.ids.get(&id)?))
+            })
+            .collect();
+    }
+
+    fn import_opml(&mut self, path: &Path) -> Result<(usize, usize), &'static str> {
+        use std::io::Read;
+        let mut xml = String::new();
+        let file = fs::File::open(path).map_err(|_| "Cannot open OPML")?;
+        if !file.metadata().is_ok_and(|m| m.is_file()) {
+            return Err("Expected an OPML file");
+        }
+        file.take(INDEX_LIMIT + 1)
+            .read_to_string(&mut xml)
+            .map_err(|_| "Expected UTF-8 OPML")?;
+        if xml.len() as u64 > INDEX_LIMIT {
+            return Err("OPML file too large");
+        }
+        let doc = roxmltree::Document::parse_with_options(
+            &xml,
+            roxmltree::ParsingOptions {
+                nodes_limit: 100_000,
+                ..Default::default()
+            },
+        )
+        .map_err(|_| "Invalid OPML")?;
+        let root = doc.root_element();
+        let body = root
+            .children()
+            .find(|n| root.has_tag_name("opml") && n.has_tag_name("body"))
+            .ok_or("Missing OPML body")?;
+        let start = self.feeds.len();
+        let mut seen: std::collections::HashSet<_> =
+            self.feeds.iter().map(|f| f.url.clone()).collect();
+        let mut skipped = 0;
+        for node in body.descendants().filter(|n| n.has_tag_name("outline")) {
+            let Some(raw) = node
+                .attribute("xmlUrl")
+                .or_else(|| node.attribute("xmlurl"))
+            else {
+                continue;
+            };
+            let Some(url) = Url::parse(raw.trim())
+                .ok()
+                .filter(|url| profile::public_station(url.as_str()) && seen.insert(url.clone()))
+            else {
+                skipped += 1;
+                continue;
+            };
+            if self.feeds.len() - start >= 4096 {
+                return Err("Too many subscriptions in OPML");
+            }
+            let title = node
+                .attribute("text")
+                .or_else(|| node.attribute("title"))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(url.host_str().unwrap_or_default())
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(256)
+                .collect();
+            self.feeds.push(Feed {
+                url,
+                title,
+                episodes: vec![],
+            });
+        }
+        Ok((self.feeds.len() - start, skipped))
+    }
+
+    fn export_opml(&self, path: &Path) -> Result<(), &'static str> {
+        if !path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("opml"))
+        {
+            return Err("Choose a .opml file");
+        }
+        let escape = |s: &str| {
+            s.replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+                .replace('"', "&quot;")
+        };
+        let mut xml = String::from(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0"><head><title>YarixAmp subscriptions</title></head><body>
+"#,
+        );
+        for f in &self.feeds {
+            xml.push_str(&format!(
+                r#"  <outline type="rss" text="{}" xmlUrl="{}"/>
+"#,
+                escape(&f.title),
+                escape(f.url.as_str())
+            ));
+        }
+        xml.push_str("</body></opml>\n");
+        if xml.len() as u64 > INDEX_LIMIT {
+            return Err("OPML export too large");
+        }
+        profile::write(path, xml.as_bytes()).map_err(|_| "Cannot export OPML")
+    }
+
     fn run(
         root: &Path,
         task: Task,
@@ -115,10 +241,19 @@ impl Library {
                 !missing(&path)
             });
         }
+        let mut imported = None;
+        if matches!(task, Task::Load | Task::Subscribe(_) | Task::Remove(_)) {
+            lib.index_feeds();
+        }
         let mut select = None;
         let mut deleted = None;
         match task {
             Task::Load => return Ok(Update::Library(lib, None)),
+            Task::Import(path) => imported = Some(lib.import_opml(&path)?),
+            Task::Export(path) => {
+                lib.export_opml(&path)?;
+                return Ok(Update::Exported);
+            }
             Task::Subscribe(url) => {
                 if !profile::public_station(url.as_str()) {
                     return Err("Use a public RSS URL without query or credentials");
@@ -189,11 +324,15 @@ impl Library {
                 lib.saved.insert(0, ep);
             }
         }
+        lib.index_feeds();
         let data = serde_json::to_vec(&lib).map_err(|_| "Cannot encode podcast cache")?;
         if data.len() as u64 > INDEX_LIMIT {
             return Err("Podcast cache full");
         }
         profile::write(&index, &data).map_err(|_| "Cannot save podcast cache")?;
+        if let Some((added, skipped)) = imported {
+            return Ok(Update::Imported(lib, added, skipped));
+        }
         if let Some(path) = deleted {
             return Ok(Update::Deleted(lib, path));
         }
@@ -335,7 +474,11 @@ impl Podcasts {
                 24,
                 TOP + 12,
                 450,
-                "No downloads. Subscribe to a feed to browse episodes.",
+                if self.current().is_some() {
+                    "Refresh to fetch episodes."
+                } else {
+                    "No downloads. Subscribe to a feed to browse episodes."
+                },
                 p.theme.label,
             );
         }
@@ -386,6 +529,22 @@ impl Podcasts {
                     color,
                 )
             }
+        }
+        if self.loaded && !self.busy {
+            p.button(14, 402, 118, "Import OPML");
+            if !self.library.feeds.is_empty() {
+                p.button(138, 402, 118, "Export OPML");
+            }
+        }
+        if state.episode.is_some() && state.sound.output_mode != playback::OutputMode::BitPerfect {
+            p.button(275, 402, 37, "-");
+            p.button(
+                318,
+                402,
+                130,
+                &format!("Speed {}%", state.sound.speed_percent),
+            );
+            p.button(454, 402, 38, "+");
         }
         if let Some(e) = rows.get(self.selected) {
             p.label(
@@ -481,7 +640,7 @@ impl Podcasts {
 }
 
 impl App {
-    pub(super) fn load_podcasts(&mut self) {
+    pub(crate) fn load_podcasts(&mut self) {
         if !self.setup.podcasts.loaded {
             self.podcast_job(Task::Load)
         }
@@ -556,7 +715,24 @@ impl App {
             s.cancel = None;
             s.status.clear();
         }
+        let mut result = result;
+        if let Ok(Update::Library(lib, _) | Update::Deleted(lib, _) | Update::Imported(lib, ..)) =
+            &mut result
+        {
+            let _ = self
+                .tx
+                .send(Command::PodcastFeeds(std::mem::take(&mut lib.ids)));
+        }
         match result {
+            Ok(Update::Exported) => s.status = "Subscriptions exported".into(),
+            Ok(Update::Imported(lib, added, skipped)) => {
+                if added > 0 {
+                    s.feed = lib.feeds.len() - added;
+                    s.selected = 0;
+                }
+                s.library = lib;
+                s.status = format!("{added} added, {skipped} skipped. Refresh feeds manually.");
+            }
             Err(e) | Ok(Update::PlayError(e)) => s.status = e.into(),
             Ok(Update::Progress(n)) => {
                 if let Some(ep) = &s.active {
@@ -720,7 +896,36 @@ impl App {
                     self.podcast_job(Task::Remove(url))
                 }
             }
-            (14..492, TOP..438) => {
+            (14..132, 402..426) if s.loaded && !s.busy => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("OPML", &["opml", "xml"])
+                    .pick_file()
+                {
+                    self.podcast_job(Task::Import(path));
+                }
+            }
+            (138..256, 402..426) if !s.busy && !s.library.feeds.is_empty() => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("OPML", &["opml"])
+                    .set_file_name("subscriptions.opml")
+                    .save_file()
+                {
+                    self.podcast_job(Task::Export(path));
+                }
+            }
+            (275..312 | 318..448 | 454..492, 402..426)
+                if self.state.episode.is_some()
+                    && self.state.sound.output_mode != playback::OutputMode::BitPerfect =>
+            {
+                self.adjust_speed(if x < 312 {
+                    -10
+                } else if x >= 454 {
+                    10
+                } else {
+                    0
+                });
+            }
+            (14..492, TOP..BOTTOM) => {
                 let i = s.top() + (y - TOP) / 23;
                 if i < s.rows().len() {
                     s.selected = i
@@ -810,6 +1015,46 @@ impl App {
 mod tests {
     use super::*;
     const RADIO_T: &str = "https://radio-t.com/podcast.rss";
+
+    #[test]
+    fn opml_merges_without_fetching_and_exports_subscriptions_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("feeds.opml");
+        let run = |task| Library::run(dir.path(), task, |_| true);
+        fs::write(
+            &path,
+            r#"<opml version="2.0"><body><outline text="Folder">
+            <outline title="Музыка &amp; &quot;News&quot;" xmlUrl="https://example.org/feed"/>
+            <outline xmlUrl="https://example.org/feed"/>
+            <outline xmlUrl="file:///tmp/example"/>
+            <outline xmlUrl="https://example.org/feed?token=private"/>
+            <outline xmlUrl="https://user:pass@example.org/feed"/>
+            <outline xmlUrl="https://example.org/second"/>
+            </outline></body></opml>"#,
+        )
+        .unwrap();
+        let Update::Imported(lib, 2, 4) = run(Task::Import(path.clone())).unwrap() else {
+            panic!()
+        };
+        assert!(lib.feeds.iter().all(|f| f.episodes.is_empty()));
+        assert_eq!(lib.feeds[0].title, "Музыка & \"News\"");
+        run(Task::Export(path.clone())).unwrap();
+        let xml = fs::read_to_string(&path).unwrap();
+        assert!(!xml.contains("private") && !xml.contains("pass"));
+        assert!(matches!(
+            run(Task::Import(path.clone())),
+            Ok(Update::Imported(_, 0, 2))
+        ));
+        let index = dir.path().join("podcasts.json");
+        let before = fs::read(&index).unwrap();
+        fs::write(
+            &path,
+            "<!DOCTYPE opml [<!ENTITY bad 'x'>]><opml><body>&bad;</body></opml>",
+        )
+        .unwrap();
+        assert!(run(Task::Import(path)).is_err());
+        assert_eq!(fs::read(index).unwrap(), before);
+    }
 
     #[test]
     fn new_profile_has_no_preset_feeds() {
@@ -903,12 +1148,14 @@ mod tests {
             assert_eq!(old.feeds[0].episodes[0].url, ep.url);
         }
         run(Task::Download(ep.clone()));
+        let feed_id = audio::episode_id(&url);
         run(Task::Remove(url));
         let Update::Library(lib, _) = run(Task::Load) else {
             panic!()
         };
         assert!(lib.feeds.is_empty());
         assert_eq!(lib.saved.len(), 1);
+        assert_eq!(lib.ids.get(&audio::episode_id(&ep.url)), Some(&feed_id));
         let Update::Play(row) = run(Task::Play(lib.saved[0].clone())) else {
             panic!()
         };

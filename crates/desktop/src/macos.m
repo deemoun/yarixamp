@@ -208,6 +208,7 @@ void desktop_menu(bool smoke, bool benchmark) {
     item(skins, @"Skin Museum…", @"", @"skin-museum");
     item(skins, @"Afterglow", @"", @"skin-afterglow");
     item(skins, @"Get Classic from Skin Museum", @"", @"skin-classic");
+    item(skins, @"Get Winamp Modern from Skin Museum", @"", @"skin-modern");
     [skins addItem:NSMenuItem.separatorItem];
     item(skins, @"Load Skin…", @"k", @"skin");
     item(file, @"Close Window", @"w", @"close");

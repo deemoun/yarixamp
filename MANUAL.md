@@ -84,7 +84,7 @@ The classic catalog uses the Museum's content filter. WAL uploads can be
 unrated. Each WAL page downloads up to six archives (8 MiB each) into memory
 to show how they will look in YarixAmp. Installation saves the previewed copy.
 
-**Modern WAL compatibility** maps supported Wasabi artwork, transport buttons,
+**Other WAL skins** use the standard layout. YarixAmp maps supported Wasabi artwork, transport buttons,
 slider handles and colors onto the standard player, equalizer and playlist.
 Missing controls use matching native fallbacks. Freeform layouts, MAKI scripts,
 animations and external engines are unsupported. A skin with no usable
@@ -102,6 +102,19 @@ your selection. If the file is missing at startup, Afterglow takes over
 without a download. To uninstall Classic, switch to Afterglow and remove
 that file. A failed download leaves the current skin in place.
 
+Choose **Skins → Get Winamp Modern** or **Settings → General → Player skin →
+Get Winamp Modern online...** for the Museum WAL. The first selection
+downloads and checks the archive. Subsequent selections use the installed
+copy. Remove it under **Skin Museum → Installed**.
+
+**Winamp Modern** uses a dedicated desktop layout. Click **PL** for the
+resizable playlist or **ML** for the media library. Use the arrow beside
+the display to expand the visualization. Open **CONFIG** beside the volume
+control for **Equalizer**, **Options** and **Color Themes**. The player
+remembers your color choice. You can also press **K** to open the original
+WAL offline. Controls and menus use YarixAmp commands. Colors can differ
+from Winamp 5 and the player does not execute MAKI scripts.
+
 Right-click the player and choose **Windows → About YarixAmp** for credits
 and the project link. On macOS you can also use the application menu.
 
@@ -116,6 +129,9 @@ tracks, the arrow keys seek and adjust volume, **S/R** toggle shuffle and
 repeat, **E/P** show the equalizer or playlist, and **D** cycles through 1x to 4x.
 Drag the seek bar to hear the music as you move. Release to land on the
 selected time. Dragging while paused keeps playback paused.
+Hover over controls for help, including EQ frequencies and playlist actions.
+Toggle **Player tooltips** in **Settings → Playback** on Windows and Linux
+or **Settings → Interface** on macOS.
 Click the clock to show remaining time. **Q** quits.
 
 On macOS, swipe vertically on the trackpad to scroll the playlist, library
@@ -569,6 +585,11 @@ Choose **Subscribe** and confirm. The arrows beside the title switch feeds.
 **Refresh** checks the selected feed once. The cached list remains available
 if the server is down. Use the wheel, arrow keys or footer arrows to browse.
 
+- **Import OPML** merges subscriptions from a local UTF-8 file, including
+  nested folders. Duplicate and unsupported URLs are skipped. Choose a feed
+  and click **Refresh** to load its episodes. **Export OPML** saves feed
+  names and URLs only. The file limit is 16 MiB and each import can add
+  up to 4,096 feeds.
 - **Stream** opens the selected episode through the radio player.
 - **Download** saves one episode in the profile’s Podcasts folder. You can
   cancel while downloading. **Play offline** selects the local copy or appends
@@ -599,7 +620,11 @@ Previous to switch between up to 32 streams opened in this listening session.
 Click the current row to pause or resume. **BACK** or Stop clears the stream
 list and restores the local playlist. Press Play to resume local listening.
 
-- Drag the seek bar or use Left and Right to move five seconds. For a file
+- In the player, Left jumps back 15 seconds and Right jumps forward 30
+  seconds for streams and podcast downloads. Jumps stay within the available
+  audio. Other local tracks keep five-second steps. The **Playback** menu
+  also offers both jumps. In Settings → Podcasts the arrows switch feeds.
+  For a file
   with a known length and decodable duration, the player requests byte ranges.
   Seeking can be approximate for VBR audio and slow without server range
   support. For completed HLS playlists, seeking uses segment durations.
@@ -613,8 +638,17 @@ list and restores the local playlist. Press Play to resume local listening.
   recording into memory and the oldest samples expire. Drag right to catch up.
 - **SLOW**, **1X** and **FAST** change the playback speed in Audio settings.
   Use `[` and `]` for 10 percentage point steps or `\` for normal speed.
-  The range is 50–200%. Live playback returns to 100% near the live edge.
+  The range is 50–200%. Speed changes preserve the selected pitch. During an
+  episode, the − and + buttons in Podcasts adjust the playing episode and
+  clicking the percentage resets it to 100%. The speed follows the RSS feed
+  across episodes and downloads. Direct episodes outside a feed use their
+  individual URL. Local music keeps its own speed. Live playback returns to
+  100% near the live edge.
   Bit-perfect output always plays at normal speed.
+- Right-click the player and choose **Options → Sleep timer** for 15, 30,
+  45 or 60 minutes. The timer continues during pause and track changes.
+  Choose **Off** to cancel it without stopping. Stop or quit clears it.
+  Expiry stops playback, leaving unfinished episodes unplayed.
 - The display uses ICY bitrate or a frame estimate for MP3 and AAC streams.
   Episodes show average bitrate when available. A missing value stays blank.
 - With session restoration and position saving enabled, reopening the same
@@ -674,7 +708,9 @@ session restore. Files under the portable root move with the player.
 
 Press **E** and click **Presets** or press **F** in the equalizer. Choose
 **Flat** to reset the preamp and ten bands or select one of 17 built-in
-presets. Click the header or press **Left/Right** to change pages.
+presets. The menu opens outside the equalizer. Click **Prev** or **Next**
+or press **Left/Right** or **Page Up/Page Down** to change pages.
+Use the mouse wheel or trackpad to move through the list.
 **Up/Down** move the selection, **Enter** applies it and **Esc** cancels.
 The EQ on/off switch stays unchanged. Page two loads the first preset from
 a Winamp EQF library or saves the current gains as a single preset.

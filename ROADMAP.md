@@ -11,7 +11,7 @@ Keep the classic skinned player fast, usable offline and free of telemetry.
 
 **Android — [13.11 · Monkey's Audio](#phase-1311--monkeys-audio).**
 
-**Desktop — 12.3 · Linux file associations and batch tag editing (1.0.5).**
+**Desktop — 17.6 · Winamp Modern desktop layout (1.0.6).**
 
 Android development started from desktop 1.0.4 (`67a2a0d`) on `feature/android`.
 Phase 14 development continues on `main` after the desktop and Android merges.
@@ -1001,6 +1001,43 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [x] Test disconnects, temporary server errors, changed files, cancellation,
       short final buffers and normal end of playback on loopback.
 - [ ] Exercise unstable Wi-Fi and actual device changes on all desktop platforms.
+
+## Phase 17.4 — Desktop podcast controls, OPML and sleep timer
+
+- [x] Seek back 15 seconds or forward 30 seconds in episodes and live buffers.
+      Keep five-second arrow steps for other local tracks.
+- [x] Remember speed per feed for streams and offline copies. Verify pitch
+      compensation with a 440 Hz signal at 0.75×, 1.25×, 1.5× and 2×.
+- [x] Merge and export OPML subscriptions offline in Settings → Podcasts.
+      Fetch episodes only on explicit refresh.
+- [x] Stop playback after 15, 30, 45 or 60 minutes. Test cancellation and
+      simulated expiry without marking unfinished episodes played.
+- [ ] Check native file pickers and playback on Windows and Linux, and
+      exercise a full sleep timer interval on hardware.
+
+## Phase 17.5 — Desktop menus, Settings and multi-monitor docking
+
+- [x] Open EQ presets in a separate skin-aware popup with keyboard, wheel
+      and pointer navigation. Test initial focus and dismissal on macOS.
+- [x] Share player, equalizer and playlist tooltip targets. Update Settings
+      navigation, shortcut labels and General controls for the active skin.
+- [x] Preserve docked groups that fit after display removal. Check fractional
+      scaling, negative coordinates and screen-edge snapping in layout tests.
+- [x] Add an optional verified Winamp Modern download and reuse its local
+      artwork offline. Keep Afterglow as the default and MAKI disabled.
+- [ ] Test physical monitor transitions across different DPIs on macOS,
+      Windows and Linux. Check popup focus and tooltip placement on Windows,
+      X11 and native Wayland.
+
+## Phase 17.6 — Winamp Modern desktop layout
+
+- [x] Recognize the original WAL bitmap layout and use its player, transport,
+      compact mode, expanded display and resizable playlist on desktop.
+- [x] Dock the CONFIG drawer and keep its equalizer, options and saved color
+      theme selection in sync with the desktop controls.
+- [x] Check local WAL installation, rendering at multiple scales, control
+      targets and drawer alignment. Smoke-test on macOS.
+- [ ] Exercise the layout on Windows, X11 and Wayland with physical displays.
 
 ## Product ideas from [Ferramp](https://github.com/404-persona/ferramp)
 

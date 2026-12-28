@@ -179,67 +179,77 @@ impl Canvas {
             && let Some(mark) = ed.marker
             && (first..=first + v.rows()).contains(&mark)
         {
-            self.rect(13, 21 + (mark - first) * height - shift, w - 34, 1, current);
+            self.rect(
+                13,
+                area.start - 1 + (mark - first) * height - shift,
+                w - 34,
+                1,
+                current,
+            );
         }
         // Clip the partially visible rows before painting the skin frame.
         if shift > 0 {
             self.rect(13, area.start - height, w - 34, height, bg);
             self.rect(13, area.end, w - 34, height, bg);
         }
-        for x in (0..w - 25).step_by(25) {
+        if v.modern {
+            self.modern_playlist(s, v, w, h, count);
+        } else {
+            for x in (0..w - 25).step_by(25) {
+                self.sprite(
+                    if v.display.dim && v.inactive[2] {
+                        "PL_TOP_TILE"
+                    } else {
+                        "PL_TOP_TILE_S"
+                    },
+                    x,
+                    0,
+                );
+            }
             self.sprite(
                 if v.display.dim && v.inactive[2] {
-                    "PL_TOP_TILE"
+                    "PL_TOP_LEFT"
                 } else {
-                    "PL_TOP_TILE_S"
+                    "PL_TOP_LEFT_S"
                 },
-                x,
+                0,
                 0,
             );
+            self.sprite(
+                if v.display.dim && v.inactive[2] {
+                    "PL_TOP_TITLE"
+                } else {
+                    "PL_TOP_TITLE_S"
+                },
+                (w - 100) / 2,
+                0,
+            );
+            self.sprite(
+                if v.display.dim && v.inactive[2] {
+                    "PL_TOP_RIGHT"
+                } else {
+                    "PL_TOP_RIGHT_S"
+                },
+                w - 25,
+                0,
+            );
+            self.sprite("PL_CLOSE", w - 11, 3);
+            self.sprite("PL_SHADE", w - 21, 3);
+            for y in (20..foot).step_by(29) {
+                self.sprite("PL_LEFT_TILE", 0, y);
+                self.sprite("PL_RIGHT_TILE", w - 20, y);
+            }
+            let max = count.saturating_sub(v.rows());
+            if max > 0 {
+                let offset = scroll.thumb(foot - 38, max);
+                self.sprite("PL_SCROLL_THUMB", w - 15, 20 + offset);
+            }
+            self.sprite("PL_BOT_LEFT", 0, foot);
+            for x in (125..w - 150).step_by(25) {
+                self.sprite("PL_BOT_TILE", x, foot);
+            }
+            self.sprite("PL_BOT_RIGHT", w - 150, foot);
         }
-        self.sprite(
-            if v.display.dim && v.inactive[2] {
-                "PL_TOP_LEFT"
-            } else {
-                "PL_TOP_LEFT_S"
-            },
-            0,
-            0,
-        );
-        self.sprite(
-            if v.display.dim && v.inactive[2] {
-                "PL_TOP_TITLE"
-            } else {
-                "PL_TOP_TITLE_S"
-            },
-            (w - 100) / 2,
-            0,
-        );
-        self.sprite(
-            if v.display.dim && v.inactive[2] {
-                "PL_TOP_RIGHT"
-            } else {
-                "PL_TOP_RIGHT_S"
-            },
-            w - 25,
-            0,
-        );
-        self.sprite("PL_CLOSE", w - 11, 3);
-        self.sprite("PL_SHADE", w - 21, 3);
-        for y in (20..foot).step_by(29) {
-            self.sprite("PL_LEFT_TILE", 0, y);
-            self.sprite("PL_RIGHT_TILE", w - 20, y);
-        }
-        let max = count.saturating_sub(v.rows());
-        if max > 0 {
-            let offset = scroll.thumb(foot - 38, max);
-            self.sprite("PL_SCROLL_THUMB", w - 15, 20 + offset);
-        }
-        self.sprite("PL_BOT_LEFT", 0, foot);
-        for x in (125..w - 150).step_by(25) {
-            self.sprite("PL_BOT_TILE", x, foot);
-        }
-        self.sprite("PL_BOT_RIGHT", w - 150, foot);
         if online {
             for (x, label) in [
                 (10, "ADD"),
@@ -259,26 +269,34 @@ impl Canvas {
                 );
             }
         }
-        let count = if online {
-            format!(
-                "{}/{} STREAMS {}%",
-                s.stream_index + 1,
-                count,
-                s.stream_speed
-            )
-        } else if ed.busy {
-            "LOADING...".to_owned()
-        } else {
-            format!(
-                "{} / {} TRACKS",
-                list.selected.iter().filter(|&&x| x != 0).count(),
-                list.rows.len()
-            )
-        };
-        self.text(&count, w - 143, foot + 10, 18, 0);
-        self.text(clock, w - 83, foot + 24, 5, 0);
+        if !v.modern || online {
+            let count = if online {
+                format!(
+                    "{}/{} STREAMS {}%",
+                    s.stream_index + 1,
+                    count,
+                    s.stream_speed
+                )
+            } else if ed.busy {
+                "LOADING...".to_owned()
+            } else {
+                format!(
+                    "{} / {} TRACKS",
+                    list.selected.iter().filter(|&&x| x != 0).count(),
+                    list.rows.len()
+                )
+            };
+            self.text(&count, w - 143, foot + 10, 18, 0);
+            self.text(clock, w - 83, foot + 24, 5, 0);
+        }
         if !online && v.editor.list.rows.is_empty() {
-            self.label("DROP MEDIA FILES HERE", 18, 25, 45, (bg, normal));
+            self.label(
+                "DROP MEDIA FILES HERE",
+                18,
+                area.start + 3,
+                45,
+                (bg, normal),
+            );
         }
         if online {
             return;

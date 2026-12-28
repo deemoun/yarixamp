@@ -15,7 +15,7 @@ pub(crate) mod podcasts;
 mod radio;
 #[cfg(feature = "wasm-plugins")]
 pub(crate) mod wasm;
-const SIDE: usize = 146;
+const SIDE: usize = 178;
 const WIDTH: usize = 506 + SIDE;
 const HEIGHT: usize = 560;
 const FOOTER: usize = HEIGHT - 36;
@@ -71,6 +71,7 @@ const RIGHT: usize = 372;
 
 #[derive(Default)]
 pub struct Setup {
+    nav_hover: Option<usize>,
     #[cfg(any(windows, target_os = "linux"))]
     pub(crate) manager: manager::Manager,
     #[cfg(windows)]
@@ -390,6 +391,7 @@ impl App {
             profile::warn("No supported system font found.");
             return;
         }
+        self.setup.nav_hover = None;
         let attrs = Window::default_attributes()
             .with_title("YarixAmp Settings")
             .with_resizable(true);
@@ -473,10 +475,10 @@ impl App {
         }
     }
     pub fn setup_event(&mut self, event: WindowEvent) {
-        let d = self.setup.display.as_mut().unwrap();
+        let d = self.setup.display.as_ref().unwrap();
         let fit = windows::PanelFit::new(d.window.inner_size(), WIDTH, HEIGHT);
         match event {
-            WindowEvent::Occluded(hidden) => d.hidden = hidden,
+            WindowEvent::Occluded(hidden) => self.setup.display.as_mut().unwrap().hidden = hidden,
             WindowEvent::RedrawRequested => {
                 if let Err(e) =
                     self.setup
@@ -486,7 +488,21 @@ impl App {
                 }
                 return;
             }
+            WindowEvent::CursorLeft { .. } => {
+                if self.setup.nav_hover.take().is_some() {
+                    d.window.request_redraw();
+                }
+                return;
+            }
             WindowEvent::CursorMoved { position, .. } => {
+                let hover = fit
+                    .point(position)
+                    .and_then(|(x, y)| self.setup.navigation(x, y));
+                if self.setup.nav_hover != hover {
+                    self.setup.nav_hover = hover;
+                    d.window.request_redraw();
+                }
+                let d = self.setup.display.as_mut().unwrap();
                 d.cursor = position;
                 let Some((x, y)) = fit.point(position) else {
                     return;

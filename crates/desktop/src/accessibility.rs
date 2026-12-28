@@ -118,14 +118,21 @@ impl Tree {
             t.add("Cancel", "ax-jump-cancel", [183, 56, 68, 13]);
             return t;
         }
-        let short = h == 14;
+        let short = v.shade[p as usize];
+        let rect = |classic, modern| if v.modern { modern } else { classic };
         if p == Panel::Main {
             t.add(
                 &format!("{:?}, {}", s.status, s.title),
                 "",
                 [
                     8,
-                    if short { 0 } else { 19 },
+                    if short {
+                        0
+                    } else if v.modern {
+                        83
+                    } else {
+                        19
+                    },
                     if short { 120 } else { 251 },
                     14,
                 ],
@@ -142,7 +149,14 @@ impl Tree {
                 t.add(
                     label,
                     &format!("ax-transport-{i}"),
-                    if short {
+                    if v.modern {
+                        let (x, y, w, h) = if short {
+                            view::modern::SHADE[i]
+                        } else {
+                            view::modern::NORMAL[i]
+                        };
+                        [x, y, w, h]
+                    } else if short {
                         [167 + 9 * i, 1, 9, 12]
                     } else {
                         [x, y, 23, 18]
@@ -154,16 +168,36 @@ impl Tree {
                     t.slider(
                         "Playback position",
                         "seek",
-                        [16, 72, 248, 10],
+                        rect([16, 72, 248, 10], [6, 110, 254, 13]),
                         [v.position(s).floor(), 0., s.duration, 5.],
                         "seconds",
                     );
                 }
                 for (name, action, on, rect) in [
-                    ("Shuffle", "shuffle", s.shuffle, [164, 89, 46, 15]),
-                    ("Repeat", "repeat", s.repeat, [210, 89, 28, 15]),
-                    ("Equalizer", "eq", v.visible[1], [219, 58, 23, 12]),
-                    ("Playlist", "playlist", v.visible[2], [242, 58, 23, 12]),
+                    (
+                        "Shuffle",
+                        "shuffle",
+                        s.shuffle,
+                        rect([164, 89, 46, 15], [310, 76, 40, 23]),
+                    ),
+                    (
+                        "Repeat",
+                        "repeat",
+                        s.repeat,
+                        rect([210, 89, 28, 15], [310, 53, 40, 23]),
+                    ),
+                    (
+                        "Equalizer",
+                        "eq",
+                        v.visible[1],
+                        rect([219, 58, 23, 12], [274, 139, 41, 25]),
+                    ),
+                    (
+                        "Playlist",
+                        "playlist",
+                        v.visible[2],
+                        rect([242, 58, 23, 12], [294, 110, 22, 13]),
+                    ),
                 ] {
                     t.add(
                         &format!("{name}, {}", if on { "on" } else { "off" }),
@@ -173,11 +207,39 @@ impl Tree {
                 }
             }
         }
-        if (p == Panel::Main && !short) || (p == Panel::Eq && short) {
+        if v.modern && p == Panel::Main {
+            t.add(
+                "Mute",
+                "ax-mute",
+                if short {
+                    [148, 8, 13, 13]
+                } else {
+                    [164, 139, 15, 15]
+                },
+            );
+            t.add(
+                "Media library",
+                "library",
+                if short {
+                    [267, 10, 15, 9]
+                } else {
+                    [320, 110, 22, 13]
+                },
+            );
+        }
+        let classic_volume =
+            !v.modern && ((p == Panel::Main && !short) || (p == Panel::Eq && short));
+        if classic_volume || (v.modern && p == Panel::Main) {
             t.slider(
                 "Volume",
                 "ax-volume",
-                if short {
+                if v.modern {
+                    if short {
+                        [164, 12, 56, 11]
+                    } else {
+                        [183, 145, 86, 13]
+                    }
+                } else if short {
                     [61, 1, 97, 12]
                 } else {
                     [107, 57, 68, 13]
@@ -185,10 +247,30 @@ impl Tree {
                 [(s.volume * 100.).round() as f64, 0., 100., 5.],
                 "percent",
             );
+        }
+        if v.modern && p == Panel::Eq && !short {
+            for (i, (name, x, width)) in [
+                ("Equalizer", 18, 82),
+                ("Options", 102, 65),
+                ("Color themes", 169, 91),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                t.add(name, &format!("ax-tab-{i}"), [x, 96, width, 17]);
+            }
+            t.add("Close drawer", "eq", [274, 99, 41, 16]);
+            if v.drawer_tab != 0 {
+                return t;
+            }
+        }
+        if classic_volume || (v.modern && p == Panel::Eq && !short) {
             t.slider(
                 "Balance",
                 "ax-balance",
-                if short {
+                if v.modern {
+                    [18, 13, 77, 13]
+                } else if short {
                     [164, 1, 42, 12]
                 } else {
                     [177, 57, 38, 13]
@@ -205,7 +287,7 @@ impl Tree {
                     "Equalizer off"
                 },
                 "ax-eq",
-                [14, 18, 26, 13],
+                rect([14, 18, 26, 13], [28, 31, 27, 13]),
             );
             t.add(
                 if s.auto_eq {
@@ -214,9 +296,13 @@ impl Tree {
                     "Automatic presets off"
                 },
                 "ax-auto",
-                [40, 18, 32, 12],
+                rect([40, 18, 32, 12], [28, 51, 38, 13]),
             );
-            t.add("Presets", "ax-presets", [217, 18, 45, 13]);
+            t.add(
+                "Presets",
+                "ax-presets",
+                rect([217, 18, 45, 13], [28, 74, 53, 13]),
+            );
             for (i, x) in BANDS.iter().enumerate() {
                 let label = if i == 0 {
                     "Preamp".into()
@@ -226,7 +312,7 @@ impl Tree {
                 t.slider(
                     &label,
                     &format!("ax-gain-{i}"),
-                    [*x, 38, 14, 63],
+                    rect([*x, 38, 14, 63], [view::modern::BANDS[i], 5, 13, 80]),
                     [s.gains[i] as f64, -12., 12., 1.],
                     "dB",
                 );
@@ -278,7 +364,14 @@ impl Tree {
                     [13, top, w - 34, bottom - top],
                 );
             }
-            t.add("Add files", "ax-add", [12, h - 31, 26, 18]);
+            t.add(
+                "Add files",
+                "ax-add",
+                rect([12, h - 31, 26, 18], [5, h - 23, 46, 21]),
+            );
+        }
+        if v.modern && p == Panel::Eq && !short {
+            return t;
         }
         t.add(
             if short {
@@ -287,13 +380,20 @@ impl Tree {
                 "Windowshade"
             },
             &format!("ax-shade-{}", p as usize),
-            [w - 21, 2, 10, 11],
+            rect([w - 21, 2, 10, 11], [w - 29, 4, 11, 10]),
         );
         t.add(
             "Close window",
             &format!("ax-close-{}", p as usize),
-            [w - 11, 2, 10, 11],
+            rect([w - 11, 2, 10, 11], [w - 17, 4, 11, 10]),
         );
+        if p == Panel::Main && v.visual_height() > 0 {
+            for c in &mut t.controls {
+                if c.rect[1] >= 35 {
+                    c.rect[1] += v.visual_height();
+                }
+            }
+        }
         t
     }
 }
@@ -384,6 +484,8 @@ impl App {
             .rsplit_once('-')
             .and_then(|(_, v)| v.parse::<usize>().ok());
         match key {
+            "ax-mute" => self.send(Command::Mute),
+            "ax-tab-0" | "ax-tab-1" | "ax-tab-2" => self.view.drawer_tab = index.unwrap(),
             "ax-volume" => self.send(Command::Volume(value as f32 / 100.)),
             "ax-balance" => self.send(Command::Balance(value as f32 / 100.)),
             "ax-eq" => self.send(Command::Eq),

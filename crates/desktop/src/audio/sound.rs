@@ -100,6 +100,15 @@ impl Audio {
         if self.ui.sound.transitions() != sound.transitions() {
             self.session.cancel_preload();
         }
+        if let Some(id) = self.ui.episode
+            && sound.speed_percent != self.ui.sound.speed_percent
+        {
+            let key = self.feed_ids.get(&id).copied().unwrap_or(id);
+            let rates = Arc::make_mut(&mut self.ui.podcast_speeds);
+            rates.retain(|(k, _)| *k != key);
+            rates.insert(0, (key, sound.speed_percent));
+            rates.truncate(4096);
+        }
         sound.apply(&mut self.session);
         self.ui.sound = sound;
     }

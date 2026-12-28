@@ -2,7 +2,7 @@ mod bookmarks;
 #[cfg(any(target_os = "linux", all(test, unix)))]
 pub(crate) mod launcher;
 mod paths;
-use crate::{App, Command, INTERFACE_SCALES, SCALES, State, is_skin, list::Row};
+use crate::{App, Command, INTERFACE_SCALES, SCALES, State, audio, is_skin, list::Row};
 pub(crate) use bookmarks::confirm;
 pub(crate) use bookmarks::public_station;
 #[cfg(target_os = "linux")]
@@ -65,6 +65,7 @@ impl VideoOptions {
 #[serde(default, deny_unknown_fields)]
 pub struct DisplayOptions {
     pub interface_scale: u16,
+    pub modern_theme: usize,
     pub eq_linked: bool,
     pub single_click: bool,
     pub snap_distance: u8,
@@ -96,6 +97,7 @@ impl Default for DisplayOptions {
     fn default() -> Self {
         Self {
             interface_scale: 110,
+            modern_theme: 0,
             eq_linked: true,
             single_click: true,
             snap_distance: 10,
@@ -405,6 +407,7 @@ impl Settings {
             || !(0.0..=1.).contains(&s.volume)
             || !(-1.0..=1.).contains(&s.balance)
             || !s.library.valid()
+            || s.display.modern_theme >= 8
             || !(1..=32).contains(&s.display.snap_distance)
             || !(8..=14).contains(&s.display.font_size)
             || s.display.font > 5
@@ -465,7 +468,10 @@ impl App {
             eq: state.eq,
             auto_eq: state.auto_eq,
             gains: state.gains,
-            sound: state.sound,
+            sound: audio::Sound {
+                speed_percent: state.general_speed.unwrap_or(state.sound.speed_percent),
+                ..state.sound
+            },
             output: None,
         })
     }
@@ -548,6 +554,18 @@ impl App {
             profile.recover("settings.toml", |path| Settings::read(path, profile.base()))?
         {
             self.apply_settings(settings, true)?;
+        }
+        if let Some(speeds) = profile.recover("podcast-speeds.json", |path| {
+            if fs::metadata(path)?.len() > 1 << 20 {
+                return Err("Podcast speed file too large".into());
+            }
+            let rates: audio::PodcastSpeeds = serde_json::from_slice(&fs::read(path)?)?;
+            if rates.len() > 4096 || rates.iter().any(|(_, rate)| !(50..=200).contains(rate)) {
+                return Err("Invalid podcast speeds".into());
+            }
+            Ok(rates)
+        })? {
+            self.send(Command::PodcastSpeeds(speeds));
         }
         self.send(Command::PodcastFolder(profile.dir.join("Podcasts")));
         if self.view.restore_session
@@ -648,6 +666,12 @@ impl App {
             &serde_json::to_vec(&self.geometry)?,
         ) {
             warn(format!("Could not save window layout: {error}"));
+        }
+        if !state.podcast_speeds.is_empty() {
+            write(
+                &profile.dir.join("podcast-speeds.json"),
+                &serde_json::to_vec(state.podcast_speeds.as_ref())?,
+            )?;
         }
         let session = profile.dir.join("session.json");
         if settings.restore_session {

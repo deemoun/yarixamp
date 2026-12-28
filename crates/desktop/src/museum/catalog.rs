@@ -76,18 +76,27 @@ impl Entry {
 
 fn render(mut canvas: Canvas) -> RgbImage {
     let d = canvas.scale();
-    let mut out = RgbImage::new(275, 348);
-    for (i, p) in [Panel::Main, Panel::Eq, Panel::Playlist]
+    let view = View {
+        modern: canvas.modern(),
+        ..Default::default()
+    };
+    let w = view.size(Panel::Main).0;
+    let h: usize = crate::view::PANELS
         .into_iter()
-        .enumerate()
-    {
-        let frame = canvas.draw(&Default::default(), &View::default(), p);
-        for y in 0..116 {
-            for x in 0..275 {
-                let [_, r, g, b] = frame[(y * d * 275 + x) * d].to_be_bytes();
-                out.put_pixel(x as u32, (i * 116 + y) as u32, image::Rgb([r, g, b]));
+        .map(|p| view.size(p).1)
+        .sum();
+    let mut out = RgbImage::new(w as u32, h as u32);
+    let mut top = 0;
+    for p in crate::view::PANELS {
+        let height = view.size(p).1;
+        let frame = canvas.draw(&Default::default(), &view, p);
+        for y in 0..height {
+            for x in 0..w {
+                let [_, r, g, b] = frame[(y * d * w + x) * d].to_be_bytes();
+                out.put_pixel(x as u32, (top + y) as u32, image::Rgb([r, g, b]));
             }
         }
+        top += height;
     }
     out
 }
@@ -166,6 +175,8 @@ fn entry(dir: &Path, row: &Row, modern: bool) -> Entry {
     let ext = if modern { "wal" } else { "wsz" };
     let path = if !modern && id == CLASSIC {
         dir.join("Classic.wsz")
+    } else if modern && id == MODERN {
+        dir.join(Path::new(MODERN_FILE).file_name().unwrap())
     } else {
         dir.join(format!("Museum - {name} - {id}.{ext}"))
     };

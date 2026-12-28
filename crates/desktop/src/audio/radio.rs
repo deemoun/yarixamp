@@ -10,6 +10,20 @@ pub(crate) fn episode_id(url: &url::Url) -> [u8; 32] {
 }
 
 impl State {
+    pub(crate) fn relative_seek(&self, seconds: i32) -> Option<f64> {
+        (self.duration.is_finite() && self.duration > 0. && self.position.is_finite())
+            .then(|| ((self.position + f64::from(seconds)) / self.duration).clamp(0., 1.))
+    }
+
+    pub(crate) fn arrow_seconds(&self, back: bool) -> i32 {
+        match (self.episode.is_some() || self.station.is_some(), back) {
+            (true, true) => -15,
+            (true, false) => 30,
+            (false, true) => -5,
+            (false, false) => 5,
+        }
+    }
+
     pub(crate) fn saved_position(&self, id: [u8; 32]) -> Option<f64> {
         self.podcasts
             .iter()
@@ -42,8 +56,32 @@ impl Audio {
         Some(id)
     }
 
+    pub(super) fn set_episode(&mut self, episode: Option<[u8; 32]>) {
+        let base = self
+            .ui
+            .general_speed
+            .take()
+            .unwrap_or(self.ui.sound.speed_percent);
+        self.ui.episode = episode;
+        let mut speed = base;
+        if let Some(id) = episode {
+            self.ui.general_speed = Some(base);
+            let key = self.feed_ids.get(&id).unwrap_or(&id);
+            if let Some((_, rate)) = self.ui.podcast_speeds.iter().find(|(k, _)| k == key) {
+                speed = *rate;
+            }
+        }
+        if speed != self.ui.sound.speed_percent {
+            self.ui.sound.speed_percent = speed;
+            self.session
+                .player()
+                .set_speed(speed as f32 / 100., self.ui.sound.pitch_semitones as f32);
+        }
+    }
+
     pub(super) fn finish_episode(&mut self) {
-        if let Some(id) = self.ui.episode.take() {
+        if let Some(id) = self.ui.episode {
+            self.set_episode(None);
             self.ui.mark_played(id, true);
             Arc::make_mut(&mut self.ui.podcasts).retain(|(key, _)| *key != id);
         }
@@ -88,7 +126,7 @@ impl Audio {
             self.resume = Some(self.session.position());
         }
         self.remember_episode();
-        self.ui.episode = None;
+        self.set_episode(None);
         self.seek_paused = false;
         self.caught_up = false;
         self.ui.podcast = false;
@@ -126,7 +164,7 @@ impl Audio {
 
     pub(super) fn close_radio(&mut self) {
         self.remember_episode();
-        self.ui.episode = None;
+        self.set_episode(None);
         if self.radio.take().is_none() {
             return;
         }
@@ -171,7 +209,7 @@ impl Audio {
             self.ui.window_start = start;
             self.ui.podcast = !live;
             if !live && self.ui.episode.is_none() {
-                self.ui.episode = Some(episode_id(&self.stream_urls[self.ui.stream_index]));
+                self.set_episode(Some(episode_id(&self.stream_urls[self.ui.stream_index])));
             }
             self.ui.position = position;
             self.ui.duration = duration;
@@ -466,6 +504,11 @@ fn episode_stream_to_download() {
     assert_eq!(a.ui.episode, Some(id));
     assert!(a.ui.position > 1.);
     let pos = a.ui.position;
+    a.handle(Command::Effects(Sound {
+        speed_percent: 150,
+        ..a.ui.sound
+    }))
+    .unwrap();
     a.handle(Command::Stop).unwrap();
     a.tick().unwrap();
     assert_eq!(a.ui.saved_position(id), Some(pos));
@@ -478,6 +521,7 @@ fn episode_stream_to_download() {
     std::thread::sleep(Duration::from_millis(200));
     a.tick().unwrap();
     assert_eq!(a.ui.episode, Some(id));
+    assert_eq!(a.session.player().rate(), 1.5);
     assert!(
         (pos - 0.15..pos + 0.8).contains(&a.session.position()),
         "stream {pos} local {}",
@@ -492,4 +536,77 @@ fn episode_stream_to_download() {
     }
     assert!(a.ui.listened.contains(&id));
     assert_eq!(a.ui.saved_position(id), None);
+}
+
+#[test]
+fn podcast_speeds_follow_feed_and_restore_music_after_restart() {
+    let mut a = Audio::default();
+    let feeds = PodcastFeeds::from([
+        ([1; 32], [11; 32]),
+        ([2; 32], [11; 32]),
+        ([3; 32], [12; 32]),
+    ]);
+    a.handle(Command::PodcastFeeds(feeds.clone())).unwrap();
+    for (id, rate) in [(1, 150), (3, 125), (4, 110)] {
+        a.set_episode(Some([id; 32]));
+        a.handle(Command::Effects(Sound {
+            speed_percent: rate,
+            ..a.ui.sound
+        }))
+        .unwrap();
+    }
+    let saved = serde_json::to_vec(a.ui.podcast_speeds.as_ref()).unwrap();
+    let mut b = Audio::default();
+    b.handle(Command::PodcastSpeeds(
+        serde_json::from_slice(&saved).unwrap(),
+    ))
+    .unwrap();
+    b.handle(Command::PodcastFeeds(feeds)).unwrap();
+    for (id, rate) in [(2, 150), (3, 125), (4, 110), (5, 100)] {
+        b.set_episode(Some([id; 32]));
+        assert_eq!(b.ui.sound.speed_percent, rate);
+        b.handle(Command::Stop).unwrap();
+        assert_eq!(b.session.player().rate(), 1.);
+    }
+}
+
+#[test]
+fn sleep_expiry_stops_without_marking_episode_played() {
+    let mut a = Audio::default();
+    a.set_episode(Some([1; 32]));
+    a.ui.position = 42.;
+    a.session.player().play();
+    a.handle(Command::Sleep(15)).unwrap();
+    a.handle(Command::Sleep(0)).unwrap();
+    assert!(a.ui.sleep.is_none());
+    assert_eq!(a.session.player().status(), Status::Playing);
+    a.handle(Command::Sleep(30)).unwrap();
+    a.ui.sleep.as_mut().unwrap().0 = std::time::Instant::now();
+    a.tick().unwrap();
+    assert!(a.ui.sleep.is_none());
+    assert_eq!(a.session.player().status(), Status::Stopped);
+    assert_eq!(a.ui.saved_position([1; 32]), Some(42.));
+    assert!(a.ui.listened.is_empty());
+}
+
+#[test]
+fn episode_arrows_stay_inside_the_available_window() {
+    let mut state = State::default();
+    assert_eq!(state.relative_seek(30), None);
+    assert_eq!(
+        (state.arrow_seconds(true), state.arrow_seconds(false)),
+        (-5, 5)
+    );
+    state.duration = 100.;
+    state.position = 50.;
+    state.episode = Some([1; 32]);
+    assert_eq!(state.relative_seek(state.arrow_seconds(true)), Some(0.35));
+    assert_eq!(state.relative_seek(state.arrow_seconds(false)), Some(0.8));
+    state.episode = None;
+    state.station = Some(("live".into(), String::new()));
+    state.window_start = 250.;
+    state.position = 8.;
+    assert_eq!(state.relative_seek(state.arrow_seconds(true)), Some(0.));
+    state.position = 88.;
+    assert_eq!(state.relative_seek(state.arrow_seconds(false)), Some(1.));
 }

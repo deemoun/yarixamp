@@ -9,6 +9,9 @@ enum Item {
     Key(&'static str),
     Edit(Action),
     Toggle,
+    Jump(i32),
+    Timer,
+    Sleep(u16),
     EqOn,
     Auto,
     Presets,
@@ -29,6 +32,7 @@ enum Item {
     Updates,
     Support,
     Classic,
+    Modern,
     Museum,
     Radio,
     #[cfg(target_os = "macos")]
@@ -64,6 +68,8 @@ const GROUPS: &[(&str, &[Entry])] = &[
             ("Next\tB", Key("b")),
             ("Shuffle\tS", Key("s")),
             ("Repeat\tR", Key("r")),
+            ("Back 15 seconds", Jump(-15)),
+            ("Forward 30 seconds", Jump(30)),
         ],
     ),
     (
@@ -116,6 +122,7 @@ const GROUPS: &[(&str, &[Entry])] = &[
             ("Load skin...\tK", Key("k")),
             ("Afterglow\t9", Key("9")),
             ("Get Classic (Museum)", Classic),
+            ("Get Winamp Modern", Modern),
         ],
     ),
     (
@@ -124,6 +131,7 @@ const GROUPS: &[(&str, &[Entry])] = &[
             ("Settings...\t,", Key(",")),
             ("Remaining time", Clock),
             ("Cycle visualization", Visual),
+            ("Sleep timer", Timer),
         ],
     ),
     ("Exit", &[("Exit YarixAmp\tQ", Key("q"))]),
@@ -131,10 +139,11 @@ const GROUPS: &[(&str, &[Entry])] = &[
 
 #[derive(Default, Clone, Copy, PartialEq)]
 pub struct Context {
-    group: usize,
+    pub(crate) group: usize,
     pub(crate) row: Option<usize>,
     page: usize,
     mark: Option<usize>,
+    timer_parent: Option<usize>,
 }
 
 impl Context {
@@ -145,6 +154,16 @@ impl Context {
         format!("{} menu {choice}", GROUPS[self.group].0)
     }
     fn entries(self, v: &View) -> Vec<Entry<'_>> {
+        if self.timer_parent.is_some() {
+            return vec![
+                ("15 minutes", Sleep(15)),
+                ("30 minutes", Sleep(30)),
+                ("45 minutes", Sleep(45)),
+                ("60 minutes", Sleep(60)),
+                ("Off", Sleep(0)),
+                ("Back", Back),
+            ];
+        }
         if let Some(i) = self.mark {
             if !v.bookmarks[i].url.starts_with("file:") {
                 return vec![
@@ -316,6 +335,9 @@ impl Canvas {
         let classic = self
             .selection()
             .is_some_and(|p| p.ends_with(crate::museum::FILE));
+        let modern = self
+            .selection()
+            .is_some_and(|p| p.ends_with(crate::museum::MODERN_FILE));
         let afterglow = self.afterglow();
         let mut line = |x, w, i: usize, text: &'a str, active: bool, checked: bool, arrow: bool| {
             let y = TOP + i * ROW;
@@ -355,7 +377,10 @@ impl Canvas {
                 title
             };
             let checked = match cmd {
+                Timer => s.sleep.is_some(),
+                Sleep(n) => s.sleep.map_or(0, |(_, minutes)| minutes) == n,
                 Classic => classic,
+                Modern => modern,
                 Key("9") => afterglow,
                 Key("p") => v.visible[2],
                 Key("e") => v.visible[1],
@@ -375,7 +400,7 @@ impl Canvas {
                 title,
                 c.row == Some(i),
                 checked,
-                matches!(cmd, Mark(_)),
+                matches!(cmd, Mark(_) | Timer),
             );
         }
     }
@@ -399,6 +424,9 @@ impl App {
     pub fn context_key(&mut self, p: Panel, key: &winit::keyboard::Key, el: &ActiveEventLoop) {
         let mut c = self.view.context;
         match key.as_ref() {
+            winit::keyboard::Key::Named(Escape | ArrowLeft) if c.timer_parent.is_some() => {
+                c.row = c.timer_parent.take();
+            }
             winit::keyboard::Key::Named(Escape | ArrowLeft) if c.mark.is_some() => {
                 c.row = Some(2 + c.mark.take().unwrap() % PAGE);
             }
@@ -413,11 +441,13 @@ impl App {
                 } else {
                     c.group = (c.group as isize + step).rem_euclid(GROUPS.len() as isize) as usize;
                     c.page = 0;
+                    c.timer_parent = None;
+                    c.mark = None;
                 }
             }
             winit::keyboard::Key::Named(ArrowRight | Enter) if c.row.is_none() => c.row = Some(0),
             winit::keyboard::Key::Named(ArrowRight)
-                if !matches!(c.entries(&self.view)[c.row.unwrap()].1, Mark(_)) =>
+                if !matches!(c.entries(&self.view)[c.row.unwrap()].1, Mark(_) | Timer) =>
             {
                 return;
             }
@@ -438,7 +468,7 @@ impl App {
         let Some((_, item)) = c.row.and_then(|i| c.entries(&self.view).get(i).copied()) else {
             return;
         };
-        if !matches!(item, More | Previous | Mark(_) | Back) {
+        if !matches!(item, More | Previous | Mark(_) | Timer | Back) {
             self.popup = None;
         }
         self.view.menu = None;
@@ -446,6 +476,8 @@ impl App {
             Key(k) => return self.key(p, winit::keyboard::Key::Character(k.into()), el),
             Edit(Action::Tags) if p != Panel::Playlist => return self.current_info(),
             Edit(a) => return self.action(a),
+            Sleep(n) => return self.send(Command::Sleep(n)),
+            Jump(seconds) => return self.jump_seconds(seconds),
             Toggle => return self.key(p, winit::keyboard::Key::Named(Space), el),
             EqOn => return self.send(Command::Eq),
             Auto => return self.send(Command::AutoEq),
@@ -471,17 +503,21 @@ impl App {
             Updates => return self.check_updates(),
             Support => return crate::open_browser(crate::support::URL),
             Classic => return self.classic(true),
+            Modern => return self.modern(),
             Museum => return self.open_museum(el),
             #[cfg(target_os = "macos")]
             Radio => return self.open_radio(""),
             #[cfg(not(target_os = "macos"))]
             Radio => return self.open_settings(el, 2),
             Add | Selected => self.bookmark(item == Selected),
-            More | Previous | Mark(_) | Back => {
+            More | Previous | Mark(_) | Timer | Back => {
                 self.view.menu = Some(p);
                 let c = &mut self.view.context;
+                let parent = c.row;
                 c.row = Some(0);
                 match item {
+                    Timer => c.timer_parent = parent,
+                    Back if c.timer_parent.is_some() => c.row = c.timer_parent.take(),
                     Mark(i) => c.mark = Some(i),
                     Back => c.row = Some(2 + c.mark.take().unwrap() % PAGE),
                     More => c.page += 1,
@@ -543,13 +579,18 @@ use crate::editor::{Dialog, MENUS};
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum PopupKind {
     Player(Panel),
+    Presets,
     List(usize),
 }
 
 impl View {
     pub(crate) fn popup_kind(&self) -> Option<PopupKind> {
         if let Some(p) = self.menu {
-            return (self.menu_kind == Menu::Main).then_some(PopupKind::Player(p));
+            return match self.menu_kind {
+                Menu::Main => Some(PopupKind::Player(p)),
+                Menu::Presets(_) => Some(PopupKind::Presets),
+                _ => None,
+            };
         }
         match self.editor.dialog {
             Some(Dialog::Menu(n)) => Some(PopupKind::List(n)),
@@ -558,9 +599,57 @@ impl View {
     }
 }
 
+#[test]
+fn preset_page_targets() {
+    use crate::presets::{PAGE, USERS};
+    let y = (TOP + ROW) as i32;
+    assert_eq!(preset_hit(0, 0, 4, y - 1), None);
+    assert_eq!(preset_hit(PAGE, 0, 4, y), Some(PAGE));
+    let last = y + (USERS % PAGE * ROW) as i32;
+    assert_eq!(preset_hit(USERS, 1, 4, last), Some(USERS));
+    assert_eq!(preset_hit(USERS, 1, 4, last + ROW as i32), None);
+}
+
+fn preset_hit(index: usize, users: usize, x: i32, y: i32) -> Option<usize> {
+    use crate::presets::{PAGE, USERS};
+    let (w, h) = PopupKind::Presets.size();
+    if !(TOP as i32..(w - TOP) as i32).contains(&x)
+        || !((TOP + ROW) as i32..(h - TOP) as i32).contains(&y)
+    {
+        return None;
+    }
+    let row = index / PAGE * PAGE + (y as usize - TOP) / ROW - 1;
+    (row < USERS + users).then_some(row)
+}
+
+impl App {
+    pub(crate) fn preset_click(&mut self, x: i32, y: i32) {
+        let Menu::Presets(index) = self.view.menu_kind else {
+            return;
+        };
+        let (w, _) = PopupKind::Presets.size();
+        if (TOP as i32..(TOP + ROW) as i32).contains(&y) {
+            if x < 55 || x >= w as i32 - 55 {
+                self.preset_key(
+                    index,
+                    &winit::keyboard::Key::Named(if x < 55 { ArrowLeft } else { ArrowRight }),
+                );
+            }
+        } else if let Some(row) = preset_hit(index, self.view.presets.len(), x, y) {
+            if row >= crate::presets::USERS && x >= w as i32 - 21 {
+                self.delete_preset(row);
+            } else {
+                self.select_preset(row);
+            }
+        }
+        self.redraw();
+    }
+}
+
 impl PopupKind {
     pub(crate) fn size(self) -> (usize, usize) {
         match self {
+            Self::Presets => (204, (crate::presets::PAGE + 1) * ROW + TOP * 2),
             Self::Player(_) => (WIDTH, GROUPS.len() * ROW + 2 * TOP),
             Self::List(n) => (148, MENUS[n].len() * ROW + 2 * TOP),
         }
@@ -571,6 +660,13 @@ impl PopupKind {
                 let count = v.context.entries(v).len();
                 if !v.context.hit(x, y, count) {
                     v.context.row = None;
+                }
+            }
+            Self::Presets => {
+                if let Menu::Presets(index) = v.menu_kind
+                    && let Some(i) = preset_hit(index, v.presets.len(), x, y)
+                {
+                    v.menu_kind = Menu::Presets(i);
                 }
             }
             Self::List(_) => {
@@ -599,7 +695,46 @@ impl Canvas {
         let t = self.theme;
         self.pixels.fill(t.edge);
         let mut labels = Vec::new();
+        let header;
         match kind {
+            PopupKind::Presets => {
+                use crate::presets::{PAGE, USERS, label};
+                let Menu::Presets(index) = v.menu_kind else {
+                    return;
+                };
+                let first = index / PAGE * PAGE;
+                let count = USERS + v.presets.len();
+                self.rect(1, 1, w - 2, h - 2, t.face);
+                self.rect(TOP, TOP, w - 2 * TOP, ROW, t.bg);
+                header = format!("Presets  {}/{}", first / PAGE + 1, count.div_ceil(PAGE));
+                for (x, text) in [(9, "‹ Prev"), (73, header.as_str()), (162, "Next ›")] {
+                    self.menu_label(
+                        &mut labels,
+                        [x, TOP, if x == 73 { 85 } else { w - x - 4 }],
+                        (text, ""),
+                        (t.bg, t.accent),
+                    );
+                }
+                for row in first..(first + PAGE).min(count) {
+                    let y = TOP + (1 + row - first) * ROW;
+                    let colors = if row == index {
+                        self.rect(TOP, y, w - TOP * 2, ROW, t.accent);
+                        (t.accent, t.button_text(true))
+                    } else {
+                        (t.face, t.label)
+                    };
+                    let user = row >= USERS;
+                    self.menu_label(
+                        &mut labels,
+                        [10, y, w - if user { 34 } else { 20 }],
+                        (label(row, &v.presets), ""),
+                        colors,
+                    );
+                    if user {
+                        self.menu_label(&mut labels, [w - 17, y, 13], ("×", ""), colors);
+                    }
+                }
+            }
             PopupKind::Player(p) => self.context(v, s, p, &mut labels),
             PopupKind::List(n) => {
                 self.rect(1, 1, w - 2, h - 2, t.face);

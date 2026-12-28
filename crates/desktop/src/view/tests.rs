@@ -189,9 +189,14 @@ fn classic_window_and_panels() {
         menu_kind: Menu::Presets(0),
         ..Default::default()
     };
-    let first = canvas.draw(&state, &view, Panel::Eq).to_vec();
+    let kind = view.popup_kind().unwrap();
+    let (w, h) = kind.size();
+    let mut first = vec![0; w * h];
+    canvas.draw_popup(kind, &view, &state, &mut first, w);
     view.menu_kind = Menu::Presets(19);
-    assert_ne!(first, canvas.draw(&state, &view, Panel::Eq));
+    let mut second = vec![0; w * h];
+    canvas.draw_popup(kind, &view, &state, &mut second, w);
+    assert!(first != second);
     view.menu = None;
     view.menu_kind = Menu::Main;
     let normal = canvas.draw(&state, &view, Panel::Main).to_vec();
@@ -207,6 +212,7 @@ fn classic_window_and_panels() {
     assert_ne!(normal, canvas.draw(&state, &view, Panel::Main));
     view.pressed = None;
     let mut preview = Canvas::preview();
+    view.modern = preview.modern();
     for (name, panel) in [
         ("main", Panel::Main),
         ("context", Panel::Main),
@@ -275,7 +281,7 @@ fn classic_window_and_panels() {
         }
         let d = preview.scale();
         let frame = preview.draw(&state, &view, panel);
-        assert_eq!(frame.len(), WIDTH * HEIGHT * d * d);
+        assert_eq!(frame.len(), view.size(panel).0 * view.size(panel).1 * d * d);
         if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
             for (zoom, suffix) in [
                 (1., "-1x"),
@@ -288,7 +294,7 @@ fn classic_window_and_panels() {
                 (4., "-4x"),
             ] {
                 let popup = view.popup_kind();
-                let (w, h) = popup.map_or((WIDTH, HEIGHT), |kind| kind.size());
+                let (w, h) = popup.map_or(view.size(panel), |kind| kind.size());
                 let zoom = if popup.is_some() { zoom * 1.1 } else { zoom };
                 let (w, h) = (
                     (w as f64 * zoom).round() as usize,
@@ -310,6 +316,39 @@ fn classic_window_and_panels() {
         }
     }
 
+    if view.modern {
+        state.bars = std::array::from_fn(|i| ((i * 7) % 19 + 1) as f32 / 20.);
+        state.peaks = state.bars;
+        for (name, tab, theme, short) in [
+            ("normal", 0, 0, false),
+            ("options", 1, 0, false),
+            ("themes", 2, 1, false),
+            ("expanded", 0, 0, false),
+            ("compact", 0, 0, true),
+        ] {
+            view.large_visual = name == "expanded";
+            view.shade = [short; 3];
+            view.drawer_tab = tab;
+            view.display.modern_theme = theme;
+            let w = 708;
+            let mut stack = Vec::new();
+            for panel in PANELS {
+                let n = stack.len();
+                stack.resize(n + w * view.size(panel).1 * 2, 0);
+                preview.draw_scaled(&state, &view, panel, &mut stack[n..], w);
+            }
+            if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
+                image::RgbImage::from_fn(w as u32, (stack.len() / w) as u32, |x, y| {
+                    let [_, r, g, b] = stack[y as usize * w + x as usize].to_be_bytes();
+                    image::Rgb([r, g, b])
+                })
+                .save(std::path::PathBuf::from(dir).join(format!("modern-{name}.png")))
+                .unwrap();
+            }
+        }
+        view.shade = [false; 3];
+    }
+    view.modern = false;
     use crate::editor::Dialog;
     let rows = canvas.draw(&state, &view, Panel::Playlist).to_vec();
     for dialog in (0..5)
