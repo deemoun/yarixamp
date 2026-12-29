@@ -91,21 +91,10 @@ internal class NowPlaying(activity: MainActivity, rows: BaseAdapter, queueColor:
         player.sync(false)
     }
     private val repeat = icon(R.drawable.ic_repeat, R.string.repeat_queue) {
-        player.repeat = !player.repeat
-        player.sync(false)
+        player.cycleRepeat()
     }
     private val heading = label(15).apply { letterSpacing = .09f; setText(R.string.now_playing) }
-    private val queue = ListView(context).apply {
-        visibility = View.GONE
-        queueColor?.let { setBackgroundColor(it) }
-        adapter = rows
-        setOnItemClickListener { _, _, index, id ->
-            if (player.tracks.getOrNull(index)?.id == id) {
-                player.play(index)
-                toggleQueue()
-            }
-        }
-    }
+    private val queue = QueueEditor(activity, rows, queueColor) { toggleQueue() }.apply { visibility = View.GONE }
     private val showQueue = icon(R.drawable.ic_queue, R.string.queue) { toggleQueue() }
     private val body = LinearLayout(context).apply { gravity = Gravity.CENTER }
     private val scroll = ScrollView(context).apply { isFillViewport = true; addView(body) }
@@ -177,7 +166,7 @@ internal class NowPlaying(activity: MainActivity, rows: BaseAdapter, queueColor:
         window?.setLayout(-1, -1)
     }
 
-    private fun toggleQueue() {
+    fun toggleQueue() {
         val open = queue.visibility != View.VISIBLE
         queue.visibility = if (open) View.VISIBLE else View.GONE
         scroll.visibility = if (open) View.GONE else View.VISIBLE
@@ -185,11 +174,15 @@ internal class NowPlaying(activity: MainActivity, rows: BaseAdapter, queueColor:
         showQueue.isSelected = open
         showQueue.setColorFilter(if (open) accent else Color.WHITE)
         showQueue.contentDescription = context.getString(if (open) R.string.now_playing else R.string.queue)
-        if (open) queue.setSelection(player.current)
+        if (open) queue.open() else {
+            queue.clearFocus()
+            showQueue.isEnabled = player.tracks.isNotEmpty() || player.removedCount > 0
+            showQueue.alpha = if (showQueue.isEnabled) 1f else .3f
+        }
     }
 
     override fun cancel() {
-        if (queue.visibility == View.VISIBLE) toggleQueue() else super.cancel()
+        if (queue.visibility != View.VISIBLE) super.cancel() else if (!queue.back()) toggleQueue()
     }
 
     private fun time(ms: Int): String {
@@ -198,6 +191,7 @@ internal class NowPlaying(activity: MainActivity, rows: BaseAdapter, queueColor:
     }
 
     fun render(queueChanged: Boolean) {
+        if (queueChanged && queue.visibility == View.VISIBLE) queue.refresh()
         val live = player.radioTitle
         val song = player.tracks.getOrNull(player.current)?.song?.takeIf { live == null }
         val meta = player.artwork
@@ -222,8 +216,10 @@ internal class NowPlaying(activity: MainActivity, rows: BaseAdapter, queueColor:
             }
             shuffle.isSelected = player.shuffle
             repeat.isSelected = player.repeat
+            repeat.setImageResource(if (player.repeatOne) R.drawable.ic_repeat_one else R.drawable.ic_repeat)
+            repeat.contentDescription = context.getString(if (player.repeatOne) R.string.repeat_one else R.string.repeat_queue)
             for (button in listOf(shuffle, repeat)) button.setColorFilter(if (button.isSelected) accent else muted)
-            showQueue.isEnabled = player.tracks.isNotEmpty()
+            showQueue.isEnabled = player.tracks.isNotEmpty() || queue.visibility == View.VISIBLE || player.removedCount > 0
             showQueue.alpha = if (showQueue.isEnabled) 1f else .3f
         }
         val playing = player.active && !player.paused

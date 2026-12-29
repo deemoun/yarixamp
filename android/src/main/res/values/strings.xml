@@ -1,6 +1,16 @@
 <resources>
     <string name="app_name" translatable="false">YarixAmp</string>
     <string name="now_playing">Now Playing</string>
+    <string name="selected_count">Selected · %1$d</string>
+    <string name="marked_title">✓  %1$s</string>
+    <string name="queue_search">Search queue</string>
+    <string name="queue_removed">Removed · %1$d</string>
+    <string name="queue_empty">Queue is empty</string>
+    <string name="queue_no_match">No matches</string>
+    <string name="queue_drag">Drag to reorder</string>
+    <string name="queue_actions">Actions · %1$d</string>
+    <string name="undo">Undo</string>
+    <string name="repeat_one">Repeat one</string>
     <string name="queue">Play queue</string>
     <string name="no_track">No track selected</string>
     <string name="empty_queue">Add music from Files or Library</string>

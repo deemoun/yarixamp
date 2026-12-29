@@ -184,6 +184,19 @@ internal class Library(private val app: Context, database: String = "music.db") 
 
     fun search(query: String, offset: Int) = browse(LibraryQuery(text = query), offset).map { it.song }
 
+    fun selection(shelf: Shelf, rows: List<LibraryRow>): List<Song> = buildList {
+        for (row in rows) {
+            if (row.key == null) add(row.song) else {
+                var offset = 0
+                do {
+                    val page = browse(LibraryQuery(shelf, row.key), offset)
+                    page.take(PAGE).forEach { add(it.song) }
+                    offset += PAGE
+                } while (page.size > PAGE)
+            }
+        }
+    }
+
     fun browse(query: LibraryQuery, offset: Int): List<LibraryRow> {
         val (shelf, key, text, reverse) = query
         val group = shelf.group
@@ -295,6 +308,12 @@ internal class Library(private val app: Context, database: String = "music.db") 
             buildSet { while (it.moveToNext()) add(it.getString(0)) }
         }
 
+    fun addToPlaylist(name: String, songs: List<Song>) {
+        require(name.isNotBlank() && name in names())
+        val saved = load(name)
+        save(name, saved.copy(songs = saved.songs + songs))
+    }
+
     fun save(name: String, playlist: Playlist) {
         val previous = transaction {
             val old = documents(name)
@@ -341,6 +360,14 @@ internal class Library(private val app: Context, database: String = "music.db") 
         else document
     }
 
+    // Storage executor only. A removed document can lose its last persisted grant before Undo.
+    private var held = emptySet<String>()
+    fun holdForUndo(documents: Set<String>) {
+        val previous = held
+        held = documents
+        releaseUnused(previous)
+    }
+
     private fun releaseUnused(previous: Set<String>) {
         if (previous.isEmpty()) return
         val grants = resolver.persistedUriPermissions
@@ -349,8 +376,9 @@ internal class Library(private val app: Context, database: String = "music.db") 
         val used = readableDatabase.rawQuery("SELECT uri FROM entries UNION SELECT tree FROM folder_music", null).use {
             buildSet { while (it.moveToNext()) add(grantKey(it.getString(0))) }
         }
+        val retained = held.mapTo(mutableSetOf(), ::grantKey)
         for (grant in grants) {
-            if (grant.uri.toString() in old && grant.uri.toString() !in used) {
+            if (grant.uri.toString() in old && grant.uri.toString() !in used && grant.uri.toString() !in retained) {
                 try {
                     resolver.releasePersistableUriPermission(grant.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 } catch (_: SecurityException) { /* Already revoked. */ }

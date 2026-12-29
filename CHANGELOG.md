@@ -2,6 +2,9 @@
 
 ## 1.0.6 — Unreleased
 
+- Search and reorder the Android queue, swipe to remove tracks and undo
+  the last removal. Select tracks or albums to play next or add to a saved
+  playlist. Cycle through repeat modes in Now Playing.
 - Tap the cover or record icon on Android to open Now Playing. See larger
   artwork and track details, swipe to change tracks and open the play queue.
 - Browse albums with local cover art, artists, genres and folders in the

@@ -60,6 +60,19 @@ internal class PlaybackService : Service() {
         private set
     var shuffle = false
     var repeat = false
+        set(value) {
+            field = value
+            repeatOne = false
+        }
+    var repeatOne = false
+        private set
+
+    fun cycleRepeat() {
+        val one = repeat && !repeatOne
+        repeat = !repeat || one
+        repeatOne = one
+        sync(false)
+    }
     private val thread = HandlerThread("YarixAmp")
     private lateinit var worker: Handler
     private val audio by lazy { getSystemService(AudioManager::class.java) }
@@ -97,7 +110,7 @@ internal class PlaybackService : Service() {
         if (active) updateState()
     }
 
-    fun sync(save: Boolean = true) {
+    fun sync(save: Boolean = true, priority: Int = 0) {
         queueRevision++
         catalogChanged?.invoke(false)
         publishedRow = null
@@ -111,8 +124,9 @@ internal class PlaybackService : Service() {
         val ids = LongArray(tracks.size) { tracks[it].id }
         val index = current
         val random = shuffle
-        val loop = repeat
-        worker.post { Native.sync(ids, index, random, loop, System.nanoTime()) }
+        val one = repeatOne
+        val loop = repeat && !one
+        worker.post { Native.sync(ids, index, random, loop, System.nanoTime(), one, priority) }
     }
 
     fun message(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
@@ -148,6 +162,7 @@ internal class PlaybackService : Service() {
     fun snapshot() = Playlist(tracks.map { it.song }, current, positionMs())
 
     fun restore(saved: Playlist, save: Boolean = false) {
+        finishRemoval()
         if (save) stop()
         tracks.clear()
         tracks.addAll(saved.songs.map { Track(++nextId, it) })
@@ -157,14 +172,84 @@ internal class PlaybackService : Service() {
     }
 
     fun append(songs: List<Song>, start: Boolean) {
+        if (songs.isEmpty()) return
         val first = tracks.size
         tracks.addAll(songs.map { Track(++nextId, it) })
         sync()
         if (start) play(first)
     }
 
+    fun playNext(songs: List<Song>) {
+        if (songs.isEmpty()) return
+        val at = minOf(current + 1, tracks.size)
+        tracks.addAll(at, songs.map { Track(++nextId, it) })
+        sync(priority = songs.size)
+    }
+
+    fun move(id: Long, destination: Int) {
+        val from = tracks.indexOfFirst { it.id == id }
+        if (from < 0 || destination !in tracks.indices) return
+        val selected = tracks[current]
+        tracks.add(destination, tracks.removeAt(from))
+        current = tracks.indexOf(selected)
+        sync()
+    }
+
+    fun moveNext(ids: Set<Long>) {
+        val selected = tracks.getOrNull(current) ?: return
+        val rows = tracks.filter { it.id in ids && it !== selected }
+        if (rows.isEmpty()) return
+        tracks.removeAll { it.id in ids && it !== selected }
+        current = tracks.indexOf(selected)
+        tracks.addAll(current + 1, rows)
+        sync(priority = rows.size)
+    }
+
+    private var removed = emptyList<IndexedValue<Track>>()
+    val removedCount get() = removed.size
+    private val expireUndo = Runnable {
+        finishRemoval()
+        changed?.invoke(true)
+    }
+
+    private fun finishRemoval() {
+        if (removed.isEmpty()) return
+        ui.removeCallbacks(expireUndo)
+        removed = emptyList()
+        onStorage({ library.holdForUndo(emptySet()) }) {}
+    }
+
+    fun removeRows(ids: Set<Long>) {
+        val rows = tracks.withIndex().filter { it.value.id in ids }
+        if (rows.isEmpty()) return
+        finishRemoval()
+        removed = rows
+        onStorage({ library.holdForUndo(rows.mapTo(mutableSetOf()) { it.value.song.uri.toString() }) }) {}
+        ui.postDelayed(expireUndo, 8000)
+        val selected = tracks[current]
+        val removingCurrent = selected.id in ids
+        val advance = removingCurrent && active && !paused && radioTitle == null
+        if (removingCurrent && radioTitle == null) stop()
+        val position = current - rows.count { it.index < current }
+        tracks.removeAll { it.id in ids }
+        current = position.coerceAtMost(tracks.lastIndex.coerceAtLeast(0))
+        sync()
+        if (advance && position in tracks.indices) play(current)
+    }
+
+    fun undoRemoval() {
+        if (removed.isEmpty()) return
+        val selected = tracks.getOrNull(current)
+        for ((index, row) in removed) tracks.add(index.coerceAtMost(tracks.size), row)
+        current = tracks.indexOf(selected).coerceAtLeast(0)
+        sync()
+        finishRemoval()
+        changed?.invoke(true)
+    }
+
     fun step(back: Boolean, automatic: Boolean = false) {
         if (tracks.isEmpty() || radioTitle != null) return
+        if (automatic && repeatOne) return play(current)
         val id = generation
         val index = current
         val revision = queueRevision
@@ -726,6 +811,7 @@ internal class PlaybackService : Service() {
 
     override fun onDestroy() {
         checkpoint()
+        finishRemoval()
         destroyed = true
         changed = null
         stop(clearPosition = false)

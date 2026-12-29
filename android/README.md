@@ -37,8 +37,11 @@ that UID bytes sent stay unchanged. It requires a profile without a saved module
   Tap a collection to open its track list.
 - Search within the current view by filename, title, artist, album, folder
   or genre. Enter several words in any order. Tap the sort control to reverse
-  the order. Tap a result to append and play, long-press to queue it, or use
-  **Add** to append the displayed results. **Play** in a collection appends
+  the order. Tap a result to append and play. Long-press a track or album
+  to select it, tap more items, then choose **Actions → Play next**,
+  **Add to queue** or **Add to playlist**. Selected albums include every
+  track, even across pages. Back cancels selection. Use **Add** to append
+  the displayed results. **Play** in a collection appends
   the displayed tracks and starts the first one.
   Scrolling near the end loads another 200 matches automatically.
   **Show more** also loads the next page.
@@ -107,8 +110,17 @@ clears the saved position. Named playlists and live radio never resume.
 
 ## Playlists and playback
 
-- Tap a queue row to play. Long-press to move or remove it. The queue and
-  selected row return after restart with playback stopped.
+- Open **Now Playing → Play queue** or **Playlists → Manage queue**.
+  Tap a row to play. Search by track title, details or source name.
+  Drag the right handle to reorder the unfiltered queue. Swipe across a
+  title to remove it. **Undo** restores the last removal for eight seconds.
+- Long-press a queue row and tap others to select them. Use **Actions** to
+  move them after the current track, add them to a saved list or remove them.
+  **Play next** prioritizes these tracks even during shuffle. The skinned
+  playlist also offers single-row actions on long-press.
+- In Now Playing, tap Repeat to cycle through playlist, one track and off.
+  Repeat One keeps playing the current track until you skip or switch modes.
+  The queue and selected row return after restart with playback stopped.
 - Choose **Playlists → Save current as…** to take a named snapshot. Select a
   saved list to open it in place of the current queue, append it or delete it.
   **Clear current queue** keeps saved lists. No playlist action edits media.

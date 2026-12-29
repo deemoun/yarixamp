@@ -69,6 +69,7 @@ internal fun MainActivity.showLibrary(
     val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
     val back = button("←").apply { textSize = 24f }
     val title = label(23).apply { isAccessibilityHeading = true; setTypeface(null, Typeface.BOLD) }
+    val actions = button("Actions").apply { visibility = View.GONE }
     val scanButton = button("Scan")
     val add = button("Add")
     val play = button("Play").apply {
@@ -77,6 +78,7 @@ internal fun MainActivity.showLibrary(
     }
     header.addView(back)
     header.addView(title, LP(0, -2, 1f))
+    header.addView(actions)
     header.addView(scanButton)
     header.addView(add)
     header.addView(play)
@@ -144,6 +146,7 @@ internal fun MainActivity.showLibrary(
     val covers = Executors.newSingleThreadExecutor()
     val cache = LruCache<Uri, Artwork>(32)
     val items = mutableListOf<LibraryRow>()
+    val chosen = linkedSetOf<LibraryRow>()
     var query = LibraryQuery()
     var detail: LibraryRow? = null
     var parent = query
@@ -195,7 +198,10 @@ internal fun MainActivity.showLibrary(
             if (!album && !large) addView(star)
         }
         fun bind(row: LibraryRow) {
-            name.text = row.title
+            val marked = row in chosen
+            view.isSelected = marked
+            view.background = if (marked) shape(0xff284563.toInt()) else null
+            name.text = if (marked) getString(R.string.marked_title, row.title) else row.title
             info.text = row.subtitle
             val uri = row.song.uri
             job?.cancel(false)
@@ -203,7 +209,7 @@ internal fun MainActivity.showLibrary(
             val number = if (detail != null && query.shelf == Shelf.ALBUMS && !large) row.number else 0
             initials.text = if (number > 0) (number % 1000).toString() else row.title.take(1).uppercase()
             initials.background = if (number > 0) null else shape(swatches[row.title.hashCode() and 3])
-            star.visibility = if (row.key == null) View.VISIBLE else View.GONE
+            star.visibility = if (row.key == null && chosen.isEmpty()) View.VISIBLE else View.GONE
             star.text = if (row.favorite) "★" else "☆"
             star.setTextColor(if (row.favorite) accent else muted)
             star.contentDescription = (if (row.favorite) "Remove from favorites" else "Add to favorites") + ", " + row.title
@@ -233,7 +239,13 @@ internal fun MainActivity.showLibrary(
         side.visibility = if (wide) View.VISIBLE else View.GONE
         strip.visibility = if (!wide && detail == null) View.VISIBLE else View.GONE
         collection.visibility = if (expanded) View.VISIBLE else View.GONE
-        val heading = if (expanded) query.shelf.label else detail?.title ?: getString(R.string.library)
+        val selecting = chosen.isNotEmpty()
+        actions.visibility = if (selecting) View.VISIBLE else View.GONE
+        scanButton.visibility = if (!selecting && detail == null) View.VISIBLE else View.GONE
+        val tracks = !selecting && items.firstOrNull()?.key == null && items.isNotEmpty()
+        add.visibility = if (tracks) View.VISIBLE else View.GONE
+        play.visibility = if (tracks && detail != null) View.VISIBLE else View.GONE
+        val heading = if (selecting) getString(R.string.selected_count, chosen.size) else if (expanded) query.shelf.label else detail?.title ?: getString(R.string.library)
         if (title.text != heading) title.text = heading
     }
     panel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layout() }
@@ -287,10 +299,8 @@ internal fun MainActivity.showLibrary(
             items.addAll(page.take(Library.PAGE))
             hasMore = page.size > Library.PAGE
             more.visibility = if (hasMore) View.VISIBLE else View.GONE
-            val tracks = items.firstOrNull()?.key == null && items.isNotEmpty()
-            add.visibility = if (tracks) View.VISIBLE else View.GONE
+            layout()
             add.text = getString(R.string.library_add, items.size)
-            play.visibility = if (tracks && detail != null) View.VISIBLE else View.GONE
             status.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
             status.text = when {
                 query.text.isNotBlank() -> "No matches"
@@ -311,6 +321,7 @@ internal fun MainActivity.showLibrary(
     }
     val refresh = Runnable { load(0) }
     fun navigate(next: LibraryQuery, selected: LibraryRow? = null, position: Int = 0) {
+        chosen.clear()
         restore = position
         input.removeCallbacks(refresh)
         hasMore = false
@@ -319,7 +330,6 @@ internal fun MainActivity.showLibrary(
         if (selected != null) summary.bind(selected)
         layout()
         back.contentDescription = if (selected == null) "Close library" else "Back to ${query.shelf.label}"
-        scanButton.visibility = if (selected == null) View.VISIBLE else View.GONE
         input.clearFocus()
         input.setQuery(query.text, false)
         input.queryHint = if (selected == null) "Search ${query.shelf.label.lowercase()}" else "Search tracks"
@@ -341,7 +351,13 @@ internal fun MainActivity.showLibrary(
         else { grid.adapter = null; list.adapter = rows }
         load(0)
     }
+    fun select(row: LibraryRow?) {
+        if (row == null) chosen.clear() else if (!chosen.add(row)) chosen.remove(row)
+        layout()
+        showRows()
+    }
     fun leave() {
+        if (chosen.isNotEmpty()) return select(null)
         if (detail == null) dialog.dismiss() else navigate(parent, position = parentIndex)
     }
     for (shelf in Shelf.entries) for (bar in listOf(tabs, rail)) {
@@ -370,7 +386,7 @@ internal fun MainActivity.showLibrary(
     for (view in listOf<AbsListView>(list, grid)) {
         view.onItemClickListener = AdapterView.OnItemClickListener { _, _, index, _ ->
             val row = items.getOrNull(index) ?: return@OnItemClickListener
-            if (row.key != null) {
+            if (chosen.isNotEmpty()) select(row) else if (row.key != null) {
                 parent = query
                 parentIndex = view.firstVisiblePosition
                 navigate(LibraryQuery(query.shelf, row.key), row)
@@ -379,6 +395,10 @@ internal fun MainActivity.showLibrary(
                 dialog.dismiss()
             }
         }
+        view.setOnItemLongClickListener { _, _, index, _ ->
+            select(items.getOrNull(index) ?: return@setOnItemLongClickListener false)
+            true
+        }
         view.setOnScrollListener(object : AbsListView.OnScrollListener {
             override fun onScrollStateChanged(view: AbsListView, state: Int) {}
             override fun onScroll(view: AbsListView, first: Int, count: Int, total: Int) {
@@ -386,11 +406,23 @@ internal fun MainActivity.showLibrary(
             }
         })
     }
-    list.setOnItemLongClickListener { _, _, index, _ ->
-        val row = items.getOrNull(index)?.takeIf { it.key == null } ?: return@setOnItemLongClickListener false
-        append(listOf(row.song), false)
-        Toast.makeText(this, "Added to queue", Toast.LENGTH_SHORT).show()
-        true
+    actions.setOnClickListener {
+        val rows = chosen.toList()
+        val shelf = query.shelf
+        android.app.AlertDialog.Builder(this).setTitle(title.text)
+            .setItems(arrayOf("Play next", "Add to queue", "Add to playlist…")) { _, action ->
+                onStorage({ player.library.selection(shelf, rows) }) { songs ->
+                    if (!dialog.isShowing) return@onStorage
+                    if (songs.isEmpty()) return@onStorage player.message("No tracks available")
+                    select(null)
+                    when (action) {
+                        0 -> player.playNext(songs)
+                        1 -> append(songs, false)
+                        else -> return@onStorage addToPlaylist(songs)
+                    }
+                    player.message(if (action == 0) "Playing next · ${songs.size}" else "Added to queue · ${songs.size}")
+                }
+            }.show()
     }
     add.setOnClickListener { append(items.map { it.song }, false); dialog.dismiss() }
     play.setOnClickListener { append(items.map { it.song }, true); dialog.dismiss() }

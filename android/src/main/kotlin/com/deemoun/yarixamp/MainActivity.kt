@@ -28,7 +28,7 @@ internal object Native {
     external fun sprite(key: String): IntArray
     external fun mix(values: FloatArray)
     external fun preset(index: Int, gains: FloatArray): String?
-    external fun sync(ids: LongArray, current: Int, shuffle: Boolean, repeat: Boolean, seed: Long)
+    external fun sync(ids: LongArray, current: Int, shuffle: Boolean, repeat: Boolean, seed: Long, one: Boolean = false, priority: Int = 0)
     external fun step(current: Int, back: Boolean, seed: Long): Int
     external fun open(context: Context, fd: Int, extension: String, resumeMs: Int = 0, gain: Int = 0, start: Double = 0.0, end: Double = -1.0, outputMode: Int = 0)
     external fun pause(paused: Boolean)
@@ -139,13 +139,7 @@ class MainActivity : Activity() {
                 .putInt("librarySize", prefs.getInt("rowSize", 1)).apply()
         }
         setContentView(R.layout.player)
-        art.setOnClickListener {
-            nowPlaying = NowPlaying(this, rows, wal?.background).apply {
-                setOnDismissListener { nowPlaying = null }
-                show()
-                render(true)
-            }
-        }
+        art.setOnClickListener { openPlayer() }
         list.adapter = rows
         list.setOnScrollListener(object : AbsListView.OnScrollListener {
             override fun onScrollStateChanged(view: AbsListView, state: Int) {
@@ -504,10 +498,19 @@ class MainActivity : Activity() {
         player.onStorage(task, complete) { if (!isDestroyed && !isFinishing) done(it) }
     }
 
+    private fun openPlayer(queue: Boolean = false) {
+        nowPlaying = NowPlaying(this, rows, wal?.background).apply {
+            setOnDismissListener { nowPlaying = null }
+            show()
+            render(true)
+            if (queue) toggleQueue()
+        }
+    }
+
     private fun playlists() {
         if (!player.ready) return
         onStorage({ library.names() }) { names ->
-            val actions = listOf("Save current as…", "Import playlist or CUE…", "Export queue…", "Scan music folder…", "Clear current queue") + names.map { "♫  $it" }
+            val actions = listOf("Save current as…", "Import playlist or CUE…", "Export queue…", "Scan music folder…", "Clear current queue", "Manage queue…") + names.map { "♫  $it" }
             AlertDialog.Builder(this).setTitle("Playlists · ${tracks.size} tracks")
                 .setItems(actions.toTypedArray()) { _, i ->
                     when (i) {
@@ -518,8 +521,9 @@ class MainActivity : Activity() {
                         4 -> confirm("Clear the current queue? Saved lists and files will stay.", "Clear") {
                             player.restore(Playlist(emptyList(), 0), true)
                         }
+                        5 -> openPlayer(true)
                         else -> {
-                            val name = names[i-5]
+                            val name = names[i-6]
                             AlertDialog.Builder(this).setTitle(name)
                                 .setItems(arrayOf("Open", "Append", "Delete saved list")) { _, action ->
                                     if (action == 2) confirm("Delete “$name”? Files will stay.", "Delete") {
@@ -539,8 +543,8 @@ class MainActivity : Activity() {
             .setPositiveButton(label) { _, _ -> action() }.show()
     }
 
-    private fun saveAs(names: List<String>) {
-        if (tracks.isEmpty()) return player.message("Add tracks first.")
+    private fun saveAs(names: List<String>, songs: List<Song>? = null) {
+        if (songs == null && tracks.isEmpty()) return player.message("Add tracks first.")
         val input = EditText(this).apply {
             hint = "Playlist name"
             setSingleLine()
@@ -550,7 +554,7 @@ class MainActivity : Activity() {
             .setNegativeButton("Cancel", null).setPositiveButton("Save") { _, _ ->
                 val name = input.text.toString().trim()
                 if (name.isBlank()) return@setPositiveButton player.message("Enter a playlist name.")
-                val queue = player.snapshot()
+                val queue = if (songs == null) player.snapshot() else Playlist(songs, 0)
                 val save = { onStorage({ library.save(name, queue) }) { player.message("Saved $name") } }
                 if (name in names) confirm("Replace “$name”?", "Replace", save) else save()
             }.show()
@@ -591,21 +595,36 @@ class MainActivity : Activity() {
         }
     }
 
+    internal fun addToPlaylist(songs: List<Song>) {
+        onStorage({ library.names() }) { names ->
+            AlertDialog.Builder(this).setTitle("Add to playlist")
+                .setItems((listOf("New playlist…") + names).toTypedArray()) { _, i ->
+                    if (i == 0) saveAs(names, songs) else {
+                        val name = names[i - 1]
+                        onStorage({ library.addToPlaylist(name, songs) }) { player.message("Added to $name") }
+                    }
+                }.show()
+        }
+    }
+
     private fun edit(index: Int) {
         val track = tracks.getOrNull(index) ?: return
-        val options = mutableListOf("Remove from playlist")
+        val options = mutableListOf("Manage queue…", "Add to playlist…")
+        if (index != current) options.add("Play next")
         if (index > 0) options.add("Move up")
         if (index < tracks.lastIndex) options.add("Move down")
+        options.add("Remove from playlist")
         AlertDialog.Builder(this).setTitle(track.song.name).setItems(options.toTypedArray()) { _, i ->
-            val selected = tracks[current]
-            tracks.removeAt(index)
+            val at = tracks.indexOfFirst { it.id == track.id }
+            if (at < 0) return@setItems
             when (options[i]) {
-                "Move up" -> tracks.add(index-1, track)
-                "Move down" -> tracks.add(index+1, track)
-                else -> if (selected == track && player.radioTitle == null) player.stop()
+                "Manage queue…" -> openPlayer(true)
+                "Add to playlist…" -> addToPlaylist(listOf(track.song))
+                "Play next" -> player.moveNext(setOf(track.id))
+                "Move up" -> player.move(track.id, at - 1)
+                "Move down" -> player.move(track.id, at + 1)
+                else -> player.removeRows(setOf(track.id))
             }
-            player.current = tracks.indexOf(selected).takeIf { it >= 0 } ?: minOf(index, tracks.lastIndex.coerceAtLeast(0))
-            player.sync()
         }.show()
     }
 

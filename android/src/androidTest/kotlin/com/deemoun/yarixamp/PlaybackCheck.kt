@@ -92,6 +92,11 @@ class PlaybackCheck : Instrumentation() {
                 check(db.load("") == saved.copy(selected = 1, resumeMs = 32000))
                 db.save("", Playlist(emptyList(), 0))
                 check(db.load("").songs.isEmpty() && db.load("Mix") == saved)
+                val cue = b.copy(start = 2.5, end = 5.0)
+                db.addToPlaylist("Mix", listOf(cue, a))
+                check(db.load("Mix") == saved.copy(songs = saved.songs + listOf(cue, a)))
+                check(runCatching { db.addToPlaylist("", listOf(b)) }.isFailure)
+                check(db.load("").songs.isEmpty())
                 db.remove("Mix")
                 check(db.names().isEmpty())
             }
@@ -731,6 +736,12 @@ class PlaybackCheck : Instrumentation() {
                 val next = Native.step(0, false, 3)
                 check(next in 1..2 && Native.step(next, true, 3) == 0)
 
+                Native.sync(longArrayOf(10, 40, 50, 20, 30), 0, true, false, 4, priority = 2)
+                check(Native.peek(0) == 1 && Native.step(0, false, 5) == 1)
+                check(Native.peek(1) == 2 && Native.step(1, true, 6) == 0)
+                Native.sync(ids, 1, false, false, 7, one = true)
+                check(Native.peek(1) == 1 && Native.step(1, false, 8) == 2)
+
                 fun peak(eq: Boolean, name: String = "tone.flac", gain: Int = 0, start: Int = 0, mode: Int = 0): Float {
                     context.assets.open(name).use { input -> file.outputStream().use { input.copyTo(it) } }
                     if (gain != 0) {
@@ -791,6 +802,18 @@ class PlaybackCheck : Instrumentation() {
                     SystemClock.sleep(20)
                 }
                 check(samples[0] < .2f && Native.peek(1) == 2)
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use {
+                    check(Native.preload(2, it.fd, "flac", 0, 0))
+                    Native.sync(ids, 1, false, false, 8, one = true)
+                    check(Native.peek(1) == 1 && Native.preload(1, it.fd, "flac", 0, 0))
+                }
+                val deadline = SystemClock.elapsedRealtime() + 3000
+                while (true) {
+                    val row = Native.tick(samples)
+                    if (row == 1) break
+                    check(row == -1 && SystemClock.elapsedRealtime() < deadline) { "Repeat one failed" }
+                    SystemClock.sleep(20)
+                }
                 Native.stop()
                 val flat = peak(false)
                 peak(false, "test-he.m4a", start = 800)

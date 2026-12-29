@@ -58,6 +58,7 @@ struct Next {
 thread_local! {
     static RADIO: RefCell<Option<live::Tuner>> = const { RefCell::new(None) };
     static MIX: RefCell<Option<[f32; 19]>> = const { RefCell::new(None) };
+    static REPEAT_ONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static QUEUE: RefCell<Queue> = RefCell::new(Queue::default());
     static PLAYER: RefCell<Option<Playback>> = const { RefCell::new(None) };
 }
@@ -123,6 +124,14 @@ fn cancel_next() {
     });
 }
 
+fn successor(q: &Queue) -> Option<usize> {
+    if REPEAT_ONE.get() {
+        q.current()
+    } else {
+        q.peek()
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_deemoun_yarixamp_Native_peek(
     _: JNIEnv,
@@ -131,7 +140,7 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_peek(
 ) -> jint {
     QUEUE.with_borrow_mut(|q| {
         q.select(current as usize);
-        q.peek().map_or(-1, |i| i as jint)
+        successor(q).map_or(-1, |i| i as jint)
     })
 }
 
@@ -149,8 +158,7 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_preload(
 ) -> jboolean {
     PLAYER.with_borrow_mut(|player| {
         let Some(p) = player else { return 0 };
-        if p.next.is_some() || index < 0 || QUEUE.with_borrow(|q| q.peek()) != Some(index as usize)
-        {
+        if p.next.is_some() || index < 0 || QUEUE.with_borrow(successor) != Some(index as usize) {
             return 0;
         }
         let gain = if p.usb.is_some() { 0 } else { gain };
@@ -365,7 +373,9 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_tick(
                     return -2;
                 }
             }
-            QUEUE.with_borrow_mut(|q| q.advance(false, 1., 0));
+            if !REPEAT_ONE.get() {
+                QUEUE.with_borrow_mut(|q| q.advance(false, 1., 0));
+            }
             row = next.index;
         }
         let session = &mut player.as_mut().unwrap().session;
@@ -450,6 +460,8 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_sync(
     shuffle: jboolean,
     repeat: jboolean,
     seed: i64,
+    one: jboolean,
+    priority: jint,
 ) {
     let Ok(n) = env.get_array_length(&ids) else {
         return;
@@ -459,10 +471,22 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_sync(
         return;
     }
     cancel_next();
+    REPEAT_ONE.set(one != 0);
     let keys: Vec<_> = rows.iter().map(|&id| (id as u128).to_le_bytes()).collect();
     QUEUE.with_borrow_mut(|q| {
         q.repeat = repeat != 0;
-        q.sync(&keys, current as usize, shuffle != 0, false, seed as u64);
+        let current = current as usize;
+        q.sync(&keys, current, shuffle != 0, false, seed as u64);
+        // Play Next must also precede the random tail without losing shuffle history.
+        if shuffle != 0 && priority > 0 && current < keys.len() {
+            let range = current + 1..(current + 1 + priority as usize).min(keys.len());
+            let mut order = q.order().to_vec();
+            order.retain(|i| !range.contains(i));
+            if let Some(at) = order.iter().position(|&i| i == current) {
+                order.splice(at + 1..at + 1, range);
+                q.restore_shuffle(order);
+            }
+        }
     });
 }
 

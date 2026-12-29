@@ -9,7 +9,7 @@ Keep the classic skinned player fast, usable offline and free of telemetry.
 
 **Plug-ins — [14.8 · Plug-in manager and isolation checks](#phase-148--plug-in-manager-and-isolation-checks).**
 
-**Android — [13.20 · Now Playing](#phase-1320--now-playing).**
+**Android — [13.21 · Smart queue and playlists](#phase-1321--smart-queue-and-playlists).**
 
 **Desktop — 17.7 · Settings controls and static WAL artwork (1.0.6).**
 
@@ -784,6 +784,17 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [x] Check phone (360×720) and tablet (720×1280) layouts in both orientations
       on Android 11 x86-64. Verify cover replacement, FLAC details, seeking,
       pause, swipes, queue selection, shuffle and repeat controls.
+
+## Phase 13.21 — Smart queue and playlists
+
+- [x] Select library tracks or whole albums to play next, append to the
+      queue or add to a new or existing saved playlist.
+- [x] Search the working queue, move rows by handle, swipe to remove and
+      undo the last removal. Preserve duplicate tracks and CUE boundaries.
+- [x] Support Repeat One and give Play Next priority during shuffle.
+- [x] Check Android 11 x86-64 at 360×720 and 720×1280 in both orientations.
+      Verify that the active row stays selected while moving, removing and
+      restoring other rows, including duplicate tracks.
 
 ## Phase 14.0 — YarixAmp packages
 
