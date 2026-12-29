@@ -1,5 +1,13 @@
 <resources>
     <string name="app_name" translatable="false">YarixAmp</string>
+    <string name="now_playing">Now Playing</string>
+    <string name="queue">Play queue</string>
+    <string name="no_track">No track selected</string>
+    <string name="empty_queue">Add music from Files or Library</string>
+    <string name="live_radio">Live radio</string>
+    <string name="seek">Seek</string>
+    <string name="shuffle_queue">Shuffle</string>
+    <string name="repeat_queue">Repeat playlist</string>
     <string name="album_art">Album artwork</string>
     <string name="effects">Effects</string>
     <string name="radio">Radio</string>

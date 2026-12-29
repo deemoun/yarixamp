@@ -212,9 +212,16 @@ Start a track to enable the Android media notification. Tap the card to
 return to the player. Use the notification, lock screen or headset controls
 to pause, resume and skip tracks. Drag the notification slider to seek.
 The card shows the local title, artist and album art when available.
-Tap the cover in the player's toolbar for a larger view. The player reads
-embedded images and can use local MediaStore thumbnails on Android 10+.
-Missing art never triggers an online lookup.
+Tap the cover or record icon in the player's toolbar to open **Now Playing**.
+Swipe left or right on the artwork to skip forward or back. Use the queue
+button at the top right to pick a track. Back closes the queue, then returns
+to the skinned player without interrupting playback. Rotate to put controls
+beside the cover on wide screens.
+
+The player reads embedded images and can use local MediaStore thumbnails on
+Android 10+. Missing art never triggers an online lookup. Audio details include
+bitrate, sample rate and bit depth when available. On Android 9–11 the player
+reads sample rate and bit depth directly from local FLAC headers.
 
 For headsets that send individual hook or play/pause events, click once to
 toggle playback, twice for the next track or three times for the previous
@@ -317,7 +324,7 @@ adb -s "$ANDROID_SERIAL" install -r android/build/outputs/apk/androidTest/debug/
 adb -s "$ANDROID_SERIAL" shell am instrument -w com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck
 ```
 
-To check Settings, Audio effects and a generated WAL preview without a music
+To check Now Playing, Settings, Audio effects and a generated WAL preview without a music
 queue, use a disposable English-language emulator with Afterglow active.
 Run the check in portrait and landscape. It changes and restores the playlist
 font and resets effects to defaults. On Android 10 and later it supplies

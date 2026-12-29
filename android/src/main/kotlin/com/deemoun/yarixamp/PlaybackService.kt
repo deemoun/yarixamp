@@ -26,7 +26,8 @@ internal class PlaybackService : Service() {
     private val ui = Handler(Looper.getMainLooper())
     private var destroyed = false
     var catalogChanged: ((Boolean) -> Unit)? = null
-    private var artwork: Artwork? = null
+    internal var artwork: Artwork? = null
+        private set
     @Volatile private var artworkId: Long? = null
     val cover get() = artwork?.bitmap
     data class Track(val id: Long, val song: Song)
@@ -597,7 +598,7 @@ internal class PlaybackService : Service() {
             artwork = null
             changed?.invoke(false)
             if (row != null) onStorage({
-                if (artworkId == row.id) runCatching { contentResolver.artwork(row.song.uri) }.getOrNull() else null
+                if (artworkId == row.id) runCatching { contentResolver.artwork(row.song.uri, playing = true) }.getOrNull() else null
             }) { result ->
                 if (result != null && artworkId == row.id && session.isActive) {
                     artwork = result

@@ -9,7 +9,7 @@ Keep the classic skinned player fast, usable offline and free of telemetry.
 
 **Plug-ins — [14.8 · Plug-in manager and isolation checks](#phase-148--plug-in-manager-and-isolation-checks).**
 
-**Android — [13.19 · Music library](#phase-1319--music-library).**
+**Android — [13.20 · Now Playing](#phase-1320--now-playing).**
 
 **Desktop — 17.7 · Settings controls and static WAL artwork (1.0.6).**
 
@@ -774,6 +774,16 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       in both orientations. Verify tagged FLACs, embedded art, gapless
       album order, favorites and recent tracks on the emulator.
 - [ ] Check large removable libraries and older MediaStore providers on devices.
+
+## Phase 13.20 — Now Playing
+
+- [x] Open a full-screen player from the toolbar, with bounded local album
+      artwork, track details and available audio format information.
+- [x] Share transport, seeking, shuffle, repeat and the live queue with the
+      skinned player. Support horizontal swipes on the cover.
+- [x] Check phone (360×720) and tablet (720×1280) layouts in both orientations
+      on Android 11 x86-64. Verify cover replacement, FLAC details, seeking,
+      pause, swipes, queue selection, shuffle and repeat controls.
 
 ## Phase 14.0 — YarixAmp packages
 

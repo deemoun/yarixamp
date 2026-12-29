@@ -9,7 +9,7 @@
         <LinearLayout android:id="@+id/tools" android:layout_width="match_parent"
             android:layout_height="50dp" android:background="#1B203D">
             <ImageButton android:id="@+id/art" android:layout_width="48dp" android:layout_height="match_parent"
-                android:visibility="gone" android:scaleType="centerCrop" android:contentDescription="@string/album_art"
+                android:src="@drawable/record" android:scaleType="centerCrop" android:contentDescription="@string/now_playing"
                 android:background="@android:color/transparent" android:padding="2dp"/>
             <Button style="@style/PlayerTool" android:id="@+id/effects" android:layout_width="0dp" android:layout_weight="1"
                 android:layout_height="match_parent" android:text="@string/effects" android:textColor="#55FAFA"/>

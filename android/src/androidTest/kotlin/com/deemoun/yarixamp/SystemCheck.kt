@@ -125,7 +125,10 @@ internal fun Instrumentation.systemCheck(activity: MainActivity, await: (String,
                         activity.findViewById<View>(R.id.art).isShown
                 }
                 runOnMainSync { player.play(0) }
-                await("stale cover removed") { player.cover == null && !activity.findViewById<View>(R.id.art).isShown }
+                await("stale cover removed") {
+                    val button = activity.findViewById<android.widget.ImageButton>(R.id.art)
+                    player.cover == null && button.isShown && button.tag == null && button.drawable != null
+                }
             } finally {
                 runOnMainSync {
                     player.stop()
@@ -142,7 +145,7 @@ internal fun Instrumentation.systemCheck(activity: MainActivity, await: (String,
 }
 
 // Insert only on the disposable emulator. Keep the original queue and media untouched.
-private fun Instrumentation.coverFixture(): android.net.Uri {
+internal fun Instrumentation.coverFixture(): android.net.Uri {
     val resolver = targetContext.contentResolver
     val uri = checkNotNull(resolver.insert(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
         android.content.ContentValues().apply {

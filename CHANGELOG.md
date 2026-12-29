@@ -2,6 +2,8 @@
 
 ## 1.0.6 — Unreleased
 
+- Tap the cover or record icon on Android to open Now Playing. See larger
+  artwork and track details, swipe to change tracks and open the play queue.
 - Browse albums with local cover art, artists, genres and folders in the
   Android library. Star favorites, revisit recently played tracks and
   search or reverse the order within each view.

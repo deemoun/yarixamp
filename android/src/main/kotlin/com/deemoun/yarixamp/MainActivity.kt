@@ -81,6 +81,7 @@ class MainActivity : Activity() {
     private lateinit var eq: Panel
     private lateinit var seek: SeekBar
     private lateinit var sliders: List<SeekBar>
+    private var nowPlaying: NowPlaying? = null
     private val art by lazy { findViewById<ImageButton>(R.id.art) }
     private val playlist by lazy { findViewById<RelativeLayout>(R.id.playlist) }
     private val list by lazy { findViewById<ListView>(R.id.tracks) }
@@ -139,11 +140,11 @@ class MainActivity : Activity() {
         }
         setContentView(R.layout.player)
         art.setOnClickListener {
-            val cover = player.cover ?: return@setOnClickListener
-            AlertDialog.Builder(this).setView(ImageView(this).apply {
-                adjustViewBounds = true
-                setImageBitmap(cover)
-            }).setPositiveButton("Close", null).show()
+            nowPlaying = NowPlaying(this, rows, wal?.background).apply {
+                setOnDismissListener { nowPlaying = null }
+                show()
+                render(true)
+            }
         }
         list.adapter = rows
         list.setOnScrollListener(object : AbsListView.OnScrollListener {
@@ -475,9 +476,9 @@ class MainActivity : Activity() {
     private fun render(queueChanged: Boolean) {
         if (art.tag !== player.cover) {
             art.tag = player.cover
-            art.setImageBitmap(player.cover)
-            art.visibility = if (player.cover == null) View.GONE else View.VISIBLE
+            if (player.cover == null) art.setImageResource(R.drawable.record) else art.setImageBitmap(player.cover)
         }
+        nowPlaying?.render(queueChanged)
         if (queueChanged) {
             dragging = false
             rows.notifyDataSetChanged()
@@ -753,6 +754,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        nowPlaying?.dismiss()
         unbindService(connection)
         super.onDestroy()
     }

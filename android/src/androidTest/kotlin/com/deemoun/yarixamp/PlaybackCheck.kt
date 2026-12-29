@@ -116,7 +116,7 @@ class PlaybackCheck : Instrumentation() {
             val root = uiAutomation.rootInActiveWindow
             val nodes = if (root != null && (whenVisible == text || root.findAccessibilityNodeInfosByText(whenVisible).isNotEmpty()))
                 root.findAccessibilityNodeInfosByText(text) else null
-            var node = nodes?.firstOrNull { it.text?.toString().equals(text, true) }
+            var node = nodes?.firstOrNull { it.text?.toString().equals(text, true) || it.contentDescription?.toString().equals(text, true) }
             while (node != null) {
                 val action = if (hold) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
                 if (node.performAction(action)) return
@@ -550,6 +550,19 @@ class PlaybackCheck : Instrumentation() {
         }
         if (checkUi) {
             try {
+                runOnMainSync { check(activity.findViewById<android.view.View>(R.id.art).performClick()) }
+                click("Close", whenVisible = "Now Playing")
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    val uri = coverFixture()
+                    try {
+                        val resolver = targetContext.contentResolver
+                        val art = checkNotNull(resolver.artwork(uri, playing = true))
+                        check(checkNotNull(art.full).width in 1..768 && checkNotNull(art.bitmap).width in 1..256)
+                        if (android.os.Build.VERSION.SDK_INT < 31) check(art.quality.startsWith("16-bit · 8 kHz"))
+                    } finally {
+                        targetContext.contentResolver.delete(uri, null, null)
+                    }
+                }
                 museumCheck(activity)
             } finally {
                 runOnMainSync { activity.finish() }
@@ -661,7 +674,7 @@ class PlaybackCheck : Instrumentation() {
             soak?.let { return@runCatching playbackSoak(it.toInt()) }
             if (checkWasm) return@runCatching checkPlugins()
             if (checkMedia || checkUi) mediaCheck()
-            if (checkUi) return@runCatching "PASS Settings, effects Reset and WSZ/WAL gallery"
+            if (checkUi) return@runCatching "PASS Now Playing, Settings, effects Reset and WSZ/WAL gallery"
             val app = targetContext.applicationContext
             runOnMainSync {
                 fun title(text: String, position: Int, scroll: Boolean = true): Bitmap {
