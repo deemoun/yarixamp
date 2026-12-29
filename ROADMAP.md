@@ -613,6 +613,10 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 
 ## Phase 13.6 — Android stability and APK builds
 
+- [x] Preserve FLAC samples and source time during temporary decoder stalls.
+      Compare resumed PCM in a controlled host test with one, two and six
+      channels. Check a 90-second 24-bit/96 kHz stereo FLAC through screen
+      sleep and wake on the Android 11 x86-64 emulator.
 - [x] Add an opt-in [long playback check](android/README.md#long-playback-check)
       for source progress, signal, queue order, CPU, memory and offline playback.
 - [x] Run a [12-minute ARM64 emulator baseline](android/README.md#android-17-emulator-baseline)

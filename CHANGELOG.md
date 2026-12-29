@@ -2,6 +2,8 @@
 
 ## 1.0.6 — Unreleased
 
+- Keep the playback position and pending audio intact when Android briefly
+  runs out of decoded FLAC audio, including tracks from CUE sheets.
 - Detect previous Windows installations even when their uninstall entry
   has no version. Silent setup stops until Windows confirms removal.
 - Use ClassicPro 1.x and 2.x player, equalizer and playlist artwork on Android
