@@ -84,8 +84,10 @@ The classic catalog uses the Museum's content filter. WAL uploads can be
 unrated. Each WAL page downloads up to six archives (8 MiB each) into memory
 to show how they will look in YarixAmp. Installation saves the previewed copy.
 
-**Other WAL skins** use the standard layout. YarixAmp maps supported Wasabi artwork, transport buttons,
+**Other WAL skins** use the standard layout. YarixAmp maps supported Wasabi
+background layers, transport buttons, shuffle, repeat, EQ and playlist toggles,
 slider handles and colors onto the standard player, equalizer and playlist.
+Bitmap files can be relative to the skin root or to an included XML file.
 Missing controls use matching native fallbacks. Freeform layouts, MAKI scripts,
 animations and external engines are unsupported. A skin with no usable
 artwork cannot be applied. You can also open a local WAL with **K** offline.

@@ -33,19 +33,23 @@ internal fun Canvas.toggle(key: String, enabled: Boolean, x: Int, y: Int) =
 
 // Draw in skin pixels. Give each control a separate, larger Android touch and accessibility node.
 internal class Panel(context: Context, attrs: android.util.AttributeSet?) : FrameLayout(context, attrs) {
+    private var columns = 275
     private var rows = 116
     private var drawSkin: Canvas.() -> Unit = {}
 
-    fun bind(height: Int = 116, draw: Canvas.() -> Unit) {
+    fun bind(height: Int = 116, width: Int = 275, draw: Canvas.() -> Unit) {
+        columns = width
         rows = height
         drawSkin = draw
+        requestLayout()
+        invalidate()
     }
 
     init { setWillNotDraw(false) }
 
     override fun onMeasure(w: Int, h: Int) {
         val width = MeasureSpec.getSize(w)
-        val scale = width / 275f
+        val scale = width.toFloat() / columns
         for (i in 0 until childCount) {
             val child = getChildAt(i)
             val box = child.tag as Rect
@@ -60,7 +64,7 @@ internal class Panel(context: Context, attrs: android.util.AttributeSet?) : Fram
 
     override fun onDraw(canvas: Canvas) {
         canvas.save()
-        canvas.scale(width / 275f, height.toFloat() / rows)
+        canvas.scale(width.toFloat() / columns, height.toFloat() / rows)
         canvas.drawSkin()
         canvas.restore()
     }
@@ -75,7 +79,7 @@ internal class Panel(context: Context, attrs: android.util.AttributeSet?) : Fram
         this@Panel.addView(this)
     }
 
-    fun slider(title: String, box: Rect, range: Int, travel: Int,
+    fun slider(title: String, box: Rect, range: Int, travel: Int, bottom: Float = 58.5f,
                change: (Int, Boolean) -> Unit): SeekBar {
         val bar = object : SeekBar(context) {
             private val slop = ViewConfiguration.get(context).scaledTouchSlop
@@ -102,7 +106,7 @@ internal class Panel(context: Context, attrs: android.util.AttributeSet?) : Fram
                     event.actionMasked == MotionEvent.ACTION_CANCEL
                 parent.requestDisallowInterceptTouchEvent(!end)
                 isPressed = !end
-                val fraction = if (travel < 0) (58.5f - event.y * box.height() / height) / -travel
+                val fraction = if (travel < 0) (bottom - event.y * box.height() / height) / -travel
                     else (event.x * box.width() / width - (box.width() - travel) / 2f) / travel
                 if (event.actionMasked != MotionEvent.ACTION_CANCEL)
                     progress = (max * fraction.coerceIn(0f, 1f)).roundToInt()
@@ -135,55 +139,97 @@ internal val bands = listOf("Preamp", "60 Hz", "170 Hz", "310 Hz", "600 Hz", "1 
     "3 kHz", "6 kHz", "12 kHz", "14 kHz", "16 kHz")
 internal val buttons = listOf("PREV", "PLAY", "PAUSE", "STOP", "NEXT", "EJECT")
 
-private val titleBounds = Rect()
-private val titlePaint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xff56fafa.toInt() }
+private val titleTools = ThreadLocal.withInitial { android.text.TextPaint(Paint.ANTI_ALIAS_FLAG) to Rect() }
 
-internal fun Canvas.trackTitle(title: String, position: Int, font: Int, size: Int, marquee: Boolean) {
+internal fun Canvas.trackTitle(title: String, position: Int, font: Int, size: Int, marquee: Boolean, modern: Boolean = false,
+                               box: Rect? = null, color: Int = Color.WHITE) {
     save()
-    clipRect(109, 21, 266, 36)
-    drawColor(0xff080b19.toInt())
+    val (titlePaint, titleBounds) = titleTools.get()!!
+    val span = box?.width()?.toFloat() ?: if (modern) 275f else 154f
+    if (box != null) translate(box.left.toFloat(), box.exactCenterY()-7.5f)
+    else if (modern) translate(16f, 83f) else translate(110.5f, 21f)
+    clipRect(-1.5f, 0f, span + 1.5f, 15f)
+    if (!modern && box == null) drawColor(0xff080b19.toInt())
+    titlePaint.color = if (modern || box != null) color else 0xff56fafa.toInt()
     titlePaint.typeface = musicFont(font)
     titlePaint.textSize = 10f + size.coerceIn(0, 3)
     titlePaint.getTextBounds("Йg", 0, 2, titleBounds)
-    val baseline = 28.5f - titleBounds.exactCenterY()
+    val baseline = 7.5f - titleBounds.exactCenterY()
     val text = if (marquee) title else android.text.TextUtils.ellipsize(
-        title, titlePaint, 154f, android.text.TextUtils.TruncateAt.END
+        title, titlePaint, span, android.text.TextUtils.TruncateAt.END
     ).toString()
     val width = titlePaint.measureText(text)
-    val offset = if (marquee && width > 154f) (position.coerceAtLeast(0) / 50f) % (width + 24f) else 0f
-    drawText(text, 110.5f + (154f - width).coerceAtLeast(0f) / 2 - offset, baseline, titlePaint)
-    if (offset + 156f > width + 24f && offset > 0f) {
-        drawText(text, 110.5f - offset + width + 24f, baseline, titlePaint)
+    val offset = if (marquee && width > span) (position.coerceAtLeast(0) / 50f) % (width + 24f) else 0f
+    drawText(text, (span - width).coerceAtLeast(0f) / 2 - offset, baseline, titlePaint)
+    if (offset + span + 2f > width + 24f && offset > 0f) {
+        drawText(text, width - offset + 24f, baseline, titlePaint)
     }
     restore()
+}
+
+private inline fun playerLayers(state: String, position: Int, duration: Int, mix: FloatArray,
+                                shuffle: Boolean, repeat: Boolean, eq: Boolean, playlist: Boolean,
+                                draw: (String, Int, Int) -> Unit) {
+    draw("MAIN_BG", 0, 0)
+    draw("TITLEBAR_SEL", 0, 0)
+    buttons.forEachIndexed { i, key ->
+        draw(key, if (i == 5) 136 else 16 + 23 * i, if (i == 5) 89 else 88)
+    }
+    draw("SHUF" + if (shuffle) "_ON" else "_OFF", 164, 89)
+    draw("REP" + if (repeat) "_ON" else "_OFF", 210, 89)
+    draw("EQ" + if (eq) "_ON" else "_OFF", 219, 58)
+    draw("PL" + if (playlist) "_ON" else "_OFF", 242, 58)
+    draw("VOL_BG_" + (mix[0] * 27).roundToInt(), 107, 57)
+    draw("VOL_THUMB", 107 + (mix[0] * 54).roundToInt(), 58)
+    draw("BAL_BG_" + (abs(mix[1]) * 27).roundToInt(), 177, 57)
+    draw("BAL_THUMB", 177 + ((mix[1] + 1) * 12).roundToInt(), 58)
+    draw("POS_BG", 16, 72)
+    if (duration > 0) draw("POS_THUMB", 16 + (position * 219f / duration).roundToInt(), 72)
+    draw("IND_$state", 26, 28)
+    val seconds = position / 1000
+    var digits = seconds / 60 * 100 + seconds % 60
+    for (x in intArrayOf(90, 78, 60, 48)) {
+        draw("DIGIT_" + (digits % 10), x, 26)
+        digits /= 10
+    }
+}
+
+// Compose the candidate on the download worker without touching the active sprite cache.
+internal fun skinPreview(data: ByteArray, modern: Boolean, name: String = ""): Bitmap {
+    val layers = mutableListOf<Triple<String, Int, Int>>()
+    playerLayers("PLAY", 83000, 240000, floatArrayOf(.8f, 0f), true, false, true, true) { key, x, y ->
+        layers.add(Triple(key, x, y))
+    }
+    val atlas = hashMapOf<String, IntArray>()
+    val parts = requireNotNull(Native.skinPreview(data, modern, layers.map { it.first }.toTypedArray(), atlas))
+    if ("base" in atlas || "mainframe" in atlas) {
+        val fixed = if ("base" in atlas) FixedPlayer(atlas) else requireNotNull(Wal(atlas).fixed)
+        val bitmap = Bitmap.createBitmap(fixed.width, fixed.height, Bitmap.Config.ARGB_8888)
+        fixed.draw(Canvas(bitmap), name, false, 83000, 240000, FloatArray(21),
+            floatArrayOf(.8f), true, false, true, true, 0, 1, false)
+        return bitmap
+    }
+    if (atlas.isNotEmpty()) {
+        val bitmap = Bitmap.createBitmap(Modern.WIDTH, Modern.HEIGHT, Bitmap.Config.ARGB_8888)
+        Modern(atlas).player(Canvas(bitmap), "play", 83000, 240000, FloatArray(21),
+            floatArrayOf(.8f, 0f, 1f), true, false, true, true)
+        if (name.isNotEmpty()) Canvas(bitmap).trackTitle(name, 0, 0, 1, false, true)
+        return bitmap
+    }
+    val bitmap = Bitmap.createBitmap(275, 116, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    layers.forEachIndexed { i, (_, x, y) ->
+        canvas.drawBitmap(spriteBitmap(parts[i]), x.toFloat(), y.toFloat(), null)
+    }
+    if (name.isNotEmpty()) canvas.trackTitle(name, 0, 0, 1, false)
+    return bitmap
 }
 
 internal fun Canvas.player(title: String, state: String, position: Int, duration: Int,
                            frame: FloatArray, mix: FloatArray, shuffle: Boolean, repeat: Boolean,
                            eq: Boolean, playlist: Boolean, live: Boolean,
                            titleFont: Int, titleSize: Int, marquee: Boolean) {
-    sprite("MAIN_BG", 0, 0)
-    sprite("TITLEBAR_SEL", 0, 0)
-    buttons.forEachIndexed { i, key ->
-        sprite(key, if (i == 5) 136 else 16 + 23 * i, if (i == 5) 89 else 88)
-    }
-    toggle("SHUF", shuffle, 164, 89)
-    toggle("REP", repeat, 210, 89)
-    toggle("EQ", eq, 219, 58)
-    toggle("PL", playlist, 242, 58)
-    sprite("VOL_BG_" + (mix[0] * 27).roundToInt(), 107, 57)
-    sprite("VOL_THUMB", 107 + (mix[0] * 54).roundToInt(), 58)
-    sprite("BAL_BG_" + (abs(mix[1]) * 27).roundToInt(), 177, 57)
-    sprite("BAL_THUMB", 177 + ((mix[1] + 1) * 12).roundToInt(), 58)
-    sprite("POS_BG", 16, 72)
-    if (duration > 0) sprite("POS_THUMB", 16 + (position * 219f / duration).roundToInt(), 72)
-    sprite("IND_$state", 26, 28)
-    val seconds = position / 1000
-    var digits = seconds / 60 * 100 + seconds % 60
-    for (x in intArrayOf(90, 78, 60, 48)) {
-        sprite("DIGIT_" + (digits % 10), x, 26)
-        digits /= 10
-    }
+    playerLayers(state, position, duration, mix, shuffle, repeat, eq, playlist) { key, x, y -> sprite(key, x, y) }
     trackTitle(title, position, titleFont, titleSize, marquee)
     ink.color = 0xff080b19.toInt()
     drawRect(109f, 39f, 200f, 51f, ink)
@@ -218,7 +264,7 @@ internal fun Canvas.equalizer(mix: FloatArray, adjusting: Int?) {
 
 // No single-tap action. The accessible Previous, Next and Seek controls handle these gestures separately.
 @android.annotation.SuppressLint("ClickableViewAccessibility")
-internal fun Panel.transportGestures(service: PlaybackService) {
+internal fun Panel.transportGestures(service: PlaybackService, modern: Boolean, fixed: WalPlayer?) {
     val detector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent) = true
         override fun onDoubleTap(e: MotionEvent): Boolean {
@@ -236,9 +282,11 @@ internal fun Panel.transportGestures(service: PlaybackService) {
             return true
         }
     })
+    val limit = fixed?.let { it.boxes.getValue("title").bottom.toFloat() / it.height }
+        ?: if (modern) 103f / Modern.HEIGHT else 43f / 116
     setOnTouchListener { _, event ->
         if (event.actionMasked == MotionEvent.ACTION_DOWN &&
-            (event.y > height * 43f / 116 || !service.preferences.getBoolean("gestures", true))) false
+            (event.y > height * limit || !service.preferences.getBoolean("gestures", true))) false
         else detector.onTouchEvent(event)
     }
 }

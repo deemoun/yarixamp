@@ -42,18 +42,11 @@ pub(super) struct Dropdown {
 pub(super) fn field(p: &mut Paint, page: usize, row: usize, _name: &str, value: &str) {
     let (left, y) = position(page, row);
     let t = p.theme;
-    p.rect(left, y, WIDTH, ROW, t.edge);
-    p.rect(left + 2, y + 2, WIDTH - 4, ROW - 4, t.bg);
+    p.field([left, y, WIDTH, ROW]);
     p.label(left + 7, y + 1, WIDTH - 36, value, t.ink);
-    p.rect(left + WIDTH - 24, y + 2, 22, 20, t.button);
     for i in 0..5 {
-        p.rect(
-            left + WIDTH - 17 + i,
-            y + 10 + i,
-            9 - 2 * i,
-            1,
-            t.button_text(false),
-        );
+        p.rect(left + WIDTH - 19 + i, y + 9 + i, 2, 2, t.ink);
+        p.rect(left + WIDTH - 11 - i, y + 9 + i, 2, 2, t.ink);
     }
     #[cfg(target_os = "macos")]
     if let Some(tree) = p.access.as_deref_mut() {

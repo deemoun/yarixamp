@@ -342,11 +342,15 @@ impl Setup {
             {
                 let (lo, hi) = range(i);
                 let x = LEFT + (n - lo) as usize * (RIGHT - LEFT) / (hi - lo) as usize;
-                p.rect(LEFT, y + 10, RIGHT - LEFT, 4, p.theme.edge);
-                p.rect(LEFT, y + 10, x - LEFT, 4, p.theme.accent);
-                p.rect(x - 5, y + 2, 11, 20, p.theme.bg);
-                p.rect(x - 5, y + 2, 10, 19, p.theme.label);
-                p.rect(x - 4, y + 3, 9, 18, p.theme.highlight);
+                let t = p.theme;
+                p.rounded(
+                    [LEFT, y + 10, RIGHT - LEFT, 4],
+                    2,
+                    controls::mix(t.face, t.edge, 70),
+                );
+                p.rounded([LEFT, y + 10, x - LEFT, 4], 2, t.accent);
+                p.rounded([x - 8, y + 4, 16, 16], 8, t.accent);
+                p.rounded([x - 4, y + 8, 8, 8], 4, t.bg);
                 p.label(416, y, 77, &label, p.theme.label);
             }
         }

@@ -339,14 +339,15 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow};
 
 pub fn checkbox(p: &mut Paint, x: usize, y: usize, checked: bool) {
     let t = p.theme;
-    p.rect(x, y + 2, 20, 20, t.edge);
-    p.rect(x + 2, y + 4, 16, 16, t.bg);
     if checked {
-        p.rect(x + 2, y + 4, 16, 16, t.accent);
-        for i in 0..11 {
-            let dy = if i < 4 { 10 + i } else { 17 - i };
-            p.rect(x + 4 + i, y + dy, 2, 3, t.button_text(true));
+        p.rounded([x, y + 2, 20, 20], 5, t.accent);
+        for i in 0..12 {
+            let dy = if i < 4 { 10 + i } else { 18 - i };
+            p.rect(x + 4 + i, y + dy, 2, 3, t.bg);
         }
+    } else {
+        p.rounded([x, y + 2, 20, 20], 5, t.edge);
+        p.rounded([x + 2, y + 4, 16, 16], 3, t.bg);
     }
 }
 
@@ -408,7 +409,10 @@ impl SearchCaret {
             width
         };
         let t = p.theme;
-        p.rect(x, y, w, h, if selected { t.selected } else { t.bg });
+        p.field(rect);
+        if selected && !input.is_empty() {
+            p.rounded([x + 2, y + 2, w - 4, h - 4], 4, t.selected);
+        }
         let (text, advance) = p.visible_query(input, w - 16);
         if input.is_empty() {
             p.label(x + 11, y + 1, w - 16, placeholder, t.ink);
@@ -430,7 +434,7 @@ impl SearchCaret {
         }
         if clearable {
             let [left, top, width, height] = clear_rect(rect);
-            p.rect(left, top, width, height, t.button);
+            p.rounded([left + 3, top + 2, width - 6, height - 4], 5, t.button);
             for i in 0..10 {
                 p.rect(left + 8 + i, top + 6 + i, 3, 3, t.button_text(false));
                 p.rect(left + 17 - i, top + 6 + i, 3, 3, t.button_text(false));
@@ -454,6 +458,37 @@ impl Paint<'_> {
         for r in self.px(y)..y2 {
             self.pixels[r * self.width + x1..r * self.width + x2].fill(c);
         }
+    }
+    pub fn rounded(&mut self, [x, y, w, h]: [usize; 4], radius: usize, color: u32) {
+        let (left, right) = (self.px(x), self.px(x + w));
+        let (top, bottom) = (self.px(y), self.px(y + h));
+        let r = self
+            .px(radius)
+            .min((right - left) / 2)
+            .min((bottom - top) / 2) as f32;
+        for row in top..bottom.min(self.pixels.len() / self.width) {
+            let dy = (r - (row - top).min(bottom - row - 1) as f32 - 0.5).max(0.);
+            let inset = r - (r * r - dy * dy).sqrt();
+            let start = left + inset as usize;
+            let end = right - inset as usize;
+            let line = &mut self.pixels[row * self.width..(row + 1) * self.width];
+            if start >= end.min(self.width) {
+                continue;
+            }
+            let edge = (100. * (1. - inset.fract())).round() as u32;
+            let first = mix(line[start], color, edge);
+            let last = line.get(end - 1).map(|&c| mix(c, color, edge));
+            line[start..end.min(self.width)].fill(color);
+            line[start] = first;
+            if let Some(last) = last {
+                line[end - 1] = last;
+            }
+        }
+    }
+    pub fn field(&mut self, rect: [usize; 4]) {
+        let [x, y, w, h] = rect;
+        self.rounded(rect, 6, self.theme.edge);
+        self.rounded([x + 1, y + 1, w - 2, h - 2], 5, self.theme.bg);
     }
     pub fn visible_query<'a>(&self, input: &'a str, width: usize) -> (&'a str, usize) {
         let font = self.font.as_scaled(16. * self.dpi);
@@ -560,8 +595,8 @@ impl Paint<'_> {
         }
     }
     pub fn section(&mut self, y: usize, name: &str) {
-        self.rect(9, y, 488, 22, self.theme.bg);
-        self.rect(9, y, 3, 22, self.theme.highlight);
+        self.rounded([9, y, 488, 22], 5, self.theme.bg);
+        self.rounded([9, y + 4, 3, 14], 2, self.theme.highlight);
         self.label(18, y, 468, name, self.theme.accent);
     }
     pub fn button(&mut self, x: usize, y: usize, w: usize, label: &str) {
@@ -573,15 +608,7 @@ impl Paint<'_> {
             tree.click(label, [x, y, w, 24]);
         }
         let t = self.theme;
-        self.rect(x, y, w, 24, t.bg);
-        self.rect(x + 1, y + 1, w - 2, 21, t.edge);
-        self.rect(
-            x + 2,
-            y + 2,
-            w - 3,
-            20,
-            if primary { t.accent } else { t.button },
-        );
+        self.rounded([x, y, w, 24], 6, if primary { t.accent } else { t.button });
         let font = self.font.as_scaled(16. * self.dpi);
         let width = label
             .chars()
@@ -638,6 +665,21 @@ fn system_font_previews() {
             }
         });
     }
+}
+
+#[test]
+fn rounded_controls_clip_at_fractional_scales() {
+    let Some(font) = font() else { return };
+    let theme = crate::Canvas::preview().theme;
+    panel_preview("rounded-controls", theme, &font, 40, 24, |p| {
+        p.pixels.fill(theme.bg);
+        p.rounded([4, 2, 20, 20], 10, theme.accent);
+        assert_eq!(p.pixels[p.px(12) * p.width + p.px(14)], theme.accent);
+        assert_eq!(p.pixels[p.px(2) * p.width + p.px(4)], theme.bg);
+        p.rounded([32, 4, 20, 24], 5, theme.accent);
+        assert_eq!(p.pixels[p.px(12) * p.width - 1], theme.accent);
+        assert_eq!(p.pixels[p.px(12) * p.width], theme.bg);
+    });
 }
 
 #[test]

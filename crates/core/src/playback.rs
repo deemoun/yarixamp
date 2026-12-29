@@ -163,7 +163,7 @@ impl Track {
 
     #[cfg(all(movie_codecs, not(target_os = "macos")))]
     pub fn movie_audio(&self, index: u32) -> Result<Box<dyn Source + Send>> {
-        isolated::buffer(self.movie_source(Some(index))?)
+        isolated::buffer(self.movie_source(Some(index))?, None)
     }
 
     #[cfg(all(movie_codecs, not(target_os = "macos")))]
@@ -184,7 +184,7 @@ impl Track {
                 .iter()
                 .any(|s| ext.eq_ignore_ascii_case(s))
         }) {
-            return isolated::buffer(source);
+            return isolated::buffer(source, None);
         }
         #[cfg(target_os = "macos")]
         let source = if let Some(db) = _cutoff
@@ -362,6 +362,7 @@ pub struct Effects {
 
 #[derive(Default)]
 struct SourceClock {
+    buffering: AtomicBool,
     retired: AtomicBool,
     ending: AtomicBool,
     silent: AtomicBool,
@@ -463,6 +464,7 @@ impl Iterator for Effects {
             None
         };
         let mut value = match sample {
+            Some(_) if self.clock.buffering.load(Ordering::Relaxed) => return Some(0.),
             Some(v) => v,
             _ if self.plugin_delay > 0 => {
                 let ext = self.clock.external.get()?;
@@ -858,9 +860,10 @@ impl Session {
             if !position.is_zero() {
                 source.try_seek(position)?;
             }
-            let source = isolated::buffer(source)?;
-            check_load(cancelled)?;
             let mut source = Effects::new(source, controls)?;
+            let clock = (ext == "flac").then(|| source.clock.clone());
+            source.source = isolated::buffer(source.source, clock)?;
+            check_load(cancelled)?;
             source.set_position(position);
             Ok(PreparedTrack { request, source })
         }

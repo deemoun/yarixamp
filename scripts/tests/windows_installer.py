@@ -95,6 +95,11 @@ def check_inno_migration(cwd, run):
     previous_ui = api.MsiSetInternalUI(2, None)  # No UI on a hosted runner.
     try:
         with winreg.CreateKey(root, legacy) as k:
+            winreg.SetValueEx(k, "DisplayName", 0, winreg.REG_SZ, "YarixAmp")
+        run("/i", test_msi, expected=1603)
+        if exe.exists() or value(legacy, "DisplayName") != "YarixAmp":
+            raise SystemExit("Silent setup ignored a legacy install without DisplayVersion")
+        with winreg.CreateKey(root, legacy) as k:
             winreg.SetValueEx(k, "DisplayVersion", 0, winreg.REG_SZ, "1.0.3")
         with winreg.CreateKey(root, types) as k:
             winreg.SetValueEx(k, ".mp3", 0, winreg.REG_SZ, "YarixAmp.Audio")

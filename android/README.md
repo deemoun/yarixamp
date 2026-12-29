@@ -9,7 +9,7 @@ Standard builds omit the interpreter and plug-in menu. To opt in, run
 `android/gradlew -p android -PwasmPlugins=true assembleDebug assembleDebugAndroidTest`.
 Omit the property to switch back. The standard build leaves a saved module untouched.
 
-In **Settings → Plug-ins**, preview Warmth or import a local
+In **Settings → Player → Plug-ins**, preview Warmth or import a local
 `.wasm` file. Confirm to enable the curve and replace the private imported
 copy. Run or remove that copy from the same menu. Native desktop tools are
 unsupported. See the [SDK](../plugins/SDK.md#webassembly-eq-v1).
@@ -28,10 +28,26 @@ that UID bytes sent stay unchanged. It requires a profile without a saved module
   Android 13+ requests audio access. Android 9–12 uses the older external storage
   read permission. No write or all-files permission is requested.
   Repeat Scan after adding or removing music. Scans never change playlists.
-- Search by filename, title, artist or album. Tap a result to append and play,
-  long-press to queue it, or use **Add** to append the displayed results.
+- Browse **Tracks**, **Albums**, **Artists**, **Genres** and **Folders**.
+  Swipe the category strip on a phone. Wide screens have a sidebar.
+  After upgrading, scan again to populate the new categories. Repeat folder
+  scans for separately indexed folders. Device categories use MediaStore
+  tags and, on Android 10+, relative folder names. Folder scans group music
+  by directory and CUE source. Albums use local cover art when available.
+  Tap a collection to open its track list.
+- Search within the current view by filename, title, artist, album, folder
+  or genre. Enter several words in any order. Tap the sort control to reverse
+  the order. Tap a result to append and play. Long-press a track or album
+  to select it, tap more items, then choose **Actions → Play next**,
+  **Add to queue** or **Add to playlist**. Selected albums include every
+  track, even across pages. Back cancels selection. Use **Add** to append
+  the displayed results. **Play** in a collection appends
+  the displayed tracks and starts the first one.
   Scrolling near the end loads another 200 matches automatically.
   **Show more** also loads the next page.
+- Tap a track's star to toggle **Favorites**. **Recently played** lists
+  indexed tracks in playback order, newest first. These lists stay on
+  the device. Each CUE track has its own star and playback history.
 
 ## CUE albums and playlists
 
@@ -66,7 +82,18 @@ samples are unsupported.
 
 ## Settings and gestures
 
-Tap the gear next to **Skins**. Choose System, Bold, Monospace or Serif
+Tap the gear next to **Skins**. **Player** groups playback, audio output,
+gestures and panel visibility. **Text** groups font and scrolling choices.
+Settings and Effects stack their sections on narrow screens and place them
+side by side when space allows. Rotate with a page open to keep editing.
+
+**Skip unreadable tracks on advance** is off by default. With System output,
+turn it on to continue past missing or undecodable files when advancing
+automatically. The player keeps those rows in the queue and stops if it runs
+out of candidates. Manual selections, Repeat One and output errors still stop
+on failure. A failed reopen preserves the saved position for a later retry.
+
+On **Text**, choose System, Bold, Monospace or Serif
 independently for the playlist, library and track title. Both lists offer
 14, 16, 18 or 20 sp and default to System at 16 sp. On upgrade the library
 inherits your playlist settings once. The title has four sizes from Compact
@@ -89,8 +116,17 @@ clears the saved position. Named playlists and live radio never resume.
 
 ## Playlists and playback
 
-- Tap a queue row to play. Long-press to move or remove it. The queue and
-  selected row return after restart with playback stopped.
+- Open **Now Playing → Play queue** or **Playlists → Manage queue**.
+  Tap a row to play. Search by track title, details or source name.
+  Drag the right handle to reorder the unfiltered queue. Swipe across a
+  title to remove it. **Undo** restores the last removal for eight seconds.
+- Long-press a queue row and tap others to select them. Use **Actions** to
+  move them after the current track, add them to a saved list or remove them.
+  **Play next** prioritizes these tracks even during shuffle. The skinned
+  playlist also offers single-row actions on long-press.
+- In Now Playing, tap Repeat to cycle through playlist, one track and off.
+  Repeat One keeps playing the current track until you skip or switch modes.
+  The queue and selected row return after restart with playback stopped.
 - Choose **Playlists → Save current as…** to take a named snapshot. Select a
   saved list to open it in place of the current queue, append it or delete it.
   **Clear current queue** keeps saved lists. No playlist action edits media.
@@ -105,7 +141,7 @@ clears the saved position. Named playlists and live radio never resume.
 
 ## Audio output
 
-Choose **Settings → Audio output** before starting a track. **System** is
+Choose **Settings → Player → Audio output** before starting a track. **System** is
 the default. **Match track rate** requests the decoded rate, although the
 system mixer may still resample it. Neither rate-following mode mixes
 adjacent tracks or promises gapless playback.
@@ -149,17 +185,42 @@ device and file. Use **Effects** to change the following settings.
 
 - **Effects** changes playback speed for local files, pitch in semitones,
   reverb level and room, and the LFE contribution to stereo downmix.
-  Changes apply immediately. Close to keep the settings or use **Reset**.
+  Adjust the sliders in **Playback** and **Room and surround** to hear
+  changes immediately. Tap **Done** to keep the settings or **Reset** to
+  restore the defaults, including gapless transitions and ReplayGain off.
 - **Radio** accepts a direct HTTP(S) URL or a station name. Tap **Search**
   to query Radio Browser, then tap a result to play. Prefer HTTPS. MP3,
   Vorbis and system-supported AAC streams are available. Live audio
   runs at normal speed with seeking disabled. **Stop** disconnects. Tap a
   playlist row to switch back to local music.
-- **Skins** opens the installed collection offline. Tap a skin to apply it
-  or hold a download to remove it. Search classic skins online by name or
-  tap **WAL** to browse modern skins. Tap a result to preview it, then
-  **Install & apply**. Modern previews download the archive and map static
-  artwork to the classic layout. Animated scripts are disabled.
+- **Skins → Import** opens the Android file picker. Choose a local WSZ or
+  WAL file up to 8 MiB. Check the sample player, then tap **Install & apply**
+  to save a private copy. **Cancel** leaves your collection and active skin
+  unchanged. Tap an installed skin to switch, or hold it to remove the copy.
+  The original file stays where it is. Choose **Afterglow** for the default.
+- **Skins → Online** opens the Museum with classic WSZ thumbnails. Choose
+  **Modern · WAL** for the unrated modern catalog. Type a name and tap
+  **Search**, or clear the field and search to browse all results.
+  **Previous** and **Next** change pages. WAL search matches all words in
+  the filename locally. Tap a result to preview it, then **Install & apply**
+  or **Cancel** to keep browsing the same page. WAL previews download the
+  selected archive. Winamp Modern uses its original player, equalizer
+  drawer and playlist title bar. **CONFIG** toggles the drawer, **PL**
+  toggles the playlist and **ML** opens the library. Balance is in the
+  drawer. WMP Aero, WinVista WMP11, Aqua x1, Xbox Amp and other compatible
+  fixed layouts use their own player artwork and control positions. Shared
+  Play/Pause buttons change with playback. Xbox Amp has a vertical volume
+  control. Use Settings for shuffle or repeat if the skin omits those buttons.
+  The Android playlist, toolbar and bottom actions use the WAL palette.
+  Compatible ClassicPro 1.x and 2.x skins use their own frame, transport, sliders,
+  equalizer, playlist header and action icons. Tap **EQ** or **Playlist**
+  at the top to toggle those panels. The track rows and file actions retain
+  Android behavior. ClassicPro 2.x support covers the Minimal, HOLOlike
+  and Aluminum layouts with a combined play/pause button. The renderer
+  uses the static artwork in each WAL. No ClassicPro installation is required.
+  Unsupported layouts use static artwork on the classic player.
+  The player never runs skin scripts. If a page fails to load, choose
+  **Retry** or **Cancel** to return to the previous results.
 - The APK includes INTERNET for these explicit actions. No radio URL or
   online search is restored. See the [network audit](../NETWORK.md#android).
 
@@ -169,9 +230,26 @@ Start a track to enable the Android media notification. Tap the card to
 return to the player. Use the notification, lock screen or headset controls
 to pause, resume and skip tracks. Drag the notification slider to seek.
 The card shows the local title, artist and album art when available.
-Tap the cover in the player's toolbar for a larger view. The player reads
-embedded images and can use local MediaStore thumbnails on Android 10+.
-Missing art never triggers an online lookup.
+Tap the cover or record icon in the player's toolbar to open **Now Playing**.
+Swipe left or right on the artwork to skip forward or back. Use the queue
+button at the top right to pick a track. Back closes the queue, then returns
+to the skinned player without interrupting playback. Rotate to put controls
+beside the cover on wide screens.
+
+Tap the waveform button beside the queue to open **Visualizer**. Use the
+mode name to choose **Spectrum**, **Oscilloscope** or **VU meters**. The
+meters show left and right RMS levels in dB relative to digital full scale.
+Tap the display to hide or restore controls. Back returns to Now Playing.
+
+Use the sliders icon for skin colors, Classic or Sunset, a 15 or 30 fps
+target and **Behind artwork**. The background is off by default. These
+choices stay on the device. Visualizations read the player's audio samples
+without microphone access and suspend when paused or hidden.
+
+The player reads embedded images and can use local MediaStore thumbnails on
+Android 10+. Missing art never triggers an online lookup. Audio details include
+bitrate, sample rate and bit depth when available. On Android 9–11 the player
+reads sample rate and bit depth directly from local FLAC headers.
 
 For headsets that send individual hook or play/pause events, click once to
 toggle playback, twice for the next track or three times for the previous
@@ -180,7 +258,11 @@ audio. Some headsets and voice assistants handle multiple clicks themselves.
 
 A temporary audio focus interruption pauses playback. Playback resumes
 when focus returns unless you paused manually or Android reported a switch
-to the speaker. After headset disconnection, press Play to resume.
+to the speaker. By default, press Play after reconnecting headphones.
+On Android 13+, **Settings → Player → Resume on Bluetooth reconnect** can
+resume local playback with System output if Android reports the lost device
+as the only media route again within one minute. A manual pause or Stop
+cancels the pending resume. Route reporting varies by device.
 Stop ends the media session. After ten minutes paused with the player hidden,
 the service releases playback resources. Reopening a stopped session restores
 the selected row without autoplay.
@@ -274,6 +356,25 @@ adb -s "$ANDROID_SERIAL" install -r android/build/outputs/apk/androidTest/debug/
 adb -s "$ANDROID_SERIAL" shell am instrument -w com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck
 ```
 
+To check Now Playing, immersive visualizer controls, Settings, Audio effects
+and a generated WAL preview without a music queue, use a disposable
+English-language emulator with Afterglow active.
+Run the check in portrait and landscape. It changes and restores the playlist
+font and resets effects to defaults. On Android 10 and later it supplies
+temporary Downloads documents to the picker callback, cancels a WAL preview,
+then installs, switches and removes local WSZ and WAL copies. On all versions
+the test browses a simulated Museum, searches both formats, cancels previews,
+installs skins and removes the test copies. A generated Winamp Modern fixture
+checks preview isolation, player and drawer dimensions, the Play touch target
+and mute restoration. A fixed player fixture checks shared Play/Pause
+placement, preview pixels and playlist color. Generated ClassicPro 1.x and 2.x skins
+check player, equalizer and playlist artwork and restoration of the file
+actions after a switch. No live catalog is used.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e ui true com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck
+```
+
 On the emulator, PlaybackCheck exercises streaming AudioTrack replacement
 at 44.1, 48 and 96 kHz with a simulated route, injects route loss and checks
 that real USB mode rejects the missing DAC. Check clock lock, digital
@@ -287,7 +388,8 @@ each start. Select it via **Playlists → Scan music folder → Use this folder*
 Add `-e album true` after `instrument -w`. This plays the first track in full and checks individual starts,
 handoffs at all three boundaries, ordering and independent reads of a file slice.
 
-Expect `playback=PASS` and instrumentation result code `-1`. The test verifies
+Expect `playback=PASS` and instrumentation result code `-1`. The FLAC check
+verifies a signal for all three visualizations. The test also verifies
 Afterglow dimensions, preset data, queue boundaries, repeat and shuffle.
 It also reopens a disposable database, checks duplicate order, selection,
 rollback and deletion, and exercises a file slice and a pipe.
@@ -343,7 +445,11 @@ This opt-in check changes the selected row. It checks app UID transmit
 counters at startup and through the offline dialogs, exercises a synthetic
 Museum catalog, installs and removes a generated WSZ, previews a static WAL,
 and selects loopback FLAC, AAC-LC and HE-AAC stations from a fixture
-directory. It also times a two-second crossfade and restores the saved duration. It does not
+directory. It checks manual pause during focus loss, resume after an output
+error, disabled resume, playback during skin changes and a replacement CUE
+segment queued near a crossfade. On Android 10+ it also opens deleted and
+corrupt disposable documents and checks skip and repeat limits.
+It also times a two-second crossfade and restores the saved duration. It does not
 contact public catalogs. It also scrolls across a page boundary with 240 synthetic library rows.
 SystemCheck connects a platform MediaBrowser, verifies the session token
 and tests queue playback, headset clicks, widget controls and Stop. Scan

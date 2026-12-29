@@ -4,8 +4,10 @@
 mod usb;
 use jni::{
     JNIEnv,
-    objects::{GlobalRef, JByteArray, JFloatArray, JLongArray, JObject, JString},
-    sys::{jboolean, jint, jintArray, jstring},
+    objects::{
+        GlobalRef, JByteArray, JFloatArray, JIntArray, JLongArray, JObject, JObjectArray, JString,
+    },
+    sys::{jboolean, jint, jintArray, jobjectArray, jstring},
 };
 use std::{
     cell::RefCell,
@@ -56,6 +58,7 @@ struct Next {
 thread_local! {
     static RADIO: RefCell<Option<live::Tuner>> = const { RefCell::new(None) };
     static MIX: RefCell<Option<[f32; 19]>> = const { RefCell::new(None) };
+    static REPEAT_ONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static QUEUE: RefCell<Queue> = RefCell::new(Queue::default());
     static PLAYER: RefCell<Option<Playback>> = const { RefCell::new(None) };
 }
@@ -121,6 +124,14 @@ fn cancel_next() {
     });
 }
 
+fn successor(q: &Queue) -> Option<usize> {
+    if REPEAT_ONE.get() {
+        q.current()
+    } else {
+        q.peek()
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_deemoun_yarixamp_Native_peek(
     _: JNIEnv,
@@ -129,7 +140,7 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_peek(
 ) -> jint {
     QUEUE.with_borrow_mut(|q| {
         q.select(current as usize);
-        q.peek().map_or(-1, |i| i as jint)
+        successor(q).map_or(-1, |i| i as jint)
     })
 }
 
@@ -147,8 +158,7 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_preload(
 ) -> jboolean {
     PLAYER.with_borrow_mut(|player| {
         let Some(p) = player else { return 0 };
-        if p.next.is_some() || index < 0 || QUEUE.with_borrow(|q| q.peek()) != Some(index as usize)
-        {
+        if p.next.is_some() || index < 0 || QUEUE.with_borrow(successor) != Some(index as usize) {
             return 0;
         }
         let gain = if p.usb.is_some() { 0 } else { gain };
@@ -324,6 +334,35 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_stop(_: JNIEnv, _: JObje
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_deemoun_yarixamp_Native_visualization(
+    env: JNIEnv,
+    _: JObject,
+    samples: JFloatArray,
+) -> jboolean {
+    PLAYER.with_borrow_mut(|player| {
+        let Some(p) = player else { return 0 };
+        let session = &mut p.session;
+        let result = match env.get_array_length(&samples) {
+            Ok(19) => env.set_float_array_region(&samples, 0, &session.spectrum()),
+            Ok(76) => env.set_float_array_region(&samples, 0, &session.waveform()),
+            Ok(2) => {
+                let Some(scope) = session.scope() else {
+                    return 0;
+                };
+                let mut rms = [0_f32; 2];
+                for pair in scope.stereo().chunks_exact(2) {
+                    rms[0] += pair[0] * pair[0];
+                    rms[1] += pair[1] * pair[1];
+                }
+                env.set_float_array_region(&samples, 0, &rms.map(|sum| (sum / 1024.).sqrt()))
+            }
+            _ => return 0,
+        };
+        result.is_ok() as jboolean
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_deemoun_yarixamp_Native_tick(
     mut env: JNIEnv,
     _: JObject,
@@ -363,7 +402,9 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_tick(
                     return -2;
                 }
             }
-            QUEUE.with_borrow_mut(|q| q.advance(false, 1., 0));
+            if !REPEAT_ONE.get() {
+                QUEUE.with_borrow_mut(|q| q.advance(false, 1., 0));
+            }
             row = next.index;
         }
         let session = &mut player.as_mut().unwrap().session;
@@ -448,6 +489,8 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_sync(
     shuffle: jboolean,
     repeat: jboolean,
     seed: i64,
+    one: jboolean,
+    priority: jint,
 ) {
     let Ok(n) = env.get_array_length(&ids) else {
         return;
@@ -457,10 +500,22 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_sync(
         return;
     }
     cancel_next();
+    REPEAT_ONE.set(one != 0);
     let keys: Vec<_> = rows.iter().map(|&id| (id as u128).to_le_bytes()).collect();
     QUEUE.with_borrow_mut(|q| {
         q.repeat = repeat != 0;
-        q.sync(&keys, current as usize, shuffle != 0, false, seed as u64);
+        let current = current as usize;
+        q.sync(&keys, current, shuffle != 0, false, seed as u64);
+        // Play Next must also precede the random tail without losing shuffle history.
+        if shuffle != 0 && priority > 0 && current < keys.len() {
+            let range = current + 1..(current + 1 + priority as usize).min(keys.len());
+            let mut order = q.order().to_vec();
+            order.retain(|i| !range.contains(i));
+            if let Some(at) = order.iter().position(|&i| i == current) {
+                order.splice(at + 1..at + 1, range);
+                q.restore_shuffle(order);
+            }
+        }
     });
 }
 
@@ -488,12 +543,16 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_sprite(
     let mut read = || -> Option<jintArray> {
         let name: String = env.get_string(&name).ok()?.into();
         let selected = SKIN.read().ok()?;
-        pixels(&env, selected.as_ref(), &name)
+        pixels(&env, selected.as_ref(), &name).map(JIntArray::into_raw)
     };
     read().unwrap_or_default()
 }
 
-fn pixels(env: &JNIEnv, selected: Option<&skin::Skin>, name: &str) -> Option<jintArray> {
+fn pixels<'a>(
+    env: &JNIEnv<'a>,
+    selected: Option<&skin::Skin>,
+    name: &str,
+) -> Option<JIntArray<'a>> {
     static BASE: OnceLock<Option<skin::Skin>> = OnceLock::new();
     static SPRITES: OnceLock<Vec<skin::sprites::Sprite>> = OnceLock::new();
     let s = SPRITES
@@ -519,33 +578,124 @@ fn pixels(env: &JNIEnv, selected: Option<&skin::Skin>, name: &str) -> Option<jin
     }
     let result = env.new_int_array(pixels.len() as i32).ok()?;
     env.set_int_array_region(&result, 0, &pixels).ok()?;
-    Some(result.into_raw())
+    Some(result)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_deemoun_yarixamp_Native_walPreview(
-    env: JNIEnv,
+pub extern "system" fn Java_com_deemoun_yarixamp_Native_skinAccent(_: JNIEnv, _: JObject) -> jint {
+    let rgb = SKIN
+        .read()
+        .ok()
+        .and_then(|s| s.as_ref()?.colors.get("CURRENT").copied());
+    (0xff000000 | rgb.unwrap_or(0x55fafa)) as jint
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_deemoun_yarixamp_Native_skinPreview(
+    mut env: JNIEnv,
     _: JObject,
     archive: JByteArray,
-) -> jintArray {
-    let preview = || -> Option<jintArray> {
-        if env.get_array_length(&archive).ok()? > 8 << 20 {
+    modern: jboolean,
+    keys: JObjectArray,
+    atlas: JObject,
+) -> jobjectArray {
+    let mut preview = || -> Option<jobjectArray> {
+        let count = env.get_array_length(&keys).ok()?;
+        if !(1..=32).contains(&count) || env.get_array_length(&archive).ok()? > 8 << 20 {
             return None;
         }
-        let skin = skin::load_wal(&env.convert_byte_array(&archive).ok()?)?;
-        pixels(&env, Some(&skin), "MAIN_BG")
+        let skin = decode_skin(&env.convert_byte_array(&archive).ok()?, modern)?;
+        if wal_atlas(&mut env, &skin, &atlas, false).ok()? {
+            return Some(
+                env.new_object_array(0, "[I", JObject::null())
+                    .ok()?
+                    .into_raw(),
+            );
+        }
+        let parts = env.new_object_array(count, "[I", JObject::null()).ok()?;
+        for i in 0..count {
+            let key = JString::from(env.get_object_array_element(&keys, i).ok()?);
+            let name: String = env.get_string(&key).ok()?.into();
+            let data = pixels(&env, Some(&skin), &name)?;
+            env.set_object_array_element(&parts, i, data).ok()?;
+        }
+        Some(parts.into_raw())
     };
     preview().unwrap_or_default()
+}
+
+fn decode_skin(bytes: &[u8], modern: jboolean) -> Option<skin::Skin> {
+    let skin = if modern != 0 {
+        skin::load_wal(bytes)
+    } else {
+        skin::load_wsz(bytes)
+    }?;
+    let main = skin.images.get("MAIN")?;
+    (main.width() >= 275 && main.height() >= 116).then_some(skin)
+}
+
+// The core supplies only validated player parts and local skin coordinates.
+fn wal_atlas<'a>(
+    env: &mut JNIEnv<'a>,
+    skin: &skin::Skin,
+    atlas: &JObject,
+    palette: bool,
+) -> jni::errors::Result<bool> {
+    let map = env.get_map(atlas)?;
+    let put = |env: &mut JNIEnv<'a>, id: &str, pixels: &[i32]| -> jni::errors::Result<()> {
+        let key = env.auto_local(env.new_string(id)?);
+        let data = env.auto_local(env.new_int_array(pixels.len() as i32)?);
+        env.set_int_array_region(&data, 0, pixels)?;
+        map.put(env, &key, &data)?;
+        Ok(())
+    };
+    if palette
+        || skin
+            .wal_layout
+            .as_ref()
+            .is_some_and(|layout| layout.parts.contains_key("mainframe"))
+    {
+        let colors = ["NORMALBG", "NORMAL", "CURRENT", "SELECTEDBG"]
+            .map(|key| (0xff000000 | skin.colors.get(key).copied().unwrap_or_default()) as i32);
+        put(env, "@colors", &colors)?;
+    }
+    let parts = if let Some(layout) = &skin.wal_layout {
+        for (id, rect) in &layout.regions {
+            put(env, &format!("@{id}"), &rect.map(|v| v as i32))?;
+        }
+        &layout.parts
+    } else if skin.images.contains_key("player.main.left") {
+        &skin.images
+    } else {
+        return Ok(false);
+    };
+    for (id, image) in parts {
+        if skin.wal_layout.is_none()
+            && (!id.contains('.') || id.starts_with("shade.") || id.ends_with(".pressed"))
+        {
+            continue;
+        }
+        let (w, h) = image.dimensions();
+        let mut pixels = Vec::with_capacity((w * h + 2) as usize);
+        pixels.extend([w as i32, h as i32]);
+        pixels.extend(image.pixels().map(|p| {
+            let [r, g, b, a] = p.0;
+            i32::from_be_bytes([a, r, g, b])
+        }));
+        put(env, id, &pixels)?;
+    }
+    Ok(true)
 }
 
 static SKIN: RwLock<Option<skin::Skin>> = RwLock::new(None);
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_deemoun_yarixamp_Native_skin(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _: JObject,
     archive: JByteArray,
     modern: jboolean,
+    atlas: JObject,
 ) -> jboolean {
     let Ok(size) = env.get_array_length(&archive) else {
         return 0;
@@ -559,19 +709,13 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_skin(
         let Ok(bytes) = env.convert_byte_array(&archive) else {
             return 0;
         };
-        let skin = if modern != 0 {
-            skin::load_wal(&bytes)
-        } else {
-            skin::load_wsz(&bytes)
+        let Some(skin) = decode_skin(&bytes, modern) else {
+            return 0;
         };
-        if !skin
-            .as_ref()
-            .and_then(|s| s.images.get("MAIN"))
-            .is_some_and(|i| i.width() >= 275 && i.height() >= 116)
-        {
+        if wal_atlas(&mut env, &skin, &atlas, modern != 0).is_err() {
             return 0;
         }
-        skin
+        Some(skin)
     };
     let Ok(mut selected) = SKIN.write() else {
         return 0;

@@ -2,6 +2,43 @@
 
 ## 1.0.6 — Unreleased
 
+- Open the Android visualizer from Now Playing for a spectrum analyzer with
+  falling peaks, an oscilloscope or stereo VU meters. Choose a palette and
+  frame rate, hide the controls or show the visualization behind artwork.
+- Keep the Android resume position after output loss or a failed reopen.
+  Optionally skip unreadable tracks on automatic advance or resume after a
+  Bluetooth device reconnects on Android 13 and later.
+- Search and reorder the Android queue, swipe to remove tracks and undo
+  the last removal. Select tracks or albums to play next or add to a saved
+  playlist. Cycle through repeat modes in Now Playing.
+- Tap the cover or record icon on Android to open Now Playing. See larger
+  artwork and track details, swipe to change tracks and open the play queue.
+- Browse albums with local cover art, artists, genres and folders in the
+  Android library. Star favorites, revisit recently played tracks and
+  search or reverse the order within each view.
+- Keep the playback position and pending audio intact when Android briefly
+  runs out of decoded FLAC audio, including tracks from CUE sheets.
+- Detect previous Windows installations even when their uninstall entry
+  has no version. Silent setup stops until Windows confirms removal.
+- Use ClassicPro 1.x and 2.x player, equalizer and playlist artwork on Android
+  for compatible local and Museum WAL skins.
+- Display supported fixed WAL player layouts on Android, including WMP Aero,
+  WinVista WMP11, Aqua x1 and Xbox Amp. Match the playlist, track selection,
+  equalizer controls and bottom buttons to the active skin.
+- Switch between Player and Text in Android Settings. Settings and Audio
+  effects use side-by-side sections on wide screens and skin-colored controls.
+- Use the original Winamp Modern player and equalizer layout on Android
+  when the WAL contains its matching artwork.
+- Browse the Android Skin Museum with classic thumbnails, searchable
+  modern skins and previews that return to the current page on Cancel.
+- Import local WSZ and WAL files on Android. Preview the player before
+  applying a skin and switch between installed skins offline.
+
+- Refresh desktop Settings with rounded controls, outlined fields and circular
+  slider handles in the active skin colors.
+- Recognize more static WAL backgrounds, shuffle, repeat, EQ and playlist
+  buttons and slider artwork on desktop and Android.
+
 - Browse EQ presets in a larger popup, see control hints and navigate
   Settings with a skin-matched sidebar and visible keyboard shortcuts.
 - Keep docked panels together when a disconnected display's layout fits

@@ -9,9 +9,9 @@ Keep the classic skinned player fast, usable offline and free of telemetry.
 
 **Plug-ins — [14.8 · Plug-in manager and isolation checks](#phase-148--plug-in-manager-and-isolation-checks).**
 
-**Android — [13.11 · Monkey's Audio](#phase-1311--monkeys-audio).**
+**Android — [13.23 · Visualizations and spectrum analyzer](#phase-1323--visualizations-and-spectrum-analyzer).**
 
-**Desktop — 17.6 · Winamp Modern desktop layout (1.0.6).**
+**Desktop — 17.7 · Settings controls and static WAL artwork (1.0.6).**
 
 Android development started from desktop 1.0.4 (`67a2a0d`) on `feature/android`.
 Phase 14 development continues on `main` after the desktop and Android merges.
@@ -613,6 +613,10 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 
 ## Phase 13.6 — Android stability and APK builds
 
+- [x] Preserve FLAC samples and source time during temporary decoder stalls.
+      Compare resumed PCM in a controlled host test with one, two and six
+      channels. Check a 90-second 24-bit/96 kHz stereo FLAC through screen
+      sleep and wake on the Android 11 x86-64 emulator.
 - [x] Add an opt-in [long playback check](android/README.md#long-playback-check)
       for source progress, signal, queue order, CPU, memory and offline playback.
 - [x] Run a [12-minute ARM64 emulator baseline](android/README.md#android-17-emulator-baseline)
@@ -693,6 +697,127 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       Test four starts, three gapless boundaries, library ordering and a
       262 MiB provider slice on the emulator. Test stale seek points in Rust.
 - [ ] Check long albums on physical devices, including high compression levels.
+
+## Phase 13.12 — Settings, effects and skin previews
+
+- [x] Group Android Settings into Player and Text pages. Keep the existing
+      preferences, native accessibility controls and optional plug-in entry.
+- [x] Adapt Settings and Audio effects to the available width. Use the active
+      skin accent when readable, and keep the controls scrollable.
+- [x] Preview WAL transport, toggles, sliders and time with the player’s
+      sprite layout. Keep the active skin unchanged until Apply.
+- [x] Check Player, Text and Effects layouts and scrolling at 320 and 640 dp
+      in host renders. Verify WAL Play artwork and active skin isolation on API 28.
+- [x] Import local WSZ and WAL documents, preview them offline and keep
+      private copies only after confirmation.
+- [x] Verify font selection, Effects Reset, WAL cancellation and offline WSZ
+      and WAL installation, switching and removal on Android 11 (API 30,
+      x86_64 emulator). Pass portrait → landscape → portrait at 360 × 720
+      and 720 × 360. Check cold restart and recovery from a missing active skin.
+
+## Phase 13.13 — Online skin gallery
+
+- [x] Browse and search WSZ and WAL pages. Keep the current page when
+      cancelling a preview and keep installed skins available offline.
+- [x] Load classic thumbnails only for the requested page. Filter the
+      bounded modern index locally and request WAL artwork on selection.
+- [x] Exercise both formats, cancellation and retry on the Android 11
+      x86_64 emulator at 360 × 720 and 720 × 360 with fixture responses.
+      Install a live WSZ and WAL and reapply both with networking disabled.
+
+## Phase 13.14 — Winamp Modern on Android
+
+- [x] Use the original 354 × 164 player and 354 × 116 equalizer drawer
+      for validated Winamp Modern artwork. Keep previews separate from playback.
+- [x] Align touch controls and playlist framing with the selected skin.
+      Retain the Android toolbar and the classic fallback for other layouts.
+- [x] Check both Winamp Modern WAL variants and switching to Afterglow.
+      Pass the Android 11 x86_64 UI suite at 360 × 720, 720 × 360,
+      720 × 1280 and 1280 × 720 on the emulator.
+
+## Phase 13.15 — Fixed WAL layouts
+
+- [x] Read bounded normal layouts from local Wasabi artwork. Use the same
+      regions for previews, controls and accessibility. Keep scripts disabled.
+- [x] Style the Android equalizer, playlist, selection and action bars from
+      the WAL palette. Restore the default colors on switching to Afterglow.
+- [x] Check WMP Aero, WinVista WMP11, Aqua x1, Xbox Amp and Winamp Modern
+      on the Android 11 x86_64 emulator at 360 × 720 and 720 × 1280
+      and in both rotated orientations. Pass the offline UI suite at all four sizes.
+
+## Phase 13.16 — ClassicPro skins
+
+- [x] Validate ClassicPro 1.x sprite sheets and use the original player,
+      EQ and playlist artwork on Android without the external engine.
+- [x] Share the player layout between preview and playback. Keep the
+      static fallback for incomplete or incompatible sheet sets.
+- [x] Check gallery examples and skin switching on the Android 11 x86_64
+      emulator at 360×720 and 720×1280 in both orientations. Gallery
+      samples included Azenis, FutureUncertain, Windows XP, Winamp Classic,
+      Cup of Tea, Aperture, Zen and Steam.
+
+## Phase 13.17 — ClassicPro 2.x skins
+
+- [x] Recognize the Minimal, HOLOlike and Aluminum player sheets. Validate
+      the shared SUI equalizer, playlist, tab and scrollbar artwork.
+- [x] Check all three Museum archives during playback on the Android 11
+      x86_64 emulator at 360×720 and 720×1280 in both orientations.
+      Test preview, apply and removal with generated sheets at all four sizes.
+
+## Phase 13.19 — Music library
+
+- [x] Browse tracks, albums, artists, genres and folders with local artwork,
+      multi-word search, sort order and a paged track list.
+- [x] Keep favorites and recently played tracks across restarts and folder
+      rescans. Preserve CUE boundaries, saved queues and playlist order.
+- [x] Check the library on Android 11 x86-64 at 360×720 and 720×1280
+      in both orientations. Verify tagged FLACs, embedded art, gapless
+      album order, favorites and recent tracks on the emulator.
+- [ ] Check large removable libraries and older MediaStore providers on devices.
+
+## Phase 13.20 — Now Playing
+
+- [x] Open a full-screen player from the toolbar, with bounded local album
+      artwork, track details and available audio format information.
+- [x] Share transport, seeking, shuffle, repeat and the live queue with the
+      skinned player. Support horizontal swipes on the cover.
+- [x] Check phone (360×720) and tablet (720×1280) layouts in both orientations
+      on Android 11 x86-64. Verify cover replacement, FLAC details, seeking,
+      pause, swipes, queue selection, shuffle and repeat controls.
+
+## Phase 13.21 — Smart queue and playlists
+
+- [x] Select library tracks or whole albums to play next, append to the
+      queue or add to a new or existing saved playlist.
+- [x] Search the working queue, move rows by handle, swipe to remove and
+      undo the last removal. Preserve duplicate tracks and CUE boundaries.
+- [x] Support Repeat One and give Play Next priority during shuffle.
+- [x] Check Android 11 x86-64 at 360×720 and 720×1280 in both orientations.
+      Verify that the active row stays selected while moving, removing and
+      restoring other rows, including duplicate tracks.
+
+## Phase 13.22 — Playback reliability and recovery
+
+- [x] Preserve the saved position after a failed reopen or output loss.
+      Follow stable row IDs through queue edits during a handoff.
+- [x] Offer bounded skipping on automatic advance and optional Bluetooth
+      reconnection on Android 13+. Default both options to off.
+- [x] Check missing and corrupt files, repeat, focus changes, skin switching,
+      crossfade edits, revoked access and cold restart on Android 11 x86-64.
+      Run 145 seconds of FLAC, MP3 and WAV playback with two screen-off
+      handoffs. Confirm the wake lock releases on Stop.
+- [ ] Check real calls, Bluetooth reconnect, USB DAC loss, removable storage
+      and overnight playback on physical devices.
+
+## Phase 13.23 — Visualizations and spectrum analyzer
+
+- [x] Open a full-screen spectrum analyzer with falling peaks, oscilloscope
+      or stereo VU meters from Now Playing. Tap to hide and restore controls.
+- [x] Remember skin colors, Classic or Sunset, a 15 or 30 fps target and
+      an optional dim background behind the artwork. Suspend reads when
+      paused or hidden and reuse the Rust session without microphone access.
+- [x] Check audio signals, rotation, immersive controls and background mode
+      on Android 11 x86-64 at 360×720 and 720×1280 in both orientations.
 
 ## Phase 14.0 — YarixAmp packages
 
@@ -956,8 +1081,12 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       the file selection in the MSI session while Windows confirms removal.
 - [x] Update Linux MPRIS and tray support to zbus 6.9 and remove the old
       indirect zbus dependency from file dialogs. Test on a private session bus.
-- [ ] Validate Defender, interactive format selection, migration from the old
-      installer, MSI upgrades, repair and uninstall on Windows before release.
+- [x] Test interactive format and shortcut choices, upgrade, downgrade refusal,
+      repair and uninstall on Windows x64 with isolated MSI registrations.
+      Check migration cancellation and retained choices with a simulated
+      Inno registration, including an entry without DisplayVersion.
+- [ ] Run the hosted Defender and installer checks on the final Windows build.
+      Verify migration from a real Inno installation before release.
 
 ## Phase 17.0 — Desktop streams and podcast episodes
 
@@ -1038,6 +1167,15 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [x] Check local WAL installation, rendering at multiple scales, control
       targets and drawer alignment. Smoke-test on macOS.
 - [ ] Exercise the layout on Windows, X11 and Wayland with physical displays.
+
+## Phase 17.7 — Settings controls and static WAL artwork
+
+- [x] Refresh the shared desktop sliders, fields, buttons and checkboxes using
+      the skin palette and existing keyboard, pointer and accessibility targets.
+- [x] Resolve archive-local bitmaps alongside included XML. Map normal layout
+      background layers, toggle states and slider handles in the shared reader.
+- [ ] Check Settings on native Windows and macOS and test a selection of local
+      WAL archives on desktop and Android, including portrait and landscape.
 
 ## Product ideas from [Ferramp](https://github.com/404-persona/ferramp)
 

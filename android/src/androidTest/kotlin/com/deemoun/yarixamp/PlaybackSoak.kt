@@ -26,7 +26,7 @@ internal fun Instrumentation.playbackSoak(seconds: Int): String {
     }
     val player = activity.player
     val files = setOf("Yarix.flac", "Yarix.mp3", "Yarix.wav")
-    check(player.tracks.map { it.song.name }.toSet() == files) { "Use the disposable Yarix queue" }
+    check(player.tracks.map { it.song.source.substringAfterLast('/') }.toSet() == files) { "Use the disposable Yarix queue" }
     val uid = Process.myUid()
     val tx = TrafficStats.getUidTxBytes(uid)
     val start = SystemClock.elapsedRealtime()

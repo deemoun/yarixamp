@@ -183,11 +183,13 @@ fn modern_assets_are_local_bounded_and_mapped_to_transport() {
         let definitions = br#"<include file="controls.xml"/>
             <bitmap id="go" file="Art\buttons.png" x="0" w="1" h="1"/>
             <bitmap id="pressed" file="art/buttons.png" x="1" w="1" h="1"/>
+            <bitmap id="local" file="local.png" x="1" w="1" h="1"/>
             <color id="base" value="30,60,90"/><color id="wasabi.list.background" value="base"/>"#;
         for (name, data) in [
             ("Theme/SKIN.xml", manifest.as_bytes()),
             ("Theme/xml/controls.xml", definitions.as_slice()),
             ("Theme/ART/BUTTONS.PNG", png.get_ref()),
+            ("Theme/xml/local.png", png.get_ref()),
             (extra, b"ignored".as_slice()),
         ] {
             zip.start_file(name, SimpleFileOptions::default()).unwrap();
@@ -211,6 +213,46 @@ fn modern_assets_are_local_bounded_and_mapped_to_transport() {
         [255, 0, 255, 255]
     );
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    for (body, sheet, x, y) in [
+        (
+            r#"<layout id="normal"><layer id="bg" image="local"/></layout>"#,
+            "MAIN",
+            130,
+            70,
+        ),
+        (
+            r#"<togglebutton action="SHUFFLE" image="go" activeImage="local"/>"#,
+            "SHUFREP",
+            28,
+            30,
+        ),
+        (
+            r#"<togglebutton action="TOGGLE" param="PL" image="local"/>"#,
+            "SHUFREP",
+            23,
+            61,
+        ),
+        (
+            r#"<slider action="SEEK" image="go" downImage="local"/>"#,
+            "POSBAR",
+            278,
+            0,
+        ),
+        (
+            r#"<slider action="VOLUME" image="local"/>"#,
+            "VOLUME",
+            15,
+            422,
+        ),
+    ] {
+        let xml = format!(r#"<WasabiXML><include file="xml/controls.xml"/>{body}</WasabiXML>"#);
+        let loaded = skin::load_wal(&archive(&xml, "Theme/run.maki")).unwrap();
+        assert_eq!(
+            loaded.images[sheet].get_pixel(x, y).0,
+            [255, 0, 255, 255],
+            "{body}"
+        );
+    }
     assert!(skin::load_wal(&archive(manifest, "../bad.xml")).is_none());
     for bad in [
         "<WasabiXML>",
@@ -220,4 +262,110 @@ fn modern_assets_are_local_bounded_and_mapped_to_transport() {
     ] {
         assert!(skin::load_wal(&archive(bad, "Theme/run.maki")).is_none());
     }
+}
+
+#[test]
+fn fixed_wal_requires_a_bounded_complete_player() {
+    let load = |play_x, volume| {
+        let mut zip = ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let xml = String::from(
+            r#"<WasabiXML><include file="player.xml"/>
+            <bitmap id="main" file="base.png"/>
+            <bitmap id="key" file="base.png" w="16" h="16"/></WasabiXML>"#,
+        );
+        let layout = format!(
+            r#"<layout id="normal" background="main">
+            <button action="play" image="key" x="{play_x}" y="-20" relatY="1"/>
+            <button action="pause" image="key" x="40"/>
+            <button action="stop" image="key" x="60"/>
+            <button action="next" image="key" x="80"/>
+            <button action="prev" image="key" x="100"/>
+            <text display="songname" x="20" y="25" w="170" h="16"/>
+            <slider action="seek" thumb="key" y="50" w="210" h="16"/>
+            <slider action="volume" thumb="{volume}" x="240" w="16" h="90" orientation="vertical"/>
+            </layout>"#
+        );
+        for (name, data) in [("skin.xml", xml), ("player.xml", layout)] {
+            zip.start_file(name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(data.as_bytes()).unwrap();
+        }
+        zip.start_file("base.png", SimpleFileOptions::default())
+            .unwrap();
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(320, 160, image::Rgba([1, 2, 3, 255]))
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        zip.write_all(png.get_ref()).unwrap();
+        skin::load_wal(&zip.finish().unwrap().into_inner())
+            .unwrap()
+            .wal_layout
+    };
+    let layout = load(12, "key").unwrap();
+    assert_eq!(layout.regions["play"], [12, 140, 16, 16]);
+    assert_eq!(layout.regions["volume"], [240, 0, 16, 90]);
+    assert_eq!(layout.parts["base"].dimensions(), (320, 160));
+    assert!(load(317, "key").is_none());
+    assert!(load(12, "https://example.invalid/vol.png").is_none());
+}
+
+#[test]
+fn classic_pro_validates_the_complete_sheet_set() {
+    let load = |eq_width, two| {
+        let mut zip = ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file("Theme/skin.xml", SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(br#"<WasabiXML><include file="@COLORTHEMESPATH@/../../Plugins/classicPro/engine/load.xml"/></WasabiXML>"#).unwrap();
+        let sheets: &[(&str, u32, u32)] = if two {
+            zip.start_file("Theme/ClassicPro.xml", SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(br#"<ClassicPro version="2.00" engine="two"/>"#)
+                .unwrap();
+            &[
+                ("main", 275, 116),
+                ("base", 50, 50),
+                ("titlebuttons", 230, 32),
+                ("playbuttons", 395, 98),
+                ("vol", 71, 26),
+                ("seek", 71, 38),
+                ("SUI/sui_eq", eq_width, 120),
+                ("SUI/sui", 353, 79),
+                ("SUI/sui_comp_buttons", 607, 119),
+                ("SUI/sui_tab_icons", 229, 25),
+                ("SUI/scrollbars", 117, 61),
+            ]
+        } else {
+            &[
+                ("mainframe", 329, 190),
+                ("buttons", 332, 198),
+                ("eq", eq_width, 120),
+                ("comp_but", 521, 82),
+                ("suiframe", 272, 120),
+                ("seekvol", 97, 94),
+                ("numfont", 2, 1),
+            ]
+        };
+        for &(name, w, h) in sheets {
+            zip.start_file(format!("Theme/{name}.PNG"), SimpleFileOptions::default())
+                .unwrap();
+            let mut png = std::io::Cursor::new(Vec::new());
+            image::RgbaImage::from_pixel(w, h, image::Rgba([45, 91, 160, 255]))
+                .write_to(&mut png, image::ImageFormat::Png)
+                .unwrap();
+            zip.write_all(png.get_ref()).unwrap();
+        }
+        skin::load_wal(&zip.finish().unwrap().into_inner()).unwrap()
+    };
+    let layout = load(436, false).wal_layout.unwrap();
+    assert_eq!(layout.parts["mainframe"].dimensions(), (329, 190));
+    assert_eq!(layout.parts["eq"].dimensions(), (436, 120));
+    assert_eq!(layout.parts["comp_but"].dimensions(), (521, 82));
+    assert!(!layout.parts.contains_key("numfont.png"));
+    let two = load(436, true).wal_layout.unwrap();
+    assert_eq!(two.parts["buttons"].dimensions(), (395, 98));
+    assert_eq!(two.parts["eq"].dimensions(), (436, 120));
+    assert_eq!(two.parts["suiframe"].dimensions(), (353, 79));
+    assert!(load(435, true).wal_layout.is_none());
+    let fallback = load(435, false);
+    assert!(fallback.wal_layout.is_none());
+    assert_eq!(fallback.images["MAIN"].dimensions(), (275, 116));
 }

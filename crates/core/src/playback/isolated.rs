@@ -117,22 +117,37 @@ struct Pcm {
     block: Block,
     offset: usize,
     late: usize,
+    clock: Option<Arc<SourceClock>>,
+    padding: usize,
 }
 
 impl Iterator for Pcm {
     type Item = f32;
     fn next(&mut self) -> Option<f32> {
+        if self.padding > 0 {
+            self.padding -= 1;
+            return Some(0.);
+        }
         while self.offset >= self.block.len || self.block.generation != self.generation {
             match self.blocks.try_recv() {
                 Ok(block) if block.generation != self.generation => continue,
                 Ok(block) if block.len == 0 => return None,
                 Ok(block) => {
+                    if let Some(clock) = &self.clock {
+                        clock.buffering.store(false, Ordering::Relaxed);
+                    }
                     self.offset = self.late.min(block.len);
                     self.late -= self.offset;
                     self.block = block;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
-                    self.late += 4;
+                    if let Some(clock) = &self.clock {
+                        // Insert a complete silent frame without consuming any late FLAC samples.
+                        clock.buffering.store(true, Ordering::Relaxed);
+                        self.padding = usize::from(self.channels.get()) - 1;
+                    } else {
+                        self.late += 4;
+                    }
                     return Some(0.);
                 }
                 Err(mpsc::TryRecvError::Disconnected) => return None,
@@ -165,6 +180,7 @@ impl Source for Pcm {
     ) -> std::result::Result<(), rodio::source::SeekError> {
         self.generation += 1;
         self.late = 0;
+        self.padding = 0;
         self.seek.send((self.generation, position)).map_err(|_| {
             rodio::source::SeekError::NotSupported {
                 underlying_source: "isolated decoder",
@@ -174,12 +190,20 @@ impl Source for Pcm {
 }
 
 // Keep demuxing, resampling and seeks off the device callback.
-pub(super) fn buffer(mut source: Box<dyn Source + Send>) -> Result<Box<dyn Source + Send>> {
+pub(super) fn buffer(
+    mut source: Box<dyn Source + Send>,
+    clock: Option<Arc<SourceClock>>,
+) -> Result<Box<dyn Source + Send>> {
     let (tx, blocks) = mpsc::sync_channel(8);
     let (seek, commands) = mpsc::channel::<(u64, Duration)>();
     let channels = source.channels();
     let rate = source.sample_rate();
     let duration = source.total_duration();
+    let samples = if clock.is_some() {
+        SAMPLES - SAMPLES % usize::from(channels.get())
+    } else {
+        SAMPLES
+    };
     thread::Builder::new().spawn(move || {
         let mut generation = 0;
         let mut eof = false;
@@ -211,6 +235,7 @@ pub(super) fn buffer(mut source: Box<dyn Source + Send>) -> Result<Box<dyn Sourc
                 .as_chunks_mut::<4>()
                 .0
                 .iter_mut()
+                .take(samples)
                 .zip(source.by_ref())
             {
                 dst.copy_from_slice(&v.to_le_bytes());
@@ -236,6 +261,8 @@ pub(super) fn buffer(mut source: Box<dyn Source + Send>) -> Result<Box<dyn Sourc
         block,
         offset: 0,
         late: 0,
+        clock,
+        padding: 0,
     }))
 }
 
@@ -304,6 +331,8 @@ pub fn start(
                 block,
                 offset: 0,
                 late: 0,
+                clock: None,
+                padding: 0,
             };
             let source = Effects::new(Box::new(pcm), controls)?;
             if let Some(prepare) = gain {
@@ -355,4 +384,59 @@ pub fn start(
         }
     })?);
     Ok(decoder)
+}
+
+#[test]
+fn picker_stall_preserves_flac_samples_and_position() {
+    let file = File::open(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../scripts/fixtures/tone.flac"
+    ))
+    .unwrap();
+    let decoded = flac::decode(file).unwrap();
+    let rate = decoded.sample_rate();
+    let pcm: Vec<_> = decoded.collect();
+    // Six channels also exercise a block size that would split a frame.
+    for count in [1usize, 2, 6] {
+        let channels = (count as u16).try_into().unwrap();
+        let expected = &pcm[..pcm.len() - pcm.len() % count];
+        let boundary = SAMPLES - SAMPLES % count;
+        let (release, wait) = mpsc::channel();
+        let first =
+            rodio::buffer::SamplesBuffer::new(channels, rate, expected[..boundary].to_vec());
+        let last = rodio::buffer::SamplesBuffer::new(channels, rate, expected[boundary..].to_vec());
+        let source = rodio::source::from_iter(std::iter::once(first).chain(std::iter::once_with(
+            move || {
+                wait.recv().unwrap();
+                last
+            },
+        )));
+        let mut fx = Effects::new(Box::new(source), Default::default()).unwrap();
+        fx.source = buffer(fx.source, Some(fx.clock.clone())).unwrap();
+        assert!(
+            fx.by_ref()
+                .take(boundary)
+                .eq(expected[..boundary].iter().copied())
+        );
+        let before = fx.frames;
+        assert!(fx.by_ref().take(1024).all(|v| v == 0.));
+        release.send(()).unwrap();
+        assert_eq!(fx.frames, before);
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let mut silence = 1024;
+        for &sample in &expected[boundary..] {
+            loop {
+                let actual = fx.next().unwrap();
+                if !fx.clock.buffering.load(Ordering::Relaxed) {
+                    assert_eq!(actual, sample);
+                    break;
+                }
+                assert!(std::time::Instant::now() < deadline);
+                silence += 1;
+                thread::yield_now();
+            }
+        }
+        assert_eq!(silence % count, 0);
+        assert_eq!(fx.frames as usize, expected.len() / count);
+    }
 }

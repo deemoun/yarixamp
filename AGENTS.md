@@ -118,7 +118,7 @@ Preserve bundle IDs and API 1 behavior. Only send stationURL with an active
 network grant and radio.record. Keep credential-bearing URLs private.
 Test file writes on disposable copies and servers on loopback only.
 
-### Android core and Kotlin host · Phases 13.0–13.11
+### Android core and Kotlin host · Phases 13.0–13.23
 
 Android and desktop now share `main`. Keep the core
 an rlib. Keep JNI in `crates/android` and use only the application context
@@ -136,13 +136,49 @@ enables the library and network dependencies. Gate native movie readers
 on `movie_codecs`. Keep process-based decoders out of Android builds.
 
 Use the shared WSZ reader and sprite catalog for the embedded Afterglow skin.
-Keep panel drawing and touch regions in 275-unit coordinates in Afterglow.kt.
+Use 275-unit classic panels in Afterglow.kt and the core-validated 354-unit
+Winamp Modern artwork in Modern.kt. Match desktop view/modern.rs and keep
+touch regions, gesture limits and panel measurements in the same coordinates.
+Resolve fixed WAL players in crates/core/src/skin/wal/layout.rs. Use the
+validated regions in Wal.kt for previews, drawing and touch targets. Keep
+playlist and toolbar colors in sync when applying or removing a WAL.
+Validate ClassicPro 1.x and 2.x sheet sets in wal/layout.rs. Keep the 377-unit
+player, EQ and playlist artwork in ClassicPro.kt. Never load the external
+ClassicPro engine. Test the three panels and removal with generated artwork.
 Keep the panel IDs in player.xml aligned with MainActivity and Museum.
+Share Settings and Effects sections in Options.kt. Reflow on width changes.
+Keep WSZ and WAL previews on the download worker with the same layout
+as playback. Never replace the active skin or sprite cache during
+preview. Import only picked local skin documents up to 8 MiB. Keep private
+copies separate from Museum IDs and never delete the source document.
+Keep Android Museum searches opt-in. Limit thumbnails to the selected WSZ
+page, search the WAL index in memory and fetch WAL files only on selection.
+Exercise both formats with the offline gallery fixtures in PlaybackCheck.
 Run `android/gradlew -p android lintDebug` after Android UI changes.
 Keep queue edits keyed by stable row IDs and send the full mix to the worker.
 Apply it before starting each new session. Test portrait and landscape on an emulator.
 
+Keep playback recovery in PlaybackService.kt. Only skip failed automatic
+opens on system output. Bound retries by stable row ID. Check failures with
+RecoveryCheck.kt through the disposable media instrumentation.
+
+Keep search and gestures in QueueEditor.kt and edits in PlaybackService.
+Hold removed document grants through Undo. Keep Play Next and Repeat One
+consistent across native peek, preload, handoff and manual skip.
+
+Keep Visualizer.kt on the existing session scope. Allow one outstanding
+read on the playback worker and suspend sampling when paused or hidden.
+Check the spectrum, waveform and stereo levels with PlaybackCheck.
+
+Keep NowPlaying.kt on MainActivity's existing playback observer. Reuse the
+queue adapter and service transport. Read metadata and bounded local artwork
+on the storage executor in Artwork.kt. Keep system thumbnails at most 256 px.
+
 Use Android SQLite in Library.kt for the MediaStore index and playlists.
+Keep Android library grouping, search and sorting in Library.browse and
+the adaptive list and album grid in Browser.kt. Key favorites and play
+history by document and CUE position. Record only successful local opens
+and handoffs. Load bounded local covers off the UI and playback threads.
 Keep queries and transactions on the storage executor, separate from playback.
 Reserve the empty list name for silent queue restoration. Preserve row order,
 duplicates and references to unavailable documents. Never modify media files.
@@ -1163,7 +1199,8 @@ registered formats in AppSearch before showing migration only for an existing
 per-user Inno installation. Keep scripts/windows_migration.rs limited to the
 fixed Settings URI and checking the uninstall key. Never run an uninstall
 command from the registry. Require user confirmation in Windows Settings.
-Test silent refusal and format retention using disposable keys. Verify MSI
+Test silent refusal with and without DisplayVersion and format retention
+using disposable keys. Verify MSI
 upgrades. Require matching uploaded release assets before notifying.
 
 ## Project map
