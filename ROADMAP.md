@@ -1092,6 +1092,17 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [x] Verify the [Windows-only build](https://github.com/deemoun/yarixamp/actions/runs/52634332200)
       at `d303e30`, including Defender, per-user MSI registration, upgrades,
       repair, removal and installed playback.
+- [x] Check fresh portable profiles and copies written by Linux 1.0.3 and
+      1.0.5 on Windows x64 and Linux x86_64 under WSL. Reopen twice with
+      update checks off, then resume. Verify duplicate and Unicode rows,
+      selection, shuffle order, EQ, balance and the 1.0.5 Modern skin.
+      The local Windows 1.0.6 build predates the focus fixes.
+- [x] Verify X11 menu focus and dismissal and prevent replayed focus keys
+      from restarting a resumed track. Exercise popup and profile upgrade
+      checks in the Windows and Linux archive smoke test.
+- [ ] Recheck repeated launches on a physical Wayland desktop. Weston 14
+      passed at 1× and 2× with animations off. With fades enabled, Weston
+      crashed on the third 2× launch and disconnected the player.
 - [ ] Repeat the hosted Defender and installer checks on the final release build.
 - [ ] Verify migration from a real Inno installation before release.
 

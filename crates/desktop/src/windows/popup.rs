@@ -250,6 +250,11 @@ impl App {
                 }
                 return true;
             }
+            // X11 reports the initial unfocused state on MapNotify before focus can be requested.
+            #[cfg(target_os = "linux")]
+            WindowEvent::Focused(false) if !self.stacked && !m.display.painted => {
+                m.display.window.focus_window();
+            }
             // AppKit can queue an initial blur before the new menu takes focus.
             #[cfg(target_os = "macos")]
             WindowEvent::Focused(false) if m.display.window.has_focus() => return true,

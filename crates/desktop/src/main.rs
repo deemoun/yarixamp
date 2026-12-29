@@ -1343,6 +1343,16 @@ impl ApplicationHandler<Message> for App {
         }
     }
     fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, mut event: WindowEvent) {
+        // Focus changes replay held keys. A second Play would restart a resumed track.
+        if let WindowEvent::KeyboardInput {
+            event: key,
+            is_synthetic: true,
+            ..
+        } = &event
+            && key.state == ElementState::Pressed
+        {
+            return;
+        }
         #[cfg(any(windows, target_os = "linux"))]
         if let WindowEvent::KeyboardInput { event: key, .. } = &event
             && let Key::Named(name) = key.logical_key

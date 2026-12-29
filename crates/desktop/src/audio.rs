@@ -1237,10 +1237,10 @@ impl Audio {
                 let exe = crate::offline::test_app().join("Contents/MacOS/YarixAmp");
                 #[cfg(all(test, not(target_os = "macos")))]
                 let exe = std::env::current_exe()?
-                    .parent()
-                    .unwrap()
-                    .parent()
-                    .unwrap()
+                    .ancestors()
+                    .find(|dir| dir.ends_with("deps") || dir.ends_with("build"))
+                    .and_then(|dir| dir.parent())
+                    .ok_or("Cannot locate Cargo profile directory for the desktop decoder")?
                     .join(format!("yarixamp-desktop{}", std::env::consts::EXE_SUFFIX));
                 #[cfg(not(test))]
                 let exe = std::env::current_exe()?;
