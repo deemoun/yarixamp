@@ -1,0 +1,103 @@
+package com.deemoun.yarixamp
+
+import android.app.Instrumentation
+import android.media.AudioManager
+import android.os.Build
+
+internal fun Instrumentation.recoveryCheck(activity: MainActivity, await: (String, () -> Boolean) -> Unit) {
+    val player = activity.player
+    val prefs = player.preferences
+    val controls = activity.mediaController!!.transportControls
+    val skip = prefs.getBoolean("skipUnreadable", false)
+    val resume = prefs.getBoolean("resume", true)
+    val saved = player.snapshot()
+    try {
+        runOnMainSync {
+            prefs.edit().putBoolean("resume", true).apply()
+            player.play(0)
+        }
+        await("recovery source") { player.frame[0] > .25f }
+        runOnMainSync { player.focusChanged(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) }
+        await("duck pauses") { player.paused }
+        controls.pause()
+        waitForIdleSync()
+        runOnMainSync { player.focusChanged(AudioManager.AUDIOFOCUS_GAIN) }
+        check(player.paused) { "Manual pause must cancel focus resume" }
+        controls.play()
+        await("resume after duck") { !player.paused && player.frame[0] > .5f }
+        runOnMainSync {
+            player.focusChanged(AudioManager.AUDIOFOCUS_LOSS)
+            player.focusChanged(AudioManager.AUDIOFOCUS_GAIN)
+            check(player.paused)
+        }
+        controls.play()
+        await("output failure checkpoint") { !player.paused && player.frame[0] > 1f }
+        runOnMainSync {
+            val position = (player.frame[0] * 1000).toInt()
+            player.stop("Simulated output loss")
+            check(player.resumeMs == position)
+            prefs.edit().putBoolean("resume", false).apply()
+            player.checkpoint(0)
+            player.play(0)
+        }
+        await("resume disabled") { player.frame[0] > .25f }
+        runOnMainSync {
+            player.checkpoint()
+            check(player.resumeMs == 0)
+            player.stop()
+        }
+
+        if (Build.VERSION.SDK_INT < 29) return
+        val resolver = targetContext.contentResolver
+        val missing = coverFixture()
+        check(resolver.delete(missing, null, null) == 1)
+        val corrupt = coverFixture()
+        try {
+            checkNotNull(resolver.openOutputStream(corrupt, "wt")).use { it.write("invalid audio".toByteArray()) }
+            val first = Song(missing, "Missing.flac")
+            val second = Song(corrupt, "Broken.flac")
+            runOnMainSync {
+                prefs.edit().putBoolean("resume", true).putBoolean("skipUnreadable", true).apply()
+                player.restore(Playlist(listOf(first, second) + saved.songs, 0))
+                player.play(0, 3200)
+            }
+            await("missing file preserves position") { !player.session.isActive && player.resumeMs == 3200 }
+            runOnMainSync {
+                check(player.current == 0)
+                player.play(0, automatic = true)
+            }
+            await("skip two unreadable rows") { player.current == 2 && player.frame[0] > .15f }
+            runOnMainSync {
+                check(player.tracks.size == saved.songs.size + 2)
+                player.stop()
+                player.restore(Playlist(listOf(first, second), 0))
+                player.repeat = true
+                player.sync(false)
+                player.play(0, automatic = true)
+            }
+            await("unreadable queue stops under repeat") { !player.session.isActive }
+            runOnMainSync {
+                player.cycleRepeat()
+                check(player.repeatOne)
+                player.play(1, automatic = true)
+            }
+            await("bad Repeat One stops") { !player.session.isActive && player.current == 1 }
+            runOnMainSync {
+                player.repeat = false
+                prefs.edit().putBoolean("skipUnreadable", false).apply()
+                player.restore(Playlist(listOf(first) + saved.songs, 0))
+                player.play(0, automatic = true)
+            }
+            await("skip disabled") { !player.session.isActive && player.current == 0 }
+        } finally {
+            resolver.delete(corrupt, null, null)
+        }
+    } finally {
+        runOnMainSync {
+            player.stop()
+            player.repeat = false
+            prefs.edit().putBoolean("skipUnreadable", skip).putBoolean("resume", resume).apply()
+            player.restore(saved, true)
+        }
+    }
+}

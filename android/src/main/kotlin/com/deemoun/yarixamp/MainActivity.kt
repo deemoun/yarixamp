@@ -285,6 +285,9 @@ class MainActivity : Activity() {
         option(playback, "resume", "Remember playback position", prefs.getBoolean("resume", true)) {
             if (!it) player.checkpoint(0)
         }
+        if (Build.VERSION.SDK_INT >= 33) option(playback, "bluetoothResume", "Resume on Bluetooth reconnect",
+            prefs.getBoolean("bluetoothResume", false))
+        option(playback, "skipUnreadable", "Skip unreadable tracks on advance", prefs.getBoolean("skipUnreadable", false))
         option(playback, "follow", "Follow the playing track", prefs.getBoolean("follow", true))
         choice(playback, "outputMode", R.string.output_mode, R.array.output_modes, 0)
         option(controls, "gestures", "Swipe to skip · double-tap ±10\u00a0s", prefs.getBoolean("gestures", true))

@@ -9,7 +9,7 @@ Keep the classic skinned player fast, usable offline and free of telemetry.
 
 **Plug-ins — [14.8 · Plug-in manager and isolation checks](#phase-148--plug-in-manager-and-isolation-checks).**
 
-**Android — [13.21 · Smart queue and playlists](#phase-1321--smart-queue-and-playlists).**
+**Android — [13.22 · Playback reliability and recovery](#phase-1322--playback-reliability-and-recovery).**
 
 **Desktop — 17.7 · Settings controls and static WAL artwork (1.0.6).**
 
@@ -795,6 +795,19 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [x] Check Android 11 x86-64 at 360×720 and 720×1280 in both orientations.
       Verify that the active row stays selected while moving, removing and
       restoring other rows, including duplicate tracks.
+
+## Phase 13.22 — Playback reliability and recovery
+
+- [x] Preserve the saved position after a failed reopen or output loss.
+      Follow stable row IDs through queue edits during a handoff.
+- [x] Offer bounded skipping on automatic advance and optional Bluetooth
+      reconnection on Android 13+. Default both options to off.
+- [x] Check missing and corrupt files, repeat, focus changes, skin switching,
+      crossfade edits, revoked access and cold restart on Android 11 x86-64.
+      Run 145 seconds of FLAC, MP3 and WAV playback with two screen-off
+      handoffs. Confirm the wake lock releases on Stop.
+- [ ] Check real calls, Bluetooth reconnect, USB DAC loss, removable storage
+      and overnight playback on physical devices.
 
 ## Phase 14.0 — YarixAmp packages
 

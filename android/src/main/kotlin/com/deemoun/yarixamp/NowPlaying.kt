@@ -236,6 +236,7 @@ internal class NowPlaying(activity: MainActivity, rows: BaseAdapter, queueColor:
             if (seek.max != max || duration.text.isEmpty()) {
                 seek.max = max
                 duration.text = time(max)
+                duration.visibility = if (max > 0) View.VISIBLE else View.INVISIBLE
             }
             seek.progress = (player.frame[0] * 1000).toInt()
             if (seek.progress == 0) elapsed.text = time(if (player.active) (player.frame[0] * 1000).toInt() else player.resumeMs)

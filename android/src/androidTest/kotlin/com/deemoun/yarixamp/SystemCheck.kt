@@ -90,12 +90,15 @@ internal fun Instrumentation.systemCheck(activity: MainActivity, await: (String,
         await("double click") { player.current == 1 && player.active }
         press(3)
         await("triple click") { player.current == 0 && player.active }
-        val indexed = pages.getValue("library").firstOrNull { it.description.title == "Yarix.mp3" }
+        val mp3 = player.tracks[1].song.uri
+        val indexed = pages.getValue("library").firstOrNull {
+            it.description.title == "Yarix.mp3" || mp3.authority == "media" && it.mediaId == "m:${mp3.lastPathSegment}"
+        }
         if (indexed != null) {
             controller.transportControls.playFromMediaId(indexed.mediaId!!, null)
-            await("play indexed track") { player.active && player.tracks[player.current].song.name == "Yarix.mp3" }
+            await("play indexed track") { player.active && player.tracks[player.current].song.source.substringAfterLast('/') == "Yarix.mp3" }
             controller.transportControls.playFromSearch("Yarix.flac", null)
-            await("voice search") { player.active && player.tracks[player.current].song.name == "Yarix.flac" }
+            await("voice search") { player.active && player.tracks[player.current].song.source.substringAfterLast('/') == "Yarix.flac" }
         }
         val provider = ComponentName(activity, PlayerWidget::class.java)
         check(AppWidgetManager.getInstance(activity).installedProviders.any { it.provider == provider })

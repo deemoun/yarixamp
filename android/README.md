@@ -87,6 +87,12 @@ gestures and panel visibility. **Text** groups font and scrolling choices.
 Settings and Effects stack their sections on narrow screens and place them
 side by side when space allows. Rotate with a page open to keep editing.
 
+**Skip unreadable tracks on advance** is off by default. With System output,
+turn it on to continue past missing or undecodable files when advancing
+automatically. The player keeps those rows in the queue and stops if it runs
+out of candidates. Manual selections, Repeat One and output errors still stop
+on failure. A failed reopen preserves the saved position for a later retry.
+
 On **Text**, choose System, Bold, Monospace or Serif
 independently for the playlist, library and track title. Both lists offer
 14, 16, 18 or 20 sp and default to System at 16 sp. On upgrade the library
@@ -242,7 +248,11 @@ audio. Some headsets and voice assistants handle multiple clicks themselves.
 
 A temporary audio focus interruption pauses playback. Playback resumes
 when focus returns unless you paused manually or Android reported a switch
-to the speaker. After headset disconnection, press Play to resume.
+to the speaker. By default, press Play after reconnecting headphones.
+On Android 13+, **Settings → Player → Resume on Bluetooth reconnect** can
+resume local playback with System output if Android reports the lost device
+as the only media route again within one minute. A manual pause or Stop
+cancels the pending resume. Route reporting varies by device.
 Stop ends the media session. After ten minutes paused with the player hidden,
 the service releases playback resources. Reopening a stopped session restores
 the selected row without autoplay.
@@ -423,7 +433,11 @@ This opt-in check changes the selected row. It checks app UID transmit
 counters at startup and through the offline dialogs, exercises a synthetic
 Museum catalog, installs and removes a generated WSZ, previews a static WAL,
 and selects loopback FLAC, AAC-LC and HE-AAC stations from a fixture
-directory. It also times a two-second crossfade and restores the saved duration. It does not
+directory. It checks manual pause during focus loss, resume after an output
+error, disabled resume, playback during skin changes and a replacement CUE
+segment queued near a crossfade. On Android 10+ it also opens deleted and
+corrupt disposable documents and checks skip and repeat limits.
+It also times a two-second crossfade and restores the saved duration. It does not
 contact public catalogs. It also scrolls across a page boundary with 240 synthetic library rows.
 SystemCheck connects a platform MediaBrowser, verifies the session token
 and tests queue playback, headset clicks, widget controls and Stop. Scan

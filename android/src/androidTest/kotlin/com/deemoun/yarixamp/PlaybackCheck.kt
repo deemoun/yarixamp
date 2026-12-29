@@ -577,10 +577,17 @@ class PlaybackCheck : Instrumentation() {
         val player = activity.player
         val controller = activity.mediaController!!
         val controls = controller.transportControls
-        check(player.tracks.take(2).map { it.song.name } == listOf("Yarix.flac", "Yarix.mp3"))
+        check(player.tracks.take(2).map { it.song.source.substringAfterLast('/') } == listOf("Yarix.flac", "Yarix.mp3"))
         try {
             systemCheck(activity, ::await)
+            recoveryCheck(activity, ::await)
+            runOnMainSync { player.play(0) }
+            await("playing before skin changes") { player.frame[0] > .15f }
             museumCheck(activity)
+            runOnMainSync {
+                check(player.active && !player.paused && player.current == 0 && player.frame[0] > 1f)
+                player.stop()
+            }
             check(sent >= 0 && TrafficStats.getUidTxBytes(uid) == sent) { "Unexpected network activity" }
             for (name in listOf("tone.flac", "tone.aac", "test-he.aac")) {
                 ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
@@ -622,6 +629,29 @@ class PlaybackCheck : Instrumentation() {
                 val elapsed = SystemClock.elapsedRealtime() - start
                 check(elapsed in 1000..2700) { "Expected a two-second overlap, handoff after $elapsed ms" }
                 android.util.Log.i("YarixAudio", "Crossfade handoff after $elapsed ms")
+                val replacement = PlaybackService.Track(Long.MAX_VALUE, player.tracks.first().song.copy(start = 1.0, end = 9.0))
+                runOnMainSync { player.play(0) }
+                await("first deck for edit") { player.frame[1] > 10f }
+                controls.seekTo((player.frame[1] * 1000).toLong() - 5000)
+                await("old successor near fade") { player.frame[0] > player.frame[1] - 4.2f }
+                runOnMainSync {
+                    player.tracks.add(1, replacement)
+                    player.sync(false)
+                }
+                try {
+                    await("replacement at fade") { player.current == 1 && player.frame[0] > .1f }
+                    runOnMainSync {
+                        check(player.tracks[player.current] === replacement)
+                        check(player.frame[1] in 7.9f..8.1f)
+                    }
+                } finally {
+                    runOnMainSync {
+                        player.stop()
+                        player.tracks.remove(replacement)
+                        player.current = 0
+                        player.sync(false)
+                    }
+                }
             } finally {
                 runOnMainSync {
                     player.preferences.edit().putInt("crossfade", fade).apply()

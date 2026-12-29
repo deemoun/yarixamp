@@ -2,6 +2,9 @@
 
 ## 1.0.6 — Unreleased
 
+- Keep the Android resume position after output loss or a failed reopen.
+  Optionally skip unreadable tracks on automatic advance or resume after a
+  Bluetooth device reconnects on Android 13 and later.
 - Search and reorder the Android queue, swipe to remove tracks and undo
   the last removal. Select tracks or albums to play next or add to a saved
   playlist. Cycle through repeat modes in Now Playing.

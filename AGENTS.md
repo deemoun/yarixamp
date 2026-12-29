@@ -118,7 +118,7 @@ Preserve bundle IDs and API 1 behavior. Only send stationURL with an active
 network grant and radio.record. Keep credential-bearing URLs private.
 Test file writes on disposable copies and servers on loopback only.
 
-### Android core and Kotlin host · Phases 13.0–13.21
+### Android core and Kotlin host · Phases 13.0–13.22
 
 Android and desktop now share `main`. Keep the core
 an rlib. Keep JNI in `crates/android` and use only the application context
@@ -157,6 +157,10 @@ Exercise both formats with the offline gallery fixtures in PlaybackCheck.
 Run `android/gradlew -p android lintDebug` after Android UI changes.
 Keep queue edits keyed by stable row IDs and send the full mix to the worker.
 Apply it before starting each new session. Test portrait and landscape on an emulator.
+
+Keep playback recovery in PlaybackService.kt. Only skip failed automatic
+opens on system output. Bound retries by stable row ID. Check failures with
+RecoveryCheck.kt through the disposable media instrumentation.
 
 Keep search and gestures in QueueEditor.kt and edits in PlaybackService.
 Hold removed document grants through Undo. Keep Play Next and Repeat One

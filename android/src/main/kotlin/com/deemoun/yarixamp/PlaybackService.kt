@@ -40,6 +40,8 @@ internal class PlaybackService : Service() {
     private var canSave = false
     val tracks = mutableListOf<Track>()
     private var nextId = 0L
+    private val failedRows = mutableSetOf<Long>()
+    private var syncedIds = LongArray(0)
     @Volatile private var queueRevision = 0
     private val albumCopy = AlbumCopy()
     private var preloaded = false
@@ -122,6 +124,7 @@ internal class PlaybackService : Service() {
             onStorage({ library.save("", queue) }) {}
         }
         val ids = LongArray(tracks.size) { tracks[it].id }
+        syncedIds = ids
         val index = current
         val random = shuffle
         val one = repeatOne
@@ -258,15 +261,19 @@ internal class PlaybackService : Service() {
             ui.post main@{
                 if (id != generation) return@main
                 if (revision != queueRevision) return@main step(back, automatic)
-                if (next in tracks.indices) play(next) else if (automatic) stop()
+                if (automatic && tracks.getOrNull(next)?.id in failedRows) {
+                    stop("No playable track found.")
+                } else if (next in tracks.indices) play(next, automatic = automatic)
+                else if (automatic) stop()
             }
         }
     }
 
-    fun play(index: Int, startMs: Int = 0) {
+    fun play(index: Int, startMs: Int = 0, automatic: Boolean = false) {
         if (destroyed) return
         cancelClicks()
         val track = tracks.getOrNull(index) ?: return
+        if (!automatic) failedRows.clear()
         radioTitle = null
         current = index
         preloaded = false
@@ -323,7 +330,14 @@ internal class PlaybackService : Service() {
                     else -> "Cannot play this file. Check the format and access."
                 }
                 ui.post main@{
-                    if (id == generation) stop(reason, clearPosition = startMs > 0)
+                    if (id != generation) return@main
+                    val skip = automatic && !repeatOne && outputMode == 0 &&
+                        (e is SecurityException || e is IOException && e.message?.startsWith("Output:") != true) &&
+                        preferences.getBoolean("skipUnreadable", false)
+                    if (skip && failedRows.add(track.id) && failedRows.size < tracks.size) {
+                        if (failedRows.size == 1) message("Skipping unreadable track. $reason")
+                        step(false, automatic = true)
+                    } else stop(reason)
                 }
             }
         }
@@ -423,6 +437,7 @@ internal class PlaybackService : Service() {
     private fun poll(id: Int) {
         if (id != generation || paused) return
         val live = radioTitle != null
+        val ids = syncedIds
         val revision = queueRevision
         val left = frame[1] - frame[0]
         val delay = when {
@@ -443,18 +458,27 @@ internal class PlaybackService : Service() {
             ui.post main@{
                 if (id != generation) return@main
                 if (row == -3) return@main stop("Audio output lost or bit-perfect volume changed.")
-                if (row == -2) return@main if (live) stop("Station ended.") else step(false, true)
+                if (row == -2) return@main when {
+                    live -> stop("Station ended.")
+                    repeatOne && frame[0] <= 0f -> stop("Could not repeat this track.")
+                    else -> step(false, true)
+                }
                 if (row >= 0) {
-                    if (revision != queueRevision || row !in tracks.indices) return@main step(false, true)
+                    // A committed handoff can reach the UI after a reorder. Follow its stable ID.
+                    val index = if (ids === syncedIds) row else tracks.indexOfFirst { it.id == ids.getOrNull(row) }
+                    if (index !in tracks.indices) return@main step(false, true)
                     fadingIn = trackOutputMode == 0 && fade > 0 && frame[1] > 2 * fade
-                    current = row
+                    current = index
                     preloaded = false
                     resumeMs = 0
-                    val song = tracks[row].song
+                    val song = tracks[index].song
                     onStorage({ library.mark(song) }) {}
-                    if (canSave) onStorage({ library.select(row) }) {}
+                    if (canSave) onStorage({ library.select(index) }) {}
                 }
-                if (data[0] > frame[0]) keepAwake()
+                if (data[0] > frame[0]) {
+                    failedRows.clear()
+                    keepAwake()
+                }
                 val metadataChanged = data[1] != frame[1] || (title != null && title != radioTitle)
                 if (title != null) radioTitle = title
                 frame = data
@@ -565,13 +589,56 @@ internal class PlaybackService : Service() {
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE)
     }
+    private val mediaAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
+    private var reconnectUntil = 0L
+    private var disconnected: AudioDeviceInfo? = null
+    private fun isBluetooth(device: AudioDeviceInfo) = device.isSink && when (device.type) {
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET,
+        AudioDeviceInfo.TYPE_BLE_SPEAKER, AudioDeviceInfo.TYPE_HEARING_AID -> true
+        else -> false
+    }
+
+    private val reconnect = Runnable {
+        val previous = disconnected ?: return@Runnable
+        if (Build.VERSION.SDK_INT >= 33 && paused &&
+            SystemClock.elapsedRealtime() < reconnectUntil && preferences.getBoolean("bluetoothResume", false)) {
+            // A connected device may not be the media route. Never auto-resume onto speakers.
+            val route = runCatching { audio.getAudioDevicesForAttributes(mediaAttributes).singleOrNull() }.getOrNull()
+            if (route != null && route.type == previous.type && previous.address.isNotBlank() &&
+                route.address == previous.address) resume()
+        }
+    }
+
+    private val devices = object : AudioDeviceCallback() {
+        override fun onAudioDevicesRemoved(removed: Array<AudioDeviceInfo>) {
+            // Only pair a device removal with the noisy broadcast that immediately preceded it.
+            if (paused && reconnectUntil - SystemClock.elapsedRealtime() in 58_000L..60_000L) {
+                removed.firstOrNull(::isBluetooth)?.let { disconnected = it }
+            }
+        }
+        override fun onAudioDevicesAdded(added: Array<AudioDeviceInfo>) {
+            if (disconnected != null && added.any(::isBluetooth)) ui.postDelayed(reconnect, 1000)
+        }
+    }
+
+    private fun cancelReconnect() {
+        reconnectUntil = 0
+        disconnected = null
+        ui.removeCallbacks(reconnect)
+    }
+
     internal val noisy: BroadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != AudioManager.ACTION_AUDIO_BECOMING_NOISY) return
             if (trackOutputMode == 2 && session.isActive) {
-                checkpoint()
-                stop("USB audio disconnected.", clearPosition = false)
-            } else pause()
+                stop("USB audio disconnected.")
+            } else {
+                val reconnect = active && !paused && radioTitle == null && trackOutputMode == 0 &&
+                    Build.VERSION.SDK_INT >= 33 && preferences.getBoolean("bluetoothResume", false)
+                pause()
+                if (reconnect) reconnectUntil = SystemClock.elapsedRealtime() + 60_000
+            }
         }
     }
     private val wake by lazy {
@@ -601,13 +668,12 @@ internal class PlaybackService : Service() {
             AudioManager.AUDIOFOCUS_GAIN -> if (resumeOnGain) resume()
             AudioManager.AUDIOFOCUS_LOSS -> pause()
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> if (!paused) pause(true)
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> if (!paused) pause(true) else cancelReconnect()
         }
     }
 
     private val focus: AudioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+        .setAudioAttributes(mediaAttributes)
         .setWillPauseWhenDucked(true)
         .setOnAudioFocusChangeListener(::focusChanged, ui).build()
 
@@ -619,12 +685,14 @@ internal class PlaybackService : Service() {
             setSessionActivity(reopen)
         }
         updateState()
+        if (Build.VERSION.SDK_INT >= 33) audio.registerAudioDeviceCallback(devices, ui)
         val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(noisy, filter, RECEIVER_NOT_EXPORTED)
         else registerReceiver(noisy, filter)
     }
 
     private fun beginPlayback(): Boolean {
+        cancelReconnect()
         ui.removeCallbacks(expire)
         resumeOnGain = false
         try {
@@ -754,9 +822,10 @@ internal class PlaybackService : Service() {
     }
 
     private fun pause(transient: Boolean = false) {
+        cancelReconnect()
         cancelClicks()
         if (!session.isActive) return
-        if (!active) return stop()
+        if (!active) return stop(clearPosition = false)
         resumeOnGain = transient
         if (!transient) audio.abandonAudioFocusRequest(focus)
         if (paused) return
@@ -781,10 +850,11 @@ internal class PlaybackService : Service() {
     }
 
     fun stop(error: String? = null, clearPosition: Boolean = error == null) {
+        cancelReconnect()
         cancelClicks()
         artworkId = null
         artwork = null
-        if (clearPosition) checkpoint(0)
+        if (clearPosition) checkpoint(0) else checkpoint()
         val wasRadio = radioTitle != null
         radioTitle = null
         station = ""
@@ -815,6 +885,7 @@ internal class PlaybackService : Service() {
         destroyed = true
         changed = null
         stop(clearPosition = false)
+        if (Build.VERSION.SDK_INT >= 33) audio.unregisterAudioDeviceCallback(devices)
         unregisterReceiver(noisy)
         session.release()
         thread.quitSafely()
