@@ -46,11 +46,15 @@ class WindowsInstallerTests(unittest.TestCase):
         self.assertLess(ui["AppSearch"][1], order)
         self.assertLess(order, ui["LaunchConditions"][1])
         self.assertLess(order, ui["Formats"][1])
-        for clause in ("LEGACY", "NOT Installed", "NOT REMOVE", "NOT LegacyRemoved", "UILevel = 5"):
+        self.assertNotIn("LEGACY", gate.split(" AND "))
+        for clause in ("NOT Installed", "NOT REMOVE", "NOT LegacyRemoved", "UILevel = 5"):
             self.assertIn(clause, gate.split(" AND "))
         execute = {name: order for name, _, order in msi["InstallExecuteSequence"]}
         self.assertLess(execute["AppSearch"], execute["CheckRemoval"])
         self.assertLess(execute["CheckRemoval"], execute["LaunchConditions"])
+        for table in ("InstallUISequence", "InstallExecuteSequence"):
+            self.assertEqual([gate for action, gate, _ in msi[table] if action == "CheckRemoval"], ["NOT Installed"])
+        self.assertIn(("Migrate", "Check", "DoAction", "CheckRemoval", "1", 1), msi["ControlEvent"])
         self.assertNotIn("OpenApps", execute)
         self.assertNotIn("OpenApps", ui)
         self.assertEqual(msi["CustomAction"], [(action, 1, "Migration", action)
@@ -58,7 +62,7 @@ class WindowsInstallerTests(unittest.TestCase):
         self.assertIn(("Migrate", "Next", "EndDialog", "Return", "LegacyRemoved", 1), msi["ControlEvent"])
         self.assertIn(("Migrate", "Cancel", "EndDialog", "Exit", "1", 1), msi["ControlEvent"])
         self.assertIn(("Migrate", "Next", "Disable", "NOT LegacyRemoved"), msi["ControlCondition"])
-        self.assertTrue(any(condition == "Installed OR NOT LEGACY OR LegacyRemoved"
+        self.assertTrue(any(condition == "Installed OR LegacyRemoved"
                             for condition, _ in msi["LaunchCondition"]))
         self.assertNotIn("UninstallString", str(msi))
         self.assertTrue(all(key != LEGACY for _, _, key, *_ in msi["Registry"]))

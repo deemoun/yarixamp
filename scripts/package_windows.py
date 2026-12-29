@@ -59,7 +59,7 @@ def tables(version):
                     (UPGRADE, numeric, None, None, 2, None, "NEWER")]
     t["LaunchCondition"] = [
         ("Installed OR NOT NEWER", "A newer version of YarixAmp is installed."),
-        ("Installed OR NOT LEGACY OR LegacyRemoved",
+        ("Installed OR LegacyRemoved",
          "Close YarixAmp and run the MSI interactively to migrate the previous EXE installation."),
         ("NOT ALLUSERS", "Install YarixAmp for the current user only."),
     ]
@@ -78,6 +78,7 @@ def tables(version):
         t["Registry"].append((row, 1, key, name, data, owner))
         return row
 
+    # DisplayVersion is optional. Only the live uninstall key check can confirm removal.
     search("LEGACY", LEGACY, "DisplayVersion")
     install = r"Software\YarixAmp\Installer"
     component("Main", reg("Main", install, "Version", version))
@@ -172,8 +173,8 @@ def tables(version):
         ("Migrate", "Pending", "Hide", "LegacyRemoved"),
     ]
     t["ControlEvent"] += [
-        ("Migrate", "Settings", "DoAction", "OpenApps", "LEGACY AND NOT LegacyRemoved", 1),
-        ("Migrate", "Check", "DoAction", "CheckRemoval", "LEGACY", 1),
+        ("Migrate", "Settings", "DoAction", "OpenApps", "NOT LegacyRemoved", 1),
+        ("Migrate", "Check", "DoAction", "CheckRemoval", "1", 1),
         ("Migrate", "Check", "[Checked]", "1", "1", 2),
         ("Migrate", "Next", "EndDialog", "Return", "LegacyRemoved", 1),
         ("Migrate", "Cancel", "EndDialog", "Exit", "1", 1),
@@ -189,11 +190,11 @@ def tables(version):
                     ("LaunchConditions", None, 450), ("CostInitialize", None, 800),
                     ("FileCost", None, 900), ("CostFinalize", None, 1000)]
     t["InstallUISequence"] += [
-        ("CheckRemoval", "LEGACY AND NOT Installed", 410),
-        ("Migrate", "LEGACY AND NOT LegacyRemoved AND NOT Installed AND NOT REMOVE AND NOT NEWER AND NOT ALLUSERS AND UILevel = 5", 425),
+        ("CheckRemoval", "NOT Installed", 410),
+        ("Migrate", "NOT LegacyRemoved AND NOT Installed AND NOT REMOVE AND NOT NEWER AND NOT ALLUSERS AND UILevel = 5", 425),
         ("Formats", "NOT Installed AND NOT REMOVE", 700), ("ExecuteAction", None, 1300)]
     # MSI skips the second AppSearch after full UI. Recheck the live key before writing files.
-    t["InstallExecuteSequence"].append(("CheckRemoval", "LEGACY AND NOT Installed", 425))
+    t["InstallExecuteSequence"].append(("CheckRemoval", "NOT Installed", 425))
     t["InstallExecuteSequence"] += [(action, None, order) for order, action in [
         (1400, "InstallValidate"), (1500, "InstallInitialize"), (1510, "RemoveExistingProducts"),
         (1600, "ProcessComponents"), (1800, "UnpublishFeatures"), (2600, "RemoveRegistryValues"),

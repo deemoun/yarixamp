@@ -956,8 +956,12 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       the file selection in the MSI session while Windows confirms removal.
 - [x] Update Linux MPRIS and tray support to zbus 6.9 and remove the old
       indirect zbus dependency from file dialogs. Test on a private session bus.
-- [ ] Validate Defender, interactive format selection, migration from the old
-      installer, MSI upgrades, repair and uninstall on Windows before release.
+- [x] Test interactive format and shortcut choices, upgrade, downgrade refusal,
+      repair and uninstall on Windows x64 with isolated MSI registrations.
+      Check migration cancellation and retained choices with a simulated
+      Inno registration, including an entry without DisplayVersion.
+- [ ] Run the hosted Defender and installer checks on the final Windows build.
+      Verify migration from a real Inno installation before release.
 
 ## Phase 17.0 — Desktop streams and podcast episodes
 

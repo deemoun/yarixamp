@@ -2,6 +2,8 @@
 
 ## 1.0.6 — Unreleased
 
+- Detect previous Windows installations even when their uninstall entry
+  has no version. Silent setup stops until Windows confirms removal.
 - Browse EQ presets in a larger popup, see control hints and navigate
   Settings with a skin-matched sidebar and visible keyboard shortcuts.
 - Keep docked panels together when a disconnected display's layout fits

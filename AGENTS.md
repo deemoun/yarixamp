@@ -1163,7 +1163,8 @@ registered formats in AppSearch before showing migration only for an existing
 per-user Inno installation. Keep scripts/windows_migration.rs limited to the
 fixed Settings URI and checking the uninstall key. Never run an uninstall
 command from the registry. Require user confirmation in Windows Settings.
-Test silent refusal and format retention using disposable keys. Verify MSI
+Test silent refusal with and without DisplayVersion and format retention
+using disposable keys. Verify MSI
 upgrades. Require matching uploaded release assets before notifying.
 
 ## Project map
