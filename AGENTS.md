@@ -89,7 +89,9 @@ and missing third-party notices before public distribution.
 
 Keep the app, CLI, core, tests and packaging independent of Swift.
 Use `crates/desktop/src/support.rs` for About, support and update consent.
-Keep scheduled GitHub checks opt-in per profile in updates.rs. Store consent
+Keep scheduled GitHub checks opt-in per profile in updates.rs. Validate
+`.github/updates.json` from main before manual and scheduled release checks.
+Never bypass a failed policy lookup or open a feed-supplied URL. Store consent
 outside TOML imports. Smoke and benchmark launches must skip automatic checks.
 Reuse the Museum's offline list for the skin dropdown in setup/choices.rs.
 Preserve the profile's `support-prompt-answered` marker across upgrades and

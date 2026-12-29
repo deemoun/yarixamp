@@ -2,6 +2,8 @@
 
 ## 1.0.6 — Unreleased
 
+- Follow the project's desktop update policy to recommend a specific stable
+  release or skip a withdrawn version. Confirmation opens the selected tag.
 - Open the Android visualizer from Now Playing for a spectrum analyzer with
   falling peaks, an oscilloscope or stereo VU meters. Choose a palette and
   frame rate, hide the controls or show the visualization behind artwork.

@@ -84,7 +84,8 @@ fn newer(version: &Version) -> bool {
     version > &Version::parse(CURRENT).expect("Cargo package version")
 }
 
-const API: &str = "https://api.github.com/repos/deemoun/yarixamp/releases/latest";
+const POLICY: &str = "https://raw.githubusercontent.com/deemoun/yarixamp/main/.github/updates.json";
+const API: &str = "https://api.github.com/repos/deemoun/yarixamp/releases";
 const RELEASES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
@@ -112,7 +113,53 @@ fn available(assets: &[Asset], version: &Version, os: &str, arch: &str) -> bool 
     })
 }
 
-fn latest(url: &str) -> Result<Option<Version>, String> {
+#[derive(Debug, PartialEq)]
+pub(super) enum Update {
+    Available { version: Version, tag: String },
+    Current,
+    Skipped,
+    MissingBuild,
+}
+
+fn stable(tag: &str) -> Option<Version> {
+    if tag.len() > 65 {
+        return None;
+    }
+    let version = Version::parse(tag.strip_prefix('v').unwrap_or(tag)).ok()?;
+    (version.pre.is_empty() && version.build.is_empty()).then_some(version)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Policy {
+    target: String,
+    skip: Vec<String>,
+}
+
+impl Policy {
+    fn parse(bytes: &[u8]) -> Result<Self, String> {
+        let policy: Self = serde_json::from_slice(bytes).map_err(|_| "Invalid update policy.")?;
+        if (policy.target != "latest" && stable(&policy.target).is_none())
+            || policy.skip.iter().any(|tag| stable(tag).is_none())
+        {
+            return Err("Invalid version in update policy.".into());
+        }
+        Ok(policy)
+    }
+
+    fn endpoint(&self, api: &str) -> String {
+        if self.target == "latest" {
+            format!("{api}/latest")
+        } else {
+            format!("{api}/tags/{}", self.target)
+        }
+    }
+}
+
+fn check_release(policy_url: &str, api: &str) -> Result<Update, String> {
+    let bytes = download::bounded(policy_url, 4096)
+        .map_err(|_| "Could not load the YarixAmp update policy from GitHub.")?;
+    let policy = Policy::parse(&bytes)?;
     #[derive(serde::Deserialize)]
     struct Release {
         tag_name: String,
@@ -120,30 +167,33 @@ fn latest(url: &str) -> Result<Option<Version>, String> {
         prerelease: bool,
         assets: Vec<Asset>,
     }
-    let body = download::download(url)
+    let body = download::download(&policy.endpoint(api))
         .map_err(|_| "Could not reach a public stable release on GitHub. Check your connection or try again later.")?;
     let release: Release = serde_json::from_slice(&body).map_err(|_| "Invalid GitHub response.")?;
-    let tag = &release.tag_name;
-    if !release.draft
-        && !release.prerelease
-        && tag.len() <= 65
-        && let Ok(version) = Version::parse(tag.strip_prefix('v').unwrap_or(tag))
-        && version.pre.is_empty()
-        && version.build.is_empty()
-    {
-        if newer(&version)
-            && !available(
-                &release.assets,
-                &version,
-                std::env::consts::OS,
-                std::env::consts::ARCH,
-            )
-        {
-            return Ok(None);
-        }
-        return Ok(Some(version));
+    let tag = release.tag_name;
+    if release.draft || release.prerelease || (policy.target != "latest" && policy.target != tag) {
+        return Err("GitHub returned an unexpected release.".into());
     }
-    Err("GitHub returned an unexpected release tag.".into())
+    let version = stable(&tag).ok_or("GitHub returned an unexpected release tag.")?;
+    if !newer(&version) {
+        return Ok(Update::Current);
+    }
+    if policy
+        .skip
+        .iter()
+        .any(|s| stable(s).as_ref() == Some(&version))
+    {
+        return Ok(Update::Skipped);
+    }
+    if !available(
+        &release.assets,
+        &version,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+    ) {
+        return Ok(Update::MissingBuild);
+    }
+    Ok(Update::Available { version, tag })
 }
 
 impl App {
@@ -193,9 +243,9 @@ impl App {
         self.start_check(Check::Automatic);
     }
 
-    pub(super) fn release_result(&mut self, result: Result<Option<Version>, String>) {
+    pub(super) fn release_result(&mut self, result: Result<Update, String>) {
         if self.checking_release.take() == Some(Check::Automatic) {
-            let Ok(Some(version)) = &result else {
+            let Ok(Update::Available { version, .. }) = &result else {
                 return;
             };
             let schedule = &mut self.setup.updates;
@@ -225,26 +275,29 @@ impl App {
         }
         let proxy = self.proxy.clone();
         std::thread::spawn(move || {
-            let _ = proxy.send_event(Message::Release(latest(API)));
+            let _ = proxy.send_event(Message::Release(check_release(POLICY, API)));
         });
     }
 }
 
-fn show(result: Result<Option<Version>, String>) {
+fn show(result: Result<Update, String>) {
     let dialog = MessageDialog::new().set_title("YarixAmp Updates");
     match result {
-        Ok(Some(version)) if newer(&version) => {
+        Ok(Update::Available { version, tag }) => {
             if dialog.set_description(format!(
-                "YarixAmp {version} is available. You have {CURRENT}.\n\nOpen GitHub Releases to download the update?"
+                "YarixAmp {version} is available. You have {CURRENT}.\n\nOpen this release on GitHub to download the update?"
             )).set_buttons(MessageButtons::YesNo).show() == MessageDialogResult::Yes {
-                crate::open_browser(RELEASES);
+                crate::open_browser(&format!("{RELEASES}/tag/{tag}"));
             }
         }
-        Ok(None) => {
-            dialog.set_description("The latest release has no download for this operating system and processor yet.").show();
+        Ok(Update::Skipped) => {
+            dialog.set_description("This release is being skipped. No update is recommended right now.").show();
         }
-        Ok(Some(_)) => {
-            dialog.set_description(format!("You have YarixAmp {CURRENT}. No newer stable release is available.")).show();
+        Ok(Update::MissingBuild) => {
+            dialog.set_description("The selected release has no download for this operating system and processor yet.").show();
+        }
+        Ok(Update::Current) => {
+            dialog.set_description(format!("You have YarixAmp {CURRENT}. No newer release is recommended right now.")).show();
         }
         Err(error) => {
             dialog.set_level(rfd::MessageLevel::Warning).set_description(error).show();
@@ -338,7 +391,7 @@ mod tests {
 
     #[test]
     fn check_stable_release_on_loopback() {
-        let check = |tag, draft, prerelease| {
+        let fetch = |rules: &[u8], tag, draft, prerelease| {
             let assets: Vec<_> = [
                 "Windows-x86_64.msi",
                 "Linux-x86_64.AppImage",
@@ -356,17 +409,95 @@ mod tests {
             })
             .collect();
             let body = serde_json::json!({"tag_name":tag, "draft":draft, "prerelease":prerelease, "assets":assets});
-            latest(&serve("200 OK", body.to_string().as_bytes()))
+            check_release(
+                &serve("200 OK", rules),
+                &serve("200 OK", body.to_string().as_bytes()),
+            )
         };
-        let release = check("v1.10.0", false, false).unwrap().unwrap();
-        assert!(release > Version::new(1, 9, 0));
-        assert!(release > Version::parse("1.10.0-rc.1").unwrap());
-        assert_eq!(Some(release), check("1.10.0", false, false).unwrap());
-        assert_eq!(check("v999.0.0", false, false).unwrap(), None);
+        let default = br#"{"target":"latest","skip":[]}"#;
+        let pin = br#"{"target":"v1.10.0","skip":["v1.11.0"]}"#;
+        assert_eq!(
+            Policy::parse(default).unwrap().endpoint(API),
+            format!("{API}/latest")
+        );
+        assert_eq!(
+            Policy::parse(pin).unwrap().endpoint(API),
+            format!("{API}/tags/v1.10.0")
+        );
+        let check = |tag, draft, prerelease| fetch(default, tag, draft, prerelease);
+        let version = Version::new(1, 10, 0);
+        for tag in ["v1.10.0", "1.10.0"] {
+            let expected = Update::Available {
+                version: version.clone(),
+                tag: tag.into(),
+            };
+            assert_eq!(check(tag, false, false).unwrap(), expected);
+            assert_eq!(
+                fetch(
+                    br#"{"target":"latest","skip":["1.10.0"]}"#,
+                    tag,
+                    false,
+                    false
+                )
+                .unwrap(),
+                Update::Skipped
+            );
+            if tag.starts_with('v') {
+                assert_eq!(fetch(pin, tag, false, false).unwrap(), expected);
+            }
+        }
+        assert!(fetch(pin, "v1.11.0", false, false).is_err());
+        assert_eq!(
+            fetch(
+                br#"{"target":"v1.10.0","skip":["1.10.0"]}"#,
+                "v1.10.0",
+                false,
+                false
+            )
+            .unwrap(),
+            Update::Skipped
+        );
+        assert_eq!(check("v0.1.0", false, false).unwrap(), Update::Current);
+        assert_eq!(
+            check("v999.0.0", false, false).unwrap(),
+            Update::MissingBuild
+        );
         assert!(check("v2.0.0", true, false).is_err());
         assert!(check("v2.0.0", false, true).is_err());
         assert!(check("v2.0.0-beta", false, false).is_err());
         assert!(check("https://example.invalid", false, false).is_err());
-        assert!(latest(&serve("404 Not Found", b"{}")).is_err());
+        assert!(check_release(&serve("200 OK", pin), &serve("404 Not Found", b"{}")).is_err());
+    }
+
+    #[test]
+    fn update_policy_is_bounded_and_fails_closed() {
+        let shipped = include_bytes!("../../../.github/updates.json");
+        assert!(shipped.len() <= 4096);
+        Policy::parse(shipped).unwrap();
+        for rules in [
+            r#"{"target":"https://example.invalid","skip":[]}"#,
+            r#"{"target":"v1.2.3/../latest","skip":[]}"#,
+            r#"{"target":"1.2.3+build","skip":[]}"#,
+            r#"{"target":"latest","skip":["1.2.3-rc.1"]}"#,
+            r#"{"target":"latest","skip":[],"url":"elsewhere"}"#,
+            r#"{"target":"latest"}"#,
+            "broken",
+        ] {
+            assert!(
+                check_release(&serve("200 OK", rules.as_bytes()), "invalid")
+                    .unwrap_err()
+                    .contains("policy")
+            );
+        }
+        for url in [
+            serve("404 Not Found", b"{}"),
+            serve("200 OK", &[b' '; 4097]),
+        ] {
+            assert!(
+                check_release(&url, "invalid")
+                    .unwrap_err()
+                    .contains("policy")
+            );
+        }
     }
 }

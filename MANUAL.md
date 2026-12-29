@@ -862,9 +862,12 @@ The first launch with no saved update preference offers **Keep offline** and
 YarixAmp is running. If a check is overdue, it runs at the next launch.
 Use **Settings → General → Automatic update checks** to turn checks off,
 choose daily, weekly or every 30 days, or run **Check GitHub now...** once.
-Manual checks work with the schedule off. Automatic notifications require a newer stable
-release with a download for this operating system and architecture. A manual
-check explains when the latest release has no matching build. Confirm to open the project's GitHub Releases page.
+Manual checks work with the schedule off. Both kinds of check follow the
+project's [release rules](DISTRIBUTION.md#desktop-update-policy). A maintainer
+can recommend a specific release or withhold a version. Notifications require
+a newer stable release with a download for this operating system and
+architecture. A manual check explains when a release is skipped or has no
+matching build. Confirm to open that version’s GitHub release page.
 The player never installs updates. The schedule stays in the current profile
 and is independent of TOML imports and exports.
 
