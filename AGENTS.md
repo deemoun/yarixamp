@@ -159,6 +159,10 @@ Keep queue edits keyed by stable row IDs and send the full mix to the worker.
 Apply it before starting each new session. Test portrait and landscape on an emulator.
 
 Use Android SQLite in Library.kt for the MediaStore index and playlists.
+Keep Android library grouping, search and sorting in Library.browse and
+the adaptive list and album grid in Browser.kt. Key favorites and play
+history by document and CUE position. Record only successful local opens
+and handoffs. Load bounded local covers off the UI and playback threads.
 Keep queries and transactions on the storage executor, separate from playback.
 Reserve the empty list name for silent queue restoration. Preserve row order,
 duplicates and references to unavailable documents. Never modify media files.

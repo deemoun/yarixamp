@@ -4,6 +4,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.res.AssetFileDescriptor
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.system.Os
 import android.system.OsConstants
@@ -29,9 +30,21 @@ internal data class Song(val uri: Uri, val name: String, val details: String = "
 
 internal data class Playlist(val songs: List<Song>, val selected: Int, val resumeMs: Int = 0)
 
+internal enum class Shelf(val label: String, val group: String? = null) {
+    TRACKS("Tracks"), ALBUMS("Albums", "album_key"), ARTISTS("Artists", "artist"),
+    GENRES("Genres", "genre"), FOLDERS("Folders", "folder_key"),
+    FAVORITES("Favorites"), RECENT("Recently played")
+}
+
+internal data class LibraryQuery(val shelf: Shelf = Shelf.TRACKS, val key: String? = null,
+    val text: String = "", val reverse: Boolean = false)
+
+internal data class LibraryRow(val song: Song, val title: String, val subtitle: String,
+    val key: String? = null, val favorite: Boolean = false, val number: Int = 0)
+
 // The empty list name is reserved for the last working queue.
 internal class Library(private val app: Context, database: String = "music.db") :
-    SQLiteOpenHelper(app, database, null, 3) {
+    SQLiteOpenHelper(app, database, null, 4) {
     companion object { const val PAGE = 200 }
     private val resolver = app.contentResolver
 
@@ -40,7 +53,7 @@ internal class Library(private val app: Context, database: String = "music.db") 
         db.execSQL("CREATE TABLE lists(name TEXT PRIMARY KEY, selected INTEGER, resume_ms INTEGER NOT NULL DEFAULT 0)")
         db.execSQL("""CREATE TABLE entries(list TEXT, position INTEGER, uri TEXT, name TEXT,
             PRIMARY KEY(list, position))""")
-        onUpgrade(db, 2, 3)
+        onUpgrade(db, 2, 4)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
@@ -52,6 +65,24 @@ internal class Library(private val app: Context, database: String = "music.db") 
             db.execSQL("ALTER TABLE entries ADD COLUMN details TEXT NOT NULL DEFAULT ''")
             db.execSQL("""CREATE TABLE folder_music(id INTEGER PRIMARY KEY AUTOINCREMENT, tree TEXT,
                 uri TEXT,name TEXT,details TEXT,source TEXT,begin REAL,finish REAL,search TEXT)""")
+        }
+        if (old < 4) {
+            for (column in listOf("title", "artist", "album", "genre", "folder", "album_key"))
+                db.execSQL("ALTER TABLE music ADD COLUMN $column TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE music ADD COLUMN number INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE folder_music ADD COLUMN folder TEXT NOT NULL DEFAULT ''")
+            db.execSQL("""CREATE TABLE marks(uri TEXT, begin REAL, segment INTEGER,
+                favorite INTEGER DEFAULT 0, played INTEGER DEFAULT 0, PRIMARY KEY(uri,begin,segment))""")
+            db.execSQL("CREATE INDEX folder_uri ON folder_music(uri)")
+            db.execSQL("CREATE INDEX recent ON marks(played)")
+            db.execSQL("""CREATE VIEW catalog AS
+                SELECT uri,name,details,name AS source,0 AS begin,-1 AS finish,NULL AS folder_id,
+                    search,coalesce(nullif(title,''),name) AS label,artist,album,genre,folder,
+                    album_key,folder AS folder_key,number,0 AS segment FROM music
+                UNION ALL SELECT uri,name,details,source,begin,finish,-id,search,name,details,
+                    CASE WHEN begin>0 OR finish>=0 THEN source ELSE folder END,'',folder,
+                    CASE WHEN begin>0 OR finish>=0 THEN uri ELSE tree||'/'||folder END,
+                    tree||'/'||folder,0,begin>0 OR finish>=0 FROM folder_music""")
         }
     }
 
@@ -67,25 +98,53 @@ internal class Library(private val app: Context, database: String = "music.db") 
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun legacyGenres(): Map<Long, String> = buildMap {
+        val genres = MediaStore.Audio.Genres.EXTERNAL_CONTENT_URI
+        resolver.query(genres, arrayOf("_id", "name"), null, null, null)?.use { rows ->
+            while (rows.moveToNext()) {
+                val name = rows.getString(1)?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                val members = MediaStore.Audio.Genres.Members.getContentUri("external", rows.getLong(0))
+                resolver.query(members, arrayOf("audio_id"), null, null, null)?.use {
+                    while (it.moveToNext()) put(it.getLong(0), name)
+                }
+            }
+        }
+    }
+
     fun scan(): Int {
+        val genres = if (Build.VERSION.SDK_INT < 30)
+            runCatching { legacyGenres() }.getOrDefault(emptyMap()) else emptyMap()
         val audio = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-        val columns = arrayOf("_id", "_display_name", "title", "artist", "album")
+        val columns = buildList {
+            addAll(listOf("_id", "_display_name", "title", "artist", "album", "album_id", "track"))
+            if (Build.VERSION.SDK_INT >= 29) add("relative_path")
+            if (Build.VERSION.SDK_INT >= 30) add("genre")
+        }.toTypedArray()
         val cursor = resolver.query(audio, columns, "is_music != 0", null, null)
             ?: throw IOException("MediaStore unavailable")
         return cursor.use { rows ->
             transaction {
                 delete("music", null, null)
-                compileStatement("INSERT INTO music VALUES(?,?,?,?)").use { insert ->
+                compileStatement("INSERT INTO music VALUES(?,?,?,?,?,?,?,?,?,?,?)").use { insert ->
                     while (rows.moveToNext()) {
                         val uri = ContentUris.withAppendedId(audio, rows.getLong(0))
                         val name = rows.getString(1) ?: rows.getString(2) ?: "Audio"
-                        val details = (2..4).mapNotNull { rows.getString(it) }
-                            .filter { it.isNotBlank() && it != MediaStore.UNKNOWN_STRING && it != name.substringBeforeLast('.') }
+                        fun tag(index: Int) = if (index >= rows.columnCount) "" else
+                            rows.getString(index)?.trim()?.takeUnless { it == MediaStore.UNKNOWN_STRING }.orEmpty()
+                        val title = tag(2)
+                        val artist = tag(3)
+                        val album = tag(4)
+                        val folder = tag(7).trimEnd('/')
+                        val genre = genres[rows.getLong(0)] ?: tag(8)
+                        val details = listOf(title, artist, album)
+                            .filter { it.isNotBlank() && it != name.substringBeforeLast('.') }
                             .joinToString(" · ")
-                        insert.bindString(1, uri.toString())
-                        insert.bindString(2, name)
-                        insert.bindString(3, details)
-                        insert.bindString(4, "$name $details".lowercase())
+                        val search = "$name $title $artist $album $folder $genre".lowercase()
+                        val albumKey = if (album.isBlank()) "" else tag(5).ifBlank { "$album/$artist" }
+                        listOf(uri.toString(), name, details, search, title, artist, album, genre, folder, albumKey)
+                            .forEachIndexed { i, value -> insert.bindString(i + 1, value) }
+                        insert.bindLong(11, rows.getLong(6))
                         insert.executeInsert()
                     }
                 }
@@ -94,38 +153,109 @@ internal class Library(private val app: Context, database: String = "music.db") 
         }
     }
 
-    fun indexFolder(tree: Uri, songs: List<Song>) = transaction {
-        delete("folder_music", "tree=?", arrayOf(tree.toString()))
-        compileStatement("INSERT INTO folder_music VALUES(NULL,?,?,?,?,?,?,?,?)").use { insert ->
-            insert.bindString(1, tree.toString())
-            for (song in songs) {
-                insert.bindString(2, song.uri.toString())
-                insert.bindString(3, song.name)
-                insert.bindString(4, song.details)
-                insert.bindString(5, song.source)
-                insert.bindDouble(6, song.start)
-                insert.bindDouble(7, song.end)
-                insert.bindString(8, "${song.name} ${song.details} ${song.source}".lowercase())
-                insert.executeInsert()
+    fun indexFolder(tree: Uri, songs: List<Song>) {
+        val root = if (Docs.isTreeUri(tree)) runCatching {
+            document(Docs.buildDocumentUriUsingTree(tree, Docs.getTreeDocumentId(tree))).name
+        }.getOrNull() else null
+        transaction {
+            delete("folder_music", "tree=?", arrayOf(tree.toString()))
+            compileStatement("INSERT INTO folder_music VALUES(NULL,?,?,?,?,?,?,?,?,?)").use { insert ->
+                insert.bindString(1, tree.toString())
+                for (song in songs) {
+                    insert.bindString(2, song.uri.toString())
+                    insert.bindString(3, song.name)
+                    insert.bindString(4, song.details)
+                    insert.bindString(5, song.source)
+                    insert.bindDouble(6, song.start)
+                    insert.bindDouble(7, song.end)
+                    val relative = song.source.substringBeforeLast('/', "")
+                    val folder = "${root ?: "Selected folder"}/$relative".trimEnd('/')
+                    insert.bindString(8, "${song.name} ${song.details} ${song.source} $folder".lowercase())
+                    insert.bindString(9, folder)
+                    insert.executeInsert()
+                }
             }
         }
-    }.also {
         if (songs.isEmpty()) releaseUnused(setOf(tree.toString()))
     }
 
     private fun android.database.Cursor.song() = Song(Uri.parse(getString(0)), getString(1),
         getString(2), getString(3), getDouble(4), getDouble(5), if (isNull(6)) null else getLong(6))
 
-    fun search(query: String, offset: Int): List<Song> = readableDatabase.rawQuery(
-        """SELECT * FROM (
-           SELECT uri,name,details,name AS source,0 AS begin,-1 AS finish,NULL AS folder_id,search,search AS sort_key FROM music
-           UNION ALL SELECT uri,name,details,source,begin,finish,-id,search,
-               CASE WHEN begin>0 OR finish>=0 THEN lower(source) ELSE search END FROM folder_music
-           ) WHERE instr(search,?) > 0 ORDER BY sort_key,uri,begin LIMIT ${PAGE + 1} OFFSET ?""", arrayOf(query.trim().lowercase(), offset.toString())
-    ).use { rows ->
-        buildList {
-            while (rows.moveToNext()) add(rows.song())
+    fun search(query: String, offset: Int) = browse(LibraryQuery(text = query), offset).map { it.song }
+
+    fun browse(query: LibraryQuery, offset: Int): List<LibraryRow> {
+        val (shelf, key, text, reverse) = query
+        val group = shelf.group
+        val grouped = group != null && key == null
+        val args = mutableListOf<String>()
+        val match = text.lowercase().split(' ').filter(String::isNotBlank).take(16).joinToString(" AND ") {
+            args.add(it)
+            "instr(search,?)>0"
         }
+        val filters = mutableListOf<String>()
+        if (!grouped && match.isNotEmpty()) filters.add(match)
+        if (group != null) {
+            if (key == null) filters.add("$group != ''") else {
+                filters.add("$group = ?")
+                args.add(key)
+            }
+        }
+        if (shelf == Shelf.FAVORITES) filters.add("favorite=1")
+        if (shelf == Shelf.RECENT) filters.add("played>0")
+        val where = if (filters.isEmpty()) "" else "WHERE " + filters.joinToString(" AND ")
+        val direction = if (reverse) "DESC" else "ASC"
+        val label = when (shelf) {
+            Shelf.ALBUMS -> "album"
+            Shelf.FOLDERS -> "folder"
+            else -> group
+        }
+        val grouping = if (!grouped) "" else "GROUP BY $group" +
+            if (match.isEmpty()) "" else " HAVING max($match)"
+        val columns = if (grouped) "$group, $label, count(*), min(c.uri)" else "NULL,label,1,c.uri"
+        val artist = if (grouped) "CASE WHEN count(DISTINCT artist)>1 THEN 'Various artists' ELSE artist END" else "artist"
+        val order = when {
+            grouped -> "$label COLLATE NOCASE $direction, $group"
+            shelf == Shelf.RECENT -> if (reverse) "played" else "played DESC"
+            shelf == Shelf.ALBUMS -> "number $direction,source COLLATE NOCASE $direction,begin $direction"
+            else -> "CASE WHEN c.segment THEN lower(source) ELSE label END COLLATE NOCASE $direction, c.uri, c.begin $direction"
+        }
+        args.add(offset.toString())
+        return readableDatabase.rawQuery("""SELECT c.uri,name,details,source,c.begin,finish,folder_id,
+            $columns,$artist,album,favorite,number FROM catalog c LEFT JOIN marks USING(uri,begin,segment)
+            $where $grouping ORDER BY $order,c.uri,c.begin,folder_id
+            LIMIT ${PAGE + 1} OFFSET ?""", args.toTypedArray()).use { rows ->
+            buildList {
+                while (rows.moveToNext()) {
+                    val song = rows.song()
+                    val artist = rows.getString(11)
+                    val subtitle = if (grouped) {
+                        val n = rows.getInt(9)
+                        val by = if (shelf == Shelf.ALBUMS && artist.isNotBlank()) "$artist · " else ""
+                        "$by$n " + if (n == 1) "track" else "tracks"
+                    } else if (song.folderId != null) song.details.ifBlank { song.source }
+                    else listOf(artist, rows.getString(12)).filter(String::isNotBlank)
+                        .joinToString(" · ").ifBlank { song.details.ifBlank { song.extension.uppercase() } }
+                    val title = rows.getString(8)
+                    val track = if (grouped || song.folderId != null || title == song.name) song
+                        else song.copy(name = title, details = artist)
+                    add(LibraryRow(track, title, subtitle, rows.getString(7), rows.getInt(13) != 0, rows.getInt(14)))
+                }
+            }
+        }
+    }
+
+    // A rescan assigns new folder row IDs. Keep marks on the document and CUE position.
+    fun mark(song: Song, favorite: Boolean? = null) = transaction {
+        val args = arrayOf<Any>(song.uri.toString(), song.start, if (song.segment) 1 else 0)
+        val match = "uri=? AND begin=? AND segment=?"
+        execSQL("INSERT OR IGNORE INTO marks(uri,begin,segment) SELECT uri,begin,segment FROM catalog WHERE $match", args)
+        val change = when (favorite) {
+            null -> "played=(SELECT coalesce(max(played),0)+1 FROM marks)"
+            true -> "favorite=1"
+            false -> "favorite=0"
+        }
+        execSQL("UPDATE marks SET $change WHERE $match", args)
     }
 
     fun indexed(id: Long): Song? {
@@ -133,8 +263,12 @@ internal class Library(private val app: Context, database: String = "music.db") 
             "SELECT uri,name,details,source,begin,finish,-id FROM folder_music WHERE id=?",
             arrayOf((-id).toString())).use { if (it.moveToFirst()) it.song() else null }
         val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
-        return readableDatabase.rawQuery("SELECT name,details FROM music WHERE uri=?", arrayOf(uri.toString())).use {
-            if (it.moveToFirst()) Song(uri, it.getString(0), it.getString(1)) else null
+        return readableDatabase.rawQuery("SELECT name,details,title,artist FROM music WHERE uri=?", arrayOf(uri.toString())).use {
+            if (!it.moveToFirst()) return@use null
+            val name = it.getString(0)
+            val title = it.getString(2)
+            if (title.isBlank() || title == name) Song(uri, name, it.getString(1))
+            else Song(uri, title, it.getString(3), name)
         }
     }
 

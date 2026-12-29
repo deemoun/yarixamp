@@ -2,6 +2,9 @@
 
 ## 1.0.6 — Unreleased
 
+- Browse albums with local cover art, artists, genres and folders in the
+  Android library. Star favorites, revisit recently played tracks and
+  search or reverse the order within each view.
 - Keep the playback position and pending audio intact when Android briefly
   runs out of decoded FLAC audio, including tracks from CUE sheets.
 - Detect previous Windows installations even when their uninstall entry

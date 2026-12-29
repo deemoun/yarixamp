@@ -522,27 +522,15 @@ class PlaybackCheck : Instrumentation() {
             }
         }
         await("service binding") { activity.mediaController != null && activity.player.ready }
-        if (checkUi) {
-            try {
-                museumCheck(activity)
-            } finally {
-                runOnMainSync { activity.finish() }
-            }
-            return
-        }
-        val player = activity.player
-        val controller = activity.mediaController!!
-        val controls = controller.transportControls
-        check(player.tracks.take(2).map { it.song.name } == listOf("Yarix.flac", "Yarix.mp3"))
-        try {
-            lateinit var dialog: android.app.AlertDialog
+        run {
+            lateinit var dialog: android.app.Dialog
             lateinit var list: android.widget.ListView
             val pages = mutableListOf<Int>()
             runOnMainSync {
                 dialog = activity.showLibrary(2, 0, { _, offset, done ->
                     pages.add(offset)
                     val page = List(if (offset == 0) Library.PAGE + 1 else 40) {
-                        Song(Uri.parse("content://fixture/${offset + it}"), "Track ${offset + it}")
+                        LibraryRow(Song(Uri.parse("content://fixture/${offset + it}"), "Track ${offset + it}"), "Track ${offset + it}", "")
                     }
                     activity.window.decorView.post { done(page) }
                 }, { _, _ -> error("Scrolling must not enqueue tracks") }, {})
@@ -559,6 +547,20 @@ class PlaybackCheck : Instrumentation() {
                 check(pages == listOf(0, Library.PAGE))
                 dialog.dismiss()
             }
+        }
+        if (checkUi) {
+            try {
+                museumCheck(activity)
+            } finally {
+                runOnMainSync { activity.finish() }
+            }
+            return
+        }
+        val player = activity.player
+        val controller = activity.mediaController!!
+        val controls = controller.transportControls
+        check(player.tracks.take(2).map { it.song.name } == listOf("Yarix.flac", "Yarix.mp3"))
+        try {
             systemCheck(activity, ::await)
             museumCheck(activity)
             check(sent >= 0 && TrafficStats.getUidTxBytes(uid) == sent) { "Unexpected network activity" }

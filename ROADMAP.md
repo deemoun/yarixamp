@@ -9,7 +9,7 @@ Keep the classic skinned player fast, usable offline and free of telemetry.
 
 **Plug-ins — [14.8 · Plug-in manager and isolation checks](#phase-148--plug-in-manager-and-isolation-checks).**
 
-**Android — [13.17 · ClassicPro 2.x skins](#phase-1317--classicpro-2x-skins).**
+**Android — [13.19 · Music library](#phase-1319--music-library).**
 
 **Desktop — 17.7 · Settings controls and static WAL artwork (1.0.6).**
 
@@ -763,6 +763,17 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [x] Check all three Museum archives during playback on the Android 11
       x86_64 emulator at 360×720 and 720×1280 in both orientations.
       Test preview, apply and removal with generated sheets at all four sizes.
+
+## Phase 13.19 — Music library
+
+- [x] Browse tracks, albums, artists, genres and folders with local artwork,
+      multi-word search, sort order and a paged track list.
+- [x] Keep favorites and recently played tracks across restarts and folder
+      rescans. Preserve CUE boundaries, saved queues and playlist order.
+- [x] Check the library on Android 11 x86-64 at 360×720 and 720×1280
+      in both orientations. Verify tagged FLACs, embedded art, gapless
+      album order, favorites and recent tracks on the emulator.
+- [ ] Check large removable libraries and older MediaStore providers on devices.
 
 ## Phase 14.0 — YarixAmp packages
 

@@ -28,10 +28,23 @@ that UID bytes sent stay unchanged. It requires a profile without a saved module
   Android 13+ requests audio access. Android 9–12 uses the older external storage
   read permission. No write or all-files permission is requested.
   Repeat Scan after adding or removing music. Scans never change playlists.
-- Search by filename, title, artist or album. Tap a result to append and play,
-  long-press to queue it, or use **Add** to append the displayed results.
+- Browse **Tracks**, **Albums**, **Artists**, **Genres** and **Folders**.
+  Swipe the category strip on a phone. Wide screens have a sidebar.
+  After upgrading, scan again to populate the new categories. Repeat folder
+  scans for separately indexed folders. Device categories use MediaStore
+  tags and, on Android 10+, relative folder names. Folder scans group music
+  by directory and CUE source. Albums use local cover art when available.
+  Tap a collection to open its track list.
+- Search within the current view by filename, title, artist, album, folder
+  or genre. Enter several words in any order. Tap the sort control to reverse
+  the order. Tap a result to append and play, long-press to queue it, or use
+  **Add** to append the displayed results. **Play** in a collection appends
+  the displayed tracks and starts the first one.
   Scrolling near the end loads another 200 matches automatically.
   **Show more** also loads the next page.
+- Tap a track's star to toggle **Favorites**. **Recently played** lists
+  indexed tracks in playback order, newest first. These lists stay on
+  the device. Each CUE track has its own star and playback history.
 
 ## CUE albums and playlists
 

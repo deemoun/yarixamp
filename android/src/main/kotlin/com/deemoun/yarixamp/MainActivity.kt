@@ -560,11 +560,12 @@ class MainActivity : Activity() {
 
     private fun browse() {
         if (!player.ready) return
-        showLibrary(prefs.getInt("librarySize", 1), prefs.getInt("libraryFont", 0), { query, offset, result -> onStorage({ library.search(query, offset) }, done = result) },
-            { songs, start -> player.append(songs, start) }, {
-                if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) scan()
-                else requestPermissions(arrayOf(permission), 2)
-            })
+        showLibrary(prefs.getInt("librarySize", 1), prefs.getInt("libraryFont", 0),
+            { query, offset, result -> onStorage({ library.browse(query, offset) }, done = result) },
+            player::append) {
+            if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) scan()
+            else requestPermissions(arrayOf(permission), 2)
+        }
     }
 
     private var scanning = false

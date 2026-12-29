@@ -213,6 +213,7 @@ internal class PlaybackService : Service() {
                 ui.post main@{
                     if (id != generation) return@main
                     active = true
+                    onStorage({ library.mark(track.song) }) {}
                     updateState()
                     changed?.invoke(false)
                     poll(id)
@@ -363,6 +364,8 @@ internal class PlaybackService : Service() {
                     current = row
                     preloaded = false
                     resumeMs = 0
+                    val song = tracks[row].song
+                    onStorage({ library.mark(song) }) {}
                     if (canSave) onStorage({ library.select(row) }) {}
                 }
                 if (data[0] > frame[0]) keepAwake()
