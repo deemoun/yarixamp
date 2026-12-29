@@ -9,7 +9,7 @@ Keep the classic skinned player fast, usable offline and free of telemetry.
 
 **Plug-ins — [14.8 · Plug-in manager and isolation checks](#phase-148--plug-in-manager-and-isolation-checks).**
 
-**Android — [13.22 · Playback reliability and recovery](#phase-1322--playback-reliability-and-recovery).**
+**Android — [13.23 · Visualizations and spectrum analyzer](#phase-1323--visualizations-and-spectrum-analyzer).**
 
 **Desktop — 17.7 · Settings controls and static WAL artwork (1.0.6).**
 
@@ -808,6 +808,16 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       handoffs. Confirm the wake lock releases on Stop.
 - [ ] Check real calls, Bluetooth reconnect, USB DAC loss, removable storage
       and overnight playback on physical devices.
+
+## Phase 13.23 — Visualizations and spectrum analyzer
+
+- [x] Open a full-screen spectrum analyzer with falling peaks, oscilloscope
+      or stereo VU meters from Now Playing. Tap to hide and restore controls.
+- [x] Remember skin colors, Classic or Sunset, a 15 or 30 fps target and
+      an optional dim background behind the artwork. Suspend reads when
+      paused or hidden and reuse the Rust session without microphone access.
+- [x] Check audio signals, rotation, immersive controls and background mode
+      on Android 11 x86-64 at 360×720 and 720×1280 in both orientations.
 
 ## Phase 14.0 — YarixAmp packages
 

@@ -434,6 +434,14 @@ internal class PlaybackService : Service() {
         }
     }
 
+    fun visualization(samples: FloatArray, done: (Boolean) -> Unit) {
+        val id = generation
+        worker.post {
+            val ok = id == generation && Native.visualization(samples)
+            ui.post { done(ok && id == generation && active && !paused) }
+        }
+    }
+
     private fun poll(id: Int) {
         if (id != generation || paused) return
         val live = radioTitle != null

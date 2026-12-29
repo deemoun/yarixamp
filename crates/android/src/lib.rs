@@ -334,6 +334,35 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_stop(_: JNIEnv, _: JObje
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_deemoun_yarixamp_Native_visualization(
+    env: JNIEnv,
+    _: JObject,
+    samples: JFloatArray,
+) -> jboolean {
+    PLAYER.with_borrow_mut(|player| {
+        let Some(p) = player else { return 0 };
+        let session = &mut p.session;
+        let result = match env.get_array_length(&samples) {
+            Ok(19) => env.set_float_array_region(&samples, 0, &session.spectrum()),
+            Ok(76) => env.set_float_array_region(&samples, 0, &session.waveform()),
+            Ok(2) => {
+                let Some(scope) = session.scope() else {
+                    return 0;
+                };
+                let mut rms = [0_f32; 2];
+                for pair in scope.stereo().chunks_exact(2) {
+                    rms[0] += pair[0] * pair[0];
+                    rms[1] += pair[1] * pair[1];
+                }
+                env.set_float_array_region(&samples, 0, &rms.map(|sum| (sum / 1024.).sqrt()))
+            }
+            _ => return 0,
+        };
+        result.is_ok() as jboolean
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_deemoun_yarixamp_Native_tick(
     mut env: JNIEnv,
     _: JObject,

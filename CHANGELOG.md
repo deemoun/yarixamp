@@ -2,6 +2,9 @@
 
 ## 1.0.6 — Unreleased
 
+- Open the Android visualizer from Now Playing for a spectrum analyzer with
+  falling peaks, an oscilloscope or stereo VU meters. Choose a palette and
+  frame rate, hide the controls or show the visualization behind artwork.
 - Keep the Android resume position after output loss or a failed reopen.
   Optionally skip unreadable tracks on automatic advance or resume after a
   Bluetooth device reconnects on Android 13 and later.

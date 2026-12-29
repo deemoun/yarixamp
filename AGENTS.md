@@ -118,7 +118,7 @@ Preserve bundle IDs and API 1 behavior. Only send stationURL with an active
 network grant and radio.record. Keep credential-bearing URLs private.
 Test file writes on disposable copies and servers on loopback only.
 
-### Android core and Kotlin host · Phases 13.0–13.22
+### Android core and Kotlin host · Phases 13.0–13.23
 
 Android and desktop now share `main`. Keep the core
 an rlib. Keep JNI in `crates/android` and use only the application context
@@ -165,6 +165,10 @@ RecoveryCheck.kt through the disposable media instrumentation.
 Keep search and gestures in QueueEditor.kt and edits in PlaybackService.
 Hold removed document grants through Undo. Keep Play Next and Repeat One
 consistent across native peek, preload, handoff and manual skip.
+
+Keep Visualizer.kt on the existing session scope. Allow one outstanding
+read on the playback worker and suspend sampling when paused or hidden.
+Check the spectrum, waveform and stereo levels with PlaybackCheck.
 
 Keep NowPlaying.kt on MainActivity's existing playback observer. Reuse the
 queue adapter and service transport. Read metadata and bounded local artwork

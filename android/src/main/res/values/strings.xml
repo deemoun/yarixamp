@@ -1,6 +1,9 @@
 <resources>
     <string name="app_name" translatable="false">YarixAmp</string>
     <string name="now_playing">Now Playing</string>
+    <string name="visualizer">Visualizer</string>
+    <string name="visual_mode">%1$s  ▾</string>
+    <string name="visual_options">Visualizer settings</string>
     <string name="selected_count">Selected · %1$d</string>
     <string name="marked_title">✓  %1$s</string>
     <string name="queue_search">Search queue</string>

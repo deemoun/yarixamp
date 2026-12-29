@@ -236,6 +236,16 @@ button at the top right to pick a track. Back closes the queue, then returns
 to the skinned player without interrupting playback. Rotate to put controls
 beside the cover on wide screens.
 
+Tap the waveform button beside the queue to open **Visualizer**. Use the
+mode name to choose **Spectrum**, **Oscilloscope** or **VU meters**. The
+meters show left and right RMS levels in dB relative to digital full scale.
+Tap the display to hide or restore controls. Back returns to Now Playing.
+
+Use the sliders icon for skin colors, Classic or Sunset, a 15 or 30 fps
+target and **Behind artwork**. The background is off by default. These
+choices stay on the device. Visualizations read the player's audio samples
+without microphone access and suspend when paused or hidden.
+
 The player reads embedded images and can use local MediaStore thumbnails on
 Android 10+. Missing art never triggers an online lookup. Audio details include
 bitrate, sample rate and bit depth when available. On Android 9–11 the player
@@ -346,8 +356,9 @@ adb -s "$ANDROID_SERIAL" install -r android/build/outputs/apk/androidTest/debug/
 adb -s "$ANDROID_SERIAL" shell am instrument -w com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck
 ```
 
-To check Now Playing, Settings, Audio effects and a generated WAL preview without a music
-queue, use a disposable English-language emulator with Afterglow active.
+To check Now Playing, immersive visualizer controls, Settings, Audio effects
+and a generated WAL preview without a music queue, use a disposable
+English-language emulator with Afterglow active.
 Run the check in portrait and landscape. It changes and restores the playlist
 font and resets effects to defaults. On Android 10 and later it supplies
 temporary Downloads documents to the picker callback, cancels a WAL preview,
@@ -377,7 +388,8 @@ each start. Select it via **Playlists → Scan music folder → Use this folder*
 Add `-e album true` after `instrument -w`. This plays the first track in full and checks individual starts,
 handoffs at all three boundaries, ordering and independent reads of a file slice.
 
-Expect `playback=PASS` and instrumentation result code `-1`. The test verifies
+Expect `playback=PASS` and instrumentation result code `-1`. The FLAC check
+verifies a signal for all three visualizations. The test also verifies
 Afterglow dimensions, preset data, queue boundaries, repeat and shuffle.
 It also reopens a disposable database, checks duplicate order, selection,
 rollback and deletion, and exercises a file slice and a pipe.

@@ -542,11 +542,16 @@ class PlaybackCheck : Instrumentation() {
                 list = dialog.findViewById(android.R.id.list)
             }
             await("first library page") { list.count == Library.PAGE + 1 && list.childCount > 0 }
-            runOnMainSync { list.setSelection(Library.PAGE - 16) }
-            await("library scroll") { list.firstVisiblePosition == Library.PAGE - 16 }
+            // Leave a full viewport before the paging threshold, even on tall tablets.
+            var start = 0
+            runOnMainSync {
+                start = Library.PAGE - list.childCount - 16
+                list.setSelection(start)
+            }
+            await("library scroll") { list.firstVisiblePosition == start }
             runOnMainSync { list.smoothScrollToPosition(Library.PAGE - 1) }
             await("automatic library paging") {
-                list.count == Library.PAGE + 41 && list.firstVisiblePosition > Library.PAGE - 16
+                list.count == Library.PAGE + 41 && list.firstVisiblePosition > start
             }
             runOnMainSync {
                 check(pages == listOf(0, Library.PAGE))
@@ -556,6 +561,10 @@ class PlaybackCheck : Instrumentation() {
         if (checkUi) {
             try {
                 runOnMainSync { check(activity.findViewById<android.view.View>(R.id.art).performClick()) }
+                click("Visualizer")
+                click("Hide controls")
+                click("Show controls")
+                click("Now Playing")
                 click("Close", whenVisible = "Now Playing")
                 if (android.os.Build.VERSION.SDK_INT >= 29) {
                     val uri = coverFixture()
@@ -796,12 +805,22 @@ class PlaybackCheck : Instrumentation() {
                     val deadline = SystemClock.elapsedRealtime() + 5000
                     var peak = 0f
                     var position = 0f
+                    val visuals = if (name == "tone.flac" && mode == 1)
+                        listOf(FloatArray(19), FloatArray(76), FloatArray(2)) else emptyList()
+                    var signal = visuals.isEmpty()
                     while (Native.tick(frame) != -2) {
                         check(SystemClock.elapsedRealtime() < deadline) { "Playback stalled" }
                         if (frame[0] > .15f) peak = maxOf(peak, frame.drop(2).max())
+                        if (!signal && frame[0] > .15f) {
+                            signal = visuals.all { data ->
+                                check(Native.visualization(data) && data.all { it.isFinite() })
+                                data.any { kotlin.math.abs(it) > .001f }
+                            }
+                        }
                         position = maxOf(position, frame[0])
                         SystemClock.sleep(25)
                     }
+                    check(signal) { "Missing spectrum, waveform or stereo levels" }
                     android.util.Log.i("YarixAudio", "$name position=$position peak=$peak")
                     check(position > start / 1000f + 0.3f && peak > 0.01f) { "$name no PCM signal or clock progress" }
                     return peak
