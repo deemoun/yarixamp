@@ -1089,7 +1089,10 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       Inno registration, including an entry without DisplayVersion.
 - [x] Include and verify the update policy in the matching source archive.
       Refresh the desktop release notes with changes since 1.0.5.
-- [ ] Run the hosted Defender and installer checks on the final Windows build.
+- [x] Verify the [Windows-only build](https://github.com/deemoun/yarixamp/actions/runs/52634332200)
+      at `d303e30`, including Defender, per-user MSI registration, upgrades,
+      repair, removal and installed playback.
+- [ ] Repeat the hosted Defender and installer checks on the final release build.
 - [ ] Verify migration from a real Inno installation before release.
 
 ## Phase 17.0 — Desktop streams and podcast episodes
