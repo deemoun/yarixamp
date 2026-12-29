@@ -4,6 +4,18 @@
     <string name="effects">Effects</string>
     <string name="radio">Radio</string>
     <string name="skins">Skins</string>
+    <string name="skin_classic">Classic · WSZ</string>
+    <string name="skin_modern">Modern · WAL</string>
+    <string name="skin_search">Search skins</string>
+    <string name="skin_prompt">Choose a format or search for a skin</string>
+    <string name="skin_empty">No matching skins on this page</string>
+    <string name="skin_classic_page">Page %1$d · Tap a skin to preview</string>
+    <string name="skin_modern_page">Page %1$d · Unrated WAL · Tap to preview</string>
+    <string name="skin_page_error">Could not load this page. Check your connection and try again.</string>
+    <string name="skin_preview_error">This skin could not be loaded. Try another.</string>
+    <string name="search">Search</string>
+    <string name="close">Close</string>
+    <string name="retry">Retry</string>
     <string name="gear" translatable="false">⚙︎</string>
     <string name="settings">Settings</string>
     <string name="files">+ Files</string>

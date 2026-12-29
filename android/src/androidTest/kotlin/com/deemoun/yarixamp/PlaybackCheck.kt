@@ -28,6 +28,7 @@ class PlaybackCheck : Instrumentation() {
     private var soak: String? = null
     private var checkWasm = false
     private var checkMedia = false
+    private var checkUi = false
     private var checkAlbum = false
     private var externalApe = false
 
@@ -67,6 +68,7 @@ class PlaybackCheck : Instrumentation() {
         checkAlbum = arguments?.getString("album") == "true"
         externalApe = arguments?.getString("ape") == "true"
         checkMedia = arguments?.getString("media") == "true"
+        checkUi = arguments?.getString("ui") == "true"
         super.onCreate(arguments)
         start()
     }
@@ -109,9 +111,11 @@ class PlaybackCheck : Instrumentation() {
         }
     }
 
-    internal fun click(text: String, hold: Boolean = false) {
+    internal fun click(text: String, hold: Boolean = false, whenVisible: String = text) {
         repeat(60) {
-            val nodes = uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)
+            val root = uiAutomation.rootInActiveWindow
+            val nodes = if (root != null && (whenVisible == text || root.findAccessibilityNodeInfosByText(whenVisible).isNotEmpty()))
+                root.findAccessibilityNodeInfosByText(text) else null
             var node = nodes?.firstOrNull { it.text?.toString().equals(text, true) }
             while (node != null) {
                 val action = if (hold) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
@@ -123,7 +127,7 @@ class PlaybackCheck : Instrumentation() {
         error("Control unavailable: $text")
     }
 
-    // Opt in only on a disposable emulator with the local Yarix fixtures already queued.
+    // Use a disposable emulator with Afterglow selected.
     private fun museumCheck(activity: MainActivity) {
         val id = "0123456789abcdef0123456789abcdef"
         val key = "$id.wsz"
@@ -131,10 +135,12 @@ class PlaybackCheck : Instrumentation() {
             {"md5":"$id","filename":"Emulator.wsz","nsfw":false},
             {"md5":"../outside","filename":"Bad","nsfw":false},
             {"md5":"$id","filename":"Blocked","nsfw":true}]}}"""
-        check(museumRows(json, false).first == listOf(MuseumRow(key, "Emulator")))
+        val classicRows = org.json.JSONObject(json).getJSONObject("data").getJSONArray("search_classic_skins")
+        check(museumRows(classicRows, false) == listOf(MuseumRow(key, "Emulator")))
         val png = ByteArrayOutputStream().apply png@{
             Bitmap.createBitmap(275, 116, Bitmap.Config.ARGB_8888).apply {
                 eraseColor(0xff302052.toInt())
+                setPixel(1, 0, 0xff32ddaa.toInt())
                 compress(Bitmap.CompressFormat.PNG, 100, this@png)
             }
         }.toByteArray()
@@ -147,13 +153,19 @@ class PlaybackCheck : Instrumentation() {
         val wal = ByteArrayOutputStream().apply {
             ZipOutputStream(this).use { out ->
                 out.putNextEntry(ZipEntry("skin.xml"))
-                out.write("<WasabiXML><bitmap id='main' file='main.png'/></WasabiXML>".toByteArray())
+                out.write("""<WasabiXML><bitmap id="main" file="main.png"/>
+                    <bitmap id="go" file="main.png" x="1" w="1" h="1"/>
+                    <button action="play" image="go"/></WasabiXML>""".toByteArray())
                 out.putNextEntry(ZipEntry("main.png"))
                 out.write(png)
             }
         }.toByteArray()
         val original = Native.sprite("MAIN_BG")
-        check(Native.walPreview(wal)?.size == original.size)
+        val preview = skinPreview(wal, true)
+        check(preview.width == 275 && preview.height == 116)
+        check(preview.getPixel(45, 94) == 0xff32ddaa.toInt())
+        check(preview.getPixel(45, 5) != 0xff302052.toInt())
+        check(runCatching { skinPreview(byteArrayOf(1, 2), true) }.isFailure)
         check(Native.sprite("MAIN_BG").contentEquals(original))
         val prefs = activity.getSharedPreferences("skins", Context.MODE_PRIVATE)
         check(!prefs.contains(key) && prefs.getString("active", "").isNullOrEmpty())
@@ -165,38 +177,333 @@ class PlaybackCheck : Instrumentation() {
             }
             error("Skin not applied")
         }
-        runOnMainSync { activity.radioDialog() }
-        click("Close")
+        runOnMainSync {
+            val ui = Options(activity)
+            val page = ui.page("Player")
+            val left = ui.section(page, "Playback")
+            val right = ui.section(page, "Controls")
+            for (width in listOf(320, 720, 320)) {
+                val spec = android.view.View.MeasureSpec.makeMeasureSpec(ui.dp(width), android.view.View.MeasureSpec.EXACTLY)
+                page.measure(spec, 0)
+                page.layout(0, 0, page.measuredWidth, page.measuredHeight)
+                check(left.width > 0 && right.width > 0)
+                check(if (width == 320) left.bottom <= right.top else left.right <= right.left)
+            }
+            activity.findViewById<android.view.View>(R.id.settings).performClick()
+        }
+        click("Text")
+        val options = activity.player.preferences
+        if (checkUi) {
+            val fonts = activity.resources.getStringArray(R.array.list_fonts)
+            val before = options.getInt("rowFont", 0)
+            val after = (before + 1) % fonts.size
+            click(fonts[before])
+            click(fonts[after])
+            waitForIdleSync()
+            check(options.getInt("rowFont", -1) == after)
+            click(fonts[after])
+            click(fonts[before])
+        }
+        click("Player")
+        click("Done")
+        if (checkUi) {
+            val mix = activity.player.mix
+            runOnMainSync {
+                options.edit().putInt("gain", 2).putBoolean("gapless", false).putInt("crossfade", 3).apply()
+                floatArrayOf(1.4f, -3f, 55f, 2f, 10f).copyInto(mix, 14)
+                activity.findViewById<android.view.View>(R.id.effects).performClick()
+            }
+            click("Reset")
+            waitForIdleSync()
+            val defaults = floatArrayOf(1f, 0f, 0f, 0f, 50f)
+            val saved = activity.getSharedPreferences("effects", Context.MODE_PRIVATE)
+            check(defaults.indices.all { mix[it + 14] == defaults[it] &&
+                saved.getFloat((it + 14).toString(), -1f) == defaults[it] })
+            check(options.getInt("gain", -1) == 0 && options.getBoolean("gapless", false) &&
+                options.getInt("crossfade", -1) == 0)
+        }
         runOnMainSync { activity.effects() }
         click("Done")
-        runOnMainSync {
-            activity.museum { url, _ ->
-                requests.incrementAndGet()
-                when {
-                    url.startsWith("https://skins.webamp.org/graphql?query=") -> json.toByteArray()
-                    url == "https://r2.webampskins.org/screenshots/$id.png" -> png
-                    url == "https://r2.webampskins.org/skins/$key" -> zip
-                    else -> error("Unexpected request")
+        if (checkUi && android.os.Build.VERSION.SDK_INT >= 29) {
+            fun pick(name: String, bytes: ByteArray, action: String) {
+                val resolver = activity.contentResolver
+                val uri = checkNotNull(resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    android.content.ContentValues().apply { put(android.provider.OpenableColumns.DISPLAY_NAME, name) }))
+                try {
+                    checkNotNull(resolver.openOutputStream(uri)).use { it.write(bytes) }
+                    val filter = android.content.IntentFilter(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        addDataType("*/*")
+                    }
+                    val monitor = addMonitor(filter, ActivityResult(Activity.RESULT_OK, Intent().setData(uri)), true)
+                    try {
+                        runOnMainSync { activity.findViewById<android.view.View>(R.id.skins).performClick() }
+                        click("Import")
+                        click(action, whenVisible = "Install & apply")
+                        waitForIdleSync()
+                        check(monitor.hits == 1)
+                    } finally {
+                        removeMonitor(monitor)
+                    }
+                    check(checkNotNull(resolver.openInputStream(uri)).use { it.readBytes() }.contentEquals(bytes))
+                } finally {
+                    resolver.delete(uri, null, null)
                 }
             }
+            fun install(name: String, bytes: ByteArray, modern: Boolean = false) {
+                pick(name, bytes, "Install & apply")
+                downloads.submit {}.get()
+                val active = prefs.getString("active", "")!!
+                check(active.endsWith("." + name.substringAfterLast('.').lowercase()))
+                check(activity.filesDir.resolve(active).readBytes().contentEquals(bytes))
+                waitForIdleSync()
+                runOnMainSync {
+                    val panel = activity.findViewById<Panel>(R.id.player_panel)
+                    val eq = activity.findViewById<Panel>(R.id.equalizer_panel)
+                    val pro = name.startsWith("ClassicPro")
+                    val width = if (pro) 377 else if (modern) 354 else 275
+                    val height = if (pro) 168 else if (modern) 164 else 116
+                    check(kotlin.math.abs(panel.height - panel.width * height.toFloat() / width) <= 1)
+                    if (pro) {
+                        val header = activity.findViewById<Panel>(R.id.playlist_header)
+                        fun pixel(view: Panel, x: Int, y: Int, h: Int): Int {
+                            val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                            view.draw(android.graphics.Canvas(image))
+                            return image.getPixel(x*view.width/377, y*view.height/h)
+                        }
+                        check(pixel(panel, if (name == "ClassicPro2.wal") 316 else 46, 136, 168) == 0xff804020.toInt())
+                        check(pixel(eq, 155, 45, 121) == 0xff206080.toInt())
+                        check(pixel(header, 75, 14, 29) == 0xff403050.toInt())
+                        check(activity.findViewById<android.widget.Button>(R.id.open).compoundDrawables[1] != null)
+                    }
+                    if (name == "Fixed.wal") {
+                        val play = (0 until panel.childCount).map { panel.getChildAt(it) }
+                            .first { it.contentDescription == "Play or pause" }
+                        check(play.tag == android.graphics.Rect(87, 96, 103, 112))
+                        val list = activity.findViewById<android.view.View>(R.id.tracks)
+                        check((list.background as android.graphics.drawable.ColorDrawable).color == 0xff204060.toInt())
+                    }
+                    if (modern) {
+                        check(eq.top == panel.bottom && eq.bottom <= activity.findViewById<android.view.View>(R.id.tools).top)
+                        fun control(name: String) = (0 until panel.childCount).map { panel.getChildAt(it) }
+                            .first { it.contentDescription == name }
+                        val play = control("PLAY")
+                        check(play.left <= panel.width * 49 / width && play.right >= panel.width * 49 / width)
+                        check(play.top <= panel.height * 142 / height && play.bottom >= panel.height * 142 / height)
+                        val volume = activity.player.mix[0]
+                        control("Mute").performClick()
+                        check(activity.player.mix[0] == 0f)
+                        control("Mute").performClick()
+                        check(activity.player.mix[0] == volume)
+                    }
+                    activity.museum()
+                }
+                click("Afterglow")
+                waitForSkin("")
+                downloads.submit {}.get()
+                runOnMainSync {
+                    check(activity.findViewById<android.widget.Button>(R.id.open).compoundDrawables[1] == null)
+                    activity.museum()
+                }
+                click(name.substringBeforeLast('.'))
+                waitForSkin(active)
+                runOnMainSync { activity.museum() }
+                click("✓  " + name.substringBeforeLast('.'), true)
+                click("Remove")
+                waitForSkin("")
+                downloads.submit {}.get()
+                check(!prefs.contains(active) && !activity.filesDir.resolve(active).exists())
+                check(Native.sprite("MAIN_BG").contentEquals(original))
+            }
+            val beforeCancel = prefs.all
+            pick("Sample.wal", wal, "Cancel")
+            check(prefs.all == beforeCancel && Native.sprite("MAIN_BG").contentEquals(original))
+            install("Local.WSZ", zip)
+            install("Mapped.wal", wal)
+            val fixed = ByteArrayOutputStream().apply {
+                ZipOutputStream(this).use { out ->
+                    out.putNextEntry(ZipEntry("skin.xml"))
+                    out.write("""<WasabiXML><bitmap id="main" file="main.png"/>
+                        <color id="wasabi.list.background" value="32,64,96"/>
+                        <bitmap id="key" file="main.png" x="1" w="16" h="16"/>
+                        <layout id="normal" background="main">
+                            <button action="play" image="key" x="87" y="-20" relatY="1"/>
+                            <button action="pause" image="key" x="87" y="96"/>
+                            <button action="stop" image="key" x="110" y="96"/>
+                            <button action="prev" image="key" x="66" y="96"/>
+                            <button action="next" image="key" x="132" y="96"/>
+                            <text display="songname" x="32" y="25" w="160" h="16"/>
+                            <slider action="seek" thumb="key" y="55" w="210" h="16"/>
+                            <slider action="volume" thumb="key" x="235" w="16" h="90" orientation="vertical"/>
+                        </layout></WasabiXML>""".toByteArray())
+                    out.putNextEntry(ZipEntry("main.png"))
+                    out.write(png)
+                }
+            }.toByteArray()
+            check(skinPreview(fixed, true).getPixel(87,96) == 0xff32ddaa.toInt())
+            check(Native.sprite("MAIN_BG").contentEquals(original))
+            install("Fixed.wal", fixed)
+            fun classicPro(two: Boolean) = ByteArrayOutputStream().apply {
+                ZipOutputStream(this).use { out ->
+                    out.putNextEntry(ZipEntry("skin.xml"))
+                    out.write("<WasabiXML/>".toByteArray())
+                    fun sheet(name: String, w: Int, h: Int, color: Long) {
+                        out.putNextEntry(ZipEntry("$name.png"))
+                        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+                            eraseColor(color.toInt())
+                            compress(Bitmap.CompressFormat.PNG, 100, out)
+                        }
+                    }
+                    if (two) {
+                        out.putNextEntry(ZipEntry("ClassicPro.xml"))
+                        out.write("""<ClassicPro version="2.00" engine="two"/>""".toByteArray())
+                        sheet("base",50,50,0xff152235)
+                        sheet("playbuttons",395,98,0xff804020)
+                        sheet("titlebuttons",230,32,0xff102030)
+                        sheet("seek",71,38,0xff304050)
+                        sheet("vol",71,26,0xff304050)
+                        sheet("SUI/sui_eq",436,120,0xff206080)
+                        sheet("SUI/sui",353,79,0xff403050)
+                        sheet("SUI/sui_comp_buttons",607,119,0xff102030)
+                        sheet("SUI/sui_tab_icons",229,25,0xff102030)
+                        sheet("SUI/scrollbars",117,61,0xff304050)
+                    } else {
+                        sheet("mainframe",329,190,0xff152235)
+                        sheet("buttons",297,198,0xff804020)
+                        sheet("eq",436,120,0xff206080)
+                        sheet("comp_but",521,71,0xff102030)
+                        sheet("seekvol",97,94,0xff304050)
+                        sheet("suiframe",247,120,0xff403050)
+                    }
+                }
+            }.toByteArray()
+            val pro = classicPro(false)
+            check(skinPreview(pro, true).getPixel(46,136) == 0xff804020.toInt())
+            check(Native.sprite("MAIN_BG").contentEquals(original))
+            install("ClassicPro.wal", pro)
+            val two = classicPro(true)
+            check(skinPreview(two, true).getPixel(316,136) == 0xff804020.toInt())
+            install("ClassicPro2.wal", two)
+            val atlas = ByteArrayOutputStream().apply {
+                ZipOutputStream(this).use { out ->
+                    out.putNextEntry(ZipEntry("skin.xml"))
+                    out.write("""<WasabiXML>
+                        <bitmap id="main" file="main.png"/>
+                        <bitmap id="player.main.left" file="main.png" w="180" h="126"/>
+                        <bitmap id="player.pl.topleft" file="main.png" w="6" h="5"/>
+                        <bitmap id="drawer.eq.bg" file="main.png" w="318" h="89"/>
+                        <bitmap id="player.button.play" file="main.png" w="30" h="29"/>
+                        <bitmap id="shade.bg.left" file="main.png" w="303" h="25"/>
+                    </WasabiXML>""".toByteArray())
+                    out.putNextEntry(ZipEntry("main.png"))
+                    Bitmap.createBitmap(354, 164, Bitmap.Config.ARGB_8888).apply {
+                        eraseColor(0xff237956.toInt())
+                        compress(Bitmap.CompressFormat.PNG, 100, out)
+                    }
+                }
+            }.toByteArray()
+            val sample = skinPreview(atlas, true)
+            check(sample.width == 354 && sample.height == 164 && sample.getPixel(49,142) == 0xff237956.toInt())
+            check(Native.sprite("MAIN_BG").contentEquals(original))
+            install("Drawer.wal", atlas, true)
         }
+        val others = (1..12).joinToString(",") {
+            """{"md5":"${it.toString().padStart(32,'0')}","filename":"Other $it.wal","nsfw":null}"""
+        }
+        val modern = """{"data":{"modern_skins":{"count":15,"nodes":[$others,
+            {"md5":"$id","filename":"Neon Blue.wal","nsfw":null},
+            {"md5":"$id","filename":"Blocked.wal","nsfw":true},
+            {"md5":"$id","filename":"Missing.wal"}]}}}"""
+        val modernRows = org.json.JSONObject(modern).getJSONObject("data").getJSONObject("modern_skins").getJSONArray("nodes")
+        check(museumRows(modernRows, true).size == 13 && museumRows(modernRows, false).isEmpty())
+        val archives = java.util.concurrent.atomic.AtomicInteger()
+        val failOnce = java.util.concurrent.atomic.AtomicBoolean(true)
+        fun openGallery() {
+            val before = requests.get()
+            runOnMainSync {
+                activity.museum { url, _ ->
+                    requests.incrementAndGet()
+                    when {
+                        url.startsWith("https://skins.webamp.org/graphql?query=") ->
+                            when {
+                                "modern_skins" in url -> modern.toByteArray()
+                                "Blue" in url && failOnce.getAndSet(false) -> error("Offline")
+                                "Blue" in url -> json.replace("Emulator.wsz", "Emulator Blue.wsz").toByteArray()
+                                else -> json.toByteArray()
+                            }
+                        url == "https://r2.webampskins.org/screenshots/$id.png" -> png
+                        url == "https://r2.webampskins.org/skins/$id.wal" -> wal.also { archives.incrementAndGet() }
+                        url == "https://r2.webampskins.org/skins/$key" -> zip.also { archives.incrementAndGet() }
+                        else -> error("Unexpected request")
+                    }
+                }
+            }
+            waitForIdleSync()
+            check(requests.get() == before)
+            click("Online")
+        }
+        fun search(term: String, visible: String) {
+            repeat(60) {
+                val root = uiAutomation.rootInActiveWindow
+                if (root != null && root.findAccessibilityNodeInfosByText(visible).isNotEmpty()) {
+                    val field = root.findAccessibilityNodeInfosByText("Search skins").firstOrNull { it.isEditable }
+                    if (field != null && field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, term)
+                    })) return click("Search")
+                }
+                SystemClock.sleep(80)
+            }
+            error("Search unavailable for $visible")
+        }
+        fun remove(name: String, installed: String) {
+            waitForSkin(installed)
+            runOnMainSync { activity.museum() }
+            click("Afterglow")
+            waitForSkin("")
+            runOnMainSync { activity.museum() }
+            click(name, true)
+            click("Remove")
+            waitForIdleSync()
+            downloads.submit {}.get()
+            check(!prefs.contains(installed))
+        }
+        openGallery()
+        click("Modern · WAL", whenVisible = "Emulator")
+        click("Next", whenVisible = "Other 1")
+        click("Previous", whenVisible = "Neon Blue")
         waitForIdleSync()
-        check(requests.get() == 0)
-        click("Search")
-        click("Emulator")
+        search("BLUE neon", "Other 1")
+        click("Neon Blue")
+        click("Cancel", whenVisible = "Install & apply")
+        waitForIdleSync()
+        check(!prefs.contains("$id.wal") && Native.sprite("MAIN_BG").contentEquals(original))
+        click("Neon Blue")
         click("Install & apply")
-        waitForSkin(key)
-        check(requests.get() == 3 && Native.sprite("MAIN_BG")[2] == 0xff302052.toInt())
-        check(!Native.skin(byteArrayOf(1, 2), false))
-        check(Native.sprite("MAIN_BG")[2] == 0xff302052.toInt())
-        runOnMainSync { activity.museum() }
-        click("Afterglow")
-        waitForSkin("")
-        runOnMainSync { activity.museum() }
-        click("Emulator", true)
-        click("Remove")
+        remove("Neon Blue", "$id.wal")
+        check(archives.get() == 2)
+        openGallery()
+        click("Emulator")
+        click("Cancel", whenVisible = "Install & apply")
         waitForIdleSync()
         check(!prefs.contains(key))
+        search("Blue", "Emulator")
+        click("Cancel", whenVisible = "Retry")
+        click("Emulator")
+        click("Cancel", whenVisible = "Install & apply")
+        failOnce.set(true)
+        click("Search")
+        click("Retry")
+        click("Emulator Blue")
+        click("Install & apply")
+        waitForSkin(key)
+        check(archives.get() == 3 && Native.sprite("MAIN_BG")[2] == 0xff302052.toInt())
+        check(!Native.skin(byteArrayOf(1, 2), false))
+        check(Native.sprite("MAIN_BG")[2] == 0xff302052.toInt())
+        remove("Emulator Blue", key)
+        if (!checkUi) {
+            runOnMainSync { activity.radioDialog() }
+            click("Close")
+        }
     }
 
     private fun mediaCheck() {
@@ -215,6 +522,14 @@ class PlaybackCheck : Instrumentation() {
             }
         }
         await("service binding") { activity.mediaController != null && activity.player.ready }
+        if (checkUi) {
+            try {
+                museumCheck(activity)
+            } finally {
+                runOnMainSync { activity.finish() }
+            }
+            return
+        }
         val player = activity.player
         val controller = activity.mediaController!!
         val controls = controller.transportControls
@@ -343,7 +658,8 @@ class PlaybackCheck : Instrumentation() {
         val result = runCatching {
             soak?.let { return@runCatching playbackSoak(it.toInt()) }
             if (checkWasm) return@runCatching checkPlugins()
-            if (checkMedia) mediaCheck()
+            if (checkMedia || checkUi) mediaCheck()
+            if (checkUi) return@runCatching "PASS Settings, effects Reset and WSZ/WAL gallery"
             val app = targetContext.applicationContext
             runOnMainSync {
                 fun title(text: String, position: Int, scroll: Boolean = true): Bitmap {

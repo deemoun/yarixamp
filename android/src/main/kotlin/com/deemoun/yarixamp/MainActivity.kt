@@ -22,8 +22,9 @@ internal object Native {
     external fun tune(context: Context, address: String)
     external fun ready(outputMode: Int = 0): Boolean
     external fun nowPlaying(): String?
-    external fun walPreview(archive: ByteArray): IntArray?
-    external fun skin(archive: ByteArray, modern: Boolean): Boolean
+    external fun skinAccent(): Int
+    external fun skinPreview(archive: ByteArray, modern: Boolean, keys: Array<String>, atlas: HashMap<String, IntArray>): Array<IntArray>?
+    external fun skin(archive: ByteArray, modern: Boolean, atlas: HashMap<String, IntArray> = hashMapOf()): Boolean
     external fun sprite(key: String): IntArray
     external fun mix(values: FloatArray)
     external fun preset(index: Int, gains: FloatArray): String?
@@ -50,6 +51,14 @@ class MainActivity : Activity() {
     private val mix get() = player.mix
     private var adjusting: Int? = null
     private var dragging = false
+    private var wal: Wal? = null
+    private val modern get() = wal?.modern != null
+    private val columns get() = wal?.fixed?.width ?: if (modern) Modern.WIDTH else 275
+    private val panelHeight get() = wal?.fixed?.height ?: if (modern) Modern.HEIGHT else 116
+    private val classicPro get() = wal?.classicPro
+    private val auxiliary get() = if (classicPro != null || modern) columns else 275
+    private val eqHeight get() = if (classicPro != null) ClassicPro.EQ_HEIGHT else 116
+    private var unmuted = .8f
     private var followedId: Long? = null
     private var scrolling = false
     private val prefs get() = player.preferences
@@ -75,6 +84,8 @@ class MainActivity : Activity() {
     private val art by lazy { findViewById<ImageButton>(R.id.art) }
     private val playlist by lazy { findViewById<RelativeLayout>(R.id.playlist) }
     private val list by lazy { findViewById<ListView>(R.id.tracks) }
+    private val scrollTrack by lazy { if (Build.VERSION.SDK_INT >= 29) list.verticalScrollbarTrackDrawable else null }
+    private val scrollThumb by lazy { if (Build.VERSION.SDK_INT >= 29) list.verticalScrollbarThumbDrawable else null }
     private val rows = object : BaseAdapter() {
         override fun hasStableIds() = true
         override fun getCount() = tracks.size
@@ -89,8 +100,8 @@ class MainActivity : Activity() {
             row.styleMusicRow(prefs.getInt("rowSize", 1), prefs.getInt("rowFont", 0))
             row.text = getString(R.string.track_row, position + 1, tracks[position].song.name)
             row.isSelected = player.radioTitle == null && position == current
-            row.setBackgroundColor(if (row.isSelected) 0xff54305e.toInt() else 0)
-            row.setTextColor(if (row.isSelected) 0xff55fafa.toInt() else 0xffbcc2ed.toInt())
+            row.setBackgroundColor(if (row.isSelected) wal?.selection ?: 0xff54305e.toInt() else 0)
+            row.setTextColor(if (row.isSelected) wal?.current ?: 0xff55fafa.toInt() else wal?.text ?: 0xffbcc2ed.toInt())
             return row
         }
     }
@@ -148,33 +159,15 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.lists).setOnClickListener { playlists() }
         val deck = findViewById<LinearLayout>(R.id.deck)
         main = findViewById(R.id.player_panel)
-        main.bind {
-            player(player.radioTitle ?: tracks.getOrNull(current)?.song?.name ?: "Tap + Files or Library",
-                if (!player.active) "STOP" else if (player.paused) "PAUSE" else "PLAY",
-                if (player.radioTitle != null) (player.frame[0]*1000).toInt() else if (!player.active) player.resumeMs else seek.progress, seek.max, player.frame, mix, player.shuffle, player.repeat, eq.visibility == View.VISIBLE,
-                playlist.visibility == View.VISIBLE, player.radioTitle != null,
-                prefs.getInt("titleFont", 0), prefs.getInt("titleSize", 2), prefs.getBoolean("marquee", true))
-        }
         eq = findViewById(R.id.equalizer_panel)
-        eq.bind { equalizer(mix, adjusting) }
-        val header = findViewById<Panel>(R.id.playlist_header)
-        header.bind(20) {
-            for (x in 25..225 step 25) sprite("PL_TOP_TILE_S", x, 0)
-            sprite("PL_TOP_LEFT_S", 0, 0)
-            sprite("PL_TOP_TITLE_S", 87, 0)
-            sprite("PL_TOP_RIGHT_S", 250, 0)
-        }
-        header.button("Hide playlist", Rect(245,0,275,20)) { toggle(playlist) }
         findViewById<Button>(R.id.effects).setOnClickListener { effects() }
         findViewById<Button>(R.id.radio).setOnClickListener { radioDialog() }
         findViewById<Button>(R.id.skins).setOnClickListener { museum() }
         eq.visibility = if (prefs.getBoolean("eq", true)) View.VISIBLE else View.GONE
         playlist.visibility = if (prefs.getBoolean("playlist", true)) View.VISIBLE else View.GONE
         findViewById<Button>(R.id.settings).setOnClickListener { settings() }
-        main.transportGestures(player)
+        bindSkin(null)
         restoreSkin()
-        setupPlayer()
-        setupEq()
         if (!isStopped) attach()
         val root = deck.parent as LinearLayout
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -183,10 +176,10 @@ class MainActivity : Activity() {
             val wide = w > h
             val direction = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             val usable = (h - findViewById<View>(R.id.tools).height).coerceAtLeast(1)
-            val panels = if (eq.visibility == View.VISIBLE) 232 else 116
+            val panels = panelHeight + if (eq.visibility == View.VISIBLE) eqHeight * columns / auxiliary else 0
             val showList = playlist.visibility == View.VISIBLE
             val size = minOf(if (wide && showList) w / 2 else w,
-                usable * 275 / (panels + if (!wide && showList) 168 else 0))
+                usable * columns / (panels + if (!wide && showList) 168 else 0))
             if (root.orientation != direction || deck.layoutParams.width != size) {
                 root.orientation = direction
                 deck.layoutParams = LinearLayout.LayoutParams(size, -2)
@@ -196,58 +189,131 @@ class MainActivity : Activity() {
         }
     }
 
+    internal fun bindSkin(skin: Wal?) {
+        wal = skin
+        val layout = skin?.modern
+        val fixed = skin?.fixed
+        val pro = skin?.classicPro
+        val surface = skin?.surface ?: 0xff1b203d.toInt()
+        playlist.setBackgroundColor(surface)
+        list.setBackgroundColor(skin?.background ?: 0xff080b1c.toInt())
+        val tools = findViewById<LinearLayout>(R.id.tools)
+        tools.setBackgroundColor(surface)
+        (tools.parent.parent as View).setBackgroundColor(skin?.background ?: 0xff080b1c.toInt())
+        for (id in listOf(R.id.open, R.id.library, R.id.lists, R.id.effects, R.id.radio, R.id.skins, R.id.settings)) {
+            val button = findViewById<Button>(id)
+            val pink = id == R.id.lists || id == R.id.radio || id == R.id.settings
+            button.setTextColor(skin?.ink ?: if (pink) 0xffff84b8.toInt() else 0xff55fafa.toInt())
+            if (button.parent === tools) button.backgroundTintList =
+                android.content.res.ColorStateList.valueOf(skin?.surface ?: 0xff273253.toInt())
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            list.verticalScrollbarTrackDrawable = scrollTrack
+            list.verticalScrollbarThumbDrawable = scrollThumb
+        }
+        if (pro != null) pro.stylePlaylist(playlist)
+        else for (id in listOf(R.id.open, R.id.library, R.id.lists)) {
+            findViewById<Button>(id).setCompoundDrawables(null, null, null, null)
+        }
+        rows.notifyDataSetChanged()
+        dragging = false
+        adjusting = null
+        val header = findViewById<Panel>(R.id.playlist_header)
+        for (panel in listOf(main, eq, header)) panel.removeAllViews()
+
+        // Keep the Modern drawer flush with the player.
+        if (skin != null) tools.bringToFront() else eq.bringToFront()
+        main.bind(panelHeight, columns) {
+            val title = player.radioTitle ?: tracks.getOrNull(current)?.song?.name ?: "Tap + Files or Library"
+            val state = if (!player.active) "STOP" else if (player.paused) "PAUSE" else "PLAY"
+            val position = if (player.radioTitle != null) (player.frame[0]*1000).toInt()
+                else if (!player.active) player.resumeMs else seek.progress
+            val drawer = eq.visibility == View.VISIBLE
+            val pl = playlist.visibility == View.VISIBLE
+            val font = prefs.getInt("titleFont", 0)
+            val size = prefs.getInt("titleSize", 2)
+            val marquee = prefs.getBoolean("marquee", true)
+            if (fixed != null) {
+                fixed.draw(this, title, state == "PLAY", position, seek.max, player.frame, mix,
+                    player.shuffle, player.repeat, drawer, pl, font, size, marquee)
+            } else if (layout != null) {
+                layout.player(this, state.lowercase(), position, seek.max, player.frame, mix,
+                    player.shuffle, player.repeat, drawer, pl)
+                trackTitle(title, position, font, size, marquee, true)
+            } else player(title, state, position, seek.max, player.frame, mix, player.shuffle,
+                player.repeat, drawer, pl, player.radioTitle != null, font, size, marquee)
+        }
+        eq.bind(eqHeight, auxiliary) {
+            if (layout != null) layout.equalizer(this, mix, adjusting, prefs.getInt("crossfade", 0))
+            else if (pro != null) pro.equalizer(this, mix, adjusting, prefs.getInt("crossfade", 0))
+            else if (skin != null) skin.equalizer(this, mix, adjusting) else equalizer(mix, adjusting)
+        }
+        val height = if (pro != null) 29 else if (modern) 23 else 20
+        header.bind(height, auxiliary) {
+            if (layout != null) layout.playlist(this)
+            else if (pro != null) pro.header(this)
+            else if (skin != null) skin.header(this) else {
+                for (x in 25..225 step 25) sprite("PL_TOP_TILE_S", x, 0)
+                sprite("PL_TOP_LEFT_S", 0, 0)
+                sprite("PL_TOP_TITLE_S", 87, 0)
+                sprite("PL_TOP_RIGHT_S", 250, 0)
+            }
+        }
+        header.button("Hide playlist", Rect(auxiliary-30,0,auxiliary,height)) { toggle(playlist) }
+        main.transportGestures(player, modern, fixed)
+        setupPlayer()
+        setupEq(layout?.crossfadeRow == true)
+        render(false)
+    }
+
     private fun settings() {
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val pad = (20 * resources.displayMetrics.density).roundToInt()
-            setPadding(pad, pad / 2, pad, pad)
+        val ui = Options(this)
+        val playerPage = ui.page("Player")
+        val playback = ui.section(playerPage, "Playback")
+        val controls = ui.section(playerPage, "Controls")
+        val textPage = ui.page("Text")
+        val lists = ui.section(textPage, "Playlist and library")
+        val title = ui.section(textPage, "Track title")
+
+        fun option(panel: LinearLayout, key: String, label: String, enabled: Boolean, change: (Boolean) -> Unit = {}) {
+            ui.toggle(panel, label, enabled) { on ->
+                prefs.edit().putBoolean(key, on).apply()
+                change(on)
+            }
         }
-        fun option(key: String, label: String, enabled: Boolean, change: (Boolean) -> Unit = {}) {
-            content.addView(CheckBox(this).apply {
-                text = label
-                textSize = 16f
-                minHeight = (48 * resources.displayMetrics.density).roundToInt()
-                isChecked = enabled
-                setOnCheckedChangeListener { _, on ->
-                    prefs.edit().putBoolean(key, on).apply()
-                    change(on)
-                }
-            })
+        fun choice(panel: LinearLayout, key: String, name: Int, values: Int, default: Int) {
+            ui.choice(panel, getString(name), resources.getStringArray(values).toList(), prefs.getInt(key, default)) { index ->
+                prefs.edit().putInt(key, index).apply()
+                if (key.startsWith("title")) main.invalidate() else rows.notifyDataSetChanged()
+            }
         }
-        option("resume", "Remember playback position", prefs.getBoolean("resume", true)) {
+        option(playback, "resume", "Remember playback position", prefs.getBoolean("resume", true)) {
             if (!it) player.checkpoint(0)
         }
-        option("follow", "Follow the playing track", prefs.getBoolean("follow", true))
-        option("gestures", "Swipe to skip · double-tap ±10 s", prefs.getBoolean("gestures", true))
-        pluginControls(content)
-        option("eq", "Show equalizer", eq.visibility == View.VISIBLE) { toggle(eq, false) }
-        option("playlist", "Show playlist", playlist.visibility == View.VISIBLE) { toggle(playlist, false) }
-        fun choice(key: String, title: Int, values: Int, default: Int) {
-            content.addView(TextView(this).apply { setText(title); setTextColor(0xff55fafa.toInt()) })
-            content.addView(Spinner(this).apply {
-                contentDescription = getString(title)
-                adapter = ArrayAdapter.createFromResource(context, values, android.R.layout.simple_spinner_dropdown_item)
-                setSelection(prefs.getInt(key, default))
-                onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                    override fun onItemSelected(parent: AdapterView<*>, view: View?, index: Int, id: Long) {
-                        if (index == prefs.getInt(key, default)) return
-                        prefs.edit().putInt(key, index).apply()
-                        if (key.startsWith("title")) main.invalidate() else rows.notifyDataSetChanged()
-                    }
-                    override fun onNothingSelected(parent: AdapterView<*>) {}
-                }
-            })
+        option(playback, "follow", "Follow the playing track", prefs.getBoolean("follow", true))
+        choice(playback, "outputMode", R.string.output_mode, R.array.output_modes, 0)
+        option(controls, "gestures", "Swipe to skip · double-tap ±10\u00a0s", prefs.getBoolean("gestures", true))
+        option(controls, "eq", "Show equalizer", eq.visibility == View.VISIBLE) { toggle(eq, false) }
+        option(controls, "playlist", "Show playlist", playlist.visibility == View.VISIBLE) { toggle(playlist, false) }
+        wal?.fixed?.boxes?.let { boxes ->
+            if ("shuffle" !in boxes) ui.toggle(controls, "Shuffle", player.shuffle) {
+                player.shuffle = it
+                player.sync(false)
+            }
+            if ("repeat" !in boxes) ui.toggle(controls, "Repeat playlist", player.repeat) {
+                player.repeat = it
+                player.sync(false)
+            }
         }
-        choice("outputMode", R.string.output_mode, R.array.output_modes, 0)
-        choice("rowFont", R.string.list_font, R.array.list_fonts, 0)
-        choice("rowSize", R.string.list_text, R.array.list_sizes, 1)
-        choice("libraryFont", R.string.library_font, R.array.list_fonts, 0)
-        choice("librarySize", R.string.library_text, R.array.list_sizes, 1)
-        choice("titleFont", R.string.title_font, R.array.list_fonts, 0)
-        choice("titleSize", R.string.title_text, R.array.title_sizes, 2)
-        option("marquee", getString(R.string.scroll_titles), prefs.getBoolean("marquee", true)) { main.invalidate() }
-        AlertDialog.Builder(this).setTitle("Settings")
-            .setView(ScrollView(this).apply { addView(content) }).setPositiveButton("Done", null).show()
+        pluginControls(controls)
+        choice(lists, "rowFont", R.string.list_font, R.array.list_fonts, 0)
+        choice(lists, "rowSize", R.string.list_text, R.array.list_sizes, 1)
+        choice(lists, "libraryFont", R.string.library_font, R.array.list_fonts, 0)
+        choice(lists, "librarySize", R.string.library_text, R.array.list_sizes, 1)
+        choice(title, "titleFont", R.string.title_font, R.array.list_fonts, 0)
+        choice(title, "titleSize", R.string.title_text, R.array.title_sizes, 2)
+        option(title, "marquee", getString(R.string.scroll_titles), prefs.getBoolean("marquee", true)) { main.invalidate() }
+        ui.dialog(getString(R.string.settings)).show()
     }
 
     private fun toggle(panel: View, save: Boolean = true) {
@@ -266,23 +332,78 @@ class MainActivity : Activity() {
                 else -> player.seekTo(0)
             }
         }, { player.togglePause() }, { player.stop() }, { player.step(false) }, { pick() })
-        val edges = intArrayOf(0,39,62,85,108,133,162)
-        buttons.forEachIndexed { i, text ->
-            main.button(if (i == 5) "Add files" else text, Rect(edges[i],85,edges[i+1],116), actions[i])
+        val fixed = wal?.fixed
+        fun button(id: String, label: String, fallback: Rect, action: () -> Unit) {
+            val box = if (fixed == null) fallback else fixed.boxes[id] ?: return
+            main.button(label, box, action)
         }
-        main.button("Shuffle", Rect(162,85,210,116)) { player.shuffle = !player.shuffle; player.sync(false) }
-        main.button("Repeat playlist", Rect(210,85,248,116)) { player.repeat = !player.repeat; player.sync(false) }
-        main.button("Equalizer", Rect(216,43,242,71)) { toggle(eq) }
-        main.button("Playlist", Rect(242,43,275,71)) { toggle(playlist) }
-        main.slider("Volume", Rect(102,43,174,71), 100, 54) { value, _ ->
+        val edges = if (modern) intArrayOf(0,34,64,94,124,157) else intArrayOf(0,39,62,85,108,133,162)
+        buttons.forEachIndexed { i, text ->
+            val box = when {
+                !modern -> Rect(edges[i],85,edges[i+1],116)
+                i == 5 -> Rect(259,102,290,131)
+                else -> Rect(edges[i],127,edges[i+1],164)
+            }
+            if (fixed?.sharedPlay == true && i == 2) return@forEachIndexed
+            if (fixed?.sharedPlay == true && i == 1) {
+                button("play", "Play or pause", box) {
+                    if (player.active && !player.paused) player.togglePause() else actions[1]()
+                }
+            } else button(text.lowercase(), if (i == 5) "Add files" else text, box, actions[i])
+        }
+        button("shuffle", "Shuffle", if (modern) Rect(306,74,354,102) else Rect(162,85,210,116)) {
+            player.shuffle = !player.shuffle
+            player.sync(false)
+        }
+        button("repeat", "Repeat playlist", if (modern) Rect(306,44,354,74) else Rect(210,85,248,116)) {
+            player.repeat = !player.repeat
+            player.sync(false)
+        }
+        button("eq", "Equalizer", if (modern) Rect(269,131,319,164) else Rect(216,43,242,71)) { toggle(eq) }
+        button("pl", "Playlist", if (modern) Rect(290,102,319,131) else Rect(242,43,275,71)) { toggle(playlist) }
+        val volume = main.slider("Volume", fixed?.boxes?.get("volume") ?: if (modern) Rect(183,127,269,164) else Rect(102,43,174,71),
+            100, fixed?.travel("volume") ?: if (modern) 65 else 54, fixed?.volumeBottom ?: 0f) { value, _ ->
             mix[0] = value / 100f
             updateMix()
-        }.progress = (mix[0] * 100).roundToInt()
-        main.slider("Balance", Rect(174,43,216,71), 200, 24) { value, _ ->
+        }
+        volume.progress = (mix[0] * 100).roundToInt()
+        if (modern || fixed != null) {
+            button("mute", "Mute", Rect(157,127,183,164)) {
+                if (mix[0] > 0) {
+                    unmuted = mix[0]
+                    mix[0] = 0f
+                } else mix[0] = unmuted
+                volume.progress = (mix[0] * 100).roundToInt()
+                updateMix()
+            }
+            button("ml", "Media library", Rect(319,102,354,131)) { browse() }
+        }
+        if (modern) {
+            main.button("Audio effects", Rect(319,131,354,164)) { effects() }
+            val menu = listOf<() -> Unit>({ pick() }, actions[1], { settings() }, {
+                AlertDialog.Builder(this).setTitle("View").setItems(arrayOf("Equalizer", "Playlist", "Skins")) { _, i ->
+                    when (i) { 0 -> toggle(eq); 1 -> toggle(playlist); else -> museum() }
+                }.show()
+            }, {
+                AlertDialog.Builder(this).setTitle("Winamp Modern")
+                    .setMessage("CONFIG toggles the equalizer. PL shows the playlist. ML opens your media library.")
+                    .setPositiveButton("OK", null).show()
+            })
+            Modern.menu.forEachIndexed { i, name ->
+                main.button(name, Rect(Modern.edges[i],0,Modern.edges[i+1],38), menu[i])
+            }
+        }
+        if (classicPro != null) {
+            main.button("Settings", Rect(0,0,32,26)) { settings() }
+            main.button("Audio effects", Rect(341,120,377,168)) { effects() }
+        }
+        (if (modern || fixed != null) eq else main).slider("Balance",
+            if (classicPro != null) Rect(291,65,377,105) else if (fixed != null) Rect(86,14,188,37) else if (modern) Rect(17,0,96,27) else Rect(174,43,216,71),
+            200, if (classicPro != null || modern) 54 else if (fixed != null) 62 else 24) { value, _ ->
             mix[1] = (value - 100) / 100f
             updateMix()
         }.progress = ((mix[1]+1) * 100).roundToInt()
-        seek = main.slider("Seek", Rect(5,71,274,85), 0, 219) { value, end ->
+        seek = main.slider("Seek", fixed?.boxes?.get("seek") ?: if (modern) Rect(0,103,259,127) else Rect(5,71,274,85), 0, fixed?.travel("seek") ?: if (modern) 218 else 219) { value, end ->
             dragging = !end
             main.invalidate()
             if (end) player.seekTo(value)
@@ -290,14 +411,24 @@ class MainActivity : Activity() {
         seek.isEnabled = false
     }
 
-    private fun setupEq() {
-        eq.button("Enable or bypass EQ", Rect(0,10,43,37)) {
+    private fun setupEq(crossfade: Boolean) {
+        val pro = classicPro != null
+        val onTop = if (crossfade) 45 else 27
+        val resetTop = if (crossfade) 62 else 48
+        val presetsTop = if (crossfade) 76 else 69
+        if (pro) eq.button("Crossfade", Rect(291,28,377,64)) { effects() }
+        if (crossfade) eq.button("Crossfade", Rect(17,27,96,onTop)) { effects() }
+        if (modern) {
+            eq.button("Options", Rect(101,91,169,116)) { settings() }
+            eq.button("Skins", Rect(169,91,259,116)) { museum() }
+        }
+        eq.button("Enable or bypass EQ", if (pro) Rect(0,0,42,27) else if (modern) Rect(17,onTop,96,resetTop) else Rect(0,10,43,37)) {
             mix[2] = 1f - mix[2]
             updateMix()
         }
-        eq.button("Reset EQ", Rect(43,10,86,37)) { setGains(FloatArray(11)) }
-        eq.button("Hide equalizer", Rect(249,0,275,14)) { toggle(eq) }
-        eq.button("Presets", Rect(201,14,275,37)) {
+        eq.button("Reset EQ", if (pro) Rect(42,0,98,27) else if (modern) Rect(17,resetTop,96,presetsTop) else Rect(43,10,86,37)) { setGains(FloatArray(11)) }
+        eq.button("Hide equalizer", if (pro) Rect(345,0,377,28) else if (modern) Rect(259,91,328,116) else Rect(249,0,275,14)) { toggle(eq) }
+        eq.button("Presets", if (pro) Rect(280,0,345,28) else if (modern) Rect(17,presetsTop,96,91) else Rect(201,14,275,37)) {
             val presets = mutableListOf<Pair<String, FloatArray>>()
             while (true) {
                 val values = FloatArray(11)
@@ -308,9 +439,11 @@ class MainActivity : Activity() {
                 .setItems(presets.map { it.first }.toTypedArray()) { _, i -> setGains(presets[i].second) }
                 .show()
         }
-        sliders = lanes.mapIndexed { i, x ->
-            val box = if (i == 0) Rect(0,37,60,116) else Rect(x-2,37,x+16,116)
-            eq.slider(bands[i], box, 48, -52) { value, end ->
+        sliders = (if (pro) ClassicPro.centers else if (modern) Modern.bands else lanes).mapIndexed { i, x ->
+            val box = if (pro) Rect(x-11,28,x+11,115)
+                else if (modern) Rect(x-2,0,x+16,91)
+                else if (i == 0) Rect(0,37,60,116) else Rect(x-2,37,x+16,116)
+            eq.slider(bands[i], box, 48, if (modern) -57 else -52, if (pro) 64.5f else if (modern) 73.5f else 58.5f) { value, end ->
                 adjusting = if (end) null else i
                 mix[2] = 1f
                 mix[3+i] = value / 2f - 12
@@ -527,6 +660,7 @@ class MainActivity : Activity() {
     private fun documents(request: Int, data: Intent) {
         if (request == 1 || request == 2) return importFiles(data, request == 2)
         val uri = data.data?.takeIf { it.scheme == "content" } ?: return
+        if (request == 7) return importSkin(uri)
         if (request == 6) return importPlugin(uri)
         if (request == 5) {
             val bytes = pendingExport ?: return player.message("Please export again.")

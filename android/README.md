@@ -9,7 +9,7 @@ Standard builds omit the interpreter and plug-in menu. To opt in, run
 `android/gradlew -p android -PwasmPlugins=true assembleDebug assembleDebugAndroidTest`.
 Omit the property to switch back. The standard build leaves a saved module untouched.
 
-In **Settings → Plug-ins**, preview Warmth or import a local
+In **Settings → Player → Plug-ins**, preview Warmth or import a local
 `.wasm` file. Confirm to enable the curve and replace the private imported
 copy. Run or remove that copy from the same menu. Native desktop tools are
 unsupported. See the [SDK](../plugins/SDK.md#webassembly-eq-v1).
@@ -66,7 +66,12 @@ samples are unsupported.
 
 ## Settings and gestures
 
-Tap the gear next to **Skins**. Choose System, Bold, Monospace or Serif
+Tap the gear next to **Skins**. **Player** groups playback, audio output,
+gestures and panel visibility. **Text** groups font and scrolling choices.
+Settings and Effects stack their sections on narrow screens and place them
+side by side when space allows. Rotate with a page open to keep editing.
+
+On **Text**, choose System, Bold, Monospace or Serif
 independently for the playlist, library and track title. Both lists offer
 14, 16, 18 or 20 sp and default to System at 16 sp. On upgrade the library
 inherits your playlist settings once. The title has four sizes from Compact
@@ -105,7 +110,7 @@ clears the saved position. Named playlists and live radio never resume.
 
 ## Audio output
 
-Choose **Settings → Audio output** before starting a track. **System** is
+Choose **Settings → Player → Audio output** before starting a track. **System** is
 the default. **Match track rate** requests the decoded rate, although the
 system mixer may still resample it. Neither rate-following mode mixes
 adjacent tracks or promises gapless playback.
@@ -149,17 +154,42 @@ device and file. Use **Effects** to change the following settings.
 
 - **Effects** changes playback speed for local files, pitch in semitones,
   reverb level and room, and the LFE contribution to stereo downmix.
-  Changes apply immediately. Close to keep the settings or use **Reset**.
+  Adjust the sliders in **Playback** and **Room and surround** to hear
+  changes immediately. Tap **Done** to keep the settings or **Reset** to
+  restore the defaults, including gapless transitions and ReplayGain off.
 - **Radio** accepts a direct HTTP(S) URL or a station name. Tap **Search**
   to query Radio Browser, then tap a result to play. Prefer HTTPS. MP3,
   Vorbis and system-supported AAC streams are available. Live audio
   runs at normal speed with seeking disabled. **Stop** disconnects. Tap a
   playlist row to switch back to local music.
-- **Skins** opens the installed collection offline. Tap a skin to apply it
-  or hold a download to remove it. Search classic skins online by name or
-  tap **WAL** to browse modern skins. Tap a result to preview it, then
-  **Install & apply**. Modern previews download the archive and map static
-  artwork to the classic layout. Animated scripts are disabled.
+- **Skins → Import** opens the Android file picker. Choose a local WSZ or
+  WAL file up to 8 MiB. Check the sample player, then tap **Install & apply**
+  to save a private copy. **Cancel** leaves your collection and active skin
+  unchanged. Tap an installed skin to switch, or hold it to remove the copy.
+  The original file stays where it is. Choose **Afterglow** for the default.
+- **Skins → Online** opens the Museum with classic WSZ thumbnails. Choose
+  **Modern · WAL** for the unrated modern catalog. Type a name and tap
+  **Search**, or clear the field and search to browse all results.
+  **Previous** and **Next** change pages. WAL search matches all words in
+  the filename locally. Tap a result to preview it, then **Install & apply**
+  or **Cancel** to keep browsing the same page. WAL previews download the
+  selected archive. Winamp Modern uses its original player, equalizer
+  drawer and playlist title bar. **CONFIG** toggles the drawer, **PL**
+  toggles the playlist and **ML** opens the library. Balance is in the
+  drawer. WMP Aero, WinVista WMP11, Aqua x1, Xbox Amp and other compatible
+  fixed layouts use their own player artwork and control positions. Shared
+  Play/Pause buttons change with playback. Xbox Amp has a vertical volume
+  control. Use Settings for shuffle or repeat if the skin omits those buttons.
+  The Android playlist, toolbar and bottom actions use the WAL palette.
+  Compatible ClassicPro 1.x and 2.x skins use their own frame, transport, sliders,
+  equalizer, playlist header and action icons. Tap **EQ** or **Playlist**
+  at the top to toggle those panels. The track rows and file actions retain
+  Android behavior. ClassicPro 2.x support covers the Minimal, HOLOlike
+  and Aluminum layouts with a combined play/pause button. The renderer
+  uses the static artwork in each WAL. No ClassicPro installation is required.
+  Unsupported layouts use static artwork on the classic player.
+  The player never runs skin scripts. If a page fails to load, choose
+  **Retry** or **Cancel** to return to the previous results.
 - The APK includes INTERNET for these explicit actions. No radio URL or
   online search is restored. See the [network audit](../NETWORK.md#android).
 
@@ -272,6 +302,24 @@ android/gradlew -p android assembleDebug assembleDebugAndroidTest
 adb -s "$ANDROID_SERIAL" install -r android/build/outputs/apk/debug/YarixAmp-debug.apk
 adb -s "$ANDROID_SERIAL" install -r android/build/outputs/apk/androidTest/debug/YarixAmp-debug-androidTest.apk
 adb -s "$ANDROID_SERIAL" shell am instrument -w com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck
+```
+
+To check Settings, Audio effects and a generated WAL preview without a music
+queue, use a disposable English-language emulator with Afterglow active.
+Run the check in portrait and landscape. It changes and restores the playlist
+font and resets effects to defaults. On Android 10 and later it supplies
+temporary Downloads documents to the picker callback, cancels a WAL preview,
+then installs, switches and removes local WSZ and WAL copies. On all versions
+the test browses a simulated Museum, searches both formats, cancels previews,
+installs skins and removes the test copies. A generated Winamp Modern fixture
+checks preview isolation, player and drawer dimensions, the Play touch target
+and mute restoration. A fixed player fixture checks shared Play/Pause
+placement, preview pixels and playlist color. Generated ClassicPro 1.x and 2.x skins
+check player, equalizer and playlist artwork and restoration of the file
+actions after a switch. No live catalog is used.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e ui true com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck
 ```
 
 On the emulator, PlaybackCheck exercises streaming AudioTrack replacement

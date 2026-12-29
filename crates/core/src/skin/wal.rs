@@ -1,4 +1,5 @@
 //! Static Wasabi artwork mapped onto the native controls. Never interpret scripts.
+pub(super) mod layout;
 use super::{BTreeMap, Skin};
 use image::imageops::{crop_imm, thumbnail};
 use std::collections::BTreeSet;
@@ -30,10 +31,12 @@ impl Theme {
 
 #[derive(Default)]
 struct Elements {
+    player: Option<layout::Player>,
     bitmaps: BTreeMap<String, Bitmap>,
     buttons: BTreeMap<String, (String, String)>,
     colors: BTreeMap<String, String>,
     background: String,
+    layer: String,
     themes: Vec<Theme>,
 }
 
@@ -142,10 +145,19 @@ fn elements(files: &Assets, root: &str) -> Option<Elements> {
                 "bitmap" if attr("id").is_some() => {
                     let rect = ["x", "y", "w", "h"]
                         .map(|key| attr(key).map(|v| v.parse().unwrap_or(u32::MAX)));
+                    let mut file = file();
+                    if !dir.is_empty()
+                        && file.len() + dir.len() < 512
+                        && !file.starts_with('/')
+                        && !files.contains_key(&format!("{root}{file}"))
+                        && files.contains_key(&format!("{root}{dir}/{file}"))
+                    {
+                        file = format!("{dir}/{file}");
+                    }
                     out.bitmaps.insert(
                         value("id"),
                         Bitmap {
-                            file: file(),
+                            file,
                             rect,
                             group: value("gammagroup"),
                         },
@@ -188,15 +200,46 @@ fn elements(files: &Assets, root: &str) -> Option<Elements> {
                 "color" => {
                     out.colors.insert(value("id"), value("value"));
                 }
-                "layout" if out.background.is_empty() && value("id") == "normal" => {
-                    out.background = value("background");
-                }
-                "button" | "slider" if attr("image").is_some() => {
-                    let action = value("action");
-                    if !action.is_empty() && !value("image").contains("shade") {
-                        out.buttons
-                            .insert(action, (value("image"), value("downimage")));
+                "layout" if value("id") == "normal" => {
+                    if out.background.is_empty() {
+                        out.background = value("background");
                     }
+                    if out.player.is_none() {
+                        out.player = layout::Player::parse(node);
+                    }
+                }
+                "layer"
+                    if out.layer.is_empty()
+                        && matches!(
+                            value("id").as_str(),
+                            "background" | "bg" | "main.background"
+                        )
+                        && node.parent_element().is_some_and(|parent| {
+                            parent.tag_name().name().eq_ignore_ascii_case("layout")
+                                && parent.attributes().any(|a| {
+                                    a.name().eq_ignore_ascii_case("id")
+                                        && a.value().eq_ignore_ascii_case("normal")
+                                })
+                        }) =>
+                {
+                    out.layer = value("image");
+                }
+                "button" | "togglebutton" | "slider" if attr("image").is_some() => {
+                    let mut action = value("action");
+                    let image = value("image");
+                    if action.is_empty() || image.contains("shade") {
+                        continue;
+                    }
+                    if action == "toggle" {
+                        action = value("param");
+                    }
+                    if matches!(action.as_str(), "shuffle" | "repeat" | "eq" | "pl") {
+                        out.buttons.insert(
+                            format!("{action}.on"),
+                            (value("activeimage"), value("activedownimage")),
+                        );
+                    }
+                    out.buttons.insert(action, (image, value("downimage")));
                 }
                 _ => (),
             }
@@ -242,6 +285,20 @@ pub(super) fn decode(files: Assets) -> Option<Skin> {
     // ClassicPro supplies sprite definitions in an external engine. Read its fixed sheet locally.
     let cpro = files.contains_key(&format!("{root}mainframe.png"))
         && files.contains_key(&format!("{root}buttons.png"));
+    let cpro2 = files.contains_key(&format!("{root}classicpro.xml"))
+        && ["sui/sui_eq.png", "sui_eq.png"]
+            .iter()
+            .any(|f| files.contains_key(&format!("{root}{f}")));
+    if cpro2 {
+        e.bitmaps.insert(
+            "classicpro.art".into(),
+            Bitmap::region("sui/art_notfound.png", 25, 25, 450, 450),
+        );
+        e.bitmaps.insert(
+            "classicpro.title".into(),
+            Bitmap::region("frame_player.png", 0, 0, 338, 28),
+        );
+    }
     if cpro {
         for (i, action) in ["previous", "play", "pause", "stop", "next"]
             .iter()
@@ -255,7 +312,7 @@ pub(super) fn decode(files: Assets) -> Option<Skin> {
             }
         }
         e.bitmaps.insert(
-            "mainframe.png".into(),
+            "classicpro.frame".into(),
             Bitmap::region("mainframe.png", 0, 26, 141, 45),
         );
     }
@@ -295,7 +352,7 @@ pub(super) fn decode(files: Assets) -> Option<Skin> {
             // Some original regions extend past the last pixel of the sheet.
             let width = width.min(img.width().checked_sub(x)?);
             let height = height.min(img.height().checked_sub(y)?);
-            return (width > 0 && height > 0)
+            return (width > 0 && height > 0 && width <= 900 && height <= 450)
                 .then(|| crop_imm(img, x, y, width, height).to_image());
         }
         if width == 0
@@ -318,6 +375,7 @@ pub(super) fn decode(files: Assets) -> Option<Skin> {
         "player.main.background",
         "player.background",
         e.background.as_str(),
+        e.layer.as_str(),
         "main.background",
         "main.bg",
         "player.main",
@@ -328,6 +386,7 @@ pub(super) fn decode(files: Assets) -> Option<Skin> {
         "player/background.png",
         "main.png",
         "background.png",
+        "classicpro.frame",
         "mainframe.png",
         "player.main.bg",
         "wasabi.frame.basetexture",
@@ -398,7 +457,21 @@ pub(super) fn decode(files: Assets) -> Option<Skin> {
     }
     let main = skin.images.remove("MAIN")?;
     for target in super::sprites::catalog() {
-        let action = match target.name.as_str() {
+        let (x, y, w, h) = (target.x, target.y, target.width, target.height);
+        let name = target.name.strip_suffix("_P").unwrap_or(&target.name);
+        let pressed = name != target.name;
+        if pressed && target.sheet == "CBUTTONS" {
+            continue;
+        }
+        let action = match name {
+            "SHUF_OFF" => "shuffle",
+            "SHUF_ON" => "shuffle.on",
+            "REP_OFF" => "repeat",
+            "REP_ON" => "repeat.on",
+            "EQ_OFF" => "eq",
+            "EQ_ON" => "eq.on",
+            "PL_OFF" => "pl",
+            "PL_ON" => "pl.on",
             "PREV" => "previous",
             "PLAY" => "play",
             "PAUSE" => "pause",
@@ -410,11 +483,17 @@ pub(super) fn decode(files: Assets) -> Option<Skin> {
             "BAL_THUMB" => "balance",
             _ => continue,
         };
-        let (x, y, w, h) = (target.x, target.y, target.width, target.height);
         let short = if action == "previous" { "prev" } else { action };
         let button = e.buttons.get(action).or_else(|| e.buttons.get(short));
+        let image = button.map_or("", |(normal, down)| {
+            if pressed && !down.is_empty() {
+                down
+            } else {
+                normal
+            }
+        });
         let ids = [
-            button.map_or(String::new(), |b| b.0.clone()),
+            image.to_owned(),
             format!("player.button.{action}"),
             format!("player.main.{action}"),
             format!("button.{action}"),
@@ -432,6 +511,7 @@ pub(super) fn decode(files: Assets) -> Option<Skin> {
         let sheet = skin.images.get_mut(target.sheet)?;
         if target.sheet != "CBUTTONS" {
             image::imageops::overlay(sheet, &normal, x.into(), y.into());
+            used = true;
             continue;
         }
         let pressed = button
@@ -507,6 +587,18 @@ pub(super) fn decode(files: Assets) -> Option<Skin> {
             skin.images.extend(atlas);
             skin.modern_themes = e.themes;
         }
+    }
+    if cpro2 && !skin.images.contains_key("player.main.left") {
+        skin.wal_layout = layout::classic_pro_two(|id| sprite(id, 0, 0));
+        used |= skin.wal_layout.is_some();
+    } else if cpro && !skin.images.contains_key("player.main.left") {
+        skin.wal_layout = layout::classic_pro(|id| sprite(id, 0, 0));
+    }
+    if skin.wal_layout.is_none()
+        && !skin.images.contains_key("player.main.left")
+        && let Some(player) = e.player
+    {
+        skin.wal_layout = player.render(|id| sprite(id, 0, 0));
     }
     used.then_some(skin)
 }

@@ -243,7 +243,7 @@ impl Manager {
                                         .collect::<String>()
                                 );
                             }
-                            p.rect(210, y, 280, 24, t.bg);
+                            p.field([210, y, 280, 24]);
                             p.label(216, y, 268, &text, t.ink);
                         }
                     }

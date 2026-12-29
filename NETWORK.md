@@ -29,14 +29,21 @@ an external image service.
   only inspect the next queued document. ReplayGain reads local tags.
   Stop cancels the tuner. The queue contains only local documents. Station
   and track titles can appear in system controls. URLs are not saved.
-- **Skins → Search** sends the query, offset and page size to
-  `https://skins.webamp.org/graphql`. **WAL** requests a modern page.
-  Navigation requests another page (256 KiB per response). Only rows marked
-  safe and identified by 32 hexadecimal characters are eligible.
-- Selecting a classic result requests its PNG preview from
-  `https://r2.webampskins.org/screenshots/<id>.png` (1 MiB, up to 550×696).
-  Installing a classic skin or previewing a modern skin fetches
-  `https://r2.webampskins.org/skins/<id>.wsz` or `.wal` (8 MiB).
+- **Skins → Import** requests a local document. Preview and installation
+  use the selected bytes only. The app keeps no persistent URI grant.
+- **Skins → Online** requests a classic page from
+  `https://skins.webamp.org/graphql`. Classic searches and page changes
+  send the query, offset and page size. Each page requests up to 12 PNG
+  thumbnails from `https://r2.webampskins.org/screenshots/<id>.png`
+  (1 MiB each, up to 550×696). Only classic rows explicitly marked safe qualify.
+- **Modern · WAL** requests the filename index from the same GraphQL host
+  in batches of 1,000 (16,000 entries maximum, 256 KiB per GraphQL response).
+  WAL search and paging use that in-memory index. The Museum supplies unrated
+  WAL entries with a null rating. The app labels these and rejects flagged
+  entries, missing rating fields and IDs other than 32 hexadecimal characters.
+- Selecting a WAL, previewing a classic skin without a thumbnail or installing
+  a classic skin can request `https://r2.webampskins.org/skins/<id>.wsz`
+  or `.wal` (8 MiB). Installed archives can be read locally.
   The original Classic archive has a separate 128 KiB limit and SHA-256 pin.
   WAL installs reuse the preview bytes. The app never executes skin scripts.
   Catalog and archive downloads reject redirects.

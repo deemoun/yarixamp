@@ -23,31 +23,40 @@ internal fun download(address: String, limit: Int): ByteArray {
         connection.readTimeout = 12000
         connection.setRequestProperty("User-Agent", "YarixAmp/Android")
         check(connection.responseCode == 200 && connection.contentLengthLong <= limit)
-        val bytes = ByteArrayOutputStream()
-        connection.inputStream.use { input ->
-            val buffer = ByteArray(16384)
-            while (true) {
-                check(!Thread.currentThread().isInterrupted)
-                val count = input.read(buffer)
-                if (count < 0) break
-                check(bytes.size() + count <= limit)
-                bytes.write(buffer, 0, count)
-            }
-        }
-        return bytes.toByteArray()
+        return connection.inputStream.use { it.readLimited(limit) }
     } finally {
         connection.disconnect()
     }
 }
 
-internal fun <T> MainActivity.fetch(task: () -> T, done: (T) -> Unit) {
+internal fun java.io.InputStream.readLimited(limit: Int): ByteArray {
+    val bytes = ByteArrayOutputStream()
+    val buffer = ByteArray(16384)
+    while (true) {
+        check(!Thread.currentThread().isInterrupted)
+        val count = read(buffer)
+        if (count < 0) break
+        check(bytes.size() + count <= limit)
+        bytes.write(buffer, 0, count)
+    }
+    return bytes.toByteArray()
+}
+
+internal fun <T> MainActivity.fetch(task: () -> T,
+    failure: String = "Could not load this item. Check your connection or try another.",
+    retry: (() -> Unit)? = null, done: (T) -> Unit) {
     val progress = AlertDialog.Builder(this).setMessage("Loading…").setNegativeButton("Cancel", null).show()
     val job = downloads.submit {
         val result = runCatching(task)
         runOnUiThread {
             if (!progress.isShowing || isFinishing || isDestroyed) return@runOnUiThread
             progress.dismiss()
-            result.fold(done) { player.message("Could not load this item. Check your connection or try another.") }
+            result.fold(done) {
+                if (retry == null) player.message(failure)
+                else AlertDialog.Builder(this).setMessage(failure)
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton(R.string.retry) { _, _ -> retry() }.show()
+            }
         }
     }
     progress.setOnDismissListener { job.cancel(true) }

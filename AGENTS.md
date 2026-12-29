@@ -118,7 +118,7 @@ Preserve bundle IDs and API 1 behavior. Only send stationURL with an active
 network grant and radio.record. Keep credential-bearing URLs private.
 Test file writes on disposable copies and servers on loopback only.
 
-### Android core and Kotlin host · Phases 13.0–13.11
+### Android core and Kotlin host · Phases 13.0–13.17
 
 Android and desktop now share `main`. Keep the core
 an rlib. Keep JNI in `crates/android` and use only the application context
@@ -136,8 +136,24 @@ enables the library and network dependencies. Gate native movie readers
 on `movie_codecs`. Keep process-based decoders out of Android builds.
 
 Use the shared WSZ reader and sprite catalog for the embedded Afterglow skin.
-Keep panel drawing and touch regions in 275-unit coordinates in Afterglow.kt.
+Use 275-unit classic panels in Afterglow.kt and the core-validated 354-unit
+Winamp Modern artwork in Modern.kt. Match desktop view/modern.rs and keep
+touch regions, gesture limits and panel measurements in the same coordinates.
+Resolve fixed WAL players in crates/core/src/skin/wal/layout.rs. Use the
+validated regions in Wal.kt for previews, drawing and touch targets. Keep
+playlist and toolbar colors in sync when applying or removing a WAL.
+Validate ClassicPro 1.x and 2.x sheet sets in wal/layout.rs. Keep the 377-unit
+player, EQ and playlist artwork in ClassicPro.kt. Never load the external
+ClassicPro engine. Test the three panels and removal with generated artwork.
 Keep the panel IDs in player.xml aligned with MainActivity and Museum.
+Share Settings and Effects sections in Options.kt. Reflow on width changes.
+Keep WSZ and WAL previews on the download worker with the same layout
+as playback. Never replace the active skin or sprite cache during
+preview. Import only picked local skin documents up to 8 MiB. Keep private
+copies separate from Museum IDs and never delete the source document.
+Keep Android Museum searches opt-in. Limit thumbnails to the selected WSZ
+page, search the WAL index in memory and fetch WAL files only on selection.
+Exercise both formats with the offline gallery fixtures in PlaybackCheck.
 Run `android/gradlew -p android lintDebug` after Android UI changes.
 Keep queue edits keyed by stable row IDs and send the full mix to the worker.
 Apply it before starting each new session. Test portrait and landscape on an emulator.

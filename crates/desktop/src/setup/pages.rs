@@ -343,7 +343,7 @@ impl Setup {
     }
     pub(super) fn render(&self, p: &mut Paint, state: &State, view: &View, scale: f64) {
         p.pixels.fill(p.theme.face);
-        p.rect(7, 7, SIDE - 10, HEIGHT - 14, p.theme.bg);
+        p.rounded([7, 7, SIDE - 10, HEIGHT - 14], 9, p.theme.bg);
         let t = p.theme;
         for (i, h) in [8, 16, 24, 12, 20, 10].into_iter().enumerate() {
             p.rect(
@@ -367,16 +367,14 @@ impl Setup {
                 }
             }
             let color = if selected {
-                p.rect(9, y, SIDE - 14, NAV_STEP - 2, t.selected);
-                p.rect(9, y, 4, NAV_STEP - 2, t.accent);
+                p.rounded([11, y, SIDE - 18, NAV_STEP - 2], 6, t.selected);
+                p.rounded([11, y + 7, 3, NAV_STEP - 16], 2, t.accent);
                 t.selected_text
             } else {
                 if self.nav_hover == Some(i) {
-                    p.rect(
-                        9,
-                        y,
-                        SIDE - 14,
-                        NAV_STEP - 2,
+                    p.rounded(
+                        [11, y, SIDE - 18, NAV_STEP - 2],
+                        6,
                         controls::mix(t.bg, t.ink, 12),
                     );
                 }
@@ -426,8 +424,8 @@ impl Setup {
         if self.page == PLUGINS {
             return self.manager.render(p, self.focus, self.plugin_catalog);
         }
-        p.rect(9, 7, 488, 28, p.theme.bg);
-        p.rect(9, 7, 4, 28, p.theme.accent);
+        p.rounded([9, 7, 488, 28], 6, p.theme.bg);
+        p.rounded([9, 12, 3, 18], 2, p.theme.accent);
         p.sized_label(20., 20, 7, 464, PAGES[self.page].0, p.theme.accent);
         p.action(418, FOOTER, 78, "Close", true);
         if self.page == 2 {

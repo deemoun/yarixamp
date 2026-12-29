@@ -628,7 +628,15 @@ fn seek_preview_follows_pointer_and_ignores_playback_ticks() {
         view.seek_preview = None;
         assert_ne!(preview, canvas.draw(&state, &view, Panel::Main));
         state.position = 109.5;
-        assert_eq!(preview, canvas.draw(&state, &view, Panel::Main));
+        let scale = canvas.scale();
+        let released = canvas.draw(&state, &view, Panel::Main);
+        // Only the seek handle can change when released at the preview position.
+        for (i, (&before, &after)) in preview.iter().zip(released).enumerate() {
+            if before != after {
+                assert!((126..155).contains(&(i / scale % WIDTH)));
+                assert!((72..82).contains(&(i / (WIDTH * scale * scale))));
+            }
+        }
         view.preview_seek(129., grab);
     }
     assert_eq!(view.preview_seek(-1., grab), 0.);

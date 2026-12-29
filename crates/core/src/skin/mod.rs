@@ -30,6 +30,8 @@ pub struct Skin {
     #[serde(skip)]
     pub images: BTreeMap<String, RgbaImage>,
     #[serde(skip)]
+    pub wal_layout: Option<wal::layout::Layout>,
+    #[serde(skip)]
     pub modern_themes: Vec<wal::Theme>,
     #[serde(skip)]
     pub gamma_groups: BTreeMap<String, String>,

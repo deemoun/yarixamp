@@ -816,7 +816,11 @@ impl Canvas {
         self.sprite("POS_BG", 16, 72);
         if s.duration > 0. {
             self.sprite(
-                "POS_THUMB",
+                if v.seek_preview.is_some() {
+                    "POS_THUMB_P"
+                } else {
+                    "POS_THUMB"
+                },
                 16 + ((v.position(s) / s.duration).clamp(0., 1.) * 219.) as usize,
                 72,
             );

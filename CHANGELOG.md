@@ -4,6 +4,25 @@
 
 - Detect previous Windows installations even when their uninstall entry
   has no version. Silent setup stops until Windows confirms removal.
+- Use ClassicPro 1.x and 2.x player, equalizer and playlist artwork on Android
+  for compatible local and Museum WAL skins.
+- Display supported fixed WAL player layouts on Android, including WMP Aero,
+  WinVista WMP11, Aqua x1 and Xbox Amp. Match the playlist, track selection,
+  equalizer controls and bottom buttons to the active skin.
+- Switch between Player and Text in Android Settings. Settings and Audio
+  effects use side-by-side sections on wide screens and skin-colored controls.
+- Use the original Winamp Modern player and equalizer layout on Android
+  when the WAL contains its matching artwork.
+- Browse the Android Skin Museum with classic thumbnails, searchable
+  modern skins and previews that return to the current page on Cancel.
+- Import local WSZ and WAL files on Android. Preview the player before
+  applying a skin and switch between installed skins offline.
+
+- Refresh desktop Settings with rounded controls, outlined fields and circular
+  slider handles in the active skin colors.
+- Recognize more static WAL backgrounds, shuffle, repeat, EQ and playlist
+  buttons and slider artwork on desktop and Android.
+
 - Browse EQ presets in a larger popup, see control hints and navigate
   Settings with a skin-matched sidebar and visible keyboard shortcuts.
 - Keep docked panels together when a disconnected display's layout fits
