@@ -1076,6 +1076,8 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       sizing, keyboard navigation and monitor-edge placement where supported.
 - [x] Replace the Inno Setup build with a per-user MSI, keep the standalone
       EXE and include the MIT license with its dependency notices.
+- [x] Read desktop update rules from `.github/updates.json` on `main`.
+      Support exact release pins and skipped versions for manual and scheduled checks.
 - [x] Match uploaded desktop packages by OS, architecture and version before announcing updates.
 - [x] Show the migration wizard only for an existing Inno installation. Preserve
       the file selection in the MSI session while Windows confirms removal.

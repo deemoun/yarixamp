@@ -4,6 +4,33 @@ This inventory covers the YarixAmp 1.0 release line. The [MIT notice](LICENSE) c
 project code. Third-party notices travel with their components. Opening the
 source repository and publishing downloadable binaries are separate decisions.
 
+## Desktop update policy
+
+Edit [`.github/updates.json`](.github/updates.json) on `main` to choose which
+release desktop users see on their next manual or scheduled check. Publish
+the file before distributing a build that reads it. Changes take effect
+after GitHub's cache refreshes. Older builds that query GitHub directly
+ignore these rules.
+
+| Goal | File contents |
+| --- | --- |
+| Follow GitHub Latest | `{"target":"latest","skip":[]}` |
+| Withhold v1.0.8 and resume when Latest changes | `{"target":"latest","skip":["1.0.8"]}` |
+| Keep recommending v1.0.7 while v1.0.8 is withdrawn | `{"target":"v1.0.7","skip":["1.0.8"]}` |
+
+Use the exact GitHub tag for a pin, including its `v` if present. Both fields
+are required. Use only stable versions in `major.minor.patch` form.
+The skip list treats `1.0.8` and `v1.0.8` alike and takes priority over a pin.
+A skipped release produces no offer. To offer an earlier stable release,
+pin it explicitly. No user is offered a downgrade. Restore `"target":"latest"`
+to end a pin. Keep withdrawn versions in `skip` while they could be selected.
+
+The checker validates the public release and matching platform package
+on GitHub. Missing files, invalid rules, unknown fields, policies larger
+than 4 KiB and failed release lookups stop the check. Run
+`cargo test --locked -p yarixamp-desktop updates::` to validate the file
+and exercise the loopback tests.
+
 ## Plug-in SDK
 
 `python3 scripts/package_plugin_sdk.py` builds a separate source ZIP with the

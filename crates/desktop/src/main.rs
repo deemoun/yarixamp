@@ -167,7 +167,7 @@ enum Message {
     OpenFiles(Vec<PathBuf>),
     #[cfg(target_os = "linux")]
     Defaults(usize, Result<(), String>),
-    Release(Result<Option<semver::Version>, String>),
+    Release(Result<updates::Update, String>),
     SkinDownload(Result<PathBuf, String>),
     Museum(museum::Update),
     #[cfg(feature = "wasm-plugins")]
@@ -1700,7 +1700,7 @@ impl ApplicationHandler<Message> for App {
     }
 }
 
-fn open_browser(url: &'static str) {
+fn open_browser(url: &str) {
     #[cfg(target_os = "macos")]
     if !std::process::Command::new("/usr/bin/open")
         .arg(url)
@@ -1709,6 +1709,8 @@ fn open_browser(url: &'static str) {
     {
         profile::warn(format!("Could not open the browser. Visit {url}"));
     }
+    #[cfg(not(target_os = "macos"))]
+    let url = url.to_owned();
     #[cfg(not(target_os = "macos"))]
     std::thread::spawn(move || {
         #[cfg(windows)]
@@ -1722,7 +1724,7 @@ fn open_browser(url: &'static str) {
         };
         #[cfg(not(windows))]
         let opened = std::process::Command::new("xdg-open")
-            .arg(url)
+            .arg(&url)
             .status()
             .is_ok_and(|s| s.success());
         if !opened {

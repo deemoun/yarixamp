@@ -105,9 +105,16 @@ to a network request. An HTTP 404 suggests the local ZIP option without
 requesting another release or retrying automatically. Installing a plug-in
 grants no network access.
 
-**Check for Updates** and **Check GitHub now...** each request
-`https://api.github.com/repos/deemoun/yarixamp/releases/latest` over HTTPS.
-Automatic checks use the same endpoint only after explicit opt-in. The local
+**Check for Updates** and **Check GitHub now...** first read
+`https://raw.githubusercontent.com/deemoun/yarixamp/main/.github/updates.json`
+(up to 4 KiB). A valid policy selects one GitHub API request to
+`https://api.github.com/repos/deemoun/yarixamp/releases/latest` or
+`https://api.github.com/repos/deemoun/yarixamp/releases/tags/<tag>`
+(up to 128 KiB). Each request uses HTTPS, a 20-second timeout and no redirects.
+If either request fails or the policy is invalid, the check ends without
+recommending a release. See the [release rules](DISTRIBUTION.md#desktop-update-policy).
+
+Automatic checks use the same requests only after explicit opt-in. The local
 prompt appears once per profile. Dismissal keeps checks off. Enabling checks
 starts one immediately, then every 1, 7 or 30 days while running, including
 an overdue check on launch. Failed attempts wait for the next interval.
@@ -119,9 +126,11 @@ version. Importing settings cannot enable automatic checks.
 GitHub receives the IP address and standard HTTP headers. The installed version
 and release assets are compared locally. Only a nonempty uploaded desktop
 package matching the version, OS and CPU can trigger a notification.
-Missing downloads do not mark a version as announced. The same 20-second, 128 KiB and no-redirect limits as
-Get Classic apply. Only confirming the update prompt opens the fixed project
-releases page in the default browser. The player never downloads an installer.
+Skipped versions and missing downloads do not mark a version as announced.
+Only confirming the update prompt opens the selected release at
+`https://github.com/deemoun/yarixamp/releases/tag/<tag>` in the default browser.
+The tag must be a stable version, optionally prefixed by `v`. The player
+ignores release links and never downloads an installer.
 
 **Get Classic** in the Skins menu or Settings requests one fixed
 [Skin Museum archive](https://r2.webampskins.org/skins/2f245e741b6bd4e1a122a28489f0c7b7.wsz)
@@ -306,7 +315,7 @@ classic skin colors named after the Minibrowser.
 | Feature | Trigger and destination | Data |
 | --- | --- | --- |
 | Support | Explicit browser visit to yarygintech.com | Browser IP and headers, browser cookies may apply |
-| Updates | Manual or opt-in scheduled check at api.github.com, optional browser visit to github.com | IP and HTTP headers, browser cookies may apply on the releases page |
+| Updates | Manual or opt-in scheduled check at raw.githubusercontent.com and api.github.com, optional browser visit to github.com | IP and HTTP headers, browser cookies may apply on the releases page |
 | Streams and playlists | Open or play a URL while online. Playlists, redirects and HLS can select additional hosts. | URL, request headers, playlist and audio requests, byte ranges |
 | Radio directory | Use Download list in the desktop. Opening the directory only reads the local cache. | Directory requests to selected Radio Browser mirrors (all, de2, fi1 under api.radio-browser.info), somafm.com, dir.xiph.org or a custom URL. Search and language filters run locally. |
 | Audio CD metadata | Select **Look Up** in the desktop Audio CD dialog to contact musicbrainz.org once. | Disc ID and table of contents |
