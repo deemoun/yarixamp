@@ -1103,7 +1103,13 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [ ] Recheck repeated launches on a physical Wayland desktop. Weston 14
       passed at 1× and 2× with animations off. With fades enabled, Weston
       crashed on the third 2× launch and disconnected the player.
-- [ ] Repeat the hosted Defender and installer checks on the final release build.
+- [x] Run [clean Windows x64 CI](https://github.com/deemoun/yarixamp/actions/runs/52642195269)
+      on `main` at `0d8ae85`. Installer checks passed. The pre-install scan
+      and [independent rescan](https://github.com/deemoun/yarixamp/actions/runs/52644486050)
+      found no threats and reported matching EXE and MSI hashes for artifact
+      `18195787811`. The first rescan stopped during a signature update
+      (`0x80070652`). A fresh runner passed on the same artifact.
+- [ ] Verify the hashes and scan any rebuilt Windows binaries before publication.
 - [ ] Verify migration from a real Inno installation before release.
 
 ## Phase 17.0 — Desktop streams and podcast episodes
