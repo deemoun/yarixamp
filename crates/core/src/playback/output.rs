@@ -2,6 +2,8 @@
 use super::*;
 use rodio::{ChannelCount, SampleRate, mixer::Mixer};
 
+#[cfg(target_os = "android")]
+mod android;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
@@ -146,6 +148,10 @@ impl Output {
         mode: OutputMode,
         format: (ChannelCount, SampleRate),
     ) -> Result<Self> {
+        #[cfg(target_os = "android")]
+        if id.is_none() && mode != OutputMode::BitPerfect {
+            return android::open(mode, format.1);
+        }
         if !mode.follows(id) {
             return Ok(Self::system(open_interactive_output(id)?));
         }

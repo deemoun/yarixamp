@@ -46,11 +46,14 @@ library = ["dep:rusqlite"]
 playback = ["library", "radio"]
 radio = ["local-playback", "symphonia/isomp4", "dep:ureq", "dep:aes", "dep:cbc"]
 local-playback = [
-    "dep:percent-encoding", "rodio/playback",
+    "dep:percent-encoding", "rodio/playback", "dep:ndk",
     "rodio/symphonia-isomp4", "rodio/symphonia-alac", "rodio/symphonia-aiff", "rodio/symphonia-mp2",
     "dep:rumpl", "dep:ausnd", "dep:opus-pure", "dep:hound", "dep:objc2-audio-toolbox",
 ]
 wasmi = ["dep:wasmi"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+ndk = { version = "0.9", default-features = false, features = ["audio"], optional = true }
 
 [dev-dependencies]
 crc32fast = "1"

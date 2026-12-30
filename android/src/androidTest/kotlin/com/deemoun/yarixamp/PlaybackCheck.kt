@@ -709,11 +709,11 @@ class PlaybackCheck : Instrumentation() {
             }
             await("no auto-resume on speaker") { player.paused }
             controls.play()
-            await("headset resume") { !player.paused }
+            await("headset resume") { player.active && !player.paused && player.frame[0] > 3.2f }
             runOnMainSync { player.noisy.onReceive(player, Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY)) }
             await("headset disconnect") { player.paused }
             controls.play()
-            await("resume before leaving") { !player.paused }
+            await("resume before leaving") { player.active && !player.paused && player.frame[0] > 3.2f }
             runOnMainSync { activity.finish() }
             await("activity destroyed") { activity.isDestroyed }
             controls.seekTo((player.frame[1] * 1000).toLong() - 1200)
@@ -843,6 +843,19 @@ class PlaybackCheck : Instrumentation() {
                     return peak
                 }
                 peak(false, mode = 1)
+                // Exercise closing AAudio while its callback is still producing PCM.
+                repeat(12) { cycle ->
+                    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use {
+                        Native.open(app, it.fd, "flac", outputMode = cycle % 2)
+                    }
+                    val frame = FloatArray(21)
+                    val deadline = SystemClock.elapsedRealtime() + 3000
+                    while (frame[0] == 0f) {
+                        check(Native.tick(frame) == -1 && SystemClock.elapsedRealtime() < deadline)
+                        SystemClock.sleep(10)
+                    }
+                    Native.stop()
+                }
                 if (android.os.Build.HARDWARE.startsWith("ranchu")) {
                     checkRateChanges()
                     val failure = runCatching { peak(false, mode = 2) }.exceptionOrNull()

@@ -164,6 +164,12 @@ the default. **Match track rate** requests the decoded rate, although the
 system mixer may still resample it. Neither rate-following mode mixes
 adjacent tracks or promises gapless playback.
 
+After a headset disconnects, press **Play** to resume the local track at
+the paused position on the current output. In System and Match track rate,
+if the playback clock stalls for five seconds, the player pauses and prompts
+you to retry. If you previously selected Bit-perfect USB and want to listen
+without the DAC, choose **System** explicitly before pressing Play.
+
 **Bit-perfect USB** requires Android 14 or later and an active USB device
 advertising the bit-perfect mixer for the exact stereo rate with packed
 24-bit, 32-bit or float PCM. Lower the DAC volume before setting the
@@ -438,6 +444,9 @@ actions after a switch. No live catalog is used.
 adb -s "$ANDROID_SERIAL" shell am instrument -w -e ui true com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck
 ```
 
+PlaybackCheck cycles through twelve active AAudio opens and stops, alternating
+System and Match track rate. The media test also freezes the native playback
+clock and checks that Play reopens the same track at the saved position.
 On the emulator, PlaybackCheck exercises streaming AudioTrack replacement
 at 44.1, 48 and 96 kHz with a simulated route, injects route loss and checks
 that real USB mode rejects the missing DAC. Check clock lock, digital
@@ -526,6 +535,9 @@ waits for automatic advance, then tests Previous and Stop. Expect
 `playback=PASS` and code `-1`. Also check the system card, lock-screen buttons
 and `adb -s "$ANDROID_SERIAL" shell cmd media_session dispatch headsethook`.
 Test real headset routes and screen-off audio separately on hardware.
+For USB headsets, unplug during local playback and again while paused.
+Check that the speaker stays silent until Play. Reconnect the headset and
+check that playback advances from the paused position on the intended route.
 
 ## Long playback check
 

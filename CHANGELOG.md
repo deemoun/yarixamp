@@ -2,6 +2,11 @@
 
 ## 1.0.7 — Unreleased
 
+- On Android, press Play to resume a local track on a fresh audio output after
+  unplugging headphones. In System and Match track rate modes, the player
+  pauses and prompts you to retry if the track stalls for five seconds.
+- Stop Android audio callbacks before closing the stream to avoid a crash
+  when switching tracks on Android 11.
 - Redesign the desktop Media Library with spaced controls, clearer sorting and more room for long filenames.
 - Press Repeat twice on desktop or Android to loop one track. A **1** marks the mode.
   Click again to turn repeat off.

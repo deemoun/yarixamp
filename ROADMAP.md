@@ -1101,6 +1101,8 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       track changes available and preload the selected repeat target.
 - [x] [Stop Android playback when closing the player](#phase-1325--closing-the-player).
 - [x] Show local track and radio bitrate in Android skins and Now Playing.
+- [x] Reopen local Android playback on Play after headset removal or a stalled audio clock.
+- [ ] Verify unplug and reconnect on a physical USB headset during playback and pause.
 
 ## 1.0.6 — Windows MSI and desktop updates
 

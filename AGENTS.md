@@ -130,6 +130,9 @@ polling on its HandlerThread. MainActivity binds locally and detaches its
 observer when hidden. Never retain an activity in the background service.
 Use PlaybackService.stop(clearPosition = false) for task removal and the
 player close button. Preserve playback on Home, screen lock and rotation.
+Keep shared Android AAudio output in playback/output/android.rs. Request
+stop and wait for the stream on the control thread before closing it.
+Reopen interrupted local playback on Play. Never auto-switch a USB DAC to speakers.
 Promote playback only after a user action. Release the wake lock on pause
 and stop. A noisy route or manual pause must cancel pending focus resume.
 Use the opt-in media instrumentation only on a disposable fixture queue.

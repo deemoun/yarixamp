@@ -52,6 +52,7 @@ internal class PlaybackService : Service() {
     private var fadingIn = false
     private var gapless = true
     private var trackOutputMode = 0
+    private var reopenOnResume = false
     private var gain = 0
     fun audioOptions() {
         fade = preferences.getInt("crossfade", 0).coerceIn(0, 12)
@@ -275,11 +276,11 @@ internal class PlaybackService : Service() {
         }
     }
 
-    fun play(index: Int, startMs: Int = 0, automatic: Boolean = false) {
+    fun play(index: Int, startMs: Int = 0, automatic: Boolean = false, reopening: Boolean = false) {
         if (destroyed) return
         cancelClicks()
         val track = tracks.getOrNull(index) ?: return
-        retriedFlac = null
+        if (!reopening) retriedFlac = null
         if (!automatic) failedRows.clear()
         radioTitle = null
         current = index
@@ -289,8 +290,10 @@ internal class PlaybackService : Service() {
         val keepUsb = trackOutputMode == 2 && outputMode == 2
         trackOutputMode = outputMode
         val replayGain = gain
-        resumeMs = startMs
-        if (canSave) onStorage({ library.select(index, startMs) }) {}
+        if (!reopening) {
+            resumeMs = startMs
+            if (canSave) onStorage({ library.select(index, startMs) }) {}
+        }
         active = false
         paused = false
         frame = FloatArray(21)
@@ -313,13 +316,15 @@ internal class PlaybackService : Service() {
                 ui.post main@{
                     if (id != generation) return@main
                     active = true
-                    if (retriedFlac != track.id) onStorage({ library.mark(track.song) }) {}
+                    if (!reopening && retriedFlac != track.id) onStorage({ library.mark(track.song) }) {}
                     updateState()
                     changed?.invoke(false)
                     poll(id)
                 }
             } catch (e: Exception) {
                 val reason = when (e) {
+                    is IOException if outputMode == 2 && e.message?.startsWith("Output:") == true ->
+                        "${e.message} Or select System in Settings → Player → Audio output."
                     is IOException if e.message?.startsWith("Output:") == true -> e.message
                     is SecurityException -> "Access lost. Scan the library or pick the file again."
                     is java.io.FileNotFoundException -> "File unavailable. Rescan or pick it again."
@@ -450,7 +455,7 @@ internal class PlaybackService : Service() {
         }
     }
 
-    private fun poll(id: Int) {
+    private fun poll(id: Int, progressAt: Long = SystemClock.elapsedRealtime()) {
         if (id != generation || paused) return
         val live = radioTitle != null
         val ids = syncedIds
@@ -474,6 +479,14 @@ internal class PlaybackService : Service() {
             val title = if (bitrate != null) Native.nowPlaying(bitrate)?.take(128)?.takeUnless { "://" in it || it.isBlank() } else null
             ui.post main@{
                 if (id != generation) return@main
+                val now = SystemClock.elapsedRealtime()
+                val moved = row >= 0 || data[0] != frame[0]
+                // A disconnected stream can stop consuming PCM without reporting an error.
+                if (!live && trackOutputMode != 2 && (row == -3 || (row == -1 && !moved && now - progressAt >= 5000))) {
+                    pauseForRoute()
+                    message("Audio interrupted. Press Play to reopen the output.")
+                    return@main
+                }
                 if (row == -3) return@main stop("Audio output lost or bit-perfect volume changed.")
                 if (row == -2 && !live && trackOutputMode == 0 && data[1] - data[0] > 1f) {
                     val track = tracks.getOrNull(current)
@@ -520,7 +533,7 @@ internal class PlaybackService : Service() {
                 if (!live) prepareNext(id)
                 if (metadataChanged || row >= 0) publish()
                 changed?.invoke(row >= 0)
-                poll(id)
+                poll(id, if (moved) now else progressAt)
             }
         }, delay)
     }
@@ -669,7 +682,7 @@ internal class PlaybackService : Service() {
             } else {
                 val reconnect = active && !paused && radioTitle == null && trackOutputMode == 0 &&
                     Build.VERSION.SDK_INT >= 33 && preferences.getBoolean("bluetoothResume", false)
-                pause()
+                pauseForRoute()
                 if (reconnect) reconnectUntil = SystemClock.elapsedRealtime() + 60_000
             }
         }
@@ -725,6 +738,7 @@ internal class PlaybackService : Service() {
     }
 
     private fun beginPlayback(): Boolean {
+        reopenOnResume = false
         cancelReconnect()
         ui.removeCallbacks(expire)
         resumeOnGain = false
@@ -855,6 +869,14 @@ internal class PlaybackService : Service() {
         if (paused) resume() else pause()
     }
 
+    private fun pauseForRoute() {
+        pause()
+        if (paused && radioTitle == null && !reopenOnResume) {
+            reopenOnResume = true
+            worker.post { Native.stop() }
+        }
+    }
+
     private fun pause(transient: Boolean = false) {
         cancelReconnect()
         cancelClicks()
@@ -876,6 +898,10 @@ internal class PlaybackService : Service() {
 
     fun resume() {
         if (!paused || !active) return
+        if (reopenOnResume) {
+            val position = if (frame[1] > 0f) (frame[0] * 1000).toInt() else resumeMs
+            return play(current, position, reopening = true)
+        }
         paused = false
         if (!beginPlayback()) return
         worker.post { Native.pause(false) }

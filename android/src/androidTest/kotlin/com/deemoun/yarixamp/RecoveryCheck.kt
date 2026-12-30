@@ -29,7 +29,9 @@ internal fun Instrumentation.recoveryCheck(activity: MainActivity, await: (Strin
         runOnMainSync { player.focusChanged(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) }
         await("duck pauses") { player.paused }
         controls.pause()
-        waitForIdleSync()
+        // A quiet UI queue does not mean the media session has received Pause over Binder.
+        controls.seekTo(900)
+        await("manual pause and seek delivered") { player.paused && player.frame[0] == .9f }
         runOnMainSync { player.focusChanged(AudioManager.AUDIOFOCUS_GAIN) }
         check(player.paused) { "Manual pause must cancel focus resume" }
         controls.play()
@@ -41,6 +43,16 @@ internal fun Instrumentation.recoveryCheck(activity: MainActivity, await: (Strin
         }
         controls.play()
         await("output failure checkpoint") { !player.paused && player.frame[0] > 1f }
+        // Freeze only the native clock, as with a disconnected stream that sends no error.
+        val worker = PlaybackService::class.java.getDeclaredField("worker").apply { isAccessible = true }
+            .get(player) as android.os.Handler
+        worker.post { Native.pause(true) }
+        await("stalled output releases the stream") { player.paused && player.resumeMs >= 1000 }
+        val stalled = player.resumeMs
+        controls.play()
+        await("fresh output resumes the same track") {
+            player.current == 0 && player.active && !player.paused && player.frame[0] * 1000 > stalled + 200
+        }
         runOnMainSync {
             val position = (player.frame[0] * 1000).toInt()
             player.stop("Simulated output loss")
@@ -50,6 +62,13 @@ internal fun Instrumentation.recoveryCheck(activity: MainActivity, await: (Strin
             player.play(0)
         }
         await("resume disabled") { player.frame[0] > .25f }
+        runOnMainSync {
+            player.noisy.onReceive(player, android.content.Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+            check(player.paused && player.resumeMs == 0)
+            player.resume()
+            check(player.resumeMs == 0)
+        }
+        await("route restart without persistence") { player.active && player.frame[0] > .5f }
         runOnMainSync {
             player.checkpoint()
             check(player.resumeMs == 0)

@@ -3824,6 +3824,7 @@ dependencies = [
  "image",
  "lofty",
  "midly",
+ "ndk",
  "objc2 0.6.5",
  "objc2-audio-toolbox",
  "objc2-avf-audio",
