@@ -3,13 +3,13 @@
 YarixAmp is an independent MIT-licensed fork of [MacAmp](https://github.com/alexrel/macamp).
 Keep the classic skinned player fast, usable offline and free of telemetry.
 
-**Release — [1.0.6 · Windows MSI and desktop updates](#106--windows-msi-and-desktop-updates) in development.**
+**Release — [1.0.7 · Playback fixes](#107--playback-fixes) in development.**
 
 **Audio — 15.0 · Direct output and track-rate switching (hardware validation pending).**
 
 **Plug-ins — [14.8 · Plug-in manager and isolation checks](#phase-148--plug-in-manager-and-isolation-checks).**
 
-**Android — [13.24 · Android playback recovery and About](#phase-1324--android-playback-recovery-and-about).**
+**Android — [13.25 · Closing the player](#phase-1325--closing-the-player).**
 
 **Desktop — 17.7 · Settings controls and static WAL artwork (1.0.6).**
 
@@ -828,6 +828,16 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [x] Confirm the Pixel 10 sample ends at 1:01.080 in an independent decoder.
       Verify recovery on the emulator when the same document becomes readable again.
 
+## Phase 13.25 — Closing the player
+
+- [x] Stop local playback and radio when the user removes the task from
+      Recents or taps the classic or Modern player close button. Preserve
+      local resume preferences and cancel pending playback requests.
+- [x] Reproduce playback after a Recents swipe on 1.0.6 and verify shutdown
+      on 1.0.7 in an Android 11 x86-64 emulator. Check Home, screen lock,
+      rotation, resume, loopback radio and the classic and Modern close
+      buttons in portrait and landscape.
+
 ## Phase 14.0 — YarixAmp packages
 
 - [x] Define a versioned JSON manifest for `.yarixplugin` directories with
@@ -1083,6 +1093,10 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [ ] Verify the new checks on Windows and resolve the reported installer
       detection before restoring Windows downloads.
 - [ ] Check playback and upgrades on physical desktops.
+
+## 1.0.7 — Playback fixes
+
+- [x] [Stop Android playback when closing the player](#phase-1325--closing-the-player).
 
 ## 1.0.6 — Windows MSI and desktop updates
 

@@ -1,5 +1,11 @@
 # YarixAmp changelog
 
+## 1.0.7 — Unreleased
+
+- Stop Android music and radio when you swipe YarixAmp away in Recents
+  or tap the player’s close button in classic or Winamp Modern skins.
+  Pressing Home still lets you listen in the background.
+
 ## 1.0.6 — Unreleased
 
 - Include a signed Android APK for ARM64 and x86-64 alongside desktop

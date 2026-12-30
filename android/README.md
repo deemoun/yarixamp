@@ -273,6 +273,12 @@ without microphone access and suspend when paused or hidden.
 
 ## Background controls
 
+Press Home or lock the screen to keep listening. To end playback, swipe
+YarixAmp away in Recents or tap **×** on the classic or Winamp Modern
+player title bar. Closing disconnects radio and saves the local position
+if **Remember playback position** is enabled. Reopen the app and press
+**Play** to resume.
+
 Start a track to enable the Android media notification. Tap the card to
 return to the player. Use the notification, lock screen or headset controls
 to pause, resume and skip tracks. Drag the notification slider to seek.
@@ -499,7 +505,8 @@ This opt-in check changes the selected row. It checks app UID transmit
 counters at startup and through the offline dialogs, exercises a synthetic
 Museum catalog, installs and removes a generated WSZ, previews a static WAL,
 and selects loopback FLAC, AAC-LC and HE-AAC stations from a fixture
-directory. It checks manual pause during focus loss, resume after an output
+directory. It checks task removal during local playback and radio,
+manual pause during focus loss, resume after an output
 error, disabled resume, playback during skin changes and a replacement CUE
 segment queued near a crossfade. On Android 10+ it also opens deleted and
 corrupt disposable documents and checks skip and repeat limits.

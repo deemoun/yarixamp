@@ -397,6 +397,10 @@ class MainActivity : Activity() {
         }
         if (modern || fixed == null) {
             main.button("About YarixAmp", if (modern) Rect(319,131,354,164) else Rect(248,85,275,116)) { about() }
+            main.button("Close player", if (modern) Rect(324,0,354,28) else Rect(251,0,275,21)) {
+                player.stop(clearPosition = false)
+                finishAndRemoveTask()
+            }
         }
         if (modern) {
             val menu = listOf<() -> Unit>({ pick() }, actions[1], { settings() }, {

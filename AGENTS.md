@@ -120,7 +120,7 @@ Preserve bundle IDs and API 1 behavior. Only send stationURL with an active
 network grant and radio.record. Keep credential-bearing URLs private.
 Test file writes on disposable copies and servers on loopback only.
 
-### Android core and Kotlin host · Phases 13.0–13.24
+### Android core and Kotlin host · Phases 13.0–13.25
 
 Android and desktop now share `main`. Keep the core
 an rlib. Keep JNI in `crates/android` and use only the application context
@@ -128,6 +128,8 @@ for process-wide CPAL initialization. PlaybackService owns the Rust session,
 queue, mix, focus, MediaSession and notification. Keep JNI transport and
 polling on its HandlerThread. MainActivity binds locally and detaches its
 observer when hidden. Never retain an activity in the background service.
+Use PlaybackService.stop(clearPosition = false) for task removal and the
+player close button. Preserve playback on Home, screen lock and rotation.
 Promote playback only after a user action. Release the wake lock on pause
 and stop. A noisy route or manual pause must cancel pending focus resume.
 Use the opt-in media instrumentation only on a disposable fixture queue.

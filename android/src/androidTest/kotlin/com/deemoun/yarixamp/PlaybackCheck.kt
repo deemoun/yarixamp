@@ -626,6 +626,10 @@ class PlaybackCheck : Instrumentation() {
                         player.radioTitle == "Test FM" && player.frame[0] > 0f && player.frame.drop(2).max() > .01f
                     }
                     check(controller.playbackState!!.actions and PlaybackState.ACTION_SEEK_TO == 0L)
+                    if (name == "tone.flac") runOnMainSync {
+                        player.onTaskRemoved(activity.intent)
+                        check(!player.session.isActive && !player.active && player.radioTitle == null)
+                    }
                     await("radio end") { !player.active && player.radioTitle == null }
                 }
             }

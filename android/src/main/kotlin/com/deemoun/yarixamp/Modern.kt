@@ -72,6 +72,7 @@ internal class Modern(atlas: Map<String, IntArray>) {
                mix: FloatArray, shuffle: Boolean, repeat: Boolean, drawer: Boolean, playlist: Boolean) = with(canvas) {
         drawColor(0xff9098aa.toInt())
         title("WINAMP")
+        part("wasabi.button.exit", 337, 4)
         part("wasabi.menubar.left", 0, 18)
         part("wasabi.menubar.center", 5, 18, 304, 17)
         part("wasabi.menubar.right", 309, 18)

@@ -822,10 +822,11 @@ internal class PlaybackService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "WidgetPlay" && !session.isActive) {
+            val id = generation
             startForeground(1, Notification.Builder(this, "playback").setSmallIcon(R.drawable.ic_playback)
                 .setContentTitle("YarixAmp").setContentIntent(reopen).build())
             onStorage({ Unit }) {
-                if (session.isActive) return@onStorage
+                if (id != generation || session.isActive) return@onStorage
                 if (tracks.isEmpty()) {
                     message("Open YarixAmp and add music first.")
                     stopForeground(STOP_FOREGROUND_REMOVE)
@@ -902,6 +903,10 @@ internal class PlaybackService : Service() {
         stopSelf()
         changed?.invoke(wasRadio)
         if (error != null) message(error)
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        stop(clearPosition = false)
     }
 
     override fun onDestroy() {

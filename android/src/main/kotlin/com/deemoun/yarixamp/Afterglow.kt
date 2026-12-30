@@ -172,6 +172,7 @@ private inline fun playerLayers(state: String, position: Int, duration: Int, mix
                                 draw: (String, Int, Int) -> Unit) {
     draw("MAIN_BG", 0, 0)
     draw("TITLEBAR_SEL", 0, 0)
+    draw("CLOSE", 264, 3)
     buttons.forEachIndexed { i, key ->
         draw(key, if (i == 5) 136 else 16 + 23 * i, if (i == 5) 89 else 88)
     }

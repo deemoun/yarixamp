@@ -17,6 +17,15 @@ internal fun Instrumentation.recoveryCheck(activity: MainActivity, await: (Strin
             player.play(0)
         }
         await("recovery source") { player.frame[0] > .25f }
+        runOnMainSync {
+            val position = (player.frame[0] * 1000).toInt()
+            player.onTaskRemoved(activity.intent)
+            check(!player.active && !player.session.isActive && player.resumeMs == position)
+            player.focusChanged(AudioManager.AUDIOFOCUS_GAIN)
+            check(!player.session.isActive)
+            player.play(0, player.resumeMs)
+        }
+        await("resume after task removal") { player.frame[0] > .5f }
         runOnMainSync { player.focusChanged(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) }
         await("duck pauses") { player.paused }
         controls.pause()
