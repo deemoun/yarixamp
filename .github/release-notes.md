@@ -4,6 +4,7 @@ YarixAmp {{VERSION}} brings a new Windows installer, a dedicated Winamp Modern l
 
 ## Highlights since 1.0.5
 
+- **Android.** Browse albums, manage the queue and open visualizations from Now Playing. This release also improves FLAC playback and supports more WAL skins.
 - **Windows setup.** The per-user MSI remembers your file types while you remove an older Inno Setup installation. You can also download the standalone player.
 - **Winamp Modern and other WAL skins.** Install Winamp Modern from the Skin Museum to use its original player layout, CONFIG drawer, color themes and resizable playlist. More WAL skins now show their own backgrounds, buttons and sliders.
 - **Settings and menus.** Settings uses your skin’s colors for sliders, fields and checkboxes. Larger menus follow your display scaling, and the Settings sidebar shows keyboard shortcuts.
@@ -25,23 +26,24 @@ YarixAmp {{VERSION}} brings a new Windows installer, a dedicated Winamp Modern l
 | Windows x64 | [Standalone EXE]({{ASSET}}-Windows-x86_64.exe) · [Notices]({{ASSET}}-Windows-x86_64.notices.txt) |
 | Linux x86-64 | [AppImage]({{ASSET}}-Linux-x86_64.AppImage) |
 | Linux ARM64 | [AppImage]({{ASSET}}-Linux-aarch64.AppImage) |
+| Android 9+ · ARM64 and x86-64 | [Signed APK]({{ASSET}}-android-release.apk) |
 
 [SHA-256 checksums]({{REPO}}/releases/download/v{{VERSION}}/SHA256SUMS)
 
 ## Install or update
 
 1. Download the file for your system and compare its SHA-256 with **SHA256SUMS**. [Verification commands]({{REPO}}/blob/v{{VERSION}}/MANUAL.md#install-a-desktop-release)
-2. Upgrading an existing installation? Quit the player and back up your [whole profile]({{REPO}}/blob/v{{VERSION}}/MANUAL.md#desktop-settings-and-sessions). Keep the portable marker and data folder together if you use portable mode.
+2. Upgrading a desktop installation? Quit the player and back up your [whole profile]({{REPO}}/blob/v{{VERSION}}/MANUAL.md#desktop-settings-and-sessions). Keep the portable marker and data folder together if you use portable mode.
 
 - **macOS** — Open the DMG and drag YarixAmp to Applications.
 - **Windows** — Quit YarixAmp and open the MSI first. If the wizard detects Inno Setup, keep it open while you confirm removal in Windows Settings. Return to the wizard, select **Check again** and review your formats. Your profile stays in place. For standalone use, keep the EXE and notices together.
 - **Linux** — Mark the AppImage executable and open it on Ubuntu 24.04 or a compatible desktop.
+- **Android** — Open the signed APK to install. Android cannot update a debug or trial build signed with a different key. Uninstalling clears private playlists and settings. [Android guide]({{REPO}}/blob/v{{VERSION}}/android/README.md)
 
 The Mac app is ad hoc signed without notarization. Windows binaries are unsigned. Your OS may show a warning.
 
 ## Compatibility and privacy
 
-- These downloads are for desktop only. The [Android test builds]({{REPO}}/blob/v{{VERSION}}/android/README.md) use temporary signatures. Android development highlights include the redesigned library, Now Playing, queue editing, visualizations, FLAC playback fixes and support for more WAL skins.
 - AAC, H.264 and HEVC depend on installed system decoders. YarixAmp does not fetch codecs automatically.
 - Local playback and manual plug-in installation work offline. Update checks are opt-in. No account or telemetry.
 

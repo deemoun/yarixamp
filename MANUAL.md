@@ -19,6 +19,7 @@ Download **SHA256SUMS** from the same release. Open a terminal or PowerShell in 
 | Windows · x64 | `Get-FileHash -Algorithm SHA256 .\YarixAmp-1.0.6-Windows-x86_64.msi` |
 | Linux · x86-64 | `sha256sum YarixAmp-1.0.6-Linux-x86_64.AppImage` |
 | Linux · ARM64 | `sha256sum YarixAmp-1.0.6-Linux-aarch64.AppImage` |
+| Android · ARM64 and x86-64 | `sha256sum YarixAmp-1.0.6-android-release.apk` |
 
 The macOS app is ad hoc signed without notarization. Windows binaries are unsigned. You may see an operating system warning.
 
@@ -1159,8 +1160,9 @@ adapters for windows, media keys and video presentation.
 
 ## Manual builds
 
-Open [Actions → YarixAmp Main Release (Desktop + Android Debug)](https://github.com/deemoun/yarixamp/actions/workflows/rust.yml),
-click **Run workflow** and choose a branch. Pushes and pull requests never start a build.
+Open [Actions → YarixAmp Main Release](https://github.com/deemoun/yarixamp/actions/workflows/rust.yml),
+click **Run workflow** and select `main` for a full release.
+Pushes and pull requests never start a build.
 
 The default version lives in `[workspace.package]` in the root `Cargo.toml`.
 For a permanent bump, change that one value and run `cargo update --workspace --offline`
@@ -1175,10 +1177,10 @@ differ from the app in Applications.
   those edits. A suffix like `-rc.1` marks the draft as a pre-release.
 - The desktop builds run on Apple Silicon, Linux x86-64, Linux ARM64 and Windows
   x64. Select **Also build separate macOS Intel** for a fifth, cross-built desktop target.
-- A full run also builds and lints [Android](android/README.md#manual-apk-build)
-  at the selected version. The desktop draft waits for this check to pass.
-  Find the debug APK and checksum under **Artifacts** on the run page.
-  Windows-only and video-only runs skip Android.
+- A full run builds and lints [Android](android/README.md#manual-apk-build)
+  at the selected version. A separate runner signs the APK and verifies
+  its certificate. Windows-only and video-only runs skip Android.
+  For debug builds use **YarixAmp Android Debug APK**.
 - Leave **video_only** and **windows_only** off to build a release. The workflow checks the tag
   before starting the builds and again before creating the draft. Short
   video sync checks run on Windows and Linux as part of the workspace tests.
@@ -1191,8 +1193,10 @@ differ from the app in Applications.
   writes for that run. Existing caches remain available for future runs.
 - After all release builds succeed, the workflow creates an **unpublished draft**
   for the selected commit. Its assets are the macOS DMG and ZIP, both Linux AppImages,
-  the Windows installer and standalone EXE, corresponding source, notices, the license and `SHA256SUMS`. CLI archives and the
-  extra Linux tarballs and Windows ZIP stay in the workflow artifacts.
+  the Windows installer and standalone EXE, the signed Android APK,
+  corresponding source, notices, the license and `SHA256SUMS`.
+  CLI archives, extra Linux tarballs and the Windows ZIP stay in the
+  workflow artifacts.
 - Only the draft job needs write access to repository contents. An existing tag
   or release with the requested version stops draft creation. Inspect any
   existing draft before retrying, including incomplete uploads. Publication

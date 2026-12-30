@@ -2,6 +2,8 @@
 
 ## 1.0.6 — Unreleased
 
+- Include a signed Android APK for ARM64 and x86-64 alongside desktop
+  downloads and list its checksum in `SHA256SUMS`.
 - Follow the project's desktop update policy to recommend a specific stable
   release or skip a withdrawn version. Confirmation opens the selected tag.
 - Open the Android visualizer from Now Playing for a spectrum analyzer with

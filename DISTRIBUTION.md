@@ -64,13 +64,12 @@ authoritative. Review licensing for the final distribution separately.
 
 ## Android APKs
 
-Full [main release runs](.github/workflows/rust.yml) build and lint Android
-at the selected version. The debug APK and checksum stay in Actions artifacts.
-Only desktop artifacts are downloaded for draft creation.
-
-The [manual release build](android/README.md#manual-apk-build) produces
-a non-debuggable `YarixAmp-<version>-android-release.apk` and a SHA-256
-sidecar. Only the isolated signing job uses the permanent certificate.
+[Main Release](.github/workflows/rust.yml) builds and lints Android at
+the selected version. An isolated job signs the APK and verifies the
+production certificate. The draft job checks the signed APK's checksum
+before adding `YarixAmp-<version>-android-release.apk` to the release
+and listing it in `SHA256SUMS`. The source archive includes the Android
+project. [Debug builds](.github/workflows/android.yml) stay separate.
 Verify an in-place upgrade before public distribution. Never publish
 unsigned, trial or debug APKs.
 

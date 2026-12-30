@@ -4,10 +4,11 @@ Play local albums offline on **Android 9 or newer** with the same Rust playback
 engine as [YarixAmp for desktop](../README.md). The Android app pairs the
 Afterglow player and ten-band EQ with touch controls for phones and tablets.
 
-**1.0.6 is a test build** for ARM64 and x86-64. [Build a debug APK](#build-on-macos-or-linux)
-or [use the manual build workflows](#manual-apk-build). Trial APKs use temporary
-signing keys. Test them on a disposable emulator to avoid losing saved playlists
-and settings when switching builds.
+Starting with 1.0.6, look for the signed `YarixAmp-<version>-android-release.apk` in
+[GitHub Releases](https://github.com/deemoun/yarixamp/releases).
+One APK supports ARM64 and x86-64. For testing, [build a debug APK](#build-on-macos-or-linux)
+or [use the debug workflow](#manual-apk-build). Use a disposable emulator
+when switching signing keys to avoid losing private playlists and settings.
 
 <p align="center">
   <img src="../guide/images/android-player.png" width="39%" alt="Afterglow player with the equalizer and local playlist">
@@ -350,22 +351,16 @@ to check the Android resources and code locally.
 
 ## Manual APK build
 
-The [YarixAmp Main Release (Desktop + Android Debug)](../.github/workflows/rust.yml)
-workflow runs Android checks alongside the desktop builds. A full run uploads
-`YarixAmp-<version>-android-debug` under **Artifacts** with the player APK
-and its SHA-256 checksum. The APK stays out of the desktop release draft.
-Gradle signs debug APKs automatically. No signing secrets are required.
+[YarixAmp Main Release](../.github/workflows/rust.yml) on `main` builds and
+lints the Android release variant alongside the desktop builds. A separate
+runner signs and verifies the APK. The shared draft includes
+`YarixAmp-<version>-android-release.apk` and its digest in `SHA256SUMS`.
+The one-day `unsigned-android-*` artifact is only for transfer between jobs.
 
-For Android alone, choose **Run workflow** on either of these read-only
-workflows. Neither runs an emulator or creates a release.
-
-- [YarixAmp Android Debug APK](../.github/workflows/android.yml) builds both
-  debug APKs and runs lint. Only the player and checksum are uploaded.
-- [YarixAmp Android Release APK (Production)](../.github/workflows/android-release.yml)
-  runs on `main`. It builds and lints the release variant, then signs it
-  on a separate runner. Download `YarixAmp-<version>-android-release` for
-  the verified APK and SHA-256 checksum. The one-day `unsigned-android-*`
-  artifact is only for transfer between jobs.
+For Android testing alone, choose **Run workflow** on
+[YarixAmp Android Debug APK](../.github/workflows/android.yml). It runs lint
+and builds both debug APKs. Only the player and its checksum are uploaded.
+Gradle signs debug APKs automatically without production secrets.
 
 The `android-production` environment allows only the `main` branch.
 Its secrets are `ANDROID_KEYSTORE_BASE64` (single-line Base64 of the

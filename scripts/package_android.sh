@@ -9,8 +9,7 @@ fi
 cd "$(dirname "$0")/.."
 tools="${ANDROID_HOME:?Set ANDROID_HOME}/build-tools/${BUILD_TOOLS:-36.0.0}"
 production_cert=c6d3816a145637ed7151fddd8f3ed71da5bc05c92628e93796aab9dd780ecc10
-version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+version=$(python3 scripts/release_version.py --version="${2:-}")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -41,7 +40,7 @@ case "${1:-}" in
     apk=android/build/outputs/apk/debug/YarixAmp-debug.apk
     name="YarixAmp-$version-android-debug"
     ;;
-  *) echo "Usage: $0 debug|trial|release" >&2; exit 2 ;;
+  *) echo "Usage: $0 debug|trial|release [version]" >&2; exit 2 ;;
 esac
 
 "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$work/certs"

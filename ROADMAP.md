@@ -1016,12 +1016,9 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       16 KB ZIP alignment, permissions, JNI libraries, notices and checksum.
 - [x] Install and cold-start the signed trial on a clean ARM64 emulator
       with 16 KB pages. Confirm version code 1000004 and target API 36.
-- [x] Prepare and statically validate a separate read-only
-      [manual release workflow](.github/workflows/android-release.yml).
-      Retain manual debug builds and share packaging checks.
-- [x] Include Android debug builds, lint and APK verification in the
-      [main release workflow](.github/workflows/rust.yml). Keep the APK
-      and checksum in Actions artifacts only.
+- [x] Include the signed Android APK and its checksum in the shared
+      [Main Release](.github/workflows/rust.yml) draft. Keep the
+      [debug workflow](.github/workflows/android.yml) separate.
 - [x] Set up a permanent signing key and main-only GitHub environment.
       Isolate signing from Gradle and verify the release certificate.
 - [ ] Before public Android distribution, verify in-place upgrades and

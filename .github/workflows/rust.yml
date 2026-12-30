@@ -1,4 +1,4 @@
-name: YarixAmp Main Release (Desktop + Android Debug)
+name: YarixAmp Main Release
 "on":
   workflow_dispatch:
     inputs:
@@ -41,6 +41,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Require main for production signing
+        if: github.ref != 'refs/heads/main' && !inputs.video_only && !inputs.windows_only
+        run: |
+          echo "::error::Run a full release from main to sign the Android APK."
+          exit 1
       - name: Resolve and validate release version
         id: version
         env:
@@ -69,11 +74,13 @@ jobs:
           fi
 
   android:
-    name: Android debug APK and lint
+    name: Android release APK and lint
     needs: prepare
     if: ${{ !inputs.video_only && !inputs.windows_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    outputs:
+      artifact: unsigned-android-${{ github.run_attempt }}
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       BUILD_TOOLS: "36.0.0"
@@ -85,7 +92,47 @@ jobs:
         run: python3 scripts/release_version.py --apply --version="$VERSION"
       - uses: ./.github/actions/android-apk
         with:
-          variant: debug
+          variant: release
+
+  sign_android:
+    name: Sign and verify Android release
+    needs: [prepare, android]
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      BUILD_TOOLS: "36.0.0"
+    environment: android-production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/package_android.sh
+            scripts/release_version.py
+            Cargo.toml
+            LICENSE
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: ${{ needs.android.outputs.artifact }}
+          path: android/build
+      - name: Install Android signing tools
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;$BUILD_TOOLS"'
+      - name: Sign and verify release APK
+        id: package
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: bash scripts/package_android.sh release "$VERSION"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            build/android-apk/${{ steps.package.outputs.name }}.apk
+            build/android-apk/${{ steps.package.outputs.name }}.apk.sha256
+          if-no-files-found: error
+          compression-level: 0
 
   build:
     needs: prepare
@@ -207,8 +254,9 @@ jobs:
         if: matrix.os == 'ubuntu-24.04'
         run: |
           src="build/YarixAmp-$VERSION-sources.tar.gz"
-          git ls-files -z -- .cargo .gitattributes .github/updates.json Cargo.lock Cargo.toml LICENSE MANUAL.md DISTRIBUTION.md run.sh run.bat scripts crates plugins resources assets vendor | tar -czf "$src" --null -T -
+          git ls-files -z -- .cargo .gitattributes .github/updates.json Cargo.lock Cargo.toml LICENSE MANUAL.md DISTRIBUTION.md run.sh run.bat scripts android crates plugins resources assets vendor | tar -czf "$src" --null -T -
           tar -xOzf "$src" vendor/FFmpeg/ffmpeg-9.0.2.tar.xz | cmp - vendor/FFmpeg/ffmpeg-9.0.2.tar.xz
+          tar -xOzf "$src" android/build.gradle | cmp - android/build.gradle
           tar -xOzf "$src" Cargo.toml | cmp - Cargo.toml
           tar -xOzf "$src" .github/updates.json | cmp - .github/updates.json
       - name: Build Linux desktop and verify video in the archive and AppImage
@@ -398,7 +446,7 @@ jobs:
             build/video-codecs/video-codecs.txt
 
   draft:
-    needs: [prepare, build, android]
+    needs: [prepare, build, sign_android]
     if: ${{ !inputs.video_only && !inputs.windows_only }}
     timeout-minutes: 15
     runs-on: ubuntu-24.04
@@ -421,6 +469,10 @@ jobs:
           pattern: YarixAmp-${{ needs.prepare.outputs.version }}-@(macOS|Linux|Windows)-*
           path: packages
           merge-multiple: true
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: YarixAmp-${{ needs.prepare.outputs.version }}-android-release
+          path: packages
       - name: Verify assets and create an unpublished draft
         working-directory: packages
         env:
@@ -433,12 +485,14 @@ jobs:
           prefix="YarixAmp-$VERSION"
           assets=("$prefix-macOS-arm64.dmg" "$prefix-macOS-arm64.zip" "$prefix-Linux-x86_64.AppImage"
                   "$prefix-Linux-aarch64.AppImage" "$prefix-Windows-x86_64.msi"
-                  "$prefix-Windows-x86_64.exe" "$prefix-Windows-x86_64.notices.txt" "$prefix-sources.tar.gz" LICENSE)
+                  "$prefix-Windows-x86_64.exe" "$prefix-Windows-x86_64.notices.txt" "$prefix-android-release.apk"
+                  "$prefix-sources.tar.gz" LICENSE)
           if [[ "$INTEL" == true ]]; then assets+=("$prefix-macOS-x86_64.dmg" "$prefix-macOS-x86_64.zip"); fi
           for file in "${assets[@]}"; do
             test -s "$file" || { echo "::error::Missing $file"; exit 1; }
           done
           sha256sum --check --strict "$prefix"-macOS-*.zip.sha256 "$prefix"-macOS-*.dmg.sha256
+          sha256sum --check --strict "$prefix-android-release.apk.sha256"
           sha256sum "${assets[@]}" > SHA256SUMS
           gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name' > tags.txt
           if grep -Fxq "$tag" tags.txt; then

@@ -16,6 +16,14 @@ class ReleaseVersionTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 resolve(value, current)
 
+    def test_android_signing_checkout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = root / "Cargo.toml"
+            manifest.write_text('[workspace.package]\nversion = "1.0.6"\n')
+            self.assertEqual(configure(root, "1.0.7-rc.1"), "1.0.7-rc.1")
+            self.assertEqual(configure(root, ""), "1.0.6")
+
     def test_build_checkout(self):
         workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]
         manifests = [Path(member) / "Cargo.toml" for member in workspace["members"]]

@@ -4,7 +4,7 @@
 
 A Winamp-style music player for **macOS, Windows, Linux and Android**. Queue an album, tune the ten-band equalizer and watch the spectrum move with the music. Desktop and Android share a Rust playback engine. Local playback works offline without an account or telemetry.
 
-**[Download for desktop](https://github.com/deemoun/yarixamp/releases/latest)** · **[Android test builds](#android)** · [Installation](#from-a-packaged-build) · [Desktop manual](MANUAL.md) · [What's new](CHANGELOG.md) · [Report a bug](https://github.com/deemoun/yarixamp/issues/new?template=bug_report.md)
+**[Downloads](https://github.com/deemoun/yarixamp/releases/latest)** · **[Android](#android)** · [Installation](#from-a-packaged-build) · [Desktop manual](MANUAL.md) · [What's new](CHANGELOG.md) · [Report a bug](https://github.com/deemoun/yarixamp/issues/new?template=bug_report.md)
 
 <p align="center">
   <img src="guide/images/afterglow.png" width="48%" alt="Desktop Afterglow player with spectrum display, ten-band equalizer and playlist">
@@ -23,7 +23,7 @@ Screenshots show YarixAmp 1.0.6 on macOS and an Android emulator with the bundle
 
 ## Android
 
-**Android 9 or newer · ARM64 and x86-64.** Android is available for testing separately from desktop releases. [Build a debug APK](android/README.md#build-on-macos-or-linux) or [run a manual APK build](android/README.md#manual-apk-build). Use a disposable emulator for trial APKs. Each trial uses a different signing key, and uninstalling clears private playlists and settings.
+**Android 9 or newer · ARM64 and x86-64.** Starting with 1.0.6, download the signed `YarixAmp-<version>-android-release.apk` from [GitHub Releases](https://github.com/deemoun/yarixamp/releases). For testing, use the [separate debug build](android/README.md#manual-apk-build). Android cannot update a differently signed debug or trial installation in place. Uninstalling clears private playlists and settings.
 
 <p align="center">
   <img src="guide/images/android-player.png" width="31%" alt="Android Afterglow player with equalizer and playlist">

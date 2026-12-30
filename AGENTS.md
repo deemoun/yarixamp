@@ -248,9 +248,9 @@ with periodic updates disabled. Exercise SystemCheck.kt through the media
 test on a disposable emulator. Report head-unit testing separately from
 platform MediaBrowser and simulated headset checks.
 
-Keep android.yml (debug) and android-release.yml (production) manual-only
-with read-only permissions. Share .github/actions/android-apk. Keep signing
-on a separate runner. See phase 16.2 below.
+Keep android.yml (debug) and rust.yml (Main Release) manual-only.
+Share .github/actions/android-apk. Keep production signing on a separate
+read-only runner. Only the draft job has write access. See phase 16.2 below.
 Keep long playback probes in androidTest. Use the [soak procedure](android/README.md#long-playback-check)
 on a disposable queue. Compare visible and screen-off samples separately.
 Verify the playback wake lock is released after Stop. Emulator CPU time,
