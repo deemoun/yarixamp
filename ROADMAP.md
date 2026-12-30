@@ -9,7 +9,7 @@ Keep the classic skinned player fast, usable offline and free of telemetry.
 
 **Plug-ins — [14.8 · Plug-in manager and isolation checks](#phase-148--plug-in-manager-and-isolation-checks).**
 
-**Android — [13.23 · Visualizations and spectrum analyzer](#phase-1323--visualizations-and-spectrum-analyzer).**
+**Android — [13.24 · Android playback recovery and About](#phase-1324--android-playback-recovery-and-about).**
 
 **Desktop — 17.7 · Settings controls and static WAL artwork (1.0.6).**
 
@@ -818,6 +818,15 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       paused or hidden and reuse the Rust session without microphone access.
 - [x] Check audio signals, rotation, immersive controls and background mode
       on Android 11 x86-64 at 360×720 and 720×1280 in both orientations.
+
+## Phase 13.24 — Android playback recovery and About
+
+- [x] Open About from the classic and Modern logos or Settings. Show the
+      installed version and offer manual links to GitHub and the latest release.
+- [x] Distinguish premature EOF from normal completion for standalone FLAC
+      on System output. Retry once and retain the resume point on failure.
+- [x] Confirm the Pixel 10 sample ends at 1:01.080 in an independent decoder.
+      Verify recovery on the emulator when the same document becomes readable again.
 
 ## Phase 14.0 — YarixAmp packages
 

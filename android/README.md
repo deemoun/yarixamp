@@ -83,6 +83,11 @@ samples are unsupported.
 
 ## Settings and gestures
 
+Tap the logo next to Repeat on Afterglow or Winamp Modern, or choose
+**Settings → About** on any skin. **Repository** opens the project on GitHub.
+**Check for updates** opens the latest public release in your browser so
+you can compare it with the installed version shown in About.
+
 Tap the gear next to **Skins**. **Player** groups playback, audio output,
 gestures and panel visibility. **Text** groups font and scrolling choices.
 Settings and Effects stack their sections on narrow screens and place them
@@ -93,6 +98,11 @@ turn it on to continue past missing or undecodable files when advancing
 automatically. The player keeps those rows in the queue and stops if it runs
 out of candidates. Manual selections, Repeat One and output errors still stop
 on failure. A failed reopen preserves the saved position for a later retry.
+
+With System output, if a standalone FLAC ends more than a second before
+its declared duration, the player tries to reopen it once at the last
+decoded position. If the file is incomplete, check the original or try a
+local copy. Enable **Remember playback position** to keep the recovery point.
 
 On **Text**, choose System, Bold, Monospace or Serif
 independently for the playlist, library and track title. Both lists offer

@@ -53,6 +53,29 @@ internal fun Instrumentation.recoveryCheck(activity: MainActivity, await: (Strin
         check(resolver.delete(missing, null, null) == 1)
         val corrupt = coverFixture()
         try {
+            // A one-second FLAC advertises a longer stream, as with a short provider read.
+            val short = context.assets.open("tone.flac").use { it.readBytes() }
+            java.nio.ByteBuffer.wrap(short).putInt(22, 80000)
+            checkNotNull(resolver.openOutputStream(corrupt, "wt")).use { it.write(short) }
+            runOnMainSync {
+                prefs.edit().putBoolean("resume", true).apply()
+                player.restore(Playlist(listOf(Song(corrupt, "Short.flac")) + saved.songs, 0))
+                player.play(0)
+            }
+            await("short FLAC starts") { player.frame[0] > .1f }
+            await("short FLAC keeps its position without advancing or looping") {
+                !player.session.isActive && player.current == 0 && player.resumeMs in 900..1100
+            }
+            // The decoder already buffered the short stream. Restore data at the same URI.
+            runOnMainSync { player.play(0) }
+            await("short FLAC buffered") { player.frame[0] > .1f }
+            checkNotNull(resolver.openInputStream(saved.songs.first().uri)).use { input ->
+                checkNotNull(resolver.openOutputStream(corrupt, "wt")).use { input.copyTo(it) }
+            }
+            await("same FLAC resumes past the short read") {
+                player.current == 0 && player.frame[0] > 1.2f && player.frame[1] > 10f
+            }
+            runOnMainSync { player.stop() }
             checkNotNull(resolver.openOutputStream(corrupt, "wt")).use { it.write("invalid audio".toByteArray()) }
             val first = Song(missing, "Missing.flac")
             val second = Song(corrupt, "Broken.flac")

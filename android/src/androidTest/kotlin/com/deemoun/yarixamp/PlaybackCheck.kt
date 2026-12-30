@@ -196,6 +196,11 @@ class PlaybackCheck : Instrumentation() {
             }
             activity.findViewById<android.view.View>(R.id.settings).performClick()
         }
+        click("About")
+        click("OK", whenVisible = "Dmitry Yarygin")
+        click("About YarixAmp")
+        click("OK", whenVisible = "for Android")
+        runOnMainSync { activity.findViewById<android.view.View>(R.id.settings).performClick() }
         click("Text")
         val options = activity.player.preferences
         if (checkUi) {

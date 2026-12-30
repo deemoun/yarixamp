@@ -40,6 +40,7 @@ internal class PlaybackService : Service() {
     private var canSave = false
     val tracks = mutableListOf<Track>()
     private var nextId = 0L
+    private var retriedFlac: Long? = null
     private val failedRows = mutableSetOf<Long>()
     private var syncedIds = LongArray(0)
     @Volatile private var queueRevision = 0
@@ -273,6 +274,7 @@ internal class PlaybackService : Service() {
         if (destroyed) return
         cancelClicks()
         val track = tracks.getOrNull(index) ?: return
+        retriedFlac = null
         if (!automatic) failedRows.clear()
         radioTitle = null
         current = index
@@ -306,7 +308,7 @@ internal class PlaybackService : Service() {
                 ui.post main@{
                     if (id != generation) return@main
                     active = true
-                    onStorage({ library.mark(track.song) }) {}
+                    if (retriedFlac != track.id) onStorage({ library.mark(track.song) }) {}
                     updateState()
                     changed?.invoke(false)
                     poll(id)
@@ -466,6 +468,20 @@ internal class PlaybackService : Service() {
             ui.post main@{
                 if (id != generation) return@main
                 if (row == -3) return@main stop("Audio output lost or bit-perfect volume changed.")
+                if (row == -2 && !live && trackOutputMode == 0 && data[1] - data[0] > 1f) {
+                    val track = tracks.getOrNull(current)
+                    if (track != null && track.song.extension == "flac" && !track.song.segment) {
+                        val position = (data[0] * 1000).toInt()
+                        if (position > 0 && retriedFlac != track.id && !paused) {
+                            play(current, position)
+                            retriedFlac = track.id
+                        } else {
+                            if (position > 0) frame = data
+                            stop("FLAC ended early. Check the file or try a local copy.")
+                        }
+                        return@main
+                    }
+                }
                 if (row == -2) return@main when {
                     live -> stop("Station ended.")
                     repeatOne && frame[0] <= 0f -> stop("Could not repeat this track.")
@@ -477,6 +493,7 @@ internal class PlaybackService : Service() {
                     if (index !in tracks.indices) return@main step(false, true)
                     fadingIn = trackOutputMode == 0 && fade > 0 && frame[1] > 2 * fade
                     current = index
+                    retriedFlac = null
                     preloaded = false
                     resumeMs = 0
                     val song = tracks[index].song

@@ -377,8 +377,14 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_tick(
         }
         let mut row = -1;
         let fade = p.next.as_ref().map_or(0., |n| n.overlap);
+        // tick clears the deck on EOF. Preserve its final source position for short reads.
+        let end = [
+            session.position() as f32,
+            session.player().duration() as f32,
+        ];
         if let Some(overlap) = session.tick(fade) {
             let Some(next) = p.next.take() else {
+                let _ = env.set_float_array_region(&snapshot, 0, &end);
                 *player = None;
                 return -2;
             };

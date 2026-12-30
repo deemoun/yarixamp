@@ -262,6 +262,24 @@ class MainActivity : Activity() {
         render(false)
     }
 
+    private fun about() {
+        val version = packageManager.getPackageInfo(packageName, 0).versionName
+        fun open(path: String) {
+            val url = android.net.Uri.parse("https://github.com/deemoun/yarixamp$path")
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, url))
+            } catch (_: android.content.ActivityNotFoundException) {
+                player.message("No browser available. Visit $url")
+            }
+        }
+        AlertDialog.Builder(this, R.style.OptionsDialog)
+            .setTitle("About YarixAmp")
+            .setMessage("YarixAmp $version for Android\n© 2026 Dmitry Yarygin\nyarygintech.com\n\nBased on MacAmp by AlexReL.\nReleased under the MIT License.\n\nCompare your version with the latest release on GitHub.")
+            .setNeutralButton("Repository") { _, _ -> open("") }
+            .setNegativeButton("Check for updates") { _, _ -> open("/releases/latest") }
+            .setPositiveButton("OK", null).show()
+    }
+
     private fun settings() {
         val ui = Options(this)
         val playerPage = ui.page("Player")
@@ -312,7 +330,7 @@ class MainActivity : Activity() {
         choice(title, "titleFont", R.string.title_font, R.array.list_fonts, 0)
         choice(title, "titleSize", R.string.title_text, R.array.title_sizes, 2)
         option(title, "marquee", getString(R.string.scroll_titles), prefs.getBoolean("marquee", true)) { main.invalidate() }
-        ui.dialog(getString(R.string.settings)).show()
+        ui.dialog(getString(R.string.settings)).setNeutralButton("About") { _, _ -> about() }.show()
     }
 
     private fun toggle(panel: View, save: Boolean = true) {
@@ -377,8 +395,10 @@ class MainActivity : Activity() {
             }
             button("ml", "Media library", Rect(319,102,354,131)) { browse() }
         }
+        if (modern || fixed == null) {
+            main.button("About YarixAmp", if (modern) Rect(319,131,354,164) else Rect(248,85,275,116)) { about() }
+        }
         if (modern) {
-            main.button("Audio effects", Rect(319,131,354,164)) { effects() }
             val menu = listOf<() -> Unit>({ pick() }, actions[1], { settings() }, {
                 AlertDialog.Builder(this).setTitle("View").setItems(arrayOf("Equalizer", "Playlist", "Skins")) { _, i ->
                     when (i) { 0 -> toggle(eq); 1 -> toggle(playlist); else -> museum() }
