@@ -1043,6 +1043,9 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       template. Keep Android trials and optional plug-in releases separate.
 - [x] Refresh the Afterglow player, library, Audio and plug-in catalog
       screenshots with synthetic data from the desktop renderer.
+- [x] Show the Android 1.0.6 test build in both READMEs with sample music
+      on phone and tablet layouts. Keep trial APK instructions separate
+      from desktop downloads.
 - [x] Document file selection, checksums, portable profiles and upgrades.
 - [x] Preview release links locally with and without the Intel downloads.
 

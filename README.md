@@ -2,25 +2,54 @@
 
 # YarixAmp
 
-A Winamp-style music player for **macOS, Windows and Linux**, written in Rust. Drop an album onto the player, queue your next track and tune the sound with a ten-band equalizer. Your music plays offline. No account, no telemetry.
+A Winamp-style music player for **macOS, Windows, Linux and Android**. Queue an album, tune the ten-band equalizer and watch the spectrum move with the music. Desktop and Android share a Rust playback engine. Local playback works offline without an account or telemetry.
 
-**[Download YarixAmp](https://github.com/deemoun/yarixamp/releases/latest)** · [Installation](#from-a-packaged-build) · [Manual](MANUAL.md) · [What's new](CHANGELOG.md) · [Report a bug](https://github.com/deemoun/yarixamp/issues/new?template=bug_report.md)
+**[Download for desktop](https://github.com/deemoun/yarixamp/releases/latest)** · **[Android test builds](#android)** · [Installation](#from-a-packaged-build) · [Desktop manual](MANUAL.md) · [What's new](CHANGELOG.md) · [Report a bug](https://github.com/deemoun/yarixamp/issues/new?template=bug_report.md)
 
 <p align="center">
-  <img src="guide/images/afterglow.png" width="375" alt="YarixAmp with the Afterglow skin, spectrum display, ten-band equalizer and playlist">
+  <img src="guide/images/afterglow.png" width="48%" alt="Desktop Afterglow player with spectrum display, ten-band equalizer and playlist">
+  <img src="guide/images/android-now-playing.png" width="33%" alt="Android Now Playing with album art, FLAC details and playback controls">
 </p>
 
-## Highlights in 1.0.6 (in development)
+## Highlights in 1.0.6
 
-- **Podcasts** — Choose **Speed** in the stream playlist to listen at up to 3× while preserving pitch. YarixAmp remembers your speed for each feed.
+- **Android** — Browse local albums, swipe through tracks in Now Playing and rearrange the queue. Open the visualizer for a spectrum analyzer, oscilloscope or stereo VU meters.
+- **Skins** — Winamp Modern has a dedicated player, equalizer drawer and playlist on desktop and Android. Desktop menus follow display scaling, and Settings controls use your skin's colors.
+- **Desktop podcasts** — Download episodes for offline listening. Choose **Speed** in the stream playlist to listen at up to 3× while preserving pitch. YarixAmp remembers your speed for each feed.
 - **Windows** — Choose the per-user MSI for installation or the portable EXE to run directly.
 - **Desktop updates** — If you enable update notifications, YarixAmp checks that a download is available for your platform before recommending a release.
 
-[Full changelog](CHANGELOG.md) · [Android features and testing](android/README.md)
+Screenshots show YarixAmp 1.0.6 on macOS and an Android emulator with the bundled Afterglow skin and sample tracks.
 
-The screenshots show the 1.0.6 development build on macOS with the bundled Afterglow skin and sample tracks.
+## Android
+
+**Android 9 or newer · ARM64 and x86-64.** Android is available for testing separately from desktop releases. [Build a debug APK](android/README.md#build-on-macos-or-linux) or [run a manual APK build](android/README.md#manual-apk-build). Use a disposable emulator for trial APKs. Each trial uses a different signing key, and uninstalling clears private playlists and settings.
+
+<p align="center">
+  <img src="guide/images/android-player.png" width="31%" alt="Android Afterglow player with equalizer and playlist">
+  <img src="guide/images/android-library.png" width="31%" alt="Android music library with local tracks and favorite stars">
+  <img src="guide/images/android-queue.png" width="31%" alt="Android play queue with search, current track and drag handles">
+</p>
+
+1. Tap **+ Files** to play selected files without library access, or **Library → Scan** to browse music by album, artist, genre or folder.
+2. Tap the cover or record icon for **Now Playing**. Swipe the artwork to skip tracks. Open **Play queue** to search or drag tracks into order. Swipe a row to remove it and tap **Undo** within eight seconds to bring it back.
+3. Tap the waveform in **Now Playing** to open the visualizer. Rotate the phone for a wider view, or tap the display to hide the controls.
+
+Open **Skins → Import** for a local WSZ or WAL file, or **Skins → Online** to search the Skin Museum. Preview a skin before applying it. Compatible ClassicPro 1.x and 2.x skins use their own player, EQ and playlist artwork.
+
+<details>
+<summary>See the tablet player and landscape spectrum analyzer</summary>
+
+<img src="guide/images/android-tablet.png" alt="Android tablet with the player and equalizer beside the playlist">
+<img src="guide/images/android-spectrum.png" alt="Spectrum analyzer in landscape with peak markers and playback controls">
+
+</details>
+
+[Android guide](android/README.md) · [CUE albums and playlists](android/README.md#cue-albums-and-playlists) · [Audio effects and skins](android/README.md#effects-radio-and-skins) · [Android Auto](android/README.md#android-auto)
 
 ## Get started
+
+The following sections cover macOS, Windows and Linux. For phones and tablets, see the [Android guide](android/README.md).
 
 ### From a packaged build
 
@@ -37,7 +66,7 @@ For Intel Macs, use the `…-macOS-x86_64.dmg` if the release includes it. For W
 
 The Mac app is ad hoc signed and not notarized. Windows downloads are unsigned. Your system may show a warning. Compare the SHA-256 of your file with its entry in **SHA256SUMS** from the same release before opening it. [Checksum commands and installation steps](MANUAL.md#install-a-desktop-release)
 
-**Updating from 1.0.3?** Quit YarixAmp and back up your [profile folder](MANUAL.md#desktop-settings-and-sessions). Replace the application without deleting that folder. If you use portable mode, keep `YarixAmp.portable` and `YarixAmp Desktop Data` beside the new copy.
+**Updating an existing desktop installation?** Quit YarixAmp and back up your [profile folder](MANUAL.md#desktop-settings-and-sessions). Replace the application without deleting that folder. If you use portable mode, keep `YarixAmp.portable` and `YarixAmp Desktop Data` beside the new copy.
 
 ### Troubleshooting
 
@@ -95,7 +124,7 @@ For [Classic 2.91](https://skins.webamp.org/skin/2f245e741b6bd4e1a122a28489f0c7b
 
 ## Music, radio and video
 
-- **Local audio** — Play MP3, MP2, WAV, FLAC, PCM AIFF, Apple Lossless, Ogg Vorbis, Opus, AU and MIDI on all three platforms. [Format guide](MANUAL.md#local-audio-on-macos-windows-and-linux)
+- **Local audio** — Play MP3, MP2, WAV, FLAC, PCM AIFF, Apple Lossless, Ogg Vorbis, Opus, AU and MIDI on all three desktop platforms. [Format guide](MANUAL.md#local-audio-on-macos-windows-and-linux)
 - **Radio and podcasts** — Subscribe to a public RSS feed and queue downloads in **Settings → Podcasts**. Import or export OPML subscriptions offline. Switch between streams and downloads without losing your place or preferred podcast speed. Use **Options → Sleep timer** to stop after 15–60 minutes. Open a direct episode URL, adjust speed, seek within recordings or rewind live radio by up to 90 seconds. Open **Settings → Radio directory**. Search saved stations offline and confirm a station to connect. [Radio and HLS](MANUAL.md#internet-radio)
 - **Video** — Right-click the picture to choose audio and subtitles. Double-click for fullscreen. On [Windows and Linux](MANUAL.md#local-video-on-windows-and-linux), try VP8 with Vorbis in WebM or FFV1 with FLAC in MKV. On [macOS](MANUAL.md#local-video-on-macos), MKV, WebM and AVI need the [offline converter](guide/plugins/ffmpeg.md).
 - **Install a plug-in** — Choose **YarixAmp → Plug-ins** on macOS or **Settings → Plug-ins** on Windows and Linux. Click **Install…** and select a trusted local `.yarixplugin` folder.
@@ -112,6 +141,8 @@ Automatic checks are off by default. Choose **Keep offline** or **Check weekly**
 [Network behavior](NETWORK.md) · [Settings and portable mode](MANUAL.md#desktop-settings-and-sessions)
 
 ## From source
+
+For Android, follow the [SDK setup and APK build instructions](android/README.md#build-on-macos-or-linux).
 
 Install stable Rust and the [build tools for your platform](MANUAL.md#build-and-run). Run the launcher from the repository folder.
 

@@ -1,24 +1,24 @@
 # YarixAmp for Android
 
-The Android app uses the bundled Afterglow skin, Kotlin touch controls and
-the Rust playback engine. Local playback and library search work offline.
+Play local albums offline on **Android 9 or newer** with the same Rust playback
+engine as [YarixAmp for desktop](../README.md). The Android app pairs the
+Afterglow player and ten-band EQ with touch controls for phones and tablets.
 
-## Experimental offline EQ plug-ins
+**1.0.6 is a test build** for ARM64 and x86-64. [Build a debug APK](#build-on-macos-or-linux)
+or [use the manual build workflows](#manual-apk-build). Trial APKs use temporary
+signing keys. Test them on a disposable emulator to avoid losing saved playlists
+and settings when switching builds.
 
-Standard builds omit the interpreter and plug-in menu. To opt in, run
-`android/gradlew -p android -PwasmPlugins=true assembleDebug assembleDebugAndroidTest`.
-Omit the property to switch back. The standard build leaves a saved module untouched.
+<p align="center">
+  <img src="../guide/images/android-player.png" width="39%" alt="Afterglow player with the equalizer and local playlist">
+  <img src="../guide/images/android-now-playing.png" width="40.4%" alt="Now Playing with cover art, FLAC details and transport controls">
+</p>
 
-In **Settings → Player → Plug-ins**, preview Warmth or import a local
-`.wasm` file. Confirm to enable the curve and replace the private imported
-copy. Run or remove that copy from the same menu. Native desktop tools are
-unsupported. See the [SDK](../plugins/SDK.md#webassembly-eq-v1).
+Tap **+ Files** to play a song, then tap the cover or record icon for
+[Now Playing](#now-playing-and-visualizer). To start with a collection, open
+**Library → Scan**. The screenshots use sample tracks on an Android emulator.
 
-On an unlocked disposable emulator with both debug APKs installed, run
-`adb -s "$ANDROID_SERIAL" shell am instrument -w -e wasm true com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck`.
-The test changes the EQ, exercises Cancel and Apply, installs a temporary
-module, removes its source, reopens the saved copy and removes it. It checks
-that UID bytes sent stay unchanged. It requires a profile without a saved module.
+[Music library](#local-music) · [Play queue](#playlists-and-playback) · [Effects and skins](#effects-radio-and-skins) · [Widget](#home-screen-widget) · [Android Auto](#android-auto)
 
 ## Local music
 
@@ -116,6 +116,11 @@ clears the saved position. Named playlists and live radio never resume.
 
 ## Playlists and playback
 
+<p align="center">
+  <img src="../guide/images/android-library.png" width="39%" alt="Library tracks with a search box and favorite stars">
+  <img src="../guide/images/android-queue.png" width="39%" alt="Play queue with search and drag handles for reordering">
+</p>
+
 - Open **Now Playing → Play queue** or **Playlists → Manage queue**.
   Tap a row to play. Search by track title, details or source name.
   Drag the right handle to reorder the unfiltered queue. Swipe across a
@@ -138,6 +143,8 @@ clears the saved position. Named playlists and live radio never resume.
   the curve and **Presets** lists the 17 built-in curves.
 - Rotate to landscape for a side-by-side playlist. The mix stays with the
   playback service while you switch apps, lock the phone or open the picker.
+
+![Tablet layout with the player and equalizer on the left and the queue on the right](../guide/images/android-tablet.png)
 
 ## Audio output
 
@@ -183,6 +190,8 @@ device and file. Use **Effects** to change the following settings.
 
 ## Effects, radio and skins
 
+![Audio effects on a tablet with playback and room controls side by side](../guide/images/android-effects.png)
+
 - **Effects** changes playback speed for local files, pitch in semitones,
   reverb level and room, and the LFE contribution to stereo downmix.
   Adjust the sliders in **Playback** and **Room and surround** to hear
@@ -224,17 +233,20 @@ device and file. Use **Effects** to change the following settings.
 - The APK includes INTERNET for these explicit actions. No radio URL or
   online search is restored. See the [network audit](../NETWORK.md#android).
 
-## Background controls
+## Now Playing and visualizer
 
-Start a track to enable the Android media notification. Tap the card to
-return to the player. Use the notification, lock screen or headset controls
-to pause, resume and skip tracks. Drag the notification slider to seek.
-The card shows the local title, artist and album art when available.
 Tap the cover or record icon in the player's toolbar to open **Now Playing**.
 Swipe left or right on the artwork to skip forward or back. Use the queue
 button at the top right to pick a track. Back closes the queue, then returns
 to the skinned player without interrupting playback. Rotate to put controls
 beside the cover on wide screens.
+
+The player reads embedded images and can use local MediaStore thumbnails on
+Android 10+. Missing art never triggers an online lookup. Audio details include
+bitrate, sample rate and bit depth when available. On Android 9–11 the player
+reads sample rate and bit depth directly from local FLAC headers.
+
+![Now Playing in landscape with album art beside the playback controls](../guide/images/android-landscape.png)
 
 Tap the waveform button beside the queue to open **Visualizer**. Use the
 mode name to choose **Spectrum**, **Oscilloscope** or **VU meters**. The
@@ -246,10 +258,14 @@ target and **Behind artwork**. The background is off by default. These
 choices stay on the device. Visualizations read the player's audio samples
 without microphone access and suspend when paused or hidden.
 
-The player reads embedded images and can use local MediaStore thumbnails on
-Android 10+. Missing art never triggers an online lookup. Audio details include
-bitrate, sample rate and bit depth when available. On Android 9–11 the player
-reads sample rate and bit depth directly from local FLAC headers.
+![Spectrum analyzer with falling peaks in landscape](../guide/images/android-spectrum.png)
+
+## Background controls
+
+Start a track to enable the Android media notification. Tap the card to
+return to the player. Use the notification, lock screen or headset controls
+to pause, resume and skip tracks. Drag the notification slider to seek.
+The card shows the local title, artist and album art when available.
 
 For headsets that send individual hook or play/pause events, click once to
 toggle playback, twice for the next track or three times for the previous
@@ -292,6 +308,23 @@ an existing matching row or appends the song. A search request plays the
 first local match. The player does not send search text to a web service.
 The voice assistant may process speech separately. Browsing alone never
 starts music or reconnects a station.
+
+## Experimental offline EQ plug-ins
+
+Standard builds omit the interpreter and plug-in menu. To opt in, run
+`android/gradlew -p android -PwasmPlugins=true assembleDebug assembleDebugAndroidTest`.
+Omit the property to switch back. The standard build leaves a saved module untouched.
+
+In **Settings → Player → Plug-ins**, preview Warmth or import a local
+`.wasm` file. Confirm to enable the curve and replace the private imported
+copy. Run or remove that copy from the same menu. Native desktop tools are
+unsupported. See the [SDK](../plugins/SDK.md#webassembly-eq-v1).
+
+On an unlocked disposable emulator with both debug APKs installed, run
+`adb -s "$ANDROID_SERIAL" shell am instrument -w -e wasm true com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck`.
+The test changes the EQ, exercises Cancel and Apply, installs a temporary
+module, removes its source, reopens the saved copy and removes it. It checks
+that UID bytes sent stay unchanged. It requires a profile without a saved module.
 
 ## Build on macOS or Linux
 
