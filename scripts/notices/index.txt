@@ -21,6 +21,7 @@ objc2-encode 4.1.0 objc2-SDK.txt https://github.com/madsmtm/objc2/blob/8d214f547
 objc2-foundation 0.2.2 objc2-MIT.txt https://github.com/madsmtm/objc2/blob/e282618be4c3a3b9542957e0c8540e9588472ce8/LICENSE.txt
 objc2-foundation 0.3.2 objc2-SDK.txt https://github.com/madsmtm/objc2/blob/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md
 objc2-quartz-core 0.3.2 objc2-SDK.txt https://github.com/madsmtm/objc2/blob/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md
+objc2-uniform-type-identifiers 0.3.2 objc2-SDK.txt https://github.com/madsmtm/objc2/blob/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md
 ogg_pager 0.8.0 lofty-MIT.txt https://github.com/Serial-ATA/lofty-rs/blob/0c9c8222fb78d870b3b7068645197cc16c63560d/LICENSE-MIT
 symphonia 0.5.5 Symphonia-MPL.txt https://github.com/pdeljanov/Symphonia/blob/6d533f26150953a882a6a111ebd13f0abf7129d5/LICENSE
 symphonia-bundle-flac 0.5.5 Symphonia-MPL.txt https://github.com/pdeljanov/Symphonia/blob/6d533f26150953a882a6a111ebd13f0abf7129d5/LICENSE

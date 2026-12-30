@@ -263,7 +263,7 @@ and does not establish permission for earlier copies.
 
 ## Dependencies and notices
 
-The arm64 desktop inventory has 207 external Cargo packages. Intel adds
+The arm64 desktop inventory has 208 external Cargo packages. Intel adds
 `core_detect`. The optional Rust plug-in inventory covers the union of both
 Mac targets (177 packages). Counts cover the normal Cargo graph, including
 transitive dependencies. They do not measure what remains after linking.
