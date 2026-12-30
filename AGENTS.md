@@ -120,7 +120,7 @@ Preserve bundle IDs and API 1 behavior. Only send stationURL with an active
 network grant and radio.record. Keep credential-bearing URLs private.
 Test file writes on disposable copies and servers on loopback only.
 
-### Android core and Kotlin host · Phases 13.0–13.25
+### Android core and Kotlin host · Phases 13.0–13.26
 
 Android and desktop now share `main`. Keep the core
 an rlib. Keep JNI in `crates/android` and use only the application context
@@ -167,7 +167,10 @@ Apply it before starting each new session. Test portrait and landscape on an emu
 
 Keep Android About in MainActivity.kt. Open GitHub only on an explicit tap.
 Preserve the final position and duration in Native.tick before clearing a deck.
-Keep playback recovery in PlaybackService.kt. Only skip failed automatic
+Keep playback recovery in PlaybackService.kt. Read the media route on Android
+13+ and use the AAudio device ID when needed. Never infer the active route
+from the list of connected devices. Keep route details and station addresses
+in memory only. Exercise interruptions and restarts in RouteCheck.kt. Only skip failed automatic
 opens on system output. Bound retries by stable row ID. Check failures with
 RecoveryCheck.kt through the disposable media instrumentation.
 

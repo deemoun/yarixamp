@@ -535,7 +535,10 @@ class PlaybackCheck : Instrumentation() {
                 var ok = false
                 runOnMainSync { ok = condition() }
                 if (ok) return
-                check(SystemClock.elapsedRealtime() < until) { "Timed out: $label" }
+                check(SystemClock.elapsedRealtime() < until) {
+                    val p = activity.player
+                    "Timed out: $label (row=${p.current}, state=${p.audioStatus}, position=${p.frame[0]}, issue=${p.audioIssue})"
+                }
                 SystemClock.sleep(50)
             }
         }
@@ -602,6 +605,7 @@ class PlaybackCheck : Instrumentation() {
         check(player.tracks.take(2).map { it.song.source.substringAfterLast('/') } == listOf("Yarix.flac", "Yarix.mp3"))
         try {
             systemCheck(activity, ::await)
+            routeCheck(activity, ::await)
             recoveryCheck(activity, ::await)
             runOnMainSync { player.play(0) }
             await("playing before skin changes") { player.frame[0] > .15f }
@@ -622,16 +626,24 @@ class PlaybackCheck : Instrumentation() {
                     }
                     click("Search")
                     click("Fixture")
-                    server.accept().use { socket ->
-                        socket.soTimeout = 5000
-                        val input = socket.getInputStream().bufferedReader()
-                        while (!input.readLine().isNullOrBlank()) {}
-                        val output = socket.getOutputStream()
-                        output.write("HTTP/1.1 200 OK\r\nContent-Type: audio/${name.substringAfterLast('.')}\r\nicy-br: 128\r\nicy-name: Test FM\r\nConnection: close\r\n\r\n".toByteArray())
-                        context.assets.open(name).use { it.copyTo(output) }
-                    }
-                    await("$name radio signal") {
-                        player.radioTitle == "Test FM" && player.kbps == 128 && player.frame[0] > 0f && player.frame.drop(2).max() > .01f
+                    repeat(if (name == "tone.flac") 3 else 1) { attempt ->
+                        if (attempt == 1) runOnMainSync { player.restartAudio() }
+                        if (attempt == 2) runOnMainSync {
+                            player.noisy.onReceive(player, Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+                            check(player.paused && player.radioTitle != null)
+                            player.resume()
+                        }
+                        server.accept().use { socket ->
+                            socket.soTimeout = 5000
+                            val input = socket.getInputStream().bufferedReader()
+                            while (!input.readLine().isNullOrBlank()) {}
+                            val output = socket.getOutputStream()
+                            output.write("HTTP/1.1 200 OK\r\nContent-Type: audio/${name.substringAfterLast('.')}\r\nicy-br: 128\r\nicy-name: Test FM\r\nConnection: close\r\n\r\n".toByteArray())
+                            context.assets.open(name).use { it.copyTo(output) }
+                        }
+                        await("$name radio signal") {
+                            player.radioTitle == "Test FM" && player.kbps == 128 && player.frame[0] > 0f && player.frame.drop(2).max() > .01f
+                        }
                     }
                     check(controller.playbackState!!.actions and PlaybackState.ACTION_SEEK_TO == 0L)
                     if (name == "tone.flac") runOnMainSync {

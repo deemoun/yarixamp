@@ -95,6 +95,22 @@ internal class PlaybackService : Service() {
     var radioTitle: String? = null
         private set
     private var station = ""
+    private var stationAddress: String? = null
+    var audioIssue: String? = null
+        private set
+    internal var route: AudioRoute? = null
+        private set
+    val outputLabel get() = route?.label ?: "System default"
+    val outputMode get() = if (session.isActive) trackOutputMode else preferences.getInt("outputMode", 0)
+    val audioStatus get() = when {
+        paused && reopenOnResume -> "Press Play"
+        audioIssue != null -> "Needs attention"
+        !session.isActive -> "Stopped"
+        !active -> "Connecting"
+        resumeOnGain -> "Audio interrupted"
+        paused -> "Paused"
+        else -> "Playing"
+    }
     // Volume, balance, EQ, preamp, ten bands, speed, pitch, reverb, room and LFE.
     val mix = FloatArray(19).apply { this[0] = .8f; this[14] = 1f; this[18] = 50f }
     override fun onCreate() {
@@ -282,12 +298,13 @@ internal class PlaybackService : Service() {
         val track = tracks.getOrNull(index) ?: return
         if (!reopening) retriedFlac = null
         if (!automatic) failedRows.clear()
+        stationAddress = null
         radioTitle = null
         current = index
         preloaded = false
         fadingIn = false
         val outputMode = preferences.getInt("outputMode", 0)
-        val keepUsb = trackOutputMode == 2 && outputMode == 2
+        val keepUsb = !reopening && trackOutputMode == 2 && outputMode == 2
         trackOutputMode = outputMode
         val replayGain = gain
         if (!reopening) {
@@ -316,6 +333,7 @@ internal class PlaybackService : Service() {
                 ui.post main@{
                     if (id != generation) return@main
                     active = true
+                    refreshRoute()
                     if (!reopening && retriedFlac != track.id) onStorage({ library.mark(track.song) }) {}
                     updateState()
                     changed?.invoke(false)
@@ -366,6 +384,7 @@ internal class PlaybackService : Service() {
         checkpoint(0)
         cancelClicks()
         station = name.take(80)
+        stationAddress = address
         radioKbps = 0
         radioTitle = "Connecting…"
         active = false
@@ -396,6 +415,7 @@ internal class PlaybackService : Service() {
                     if (id != generation) return@post
                     radioTitle = station
                     active = true
+                    refreshRoute()
                     publish()
                     changed?.invoke(true)
                     poll(id)
@@ -455,7 +475,7 @@ internal class PlaybackService : Service() {
         }
     }
 
-    private fun poll(id: Int, progressAt: Long = SystemClock.elapsedRealtime()) {
+    private fun poll(id: Int, progressAt: Long = SystemClock.elapsedRealtime(), handoff: AudioRoute? = null) {
         if (id != generation || paused) return
         val live = radioTitle != null
         val ids = syncedIds
@@ -481,10 +501,15 @@ internal class PlaybackService : Service() {
                 if (id != generation) return@main
                 val now = SystemClock.elapsedRealtime()
                 val moved = row >= 0 || data[0] != frame[0]
+                // A gapless deck can stay at zero while AAudio still consumes buffers. Retry once.
+                if (handoff != null && row == -1 && !moved && now - progressAt >= 1500 &&
+                    revision == queueRevision && handoff == route && handoff == mediaRoute() &&
+                    preferences.getInt("outputMode", 0) == 0) {
+                    return@main play(current, reopening = true)
+                }
                 // A disconnected stream can stop consuming PCM without reporting an error.
-                if (!live && trackOutputMode != 2 && (row == -3 || (row == -1 && !moved && now - progressAt >= 5000))) {
-                    pauseForRoute()
-                    message("Audio interrupted. Press Play to reopen the output.")
+                if (trackOutputMode != 2 && (row == -3 || (!live && row == -1 && !moved && now - progressAt >= 5000))) {
+                    pauseForRoute("Audio interrupted. Press Play to reopen the output.")
                     return@main
                 }
                 if (row == -3) return@main stop("Audio output lost or bit-perfect volume changed.")
@@ -533,7 +558,12 @@ internal class PlaybackService : Service() {
                 if (!live) prepareNext(id)
                 if (metadataChanged || row >= 0) publish()
                 changed?.invoke(row >= 0)
-                poll(id, if (moved) now else progressAt)
+                val pending = when {
+                    data[0] != 0f || revision != queueRevision || trackOutputMode != 0 -> null
+                    row >= 0 -> route
+                    else -> handoff
+                }
+                poll(id, if (moved) now else progressAt, pending)
             }
         }, delay)
     }
@@ -638,33 +668,65 @@ internal class PlaybackService : Service() {
     private val mediaAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
     private var reconnectUntil = 0L
-    private var disconnected: AudioDeviceInfo? = null
-    private fun isBluetooth(device: AudioDeviceInfo) = device.isSink && when (device.type) {
-        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET,
-        AudioDeviceInfo.TYPE_BLE_SPEAKER, AudioDeviceInfo.TYPE_HEARING_AID -> true
-        else -> false
+    private var disconnected: AudioRoute? = null
+    private val router by lazy { getSystemService(MediaRouter::class.java) }
+
+    private fun mediaRoute(): AudioRoute? {
+        if (Build.VERSION.SDK_INT < 33) return null
+        return runCatching { audio.getAudioDevicesForAttributes(mediaAttributes).singleOrNull()?.let(::AudioRoute) }.getOrNull()
+    }
+
+    private val refresh = Runnable {
+        val id = generation
+        worker.post {
+            val output = mediaRoute() ?: run {
+                val deviceId = Native.outputDevice()
+                if (deviceId <= 0) null else runCatching {
+                    audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.id == deviceId }?.let(::AudioRoute)
+                }.getOrNull()
+            }
+            ui.post { if (id == generation && !destroyed) routeChanged(output) }
+        }
+    }
+
+    fun refreshRoute() {
+        ui.removeCallbacks(refresh)
+        if (!destroyed) ui.postDelayed(refresh, 150)
+    }
+
+    internal fun routeChanged(next: AudioRoute?) {
+        val previous = route
+        if (previous == next) return
+        route = next
+        if (active && previous != null && !reopenOnResume &&
+            (paused || previous.type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)) {
+            routeLost(previous)
+        }
+        changed?.invoke(false)
+    }
+
+    private val routeEvents = object : MediaRouter.SimpleCallback() {
+        override fun onRouteSelected(router: MediaRouter, type: Int, info: MediaRouter.RouteInfo) = refreshRoute()
+        override fun onRouteChanged(router: MediaRouter, info: MediaRouter.RouteInfo) = refreshRoute()
     }
 
     private val reconnect = Runnable {
         val previous = disconnected ?: return@Runnable
-        if (Build.VERSION.SDK_INT >= 33 && paused &&
-            SystemClock.elapsedRealtime() < reconnectUntil && preferences.getBoolean("bluetoothResume", false)) {
-            // A connected device may not be the media route. Never auto-resume onto speakers.
-            val route = runCatching { audio.getAudioDevicesForAttributes(mediaAttributes).singleOrNull() }.getOrNull()
-            if (route != null && route.type == previous.type && previous.address.isNotBlank() &&
-                route.address == previous.address) resume()
-        }
+        if (paused && SystemClock.elapsedRealtime() < reconnectUntil &&
+            preferences.getBoolean("bluetoothResume", false) && previous.sameBluetooth(mediaRoute())) resume()
     }
 
     private val devices = object : AudioDeviceCallback() {
         override fun onAudioDevicesRemoved(removed: Array<AudioDeviceInfo>) {
-            // Only pair a device removal with the noisy broadcast that immediately preceded it.
-            if (paused && reconnectUntil - SystemClock.elapsedRealtime() in 58_000L..60_000L) {
-                removed.firstOrNull(::isBluetooth)?.let { disconnected = it }
-            }
+            if (removed.any { it.isSink && it.id == route?.id }) routeLost()
+            refreshRoute()
         }
         override fun onAudioDevicesAdded(added: Array<AudioDeviceInfo>) {
-            if (disconnected != null && added.any(::isBluetooth)) ui.postDelayed(reconnect, 1000)
+            val previous = disconnected
+            if (previous != null && added.any { it.isSink && previous.sameBluetooth(AudioRoute(it)) }) {
+                ui.postDelayed(reconnect, 1000)
+            }
+            refreshRoute()
         }
     }
 
@@ -677,16 +739,26 @@ internal class PlaybackService : Service() {
     internal val noisy: BroadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != AudioManager.ACTION_AUDIO_BECOMING_NOISY) return
-            if (trackOutputMode == 2 && session.isActive) {
-                stop("USB audio disconnected.")
-            } else {
-                val reconnect = active && !paused && radioTitle == null && trackOutputMode == 0 &&
-                    Build.VERSION.SDK_INT >= 33 && preferences.getBoolean("bluetoothResume", false)
-                pauseForRoute()
-                if (reconnect) reconnectUntil = SystemClock.elapsedRealtime() + 60_000
-            }
+            routeLost()
+            refreshRoute()
         }
     }
+
+    private fun routeLost(previous: AudioRoute? = route) {
+        if (!session.isActive || reopenOnResume) return
+        if (trackOutputMode == 2) {
+            stop("USB audio disconnected. Reconnect the DAC or select System in Settings.")
+            return
+        }
+        val reconnect = previous?.bluetooth == true && active && !paused && radioTitle == null && trackOutputMode == 0 &&
+            Build.VERSION.SDK_INT >= 33 && preferences.getBoolean("bluetoothResume", false)
+        pauseForRoute("Audio output changed. Check the selected device and press Play to resume.")
+        if (reconnect) {
+            reconnectUntil = SystemClock.elapsedRealtime() + 60_000
+            disconnected = previous
+        }
+    }
+
     private val wake by lazy {
         getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "YarixAmp:Playback")
@@ -711,7 +783,10 @@ internal class PlaybackService : Service() {
     private var resumeOnGain = false
     internal fun focusChanged(change: Int) {
         when (change) {
-            AudioManager.AUDIOFOCUS_GAIN -> if (resumeOnGain) resume()
+            AudioManager.AUDIOFOCUS_GAIN -> if (resumeOnGain) {
+                mediaRoute()?.let { routeChanged(it) }
+                if (resumeOnGain) resume()
+            }
             AudioManager.AUDIOFOCUS_LOSS -> pause()
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> if (!paused) pause(true) else cancelReconnect()
@@ -731,13 +806,22 @@ internal class PlaybackService : Service() {
             setSessionActivity(reopen)
         }
         updateState()
-        if (Build.VERSION.SDK_INT >= 33) audio.registerAudioDeviceCallback(devices, ui)
+        audio.registerAudioDeviceCallback(devices, ui)
+        router.addCallback(MediaRouter.ROUTE_TYPE_LIVE_AUDIO, routeEvents)
+        refreshRoute()
         val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(noisy, filter, RECEIVER_NOT_EXPORTED)
         else registerReceiver(noisy, filter)
     }
 
+    private val removeNotification = Runnable {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
     private fun beginPlayback(): Boolean {
+        ui.removeCallbacks(removeNotification)
+        audioIssue = null
         reopenOnResume = false
         cancelReconnect()
         ui.removeCallbacks(expire)
@@ -844,6 +928,7 @@ internal class PlaybackService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "WidgetPlay" && !session.isActive) {
+            ui.removeCallbacks(removeNotification)
             val id = generation
             startForeground(1, Notification.Builder(this, "playback").setSmallIcon(R.drawable.ic_playback)
                 .setContentTitle("YarixAmp").setContentIntent(reopen).build())
@@ -869,12 +954,31 @@ internal class PlaybackService : Service() {
         if (paused) resume() else pause()
     }
 
-    private fun pauseForRoute() {
+    private fun pauseForRoute(reason: String) {
         pause()
-        if (paused && radioTitle == null && !reopenOnResume) {
+        if (!paused) return
+        if (!reopenOnResume) {
             reopenOnResume = true
             worker.post { Native.stop() }
         }
+        audioIssue = reason
+        changed?.invoke(false)
+    }
+
+    fun restartAudio() {
+        if (!active) return
+        if (paused) {
+            pauseForRoute("Audio engine reset. Press Play to resume.")
+        } else {
+            checkpoint()
+            reopen()
+        }
+    }
+
+    private fun reopen() {
+        stationAddress?.let { return tune(it, station) }
+        val position = if (frame[1] > 0f) (frame[0] * 1000).toInt() else resumeMs
+        play(current, position, reopening = true)
     }
 
     private fun pause(transient: Boolean = false) {
@@ -898,10 +1002,7 @@ internal class PlaybackService : Service() {
 
     fun resume() {
         if (!paused || !active) return
-        if (reopenOnResume) {
-            val position = if (frame[1] > 0f) (frame[0] * 1000).toInt() else resumeMs
-            return play(current, position, reopening = true)
-        }
+        if (reopenOnResume) return reopen()
         paused = false
         if (!beginPlayback()) return
         worker.post { Native.pause(false) }
@@ -918,6 +1019,8 @@ internal class PlaybackService : Service() {
         val wasRadio = radioTitle != null
         radioTitle = null
         station = ""
+        stationAddress = null
+        audioIssue = error
         generation++
         active = false
         paused = false
@@ -933,8 +1036,11 @@ internal class PlaybackService : Service() {
         updateState()
         PlayerWidget.update(this)
         session.setMetadata(null)
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        // Android 14 SystemUI may send Stop to a new track when the old notification disappears.
+        ui.removeCallbacks(removeNotification)
+        if (changed != null && !destroyed) ui.postDelayed(removeNotification, 300)
+        else removeNotification.run()
+        refreshRoute()
         changed?.invoke(wasRadio)
         if (error != null) message(error)
     }
@@ -949,7 +1055,9 @@ internal class PlaybackService : Service() {
         destroyed = true
         changed = null
         stop(clearPosition = false)
-        if (Build.VERSION.SDK_INT >= 33) audio.unregisterAudioDeviceCallback(devices)
+        audio.unregisterAudioDeviceCallback(devices)
+        router.removeCallback(routeEvents)
+        ui.removeCallbacks(refresh)
         unregisterReceiver(noisy)
         session.release()
         thread.quitSafely()

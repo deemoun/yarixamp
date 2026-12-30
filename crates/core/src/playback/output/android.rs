@@ -61,3 +61,11 @@ pub(super) fn open(mode: OutputMode, track_rate: SampleRate) -> Result<Output> {
         failed,
     })
 }
+
+impl Output {
+    pub fn android_device_id(&self) -> i32 {
+        self._stream
+            .downcast_ref::<Stream>()
+            .map_or(0, |stream| stream.0.device_id())
+    }
+}

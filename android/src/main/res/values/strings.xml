@@ -1,5 +1,8 @@
 <resources>
     <string name="app_name" translatable="false">YarixAmp</string>
+    <string name="restart_audio">Restart audio engine</string>
+    <string name="audio_recovery">Audio output &amp; recovery</string>
+    <string name="output_status">%1$s   ›</string>
     <string name="now_playing">Now Playing</string>
     <string name="visualizer">Visualizer</string>
     <string name="visual_mode">%1$s  ▾</string>

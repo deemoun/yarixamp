@@ -31,6 +31,7 @@ internal object Native {
     external fun sync(ids: LongArray, current: Int, shuffle: Boolean, repeat: Boolean, seed: Long, one: Boolean = false, priority: Int = 0)
     external fun step(current: Int, back: Boolean, seed: Long): Int
     external fun open(context: Context, fd: Int, extension: String, resumeMs: Int = 0, gain: Int = 0, start: Double = 0.0, end: Double = -1.0, outputMode: Int = 0)
+    external fun outputDevice(): Int
     external fun pause(paused: Boolean)
     external fun stop()
     external fun seek(millis: Int)
@@ -83,6 +84,10 @@ class MainActivity : Activity() {
     private lateinit var seek: SeekBar
     private lateinit var sliders: List<SeekBar>
     private var nowPlaying: NowPlaying? = null
+    private val outputName by lazy { findViewById<TextView>(R.id.output_name) }
+    private val outputState by lazy { findViewById<TextView>(R.id.output_state) }
+    private var audioDialog: AlertDialog? = null
+    private var updateAudioDialog: (() -> Unit)? = null
     private val art by lazy { findViewById<ImageButton>(R.id.art) }
     private val playlist by lazy { findViewById<RelativeLayout>(R.id.playlist) }
     private val list by lazy { findViewById<ListView>(R.id.tracks) }
@@ -140,6 +145,7 @@ class MainActivity : Activity() {
                 .putInt("librarySize", prefs.getInt("rowSize", 1)).apply()
         }
         setContentView(R.layout.player)
+        findViewById<View>(R.id.audio_route).setOnClickListener { audioOutput() }
         art.setOnClickListener { openPlayer() }
         list.adapter = rows
         list.setOnScrollListener(object : AbsListView.OnScrollListener {
@@ -192,6 +198,9 @@ class MainActivity : Activity() {
         val pro = skin?.classicPro
         val surface = skin?.surface ?: 0xff1b203d.toInt()
         playlist.setBackgroundColor(surface)
+        outputName.setTextColor(skin?.ink ?: 0xff55fafa.toInt())
+        outputName.compoundDrawableTintList = outputName.textColors
+        outputState.tag = null
         list.setBackgroundColor(skin?.background ?: 0xff080b1c.toInt())
         val tools = findViewById<LinearLayout>(R.id.tools)
         tools.setBackgroundColor(surface)
@@ -287,6 +296,45 @@ class MainActivity : Activity() {
             .setPositiveButton("OK", null).show()
     }
 
+    internal fun audioOutput() {
+        if (audioDialog != null) return
+        player.refreshRoute()
+        val ui = Options(this)
+        val panel = ui.section(ui.page(), "Playback")
+        val state = TextView(this).apply {
+            textSize = 16f
+            setTextColor(0xffdce4ff.toInt())
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            panel.addView(this)
+        }
+        val detail = TextView(this).apply {
+            textSize = 15f
+            setTextColor(0xffffb5d2.toInt())
+            setPadding(0, ui.dp(12), 0, 0)
+            panel.addView(this)
+        }
+        val restart = Button(this).apply {
+            setText(R.string.restart_audio)
+            setTextColor(ui.accent)
+            setOnClickListener { player.restartAudio() }
+            panel.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(14) })
+        }
+        val modes = resources.getStringArray(R.array.output_modes)
+        updateAudioDialog = {
+            val summary = "${player.outputLabel}  ·  ${player.audioStatus}\n${modes.getOrElse(player.outputMode) { modes.first() }.substringBefore(" ·")}"
+            if (state.text != summary) state.text = summary
+            if (detail.text.toString() != player.audioIssue.orEmpty()) detail.text = player.audioIssue
+            detail.visibility = if (player.audioIssue == null) View.GONE else View.VISIBLE
+            restart.isEnabled = player.active
+            restart.alpha = if (restart.isEnabled) 1f else .45f
+        }
+        updateAudioDialog?.invoke()
+        audioDialog = ui.dialog("Audio output").setOnDismissListener {
+            updateAudioDialog = null
+            audioDialog = null
+        }.show()
+    }
+
     private fun settings() {
         val ui = Options(this)
         val playerPage = ui.page("Player")
@@ -315,6 +363,11 @@ class MainActivity : Activity() {
             prefs.getBoolean("bluetoothResume", false))
         option(playback, "skipUnreadable", "Skip unreadable tracks on advance", prefs.getBoolean("skipUnreadable", false))
         option(playback, "follow", "Follow the playing track", prefs.getBoolean("follow", true))
+        playback.addView(Button(this).apply {
+            setText(R.string.audio_recovery)
+            setTextColor(ui.accent)
+            setOnClickListener { audioOutput() }
+        }, LinearLayout.LayoutParams(-1, -2))
         choice(playback, "outputMode", R.string.output_mode, R.array.output_modes, 0)
         option(controls, "gestures", "Swipe to skip · double-tap ±10\u00a0s", prefs.getBoolean("gestures", true))
         option(controls, "eq", "Show equalizer", eq.visibility == View.VISIBLE) { toggle(eq, false) }
@@ -497,6 +550,7 @@ class MainActivity : Activity() {
 
     private fun attach() {
         player.changed = observer
+        player.refreshRoute()
         render(true)
     }
 
@@ -505,6 +559,14 @@ class MainActivity : Activity() {
             art.tag = player.cover
             if (player.cover == null) art.setImageResource(R.drawable.record) else art.setImageBitmap(player.cover)
         }
+        if (outputName.text != player.outputLabel || outputState.tag != player.audioStatus) {
+            outputName.text = player.outputLabel
+            outputState.tag = player.audioStatus
+            outputState.text = getString(R.string.output_status, player.audioStatus)
+            outputState.setTextColor(wal?.ink ?: if (player.audioIssue != null) 0xffff94bd.toInt() else 0xffc4cbed.toInt())
+            findViewById<View>(R.id.audio_route).contentDescription = "Audio output, ${player.outputLabel}, ${player.audioStatus}"
+        }
+        updateAudioDialog?.invoke()
         nowPlaying?.render(queueChanged)
         if (queueChanged) {
             dragging = false
@@ -806,6 +868,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        audioDialog?.dismiss()
         nowPlaying?.dismiss()
         unbindService(connection)
         super.onDestroy()

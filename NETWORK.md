@@ -30,8 +30,11 @@ an external image service.
   AAC and HE-AAC decoding uses Android MediaCodec. The tuner sends encoded
   frames to the decoder and keeps the station URL private. Local transitions
   only inspect the next queued document. ReplayGain reads local tags.
-  Stop cancels the tuner. The queue contains only local documents. Station
-  and track titles can appear in system controls. URLs are not saved.
+  Restart audio engine on a playing station or Play after a route change
+  reconnects to the selected stream. Its address stays in memory only until
+  Stop or a change of source. Stop cancels the tuner. The queue contains only
+  local documents. Station and track titles can appear in system controls.
+  URLs are not saved.
 - **Skins → Import** requests a local document. Preview and installation
   use the selected bytes only. The app keeps no persistent URI grant.
 - **Skins → Online** requests a classic page from

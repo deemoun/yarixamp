@@ -294,6 +294,14 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_open(
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_deemoun_yarixamp_Native_outputDevice(
+    _: JNIEnv,
+    _: JObject,
+) -> jint {
+    PLAYER.with_borrow(|player| player.as_ref().map_or(0, |p| p.sink.android_device_id()))
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_deemoun_yarixamp_Native_pause(
     _: JNIEnv,
     _: JObject,

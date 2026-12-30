@@ -2,6 +2,9 @@
 
 ## 1.0.7 — Unreleased
 
+- Check the current Android audio output, review playback errors and restart
+  the audio engine from the playlist, Now Playing or Settings. A device
+  change during an interruption cancels automatic playback on focus return.
 - On Android, press Play to resume a local track on a fresh audio output after
   unplugging headphones. In System and Match track rate modes, the player
   pauses and prompts you to retry if the track stalls for five seconds.

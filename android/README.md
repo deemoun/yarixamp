@@ -164,10 +164,24 @@ the default. **Match track rate** requests the decoded rate, although the
 system mixer may still resample it. Neither rate-following mode mixes
 adjacent tracks or promises gapless playback.
 
+Tap the output row below the playlist, the heading in **Now Playing** or
+**Settings → Player → Audio output & recovery** to see the selected device,
+playback mode and any playback error. **System default** means Android has
+not identified a single output. The list of connected devices alone cannot
+tell you which one is playing.
+
+**Restart audio engine** reopens the current track at its playback position
+or reconnects a playing radio station. While paused it releases the output
+and waits for **Play**. When stopped, select a track or station to start.
+A temporary focus loss, such as a voice message, pauses playback. Returning
+focus can resume playback unless you paused manually or the output changed.
+
 After a headset disconnects, press **Play** to resume the local track at
 the paused position on the current output. In System and Match track rate,
 if the playback clock stalls for five seconds, the player pauses and prompts
-you to retry. If you previously selected Bit-perfect USB and want to listen
+you to retry. On Android 13+ with System output, if a preloaded track stays
+at zero for 1.5 seconds, the player tries reopening it once when Android
+confirms the same output. If you selected Bit-perfect USB and want to listen
 without the DAC, choose **System** explicitly before pressing Play.
 
 **Bit-perfect USB** requires Android 14 or later and an active USB device
@@ -517,7 +531,16 @@ This opt-in check changes the selected row. It checks app UID transmit
 counters at startup and through the offline dialogs, exercises a synthetic
 Museum catalog, installs and removes a generated WSZ, previews a static WAL,
 and selects loopback FLAC, AAC-LC and HE-AAC stations from a fixture
-directory. It checks task removal during local playback and radio,
+directory. RouteCheck requests competing audio focus, restarts playback
+through the output dialog and injects Bluetooth, USB, wired and speaker
+transitions into the service. The radio test reconnects on manual restart
+and on Play after a noisy-route event. These checks do not establish
+physical routing or audible continuity. Test a real headset with Bluetooth
+resume both on and off. Unplug USB while playing and while paused, switch
+outputs during a call and verify that focus return never starts the speaker
+after headset loss.
+
+The test checks task removal during local playback and radio,
 manual pause during focus loss, resume after an output
 error, disabled resume, playback during skin changes and a replacement CUE
 segment queued near a crossfade. On Android 10+ it also opens deleted and

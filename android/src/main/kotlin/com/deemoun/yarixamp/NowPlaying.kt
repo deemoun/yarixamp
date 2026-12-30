@@ -93,6 +93,7 @@ internal class NowPlaying(activity: MainActivity, rows: BaseAdapter, queueColor:
     private val repeat = icon(R.drawable.ic_repeat, R.string.repeat_queue) {
         player.cycleRepeat()
     }
+    private val output = label(12, accent)
     private val heading = label(15).apply { letterSpacing = .09f; setText(R.string.now_playing) }
     private val queue = QueueEditor(activity, rows, queueColor) { toggleQueue() }.apply { visibility = View.GONE }
     private val showQueue = icon(R.drawable.ic_queue, R.string.queue) { toggleQueue() }
@@ -178,7 +179,13 @@ internal class NowPlaying(activity: MainActivity, rows: BaseAdapter, queueColor:
     init {
         header.apply {
             addView(icon(R.drawable.ic_down, R.string.close) { cancel() }, dp(52), dp(52))
-            addView(heading, LP(0, -1, 1f))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                addView(heading)
+                addView(output)
+                setOnClickListener { activity.audioOutput() }
+            }, LP(0, -1, 1f))
             addView(icon(R.drawable.ic_visualizer, R.string.visualizer) { showVisual(true) }, dp(52), dp(52))
             addView(showQueue, dp(52), dp(52))
         }
@@ -286,6 +293,8 @@ internal class NowPlaying(activity: MainActivity, rows: BaseAdapter, queueColor:
 
     fun render(queueChanged: Boolean) {
         visual.update()
+        val route = if (player.audioIssue == null) player.outputLabel else "Check audio output"
+        if (output.text != route) output.text = route
         if (queueChanged && queue.visibility == View.VISIBLE) queue.refresh()
         val live = player.radioTitle
         val song = player.tracks.getOrNull(player.current)?.song?.takeIf { live == null }

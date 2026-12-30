@@ -9,7 +9,7 @@ Keep the classic skinned player fast, usable offline and free of telemetry.
 
 **Plug-ins — [14.8 · Plug-in manager and isolation checks](#phase-148--plug-in-manager-and-isolation-checks).**
 
-**Android — [13.25 · Closing the player](#phase-1325--closing-the-player).**
+**Android — [13.26 · Audio Recovery 2.0](#phase-1326--audio-recovery-20).**
 
 **Desktop — 17.7 · Settings controls and static WAL artwork (1.0.6).**
 
@@ -837,6 +837,18 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       on 1.0.7 in an Android 11 x86-64 emulator. Check Home, screen lock,
       rotation, resume, loopback radio and the classic and Modern close
       buttons in portrait and landscape.
+
+## Phase 13.26 — Audio Recovery 2.0
+
+- [x] Show the media output, playback state and actionable errors in the
+      playlist and Now Playing. Offer a manual restart from Settings too.
+- [x] Reopen the playing track at its current position without another history
+      entry. Keep a paused track silent until Play. Never persist a radio URL.
+- [x] Verify manual restart, focus loss, a simulated GSM call, loopback radio
+      recovery and background FLAC to MP3 playback on the Android 14 emulator.
+      Run media checks in both orientations with injected Bluetooth, USB,
+      wired headphone and speaker transitions. Check tablet layouts visually.
+- [ ] Verify physical Bluetooth and USB handoffs during calls and voice messages.
 
 ## Phase 14.0 — YarixAmp packages
 
