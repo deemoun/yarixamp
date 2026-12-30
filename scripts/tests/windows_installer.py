@@ -26,9 +26,12 @@ if not standalone.with_suffix(".notices.txt").read_bytes().startswith(Path("LICE
 folder = Path(os.environ["LOCALAPPDATA"]) / "Programs/YarixAmp"
 exe = folder / "YarixAmp.exe"
 profile = Path(os.environ["APPDATA"]) / "YarixAmp Desktop"
-shortcut = profile.parent / "Microsoft/Windows/Start Menu/Programs/YarixAmp.lnk"
+programs = ctypes.create_unicode_buffer(260)
+if ctypes.windll.shell32.SHGetFolderPathW(None, 2, None, 0, programs):  # CSIDL_PROGRAMS
+    raise SystemExit("Cannot locate the current user's Start menu")
+shortcut = Path(programs.value) / "YarixAmp.lnk"
 uninstall = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
-key = uninstall + "\\" + guid("Product-" + version)
+product = guid("Product-" + version)
 faulthandler.dump_traceback_later(60, repeat=True)
 print("Checking the clean runner profile and file associations")
 
@@ -39,6 +42,22 @@ def value(path, name=""):
             return winreg.QueryValueEx(entry, name)[0]
     except FileNotFoundError:
         return None
+
+
+def installed_version(code):
+    # Query the per-user MSI registration directly, including on systems without an HKCU uninstall entry.
+    buffer = ctypes.create_unicode_buffer(64)
+    size = ctypes.c_uint(len(buffer))
+    result = ctypes.windll.msi.MsiGetProductInfoExW(code, None, 2, "VersionString", buffer, ctypes.byref(size))
+    if result == 1605:  # ERROR_UNKNOWN_PRODUCT
+        return None
+    if result:
+        raise ctypes.WinError(result)
+    return buffer.value
+
+
+def registered(code):
+    return installed_version(code) is not None or value(uninstall + "\\" + code, "DisplayVersion") is not None
 
 
 extensions = {
@@ -132,7 +151,7 @@ def check_inno_migration(cwd, run):
                 pass
 
 
-if value(LEGACY, "DisplayVersion") or value(key, "DisplayVersion") or any(p.exists() for p in (folder, shortcut, profile)):
+if value(LEGACY, "DisplayVersion") or registered(product) or any(p.exists() for p in (folder, shortcut, profile)):
     raise SystemExit("Refusing to touch an existing installation or profile")
 check_associations()
 
@@ -154,8 +173,13 @@ with tempfile.TemporaryDirectory() as cwd:
                 raise SystemExit("Installer modified the profile")
 
         def verify():
-            if value(key, "DisplayVersion") != version.split("-", 1)[0] or not shortcut.is_file():
-                raise SystemExit("Missing Start menu entry or incorrect uninstall registration")
+            installed = installed_version(product)
+            display = value(uninstall + "\\" + product, "DisplayVersion")
+            print(f"Per-user MSI version {installed!r}, HKCU DisplayVersion {display!r}, Start menu {shortcut}")
+            if installed != version.split("-", 1)[0] or display not in (None, installed):
+                raise SystemExit(f"Incorrect uninstall registration for {product}")
+            if not shortcut.is_file():
+                raise SystemExit(f"Missing Start menu entry at {shortcut}")
             for source, dest in [(standalone, exe), (Path("LICENSE"), folder / "LICENSE"),
                                  (build / "Rust-notices.txt", folder / "Rust-notices.txt"),
                                  (build / "YarixAmp.ico", folder / "YarixAmp.ico")]:
@@ -189,7 +213,7 @@ with tempfile.TemporaryDirectory() as cwd:
         run("/i", setup)
         verify()
         check_associations((*selected[:-1], "ogg"))
-        if value(uninstall + "\\" + guid("Product-0.0.1"), "DisplayVersion"):
+        if registered(guid("Product-0.0.1")):
             raise SystemExit("Previous MSI still registered")
         run("/i", old, expected=1603)
         run("/x", setup)
@@ -203,7 +227,7 @@ with tempfile.TemporaryDirectory() as cwd:
             subprocess.run([exe, "--smoke-test"], cwd=cwd, check=True, timeout=45,
                            env=dict(os.environ, YARIXAMP_TEST_MOVIE=str(movie)))
         run("/x", setup)
-        if value(key, "DisplayVersion") is not None or exe.exists() or shortcut.exists():
+        if registered(product) or exe.exists() or shortcut.exists():
             raise SystemExit("Incomplete uninstall")
         check_associations()
     finally:

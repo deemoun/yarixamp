@@ -1,20 +1,16 @@
 # YarixAmp {{VERSION}}
 
-Listen to surround recordings on stereo headphones, edit an entire album’s tags in one pass and stretch the playlist to fill your screen. YarixAmp keeps using your existing desktop profile.
+YarixAmp {{VERSION}} brings a new Windows installer, a dedicated Winamp Modern layout and offline podcast listening. Your existing desktop profile carries over.
 
-## Highlights since 1.0.3
+## Highlights since 1.0.5
 
-- **Updates.** Desktop notifications require a download for your OS and architecture.
-- **Windows setup.** The per-user MSI carries over your registered file types from Inno Setup and earlier MSI releases.
-- **Stereo downmix.** Center and surround channels now reach your stereo speakers on 5.1 and 7.1 recordings. Adjust the low-frequency effects channel under **Settings → Audio → LFE mix**.
-- **Direct audio.** Match the output rate to the track or request bit-perfect stereo on compatible devices. Windows also supports WASAPI Exclusive and installed ASIO drivers. [Output requirements]({{REPO}}/blob/v{{VERSION}}/MANUAL.md#audio-settings)
-- **Batch tag editing.** Select several tracks in the playlist or library, press **F2**, check only the fields to change and confirm.
-- **Readable playlists.** Resize the playlist beyond its old limits. Choose separate fonts and sizes for the playlist, library and track title in **Settings → Display**.
-- **Windows and Linux.** Windows groups the player panels under one taskbar entry. Linux adds launcher and file association controls and improves track switching on Wayland.
-- **Podcasts.** Open **Settings → Podcasts** to subscribe, browse cached episodes, track played episodes and manage downloads. Continue listening online or offline from the same position. Feeds refresh only on request.
-- **Radio.** The player buffers through network stalls and retries temporary connection failures. Search saved stations offline. On Windows and Linux, custom station lists appear as soon as the import finishes.
-- **Mac audio export.** Disk Writer and CD ripping disable MP3 and Ogg when the required offline encoder is unavailable.
-- **Plug-ins.** Open **Plug-ins** and choose **Install…** to install a trusted local `.yarixplugin` folder. [Supported platforms and SDK]({{REPO}}/blob/v{{VERSION}}/plugins/QUICKSTART.md)
+- **Windows setup.** The per-user MSI remembers your file types while you remove an older Inno Setup installation. You can also download the standalone player.
+- **Winamp Modern and other WAL skins.** Install Winamp Modern from the Skin Museum to use its original player layout, CONFIG drawer, color themes and resizable playlist. More WAL skins now show their own backgrounds, buttons and sliders.
+- **Settings and menus.** Settings uses your skin’s colors for sliders, fields and checkboxes. Larger menus follow your display scaling, and the Settings sidebar shows keyboard shortcuts.
+- **Podcasts.** Subscribe in **Settings → Podcasts**, import or export OPML, and queue episodes for offline listening. Switch from streaming to a download without losing your place. YarixAmp remembers playback speed for each feed.
+- **Radio and playback.** Streams recover from temporary connection failures. Skip back 15 seconds or forward 30 seconds in buffered radio and podcasts. Use **Options → Sleep timer** to stop playback after 15, 30, 45 or 60 minutes.
+- **Linux.** A D-Bus fix improves the reliability of media controls and the system tray.
+- **Update checks.** Manual and scheduled checks follow the [project’s release policy]({{REPO}}/blob/v{{VERSION}}/DISTRIBUTION.md#desktop-update-policy) so a withdrawn version can be skipped. Notifications require a matching download for your operating system and processor. Confirm to open the recommended release on GitHub.
 
 **Before enabling bit-perfect playback**, turn down your DAC or amplifier. This mode requires full player volume and bypasses EQ, effects and downmix. Keep the default output mode for crossfade and gapless playback.
 
@@ -35,7 +31,7 @@ Listen to surround recordings on stereo headphones, edit an entire album’s tag
 ## Install or update
 
 1. Download the file for your system and compare its SHA-256 with **SHA256SUMS**. [Verification commands]({{REPO}}/blob/v{{VERSION}}/MANUAL.md#install-a-desktop-release)
-2. Upgrading from 1.0.3? Quit the player and back up your [whole profile]({{REPO}}/blob/v{{VERSION}}/MANUAL.md#desktop-settings-and-sessions). Keep the portable marker and data folder together if you use portable mode.
+2. Upgrading an existing installation? Quit the player and back up your [whole profile]({{REPO}}/blob/v{{VERSION}}/MANUAL.md#desktop-settings-and-sessions). Keep the portable marker and data folder together if you use portable mode.
 
 - **macOS** — Open the DMG and drag YarixAmp to Applications.
 - **Windows** — Quit YarixAmp and open the MSI first. If the wizard detects Inno Setup, keep it open while you confirm removal in Windows Settings. Return to the wizard, select **Check again** and review your formats. Your profile stays in place. For standalone use, keep the EXE and notices together.
@@ -45,7 +41,7 @@ The Mac app is ad hoc signed without notarization. Windows binaries are unsigned
 
 ## Compatibility and privacy
 
-- This release contains desktop builds only. The [Android project]({{REPO}}/blob/v{{VERSION}}/android/README.md) uses temporary test signatures.
+- These downloads are for desktop only. The [Android test builds]({{REPO}}/blob/v{{VERSION}}/android/README.md) use temporary signatures. Android development highlights include the redesigned library, Now Playing, queue editing, visualizations, FLAC playback fixes and support for more WAL skins.
 - AAC, H.264 and HEVC depend on installed system decoders. YarixAmp does not fetch codecs automatically.
 - Local playback and manual plug-in installation work offline. Update checks are opt-in. No account or telemetry.
 

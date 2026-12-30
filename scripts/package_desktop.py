@@ -99,7 +99,8 @@ if __name__ == "__main__":
         if actual != f"YarixAmp {version}":
             raise SystemExit(f"Expected {version}, got {actual}")
         subprocess.run([exe, "--smoke-test"], cwd=temp, check=True, timeout=45,
-                       env=dict(os.environ, YARIXAMP_TEST_MOVIE=str(ROOT / "scripts/fixtures/open-dual.mov")))
+                       env=dict(os.environ, YARIXAMP_TEST_POPUP="1", YARIXAMP_TEST_UPGRADE="1",
+                                YARIXAMP_TEST_MOVIE=str(ROOT / "scripts/fixtures/open-dual.mov")))
         if system == "Windows":
             shutil.copy2(exe, archive.with_suffix(".exe"))
             archive.with_suffix(".notices.txt").write_bytes((ROOT / "LICENSE").read_bytes() + b"\n" + NOTICES.read_bytes())
