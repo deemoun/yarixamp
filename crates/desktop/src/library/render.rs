@@ -1,12 +1,63 @@
 use super::*;
 use crate::controls::*;
+use ab_glyph::{Font, ScaleFont};
+use std::ops::Range;
+
+pub(super) fn toolbar(w: usize) -> [Range<usize>; 5] {
+    [
+        7..95,
+        102..169,
+        SIDE..w - 160,
+        w - 153..w - 75,
+        w - 68..w - 7,
+    ]
+}
+
+pub(super) fn settings(w: usize) -> Range<usize> {
+    w - 98..w - 7
+}
+
+pub(super) const ACTIONS: [(usize, usize, &str); 4] = [
+    (SIDE, 68, "Play"),
+    (SIDE + 75, 82, "Enqueue"),
+    (SIDE + 171, 74, "Play all"),
+    (SIDE + 252, 94, "Enqueue all"),
+];
+
+fn button(p: &mut Paint, span: Range<usize>, y: usize, label: &str, primary: bool) {
+    let (x, w) = (span.start, span.len());
+    #[cfg(target_os = "macos")]
+    if let Some(tree) = p.access.as_deref_mut() {
+        tree.click(label, [x, y, w, 24]);
+    }
+    let t = p.theme;
+    let fill = if primary {
+        t.accent
+    } else {
+        mix(t.face, t.label, 14)
+    };
+    let ink = if primary {
+        t.button_text(true)
+    } else {
+        readable(t.ink, fill)
+    };
+    p.rounded([x, y, w, 24], 5, fill);
+    let font = p.font.as_scaled(14.);
+    let width = label
+        .chars()
+        .map(|c| font.h_advance(font.glyph_id(c)))
+        .sum::<f32>();
+    let pad = (w.saturating_sub(width.round() as usize) / 2).max(3);
+    p.sized_label(14., x + pad, y + 2, w - pad - 2, label, ink);
+}
+
 pub const SIDE: usize = 176;
 pub const TOP: usize = 68;
 pub const FOOT: usize = 66;
 pub const HEADERS: [&str; 6] = ["Artist", "Title", "Album", "Genre", "Year", "Time"];
 pub fn search_rect(w: usize) -> [usize; 4] {
-    let left = SIDE + 58;
-    [left, 8, w - left - 157, 24]
+    let search = &toolbar(w)[2];
+    [search.start, 8, search.len(), 24]
 }
 pub fn columns(w: usize, size: usize) -> [usize; 7] {
     // Reserve four year digits and a three-digit minute count before splitting the rest.
@@ -26,7 +77,7 @@ pub fn columns(w: usize, size: usize) -> [usize; 7] {
 
 impl Browser {
     pub(super) fn row_height(&self) -> usize {
-        self.text.size + if self.compact { 3 } else { 7 }
+        self.text.size + if self.compact { 3 } else { 10 }
     }
     pub(crate) fn apply_text(&mut self, options: &Options) {
         self.text = options.text;
@@ -106,21 +157,24 @@ impl Browser {
         let row_height = self.row_height();
         let rows = (h - TOP - FOOT) / row_height;
         p.pixels.fill(p.theme.face);
-        p.button(7, 8, 88, "Add folder");
-        p.button(
-            99,
+        let [add, scan, _, info, save] = toolbar(w);
+        button(p, add, 8, "Add folder", false);
+        button(
+            p,
+            scan,
             8,
-            72,
             if self.job.is_some() {
                 "Cancel"
             } else {
                 "Rescan"
             },
+            false,
         );
-        p.label(SIDE, 9, 52, "Search", p.theme.label);
         let rect = search_rect(w);
         let [x, y, width, h_field] = rect;
-        p.rect(x - 1, y - 1, width + 2, h_field + 2, p.theme.edge);
+        if self.caret.focused {
+            p.rounded([x - 1, y - 1, width + 2, h_field + 2], 6, p.theme.accent);
+        }
         let placeholder = if self.filter.artist.is_some() || self.filter.album.is_some() {
             format!(
                 "{} / {}",
@@ -128,7 +182,7 @@ impl Browser {
                 self.filter.album.as_deref().unwrap_or("All albums")
             )
         } else {
-            "Type to search, or ? for a query".into()
+            "Search music or type ? for a query".into()
         };
         self.caret.draw(
             p,
@@ -138,14 +192,24 @@ impl Browser {
             self.select_text,
             self.can_clear(),
         );
-        #[cfg(target_os = "macos")]
-        p.button(w - 153, 8, 80, "Servers…");
-        #[cfg(not(target_os = "macos"))]
-        p.button(w - 153, 8, 80, "File info");
-        p.button(w - 68, 8, 61, "Save…");
-        p.rect(7, 42, SIDE - 13, h - 42 - FOOT, p.theme.bg);
+        button(
+            p,
+            info,
+            8,
+            if cfg!(target_os = "macos") {
+                "Servers…"
+            } else {
+                "File info"
+            },
+            false,
+        );
+        button(p, save, 8, "Save…", false);
+        let rail = mix(p.theme.face, bg, 35);
+        let rail_ink = readable(fg, rail);
+        p.rect(7, 42, SIDE - 14, h - 42 - FOOT, rail);
         let ui = p.font;
         let face = music_font(self.text.font).unwrap_or(ui);
+        let section = TextLine::music(ui, 12, row_height);
         let line = TextLine::music(face, self.text.size, row_height);
         p.font = face;
         for (i, y, clip) in self
@@ -195,59 +259,70 @@ impl Browser {
                     )
                 }
             };
-            if group || chosen {
-                p.rect(
-                    7,
-                    clip.start,
-                    SIDE - 13,
-                    clip.len(),
-                    if group { p.theme.face } else { sel },
-                );
-                p.rect(
-                    7,
-                    clip.start,
-                    3,
-                    clip.len(),
-                    if group {
-                        p.theme.highlight
-                    } else {
-                        p.theme.accent
-                    },
-                );
+            if chosen {
+                p.rect(7, clip.start, SIDE - 14, clip.len(), sel);
+                p.rect(7, clip.start, 3, clip.len(), readable(p.theme.accent, sel));
             }
             #[cfg(target_os = "macos")]
             if !group && let Some(tree) = p.access.as_deref_mut() {
-                tree.click(label, [7, clip.start, SIDE - 13, clip.len()]);
+                tree.click(label, [7, clip.start, SIDE - 14, clip.len()]);
             }
-            let x = if group || i == 0 { 15 } else { 23 };
-            p.clipped_label(
-                line,
-                [x, y, SIDE - x - 9],
-                label,
-                if chosen {
-                    active
-                } else if group {
-                    p.theme.accent
-                } else {
-                    p.theme.ink
-                },
-                clip,
-            );
+            if group {
+                p.font = ui;
+                p.clipped_label(
+                    section,
+                    [16, y, SIDE - 28],
+                    &label.to_uppercase(),
+                    readable(mix(rail, rail_ink, 72), rail),
+                    clip,
+                );
+                p.font = face;
+            } else {
+                p.clipped_label(
+                    line,
+                    [17, y, SIDE - 28],
+                    label,
+                    if chosen { active } else { rail_ink },
+                    clip,
+                );
+            }
         }
         p.font = ui;
         let cols = self.columns(w);
+        let header = mix(p.theme.face, p.theme.label, 10);
+        p.rect(SIDE, 42, w - SIDE - 12, TOP - 42, header);
         for (i, name) in HEADERS.iter().enumerate() {
-            p.button(cols[i], 42, cols[i + 1] - cols[i], name);
-            if i == self.filter.column {
+            let x = cols[i];
+            let width = cols[i + 1] - x;
+            let sorted = i == self.filter.column;
+            #[cfg(target_os = "macos")]
+            if let Some(tree) = p.access.as_deref_mut() {
+                tree.click(name, [x, 42, width, TOP - 42]);
+            }
+            if i > 0 {
+                p.rect(x, 48, 1, 14, mix(header, p.theme.label, 32));
+            }
+            let color = readable(
+                if sorted {
+                    p.theme.accent
+                } else {
+                    p.theme.label
+                },
+                header,
+            );
+            p.sized_label(
+                13.,
+                x + 7,
+                46,
+                width - if sorted { 22 } else { 12 },
+                name,
+                color,
+            );
+            if sorted {
+                p.rect(x, TOP - 2, width, 2, color);
                 for dy in 0..4 {
                     let span = if self.filter.reverse { 3 - dy } else { dy };
-                    p.rect(
-                        cols[i + 1] - 8 - span,
-                        if cols[i + 1] - cols[i] < 60 { 45 } else { 52 } + dy,
-                        2 * span + 1,
-                        1,
-                        p.theme.button_text(false),
-                    );
+                    p.rect(cols[i + 1] - 9 - span, 53 + dy, 2 * span + 1, 1, color);
                 }
             }
         }
@@ -263,14 +338,23 @@ impl Browser {
             p.label(SIDE + 12, TOP + 11, w - SIDE - 26, hint, fg);
         }
         p.font = face;
+        let stripe = mix(bg, fg, 4);
+        let stripe_ink = readable(fg, stripe);
         for (r, y, clip) in self
             .scroll
             .visible(TOP..h - FOOT, row_height, self.hits.len())
         {
             let i = &self.data.items[self.hits[r]];
             let chosen = self.selected.contains(&r);
-            if chosen {
-                p.rect(SIDE, clip.start, w - SIDE - 12, clip.len(), sel);
+            let (fill, ink) = if chosen {
+                (sel, active)
+            } else if r % 2 == 1 {
+                (stripe, stripe_ink)
+            } else {
+                (bg, fg)
+            };
+            if fill != bg {
+                p.rect(SIDE, clip.start, w - SIDE - 12, clip.len(), fill);
             }
             let s = i.length as u64;
             #[cfg(target_os = "macos")]
@@ -291,11 +375,24 @@ impl Browser {
                 .into_iter()
                 .enumerate()
             {
+                if text.is_empty() {
+                    continue;
+                }
+                // Let long filenames use consecutive empty metadata cells.
+                let end = if j == 1 {
+                    [&i.album, &i.genre, &i.year]
+                        .into_iter()
+                        .take_while(|s| s.is_empty())
+                        .count()
+                        + 2
+                } else {
+                    j + 1
+                };
                 p.clipped_label(
                     line,
-                    [cols[j] + 6, y, cols[j + 1] - cols[j] - 9],
+                    [cols[j] + 7, y, cols[end] - cols[j] - 10],
                     text,
-                    if chosen { active } else { fg },
+                    ink,
                     clip.clone(),
                 );
             }
@@ -314,40 +411,37 @@ impl Browser {
         }
         let y = h - FOOT + 6;
         if self.filter.folder.is_some() {
-            p.button(7, y, 164, "Forget folder");
+            button(p, 7..169, y, "Forget folder", false);
         } else if self.filter.playlist.is_some() {
-            p.button(7, y, 164, "Remove playlist");
+            button(p, 7..169, y, "Remove playlist", false);
         } else if let Some(view) = self.filter.active(&self.data) {
             if view.built_in() {
                 if view.artist_album_browser {
-                    p.button(7, y, 164, "Artists and albums…");
+                    button(p, 7..169, y, "Artists and albums…", false);
                 }
             } else if cfg!(target_os = "macos") {
-                p.button(7, y, 46, "Edit…");
+                button(p, 7..50, y, "Edit…", false);
                 if view.artist_album_browser {
-                    p.button(55, y, 65, "Browse…");
+                    button(p, 54..117, y, "Browse…", false);
                 }
-                p.button(122, y, 50, "Delete");
+                button(p, 121..169, y, "Delete", false);
             } else {
-                p.button(7, y, 164, "Delete view");
+                button(p, 7..169, y, "Delete view", false);
             }
         }
         #[cfg(target_os = "macos")]
-        if w >= 700 {
-            p.button(w - 109, y, 100, "Settings…")
+        button(p, settings(w), y, "Settings…", false);
+        for (i, (x, width, name)) in ACTIONS.iter().enumerate() {
+            button(p, *x..x + width, y, name, i == 0);
         }
-        for (i, s) in ["Play", "Enqueue", "Play all", "Enqueue all"]
-            .iter()
-            .enumerate()
-        {
-            p.action(SIDE + 102 * i, y, 98, s, i == 0);
-        }
-        p.label(
+        p.rect(7, y + 30, w - 14, 1, mix(p.theme.face, p.theme.label, 20));
+        p.sized_label(
+            13.,
             9,
-            y + 30,
-            w - 16,
+            y + 34,
+            w - 18,
             &format!(
-                "{} of {} tracks   |   {} selected    {}",
+                "{} of {} tracks    ·    {} selected        {}",
                 self.hits.len(),
                 self.data.items.len(),
                 self.selected.len(),
@@ -362,6 +456,18 @@ impl Browser {
             p.theme.label,
         );
     }
+}
+
+#[test]
+fn library_buttons_fit_minimum_width() {
+    let bars = toolbar(640);
+    assert!(bars.windows(2).all(|pair| pair[0].end + 7 <= pair[1].start));
+    let mut end = SIDE;
+    for (x, width, _) in ACTIONS {
+        assert!(x >= end);
+        end = x + width + 7;
+    }
+    assert!(end <= settings(640).start);
 }
 
 #[test]
@@ -426,6 +532,15 @@ fn render_catalog() {
         b.render(p, 920, 510)
     });
     if std::env::var_os("YARIXAMP_SNAPSHOT_DIR").is_some() {
+        let item = &mut Arc::get_mut(&mut b.data).unwrap().items[0];
+        item.artist.clear();
+        item.title = "Кино — Последний герой • Полная запись альбома".into();
+        item.album.clear();
+        item.genre.clear();
+        item.year.clear();
+        panel_preview("library-album", canvas.theme, &font, 740, 340, |p| {
+            b.render(p, 740, 340)
+        });
         b.text.size = 20;
         b.text.font = 2;
         b.compact = true;

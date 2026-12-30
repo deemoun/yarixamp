@@ -2,6 +2,7 @@
 
 ## 1.0.7 — Unreleased
 
+- Redesign the desktop Media Library with spaced controls, clearer sorting and more room for long filenames.
 - Press Repeat twice on desktop or Android to loop one track. A **1** marks the mode.
   Click again to turn repeat off.
 - Stop Android music and radio when you swipe YarixAmp away in Recents

@@ -183,7 +183,7 @@ fn contrast(a: u32, b: u32) -> f32 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-fn readable(text: u32, bg: u32) -> u32 {
+pub(crate) fn readable(text: u32, bg: u32) -> u32 {
     if contrast(text, bg) >= 4.5 {
         text
     } else if contrast(0, bg) >= 4.5 {

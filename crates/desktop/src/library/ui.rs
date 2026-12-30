@@ -207,7 +207,8 @@ impl App {
         }
     }
     fn library_click(&mut self, x: usize, y: usize, w: usize, h: usize, rows: usize) {
-        if (8..32).contains(&y) && (w - 153..w - 73).contains(&x) {
+        let [add, scan, search, info, save] = render::toolbar(w);
+        if (8..32).contains(&y) && info.contains(&x) {
             #[cfg(target_os = "macos")]
             return self.open_servers();
             #[cfg(not(target_os = "macos"))]
@@ -247,23 +248,23 @@ impl App {
         b.redraw();
         let rect = render::search_rect(w);
         if (8..32).contains(&y) {
-            if (7..95).contains(&x) && b.job.is_none() {
+            if add.contains(&x) && b.job.is_none() {
                 self.scan_library(true)
-            } else if (99..171).contains(&x) {
+            } else if scan.contains(&x) {
                 if let Some(cancel) = &b.job {
                     cancel.store(true, Ordering::Relaxed);
                     b.dropped.clear();
                 } else {
                     self.library_job(Job::Scan(vec![]))
                 }
-            } else if (rect[0]..rect[0] + rect[2]).contains(&x) {
+            } else if search.contains(&x) {
                 if b.can_clear() && x >= controls::clear_rect(rect)[0] {
                     b.clear_search();
                     self.search();
                 } else {
                     b.focus_search();
                 }
-            } else if (w - 68..w - 7).contains(&x) && b.job.is_none() {
+            } else if save.contains(&x) && b.job.is_none() {
                 let mut q = b.filter.search.clone();
                 if q.is_empty()
                     && let Some(view) = b.filter.active(&b.data)
@@ -283,35 +284,37 @@ impl App {
             }
         } else if (h - FOOT + 6..h - FOOT + 30).contains(&y) {
             #[cfg(target_os = "macos")]
-            if w >= 700 && (w - 109..w - 9).contains(&x) {
+            if render::settings(w).contains(&x) {
                 return macos::dispatch(Message::Mac("library-settings".into(), 0.));
             }
-            if x < SIDE && b.job.is_none() {
+            if (7..169).contains(&x) && b.job.is_none() {
                 #[cfg(target_os = "macos")]
                 if let Some(view) = b.filter.active(&b.data) {
                     if view.built_in() {
-                        if view.artist_album_browser && (7..171).contains(&x) {
+                        if view.artist_album_browser {
                             return self.browse_view();
                         }
                         return;
                     }
-                    if (7..53).contains(&x) {
+                    if (7..50).contains(&x) {
                         let view = view.clone();
                         return self.edit_view(view);
                     }
-                    if (55..120).contains(&x) && view.artist_album_browser {
+                    if (54..117).contains(&x) && view.artist_album_browser {
                         return self.browse_view();
                     }
-                    if !(122..172).contains(&x) {
+                    if !(121..169).contains(&x) {
                         return;
                     }
                 }
                 self.forget()
-            } else if (SIDE..SIDE + 408).contains(&x) {
-                let i = (x - SIDE) / 102;
+            } else if let Some(i) = render::ACTIONS
+                .iter()
+                .position(|&(left, width, _)| (left..left + width).contains(&x))
+            {
                 self.library_play(i.is_multiple_of(2), i >= 2);
             }
-        } else if (42..h - FOOT).contains(&y) && x < SIDE {
+        } else if (42..h - FOOT).contains(&y) && (7..169).contains(&x) {
             let i = b.sidebar.at(y - 42, b.row_height());
             let first = b.side_len() - b.plugin_sources.len();
             if i >= first {
