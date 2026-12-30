@@ -31,8 +31,8 @@ impl Browser {
             + self.data.playlists.len()
             + usize::from(!self.data.playlists.is_empty())
     }
-    fn select(&mut self, n: usize, toggle: bool, extend: bool, rows: Option<usize>) {
-        if n >= self.hits.len() {
+    fn select(&mut self, n: usize, toggle: bool, extend: bool, rows: Option<(usize, usize)>) {
+        if n >= self.entries() {
             return;
         }
         self.focus = n;
@@ -44,15 +44,20 @@ impl Browser {
         }
         if extend {
             self.selected
-                .extend(n.min(self.anchor)..=n.max(self.anchor));
+                .extend(self.entry(n.min(self.anchor)).start..self.entry(n.max(self.anchor)).end);
         } else {
             self.anchor = n;
-            if !self.selected.insert(n) {
-                self.selected.remove(&n);
+            let group = self.entry(n);
+            if self.selected.contains(&group.start) {
+                for i in group {
+                    self.selected.remove(&i);
+                }
+            } else {
+                self.selected.extend(group);
             }
         }
-        if let Some(rows) = rows {
-            self.scroll.reveal(n, rows);
+        if let Some((rows, cols)) = rows {
+            self.scroll.reveal(n / cols, rows);
         }
         self.select_text = false;
         self.caret.focused = false;
@@ -127,6 +132,10 @@ impl App {
             return self.play_row(i);
         }
         let tracks = self.library.tracks(all);
+        if tracks.is_empty() {
+            return;
+        }
+        let start = start.or_else(|| (replace && self.library.gallery.enabled).then_some(0));
         #[cfg(target_os = "macos")]
         if tracks.iter().any(|r| {
             crate::plugins::decoder::lookup(&r.track.path).is_some_and(|d| d.tool.is_some())
@@ -145,12 +154,10 @@ impl App {
             });
             return;
         }
-        if !tracks.is_empty() {
-            let index = start.or_else(|| (replace && tracks.len() == 1).then_some(0));
-            self.insert_tracks(tracks, replace, index);
-            if all && replace {
-                self.library.queued_hits = Arc::downgrade(&self.view.editor.list.rows);
-            }
+        let index = start.or_else(|| (replace && tracks.len() == 1).then_some(0));
+        self.insert_tracks(tracks, replace, index);
+        if all && replace {
+            self.library.queued_hits = Arc::downgrade(&self.view.editor.list.rows);
         }
     }
     fn forget(&mut self) {
@@ -200,14 +207,14 @@ impl App {
         self.library_click(x, y, w, h, (h - TOP - FOOT) / self.library.row_height());
     }
     fn paint_library_selection(&mut self) {
-        if self.stacked {
+        if self.stacked || self.library.gallery.enabled {
             self.library.redraw();
         } else {
             self.library.present(&self.canvas);
         }
     }
     fn library_click(&mut self, x: usize, y: usize, w: usize, h: usize, rows: usize) {
-        let [add, scan, search, info, save] = render::toolbar(w);
+        let [add, scan, search, list, albums, info, save] = render::toolbar(w);
         if (8..32).contains(&y) && info.contains(&x) {
             #[cfg(target_os = "macos")]
             return self.open_servers();
@@ -217,15 +224,36 @@ impl App {
         let b = &mut self.library;
         b.select_text = false;
         b.caret.focused = false;
+        if (8..32).contains(&y) && (list.contains(&x) || albums.contains(&x)) {
+            if b.gallery.enabled != albums.contains(&x) {
+                b.gallery.enabled = !b.gallery.enabled;
+                b.resize = None;
+                b.drag_scroll = false;
+                self.search();
+            }
+            return;
+        }
         if (TOP..h - FOOT).contains(&y) && x >= SIDE {
+            let grid = b.grid(w, h);
+            let max = if b.gallery.enabled {
+                grid.total.saturating_sub(grid.rows)
+            } else {
+                b.hits.len().saturating_sub(rows)
+            };
             if x >= w - 12 {
                 b.drag_scroll = true;
-                b.scroll
-                    .set((y - TOP) * b.hits.len().saturating_sub(rows) / (h - FOOT - TOP - 1));
+                b.scroll.set((y - TOP) * max / (h - FOOT - TOP - 1));
                 return b.redraw();
             }
-            let n = b.scroll.at(y - TOP, b.row_height());
-            if n >= b.hits.len() {
+            let n = if b.gallery.enabled {
+                let Some(tile) = grid.at(x, y, b.scroll.row()) else {
+                    return;
+                };
+                tile
+            } else {
+                b.scroll.at(y - TOP, b.row_height())
+            };
+            if n >= b.entries() {
                 return b.redraw();
             }
             let double = b
@@ -233,7 +261,12 @@ impl App {
                 .is_some_and(|(j, t)| n == j && t.elapsed().as_millis() < 400);
             let ctrl = b.mods.control_key() || b.mods.super_key();
             let shift = b.mods.shift_key();
-            if double && !ctrl && !shift && b.selected.len() == 1 && b.selected.contains(&n) {
+            if double
+                && !ctrl
+                && !shift
+                && b.selected.len() == b.entry(n).len()
+                && b.selected.contains(&b.entry(n).start)
+            {
                 b.last = None;
                 return self.activate_library(false);
             }
@@ -353,7 +386,8 @@ impl App {
                 b.status = b.filter.folder.clone().unwrap_or_default();
             }
             self.search()
-        } else if (42..TOP).contains(&y)
+        } else if !b.gallery.enabled
+            && (42..TOP).contains(&y)
             && let Some(i) = b
                 .columns(w)
                 .windows(2)
@@ -375,17 +409,27 @@ impl App {
     pub fn library_event(&mut self, event: WindowEvent) {
         let b = &mut self.library;
         let row_height = b.row_height();
-        let d = b.display.as_mut().unwrap();
+        let d = b.display.as_ref().unwrap();
         let dpi = d.panel_dpi();
         let size = d.window.inner_size().to_logical::<u32>(dpi);
         let (w, h) = (size.width.max(640) as usize, size.height.max(200) as usize);
-        let rows = (h - TOP - FOOT) / row_height;
+        let grid = b.grid(w, h);
+        let (rows, cols, total) = if b.gallery.enabled {
+            (grid.rows, grid.columns, grid.total)
+        } else {
+            ((h - TOP - FOOT) / row_height, 1, b.hits.len())
+        };
+        let max = total.saturating_sub(rows);
         let pos = d.cursor.to_logical::<f64>(dpi);
         let (x, y) = (pos.x as usize, pos.y as usize);
         let ctrl = b.mods.control_key() || b.mods.super_key();
         match event {
-            WindowEvent::Occluded(hidden) => d.hidden = hidden,
-            WindowEvent::RedrawRequested => return b.present(&self.canvas),
+            WindowEvent::Occluded(hidden) => b.display.as_mut().unwrap().hidden = hidden,
+            WindowEvent::RedrawRequested => {
+                b.scroll.limit(max);
+                b.request_covers(&grid, &self.proxy);
+                return b.present(&self.canvas);
+            }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 b.limit_scroll(h);
             }
@@ -406,7 +450,7 @@ impl App {
             }
             WindowEvent::ModifiersChanged(m) => b.mods = m.state(),
             WindowEvent::CursorMoved { position, .. } => {
-                d.cursor = position;
+                b.display.as_mut().unwrap().cursor = position;
                 if let Some((edge, cols)) = b.resize {
                     b.resize_column(
                         edge,
@@ -421,16 +465,16 @@ impl App {
                 }
                 let offset = (position.to_logical::<f64>(dpi).y as usize).saturating_sub(TOP);
                 let range = h - FOOT - TOP - 1;
-                b.scroll
-                    .set(offset.min(range) * b.hits.len().saturating_sub(rows) / range);
+                b.scroll.set(offset.min(range) * max / range);
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let moved = if x < SIDE {
                     let max = b.side_len().saturating_sub((h - 42 - FOOT) / row_height);
                     b.sidebar.wheel(delta, dpi, row_height, 3, max)
+                } else if b.gallery.enabled {
+                    b.scroll.wheel(delta, dpi, 64, 1, max)
                 } else {
-                    b.scroll
-                        .wheel(delta, dpi, row_height, 3, b.hits.len().saturating_sub(rows))
+                    b.scroll.wheel(delta, dpi, row_height, 3, max)
                 };
                 if !moved {
                     return;
@@ -457,7 +501,7 @@ impl App {
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 use NamedKey::*;
-                let last = b.hits.len().saturating_sub(1);
+                let last = b.entries().saturating_sub(1);
                 match event.logical_key.as_ref() {
                     Key::Named(Escape) if b.filter.search.is_empty() => {
                         return self.library_event(WindowEvent::CloseRequested);
@@ -474,17 +518,23 @@ impl App {
                     Key::Named(Enter) if !event.repeat => self.activate_library(ctrl),
                     Key::Named(F2) if !event.repeat => self.library_info(),
                     Key::Named(F5) if !event.repeat => self.library_job(Job::Scan(vec![])),
-                    Key::Named(k @ (ArrowUp | ArrowDown | Home | End | PageUp | PageDown)) => {
+                    Key::Named(
+                        k @ (ArrowUp | ArrowDown | ArrowLeft | ArrowRight | Home | End | PageUp
+                        | PageDown),
+                    ) => {
                         let n = match k {
-                            ArrowUp => b.focus.saturating_sub(1),
-                            ArrowDown => b.focus + 1,
-                            PageUp => b.focus.saturating_sub(rows),
-                            PageDown => b.focus + rows,
+                            ArrowLeft if b.gallery.enabled => b.focus.saturating_sub(1),
+                            ArrowRight if b.gallery.enabled => b.focus + 1,
+                            ArrowLeft | ArrowRight => return,
+                            ArrowUp => b.focus.saturating_sub(cols),
+                            ArrowDown => b.focus + cols,
+                            PageUp => b.focus.saturating_sub(rows * cols),
+                            PageDown => b.focus + rows * cols,
                             Home => 0,
                             _ => last,
                         };
                         b.last = None;
-                        b.select(n.min(last), false, b.mods.shift_key(), Some(rows));
+                        b.select(n.min(last), false, b.mods.shift_key(), Some((rows, cols)));
                         return self.paint_library_selection();
                     }
                     Key::Character("a" | "A") if ctrl => {
@@ -517,9 +567,9 @@ fn selection_keyboard_and_search_replacement() {
         hits: (0..20).collect(),
         ..Default::default()
     };
-    browser.select(2, false, false, Some(5));
-    browser.select(8, false, true, Some(5));
-    browser.select(4, true, false, Some(5));
+    browser.select(2, false, false, Some((5, 1)));
+    browser.select(8, false, true, Some((5, 1)));
+    browser.select(4, true, false, Some((5, 1)));
     assert_eq!(browser.selected, BTreeSet::from([2, 3, 5, 6, 7, 8]));
     assert_eq!(browser.scroll.row(), 4);
     browser.edit("first");
@@ -531,4 +581,24 @@ fn selection_keyboard_and_search_replacement() {
     assert!(browser.can_clear());
     browser.clear_search();
     assert!(!browser.can_clear() && browser.caret.focused && !browser.select_text);
+}
+
+#[test]
+fn tile_selection_follows_grid() {
+    let mut b = Browser {
+        hits: (0..12).collect(),
+        ..Default::default()
+    };
+    b.gallery.enabled = true;
+    b.gallery.albums = vec![0..3, 3..5, 5..6, 6..10, 10..12];
+    let grid = b.grid(640, 340);
+    assert_eq!(grid.columns, 3);
+    assert_eq!(grid.at(SIDE + 20, TOP + 20, 1), Some(3));
+    b.select(3, false, false, Some((grid.rows, grid.columns)));
+    assert_eq!(b.scroll.row(), 1);
+    assert_eq!(b.selected, (6..10).collect());
+    b.select(1, false, true, None);
+    assert_eq!(b.selected, (3..10).collect());
+    b.select(2, true, false, None);
+    assert!(!b.selected.contains(&5));
 }

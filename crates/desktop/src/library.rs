@@ -1,4 +1,5 @@
 //! Local catalog operations run outside the event loop and playback worker.
+mod albums;
 mod options;
 pub use options::Options;
 mod render;
@@ -37,7 +38,11 @@ pub enum Update {
     #[cfg(target_os = "macos")]
     Browse(usize, std::result::Result<String, String>),
     Loaded(std::result::Result<(Arc<Snapshot>, String), String>),
-    Matches(usize, std::result::Result<Vec<usize>, String>),
+    Matches(
+        usize,
+        std::result::Result<(Vec<usize>, Vec<std::ops::Range<usize>>), String>,
+    ),
+    Covers(usize, Vec<(usize, Option<image::RgbImage>)>),
 }
 
 fn text(path: &Path) -> Result<String> {
@@ -414,6 +419,7 @@ pub struct Browser {
     generation: usize,
     searching: bool,
     hits: Vec<usize>,
+    gallery: albums::Gallery,
     queued_hits: std::sync::Weak<Vec<Arc<list::Row>>>,
     selected: BTreeSet<usize>,
     focus: usize,
@@ -491,7 +497,12 @@ impl App {
                 .collect();
             return self.batch_info(paths);
         }
-        if let Some(i) = b.hits.get(b.selected.first().copied().unwrap_or(b.focus)) {
+        if let Some(i) = b.hits.get(
+            b.selected
+                .first()
+                .copied()
+                .unwrap_or(b.entry(b.focus).start),
+        ) {
             self.file_info(b.data.items[*i].url.clone().into(), None);
         }
     }
@@ -550,6 +561,8 @@ impl App {
         let b = &mut self.library;
         b.generation += 1;
         b.hits.clear();
+        b.gallery.albums.clear();
+        b.gallery.covers.clear();
         b.queued_hits = Default::default();
         b.selected.clear();
         b.focus = 0;
@@ -567,8 +580,17 @@ impl App {
             b.generation,
             self.proxy.clone(),
         );
+        let tiles = b.gallery.enabled;
         std::thread::spawn(move || {
-            let _ = proxy.send_event(Message::Library(Update::Matches(g, filter.results(&data))));
+            let result = filter.results(&data).map(|mut hits| {
+                let albums = if tiles {
+                    albums::group(&data, &mut hits)
+                } else {
+                    Vec::new()
+                };
+                (hits, albums)
+            });
+            let _ = proxy.send_event(Message::Library(Update::Matches(g, result)));
         });
     }
     pub fn library_update(&mut self, update: Update) {
@@ -621,6 +643,13 @@ impl App {
                     Err(e) => b.status = e,
                 }
             }
+            Update::Covers(g, images) => {
+                b.gallery.loading = false;
+                if g == b.generation {
+                    b.gallery.covers.extend(images);
+                }
+                return b.redraw();
+            }
             Update::Matches(g, result) => {
                 b.searching = false;
                 if g != b.generation {
@@ -628,10 +657,11 @@ impl App {
                     return;
                 }
                 match result {
-                    Ok(hits) => {
+                    Ok((hits, albums)) => {
                         b.hits = hits;
+                        b.gallery.albums = albums;
                         if !b.hits.is_empty() {
-                            b.selected.insert(0);
+                            b.selected.extend(b.entry(0));
                         }
                     }
                     Err(e) if self.smoke => panic!("{e}"),

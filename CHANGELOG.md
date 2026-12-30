@@ -7,6 +7,7 @@
   pauses and prompts you to retry if the track stalls for five seconds.
 - Stop Android audio callbacks before closing the stream to avoid a crash
   when switching tracks on Android 11.
+- Browse desktop albums by cover, play or enqueue albums and switch back to the track list.
 - Redesign the desktop Media Library with spaced controls, clearer sorting and more room for long filenames.
 - Press Repeat twice on desktop or Android to loop one track. A **1** marks the mode.
   Click again to turn repeat off.

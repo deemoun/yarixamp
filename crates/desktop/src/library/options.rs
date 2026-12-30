@@ -60,6 +60,7 @@ impl Options {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Layout {
+    albums: bool,
     widths: [usize; 6],
     filter: Filter,
 }
@@ -72,7 +73,12 @@ impl Browser {
         if path.metadata()?.len() > 65536 {
             return Err("Library view is too large".into());
         }
-        let Layout { widths, mut filter } = serde_json::from_slice(&std::fs::read(path)?)?;
+        let Layout {
+            widths,
+            mut filter,
+            albums,
+        } = serde_json::from_slice(&std::fs::read(path)?)?;
+        self.gallery.enabled = albums;
         if widths.iter().all(|n| (40..=65536).contains(n)) {
             self.widths = widths
         }
@@ -101,6 +107,7 @@ impl Browser {
             &profile.dir.join("library-view.json"),
             &serde_json::to_vec(&Layout {
                 widths: self.widths,
+                albums: self.gallery.enabled,
                 filter,
             })?,
         )
@@ -196,7 +203,7 @@ impl App {
         }
         let (play, whole) = self.setup.library.activation(
             b.filter.playlist.is_some(),
-            b.selected.len() == 1,
+            !b.gallery.enabled && b.selected.len() == 1,
             b.mods.shift_key(),
             all,
         );
@@ -272,6 +279,7 @@ fn layout_is_portable_and_search_history_is_optional() -> Result<()> {
     std::fs::create_dir(&root)?;
     let profile = profile::Profile::open(&root.join("player"), true)?;
     let mut b = Browser::default();
+    b.gallery.enabled = true;
     b.filter.search = "private search".into();
     b.filter.folder = Some(text(&root.join("Music"))?);
     b.filter.column = 3;
@@ -287,6 +295,7 @@ fn layout_is_portable_and_search_history_is_optional() -> Result<()> {
     next.load_layout(&profile, true)?;
     assert_eq!(next.filter.folder, Some(text(&moved.join("Music"))?));
     assert_eq!(next.filter.search, b.filter.search);
+    assert!(next.gallery.enabled);
     assert_eq!(next.filter.column, 3);
     assert_eq!(next.columns(920), b.columns(920));
     next.save_layout(&profile, false)?;

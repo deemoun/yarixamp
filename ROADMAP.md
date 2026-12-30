@@ -1096,6 +1096,7 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 
 ## 1.0.7 — Playback fixes
 
+- [x] Switch the desktop library between tracks and a local album artwork grid.
 - [x] Align desktop library controls, sortable headers and track rows at compact widths.
 - [x] Cycle desktop and Android skin Repeat through playlist, one track and off. Keep manual
       track changes available and preload the selected repeat target.

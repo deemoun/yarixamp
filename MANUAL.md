@@ -943,6 +943,19 @@ folders keep their entries. **Forget folder** removes its catalog entries
 after confirmation and keeps tracks covered by other folders. It leaves
 audio files and the playback queue intact.
 
+Switch between **List** and **Albums** above the library. The library remembers
+the layout and keeps the same search and source when switching. Albums group
+matching tracks by artist and album, or by folder when the album tag is missing.
+The number beside the artist counts matching tracks. Click a tile to select
+those tracks in track-number order, then choose **Play** or **Enqueue**.
+Double-click or press **Enter** for the configured activation action.
+Use the arrow keys to move between tiles and Shift to extend a selection.
+
+The gallery reads embedded artwork from the first matching track, then checks
+its folder for a local JPEG or PNG such as `cover.jpg` or `Folder.png`.
+A record graphic stands in for missing or unreadable artwork. No artwork
+requests go online.
+
 Type in the library to filter by artist, title, album, genre or filename.
 All words must match. **Cmd/Ctrl+F** selects the search text for replacement.
 Prefix an expression with `?` to use the core query language, for example
