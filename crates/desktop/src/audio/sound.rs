@@ -53,7 +53,7 @@ impl Default for Sound {
 }
 impl Sound {
     pub fn valid(self) -> bool {
-        (50..=200).contains(&self.speed_percent)
+        (50..=300).contains(&self.speed_percent)
             && (-24..=24).contains(&self.pitch_semitones)
             && self.reverb_percent <= 100
             && self.room <= 6

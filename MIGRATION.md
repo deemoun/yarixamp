@@ -23,7 +23,7 @@ for current commands. The last comparison source is revision `d175926`.
       Never import another player's profile automatically.
 - [x] Replace upstream release and support links. Remove the upstream Last.fm API credentials.
 - [ ] Choose a distinct app icon and check both installed apps side by side on macOS.
-      Verify file handlers, login items and global hotkeys with both players running.
+      Verify file handlers and global hotkeys with both players running.
 - [ ] Prepare and test a release process for this fork before publishing.
 
 ### Network behavior
@@ -508,8 +508,8 @@ ships the required notices and calls the portable core on both Mac architectures
 
 ### 7.7 — macOS integration and accessibility
 
-- [x] Add a Playback output menu, device notifications, wake handling and
-      login item status refresh. Keep local position on loss of a pinned
+- [x] Add a Playback output menu, device notifications and wake handling.
+      Keep local position on loss of a pinned
       device. Test the missing device path and wake with simulated events
       on a real output using a silent WAV.
 - [x] Publish artist and title in Now Playing and disable live seeking.

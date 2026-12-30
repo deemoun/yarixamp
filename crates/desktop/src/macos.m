@@ -86,8 +86,6 @@ static void watchOutputs(void) {
         usingBlock:^(NSNotification *__unused note) { desktop_action("outputs", 2); }];
     [workspace addObserverForName:NSWorkspaceScreensDidWakeNotification object:nil queue:NSOperationQueue.mainQueue
         usingBlock:^(NSNotification *__unused note) { desktop_action("screens", 0); }];
-    [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidBecomeActiveNotification object:NSApp
-        queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *__unused note) { desktop_action("active",0); }];
 }
 
 static NSMenu *menu(NSMenu *bar, NSString *title) {

@@ -123,26 +123,6 @@ char *desktop_marks(const char *input) {
     return response(result);
 }
 
-#import <ServiceManagement/ServiceManagement.h>
-void desktop_login_settings(void) {
-    if (@available(macOS 13, *)) [SMAppService openSystemSettingsLoginItems];
-}
-
-int desktop_login(bool toggle) {
-    if (@available(macOS 13, *)) {
-        SMAppService *service = SMAppService.mainAppService;
-        if (toggle) {
-            NSError *error = nil;
-            BOOL remove = service.status == SMAppServiceStatusEnabled || service.status == SMAppServiceStatusRequiresApproval;
-            if (!(remove ? [service unregisterAndReturnError:&error] : [service registerAndReturnError:&error])) {
-                desktop_modal([NSAlert alertWithError:error]);
-            }
-        }
-        return (int)service.status;
-    }
-    return -1;
-}
-
 char *desktop_view(const char *input) {
     NSDictionary *view=[NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:input length:strlen(input)] options:0 error:nil];
     NSAlert *alert=[NSAlert new];

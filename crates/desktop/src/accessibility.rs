@@ -330,11 +330,15 @@ impl Tree {
                     [13, clip.start, w - 34, clip.len()],
                 );
             }
+            if s.can_set_stream_speed() {
+                t.add(
+                    &format!("Playback speed {} percent", s.sound.speed_percent),
+                    "ax-speed",
+                    [39, h - 30, 84, 20],
+                );
+            }
             for (x, label, action) in [
                 (10, "Open stream", "ax-stream-add"),
-                (39, "Slower", "ax-slower"),
-                (68, "Normal speed", "ax-normal"),
-                (97, "Faster", "ax-faster"),
                 (w - 47, "Stop and return to local playlist", "ax-local"),
             ] {
                 t.add(label, action, [x, h - 30, 26, 20]);
@@ -511,9 +515,7 @@ impl App {
                 }
             }
             "ax-stream-add" => self.open_radio(""),
-            "ax-slower" => self.adjust_speed(-10),
-            "ax-normal" => self.adjust_speed(0),
-            "ax-faster" => self.adjust_speed(10),
+            "ax-speed" => self.open_speed_menu(),
             "ax-local" => self.send(Command::Stop),
             _ if key.starts_with("ax-stream-") => {
                 if let Some(i) = index {

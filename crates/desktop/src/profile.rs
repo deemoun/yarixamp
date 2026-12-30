@@ -560,7 +560,7 @@ impl App {
                 return Err("Podcast speed file too large".into());
             }
             let rates: audio::PodcastSpeeds = serde_json::from_slice(&fs::read(path)?)?;
-            if rates.len() > 4096 || rates.iter().any(|(_, rate)| !(50..=200).contains(rate)) {
+            if rates.len() > 4096 || rates.iter().any(|(_, rate)| !(50..=300).contains(rate)) {
                 return Err("Invalid podcast speeds".into());
             }
             Ok(rates)

@@ -191,7 +191,7 @@ impl Processor {
                 }
             }
         }
-        let pitch = 2f32.powf(params.get(12).clamp(-36., 36.) / 12.);
+        let pitch = 2f32.powf(params.get(12).clamp(-44., 36.) / 12.);
         let wet = params.get(13).clamp(0., 100.) / 100.;
         self.preset = params.get(14).clamp(0., 6.) as usize;
         if self.pitch != 1. && pitch == 1. {

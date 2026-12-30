@@ -72,7 +72,7 @@ system adapters and C plug-in helpers. It preserves the desktop profile. Keep pl
 | Playback | Player, queue, seeking, fades, gapless, output selection, EQ, DSP, 5.1 and 7.1 stereo downmix, AU, MIDI, ALAC and optional silence trimming | Physical surround and stereo checks |
 | Library | Local SQLite, scans, search, playlists, bookmarks, local album art, File Info, Subsonic, UPnP, library preferences, smart views, separate ID3v1 and ID3v2 controls and bookmark management | Verify unusual third-party tags and large real-world catalogs |
 | Radio and video | ICY, station catalog, HLS with AES-128 and MP3 byte ranges, native video, offline FFmpeg | Long playback and physical latency |
-| Mac integration | Menus, shortcuts, media keys, Finder services, default applications, document icons, menu bar, login settings, output changes and accessibility controls in five windows | VoiceOver, live Finder Services, login approval, sleep and device disconnection |
+| Mac integration | Menus, shortcuts, media keys, Finder services, default applications, document icons, menu bar, output changes and accessibility controls in five windows | VoiceOver, live Finder Services, sleep and device disconnection |
 | Disc and export | Playlist export, Disk Writer, Audio CD playback and ripping | Physical drive tests |
 | Visualization and extensions | Spectrum, waveform, AVS editor, MilkDrop, GOOM Cube, Studio settings, FFmpeg, renderer and DSP plug-ins, ReplayGain, lyrics, notifications, multi-song renderers, remote commands, skinned windows, library and menu integration | Live third-party compatibility and audible DSP transition checks |
 
@@ -296,7 +296,7 @@ build commands and ownership are in README.md and AGENTS.md.
       Run old settings and corrupt profile smoke tests in the native packager.
       Document profile location, backup and rollback in the README.
 - [ ] Test Finder installation and upgrades on a clean Mac with a signed
-      distribution build, including login items and file associations.
+      distribution build, including file associations.
 
 ### 9.14 — Public repository preparation
 
@@ -1194,6 +1194,10 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 
 ## Phase 17.7 — Settings controls and static WAL artwork
 
+- [x] Replace stream speed buttons with a 1×–3× pitch-preserving picker.
+- [x] Remove the macOS login option and leave existing login items unchanged.
+- [x] Open compact dropdowns under Modern player and playlist headings.
+      Scale popup menus with player zoom and fit them to the screen.
 - [x] Refresh the shared desktop sliders, fields, buttons and checkboxes using
       the skin palette and existing keyboard, pointer and accessibility targets.
 - [x] Resolve archive-local bitmaps alongside included XML. Map normal layout

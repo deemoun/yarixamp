@@ -1215,7 +1215,7 @@ fn podcast_speed_preserves_voice_pitch() {
     use rodio::{buffer::SamplesBuffer, mixer::mixer};
     let rate = 48000.try_into().unwrap();
     let channels = 2.try_into().unwrap();
-    for speed in [0.75, 1.25, 1.5, 2.] {
+    for speed in [0.75, 1., 1.25, 1.5, 1.75, 2., 2.25, 2.5, 2.75, 3.] {
         let (bus, output) = mixer(channels, rate);
         let samples = (0..144000)
             .flat_map(|i| [(std::f32::consts::TAU * 440. * i as f32 / 48000.).sin() * 0.5; 2])

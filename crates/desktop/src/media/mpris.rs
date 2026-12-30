@@ -176,7 +176,7 @@ impl Player {
     }
     #[zbus(property)]
     fn maximum_rate(&self) -> f64 {
-        2.
+        3.
     }
     #[zbus(property)]
     fn rate(&self) -> f64 {
@@ -186,11 +186,11 @@ impl Player {
     fn set_rate(&self, rate: f64) -> fdo::Result<()> {
         if rate == 0. {
             self.pause();
-        } else if (0.5..=2.).contains(&rate) {
+        } else if (0.5..=3.).contains(&rate) {
             (self.send)(Action::Rate(rate));
         } else {
             return Err(fdo::Error::InvalidArgs(
-                "Expected a rate from 0.5 to 2".into(),
+                "Expected a rate from 0.5 to 3".into(),
             ));
         }
         Ok(())

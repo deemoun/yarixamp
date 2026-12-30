@@ -298,7 +298,6 @@ impl App {
                     self.check_monitors = true;
                 }
             }
-            "active" => self.refresh_login(),
             "screens" => {
                 self.check_monitors = true;
                 self.redraw();

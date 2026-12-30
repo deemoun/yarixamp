@@ -85,8 +85,6 @@ pub struct Setup {
     dropdown: Option<choices::Dropdown>,
     pub library: library::Options,
     pub(crate) display: Option<Display>,
-    #[cfg(target_os = "macos")]
-    login: i32,
     page: usize,
     mods: winit::keyboard::ModifiersState,
     pub(crate) plugin_catalog: bool,
@@ -108,7 +106,7 @@ pub struct Setup {
 fn range(row: usize) -> (i32, i32) {
     match row {
         MODE | 2 => (0, 2),
-        3 => (50, 200),
+        3 => (50, 300),
         4 => (-24, 24),
         5 => (0, 6),
         6 | 10 => (0, 100),

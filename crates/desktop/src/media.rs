@@ -98,7 +98,7 @@ impl Action {
             #[cfg(target_os = "linux")]
             Self::Volume(v) if v.is_finite() => Command::Volume(v.clamp(0., 1.) as f32),
             #[cfg(target_os = "linux")]
-            Self::Rate(rate) if (0.5..=2.).contains(&rate) => Command::Effects(audio::Sound {
+            Self::Rate(rate) if (0.5..=3.).contains(&rate) => Command::Effects(audio::Sound {
                 speed_percent: (rate * 100.).round() as u16,
                 ..state.sound
             }),
