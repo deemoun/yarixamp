@@ -251,32 +251,43 @@ impl Canvas {
             self.sprite("PL_BOT_RIGHT", w - 150, foot);
         }
         if online {
-            for (x, label) in [
-                (10, "ADD"),
-                (39, "SLOW"),
-                (68, "1X"),
-                (97, "FAST"),
-                (w - 47, "BACK"),
+            let speed = format!("SPEED {}X", s.sound.speed_percent as f32 / 100.);
+            for (x, width, label) in [
+                (10, 26, "ADD"),
+                (
+                    39,
+                    84,
+                    if s.can_set_stream_speed() {
+                        speed.as_str()
+                    } else {
+                        "SPEED 1X"
+                    },
+                ),
+                (w - 47, 26, "BACK"),
             ] {
-                self.rect(x, foot + 8, 26, 20, t.edge);
-                self.rect(x + 1, foot + 9, 24, 18, t.face);
+                self.rect(x, foot + 8, width, 20, t.edge);
+                self.rect(x + 1, foot + 9, width - 2, 18, t.face);
                 self.label(
                     label,
-                    x + (26 - label.len() * 5) / 2,
+                    x + (width - label.len() * 5) / 2,
                     foot + 15,
                     label.len(),
                     (t.face, t.label),
                 );
             }
+            if s.can_set_stream_speed() {
+                for i in 0..3 {
+                    self.rect(113 + i, foot + 17 + i, 5 - 2 * i, 1, t.label);
+                }
+            }
         }
         if !v.modern || online {
             let count = if online {
-                format!(
-                    "{}/{} STREAMS {}%",
-                    s.stream_index + 1,
-                    count,
-                    s.stream_speed
-                )
+                if s.can_set_stream_speed() && s.stream_speed != s.sound.speed_percent {
+                    format!("{}/{} LIVE 1X", s.stream_index + 1, count)
+                } else {
+                    format!("{}/{} STREAMS", s.stream_index + 1, count)
+                }
             } else if ed.busy {
                 "LOADING...".to_owned()
             } else {

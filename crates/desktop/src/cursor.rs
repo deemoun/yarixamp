@@ -449,9 +449,7 @@ fn tooltip(
         },
         Panel::Playlist if (11..=30).contains(&bottom) => match (stream, x) {
             (true, 10..=35) => "Open stream",
-            (true, 39..=64) => "Slower",
-            (true, 68..=93) => "Normal speed",
-            (true, 97..=122) => "Faster",
+            (true, 39..=122) => "Playback speed",
             (true, _) if (22..=47).contains(&right) => "Return to local playlist",
             (false, 10..=36) => "Add files or folders",
             (false, 39..=65) => "Remove from playlist",
@@ -533,7 +531,7 @@ fn tips_follow_playlist_mode_and_panel_size() {
     );
     assert_eq!(
         tooltip(Panel::Playlist, (42, 230), (360, 250), true, false),
-        "Slower"
+        "Playback speed"
     );
     assert_eq!(
         tooltip(Panel::Eq, (233, 22), (275, 116), false, false),

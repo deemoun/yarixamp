@@ -10,6 +10,10 @@ pub(crate) fn episode_id(url: &url::Url) -> [u8; 32] {
 }
 
 impl State {
+    pub(crate) fn can_set_stream_speed(&self) -> bool {
+        self.station.is_some() && self.sound.output_mode != OutputMode::BitPerfect
+    }
+
     pub(crate) fn relative_seek(&self, seconds: i32) -> Option<f64> {
         (self.duration.is_finite() && self.duration > 0. && self.position.is_finite())
             .then(|| ((self.position + f64::from(seconds)) / self.duration).clamp(0., 1.))
@@ -547,7 +551,7 @@ fn podcast_speeds_follow_feed_and_restore_music_after_restart() {
         ([3; 32], [12; 32]),
     ]);
     a.handle(Command::PodcastFeeds(feeds.clone())).unwrap();
-    for (id, rate) in [(1, 150), (3, 125), (4, 110)] {
+    for (id, rate) in [(1, 300), (3, 125), (4, 110)] {
         a.set_episode(Some([id; 32]));
         a.handle(Command::Effects(Sound {
             speed_percent: rate,
@@ -562,9 +566,10 @@ fn podcast_speeds_follow_feed_and_restore_music_after_restart() {
     ))
     .unwrap();
     b.handle(Command::PodcastFeeds(feeds)).unwrap();
-    for (id, rate) in [(2, 150), (3, 125), (4, 110), (5, 100)] {
+    for (id, rate) in [(2, 300), (3, 125), (4, 110), (5, 100)] {
         b.set_episode(Some([id; 32]));
         assert_eq!(b.ui.sound.speed_percent, rate);
+        assert_eq!(b.session.player().rate(), rate as f32 / 100.);
         b.handle(Command::Stop).unwrap();
         assert_eq!(b.session.player().rate(), 1.);
     }

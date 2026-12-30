@@ -117,7 +117,7 @@ impl Player {
     /// The backend changes speed and pitch together. Compensate in the vocoder.
     pub fn set_speed(&self, rate: f32, pitch: f32) -> f32 {
         if rate.is_finite() && pitch.is_finite() {
-            let rate = rate.clamp(0.5, 2.);
+            let rate = rate.clamp(0.5, 3.);
             self.controls
                 .set(12, pitch.clamp(-24., 24.) - 12. * rate.log2());
             self.rate.store(rate.to_bits(), Relaxed);

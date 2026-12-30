@@ -217,6 +217,7 @@ fn classic_window_and_panels() {
         ("main", Panel::Main),
         ("context", Panel::Main),
         ("context-playback", Panel::Main),
+        ("context-options", Panel::Main),
         ("eq", Panel::Eq),
         ("presets", Panel::Eq),
         ("user-presets", Panel::Eq),
@@ -242,6 +243,14 @@ fn classic_window_and_panels() {
                 Menu::NamePreset
             }
             _ => Menu::Main,
+        };
+        view.context.dropdown = if name == "context-options" {
+            if !view.modern {
+                continue;
+            }
+            Some((modern::Heading::Options, 71))
+        } else {
+            None
         };
         if name == "context-playback" {
             assert!(view.context.hit(10, 28, 0));
@@ -295,7 +304,7 @@ fn classic_window_and_panels() {
             ] {
                 let popup = view.popup_kind();
                 let (w, h) = popup.map_or(view.size(panel), |kind| kind.size());
-                let zoom = if popup.is_some() { zoom * 1.1 } else { zoom };
+                let zoom = popup.map_or(zoom, |_| context::popup_zoom(zoom));
                 let (w, h) = (
                     (w as f64 * zoom).round() as usize,
                     (h as f64 * zoom).round() as usize,
@@ -351,7 +360,7 @@ fn classic_window_and_panels() {
     view.modern = false;
     use crate::editor::Dialog;
     let rows = canvas.draw(&state, &view, Panel::Playlist).to_vec();
-    for dialog in (0..5)
+    for dialog in (0..crate::editor::MENUS.len())
         .map(Dialog::Menu)
         .chain([Dialog::Jump("glass".into())])
     {
@@ -817,7 +826,11 @@ fn stream_playlist_hides_local_rows_without_changing_selection() {
     s.status = Status::Playing;
     s.duration = 45.;
     s.position = 25.;
+    let normal = canvas.draw(&s, &v, Panel::Playlist).to_vec();
+    s.sound.speed_percent = 175;
+    s.stream_speed = 175;
     let radio = canvas.draw(&s, &v, Panel::Playlist).to_vec();
+    assert_ne!(normal, radio);
     if let Some(dir) = std::env::var_os("YARIXAMP_SNAPSHOT_DIR") {
         let w = WIDTH * 2;
         let h = HEIGHT * 2;

@@ -11,11 +11,6 @@ pub(super) const PLUGINS: usize = MORE_TYPES + 1;
 #[cfg(windows)]
 const MIDI_START: usize = 13;
 
-#[cfg(target_os = "macos")]
-unsafe extern "C" {
-    fn desktop_login(toggle: bool) -> i32;
-    fn desktop_login_settings();
-}
 pub(super) const STEP: usize = 32;
 const NAV_TOP: usize = 62;
 const NAV_STEP: usize = 40;
@@ -119,8 +114,6 @@ const GENERAL: &[&str] = &[
     "Global shortcuts",
     #[cfg(target_os = "macos")]
     "File types and document icons",
-    #[cfg(target_os = "macos")]
-    "Open at login",
 ];
 fn checkbox(p: &mut Paint, y: usize, _name: &str, checked: bool) {
     controls::checkbox(p, 468, y, checked);
@@ -159,8 +152,6 @@ impl Setup {
             (0, 3) => view.pinned,
             #[cfg(target_os = "macos")]
             (0, 11) => view.global_shortcuts,
-            #[cfg(target_os = "macos")]
-            (0, 13) if matches!(self.login, 0 | 1) => self.login == 1,
             #[cfg(windows)]
             (FILE_TYPES | MORE_TYPES, _) => {
                 return self.format_index(i).map(|idx| self.formats[idx]);
@@ -519,13 +510,6 @@ impl Setup {
                 #[cfg(target_os = "macos")]
                 (0, 12) => "Configure...".into(),
                 #[cfg(target_os = "macos")]
-                (0, 13) => if self.login == 2 {
-                    "Needs approval"
-                } else {
-                    "Unavailable"
-                }
-                .into(),
-                #[cfg(target_os = "macos")]
                 (6, 8) => "Reset".into(),
                 #[cfg(target_os = "macos")]
                 (6, 9) => "Browse...".into(),
@@ -578,13 +562,6 @@ impl Setup {
 }
 
 impl App {
-    #[cfg(target_os = "macos")]
-    pub fn refresh_login(&mut self) {
-        if !self.smoke && self.setup.page == 0 && self.setup.display.is_some() {
-            self.setup.login = unsafe { desktop_login(false) };
-            self.setup.redraw();
-        }
-    }
     #[cfg(windows)]
     fn refresh_formats(&mut self) {
         match file_types::load() {
@@ -600,10 +577,6 @@ impl App {
         #[cfg(windows)]
         if matches!(page, FILE_TYPES | MORE_TYPES) && !self.smoke {
             self.refresh_formats();
-        }
-        #[cfg(target_os = "macos")]
-        if page == 0 && !self.smoke {
-            self.setup.login = unsafe { desktop_login(false) }
         }
         #[cfg(any(windows, target_os = "linux"))]
         {
@@ -781,25 +754,6 @@ impl App {
                     }
                     #[cfg(target_os = "macos")]
                     12 => self.file_types(),
-                    #[cfg(target_os = "macos")]
-                    13 if !self.smoke => {
-                        if self.setup.login < 0 {
-                            profile::warn("Login items require macOS 13 or newer.")
-                        } else if profile::confirm(if matches!(self.setup.login, 1 | 2) {
-                            "Remove YarixAmp from Login Items?"
-                        } else {
-                            "Open YarixAmp automatically when you log in?"
-                        }) {
-                            self.setup.login = unsafe { desktop_login(true) };
-                            if self.setup.login == 2
-                                && profile::confirm(
-                                    "Open System Settings to approve YarixAmp in Login Items?",
-                                )
-                            {
-                                unsafe { desktop_login_settings() }
-                            }
-                        }
-                    }
                     #[cfg(target_os = "macos")]
                     11 => {
                         self.view.global_shortcuts ^= true;

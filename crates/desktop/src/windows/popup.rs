@@ -1,4 +1,4 @@
-//! Transient skin menus use desktop DPI, independently of the player's zoom.
+//! Transient skin menus follow player zoom within readable limits.
 use super::*;
 use crate::view::context::PopupKind;
 
@@ -54,7 +54,7 @@ impl App {
             return;
         };
         let p = match kind {
-            PopupKind::Player(p) => p,
+            PopupKind::Player(p, _) => p,
             PopupKind::Presets => Panel::Eq,
             PopupKind::List(_) => Panel::Playlist,
         };
@@ -77,7 +77,7 @@ impl App {
         let owner = self.win(p);
         let (w, h) = kind.size();
         let zoom = panel_zoom(
-            1.5 * f64::from(self.view.display.interface_scale) / 100.,
+            crate::view::context::popup_zoom(self.scale),
             w as f64,
             h as f64,
             available(owner),
@@ -93,10 +93,22 @@ impl App {
             && let Some(screen) = owner.current_monitor().map(monitor)
         {
             let factor = owner.scale_factor() / units(owner.scale_factor());
-            let cursor = self.cursor_in_desktop(p);
+            let anchor = if matches!(kind, PopupKind::Player(..))
+                && let Some((_, left)) = self.view.context.dropdown
+                && let Some(frame) = self.frames()[p as usize]
+            {
+                let scale = frame.w as f64 / self.view.size(p).0 as f64;
+                (
+                    frame.x + (left as f64 * scale).round() as i32,
+                    frame.y + (35. * scale).round() as i32,
+                )
+            } else {
+                let cursor = self.cursor_in_desktop(p);
+                (cursor.x.round() as i32, cursor.y.round() as i32)
+            };
             let (x, y) = place(
                 screen,
-                (cursor.x.round() as i32, cursor.y.round() as i32),
+                anchor,
                 (size.width * factor).round() as i32,
                 (size.height * factor).round() as i32,
             );
@@ -133,6 +145,14 @@ impl App {
     pub(crate) fn verify_popup(&mut self, el: &ActiveEventLoop) -> bool {
         if self.popup.is_none() {
             self.open_context(Panel::Main, false);
+            if self.view.modern {
+                let crate::view::modern::Hit::Dropdown(heading, left) =
+                    self.view.modern_hit(Panel::Main, 90, 26)
+                else {
+                    panic!("Missing Options menu")
+                };
+                self.view.context.dropdown = Some((heading, left));
+            }
             self.sync_popup(el);
             return false;
         }
@@ -169,7 +189,7 @@ impl App {
         self.popup = None;
         self.view.editor.track_menu = false;
         match self.view.popup_kind() {
-            Some(PopupKind::Player(_) | PopupKind::Presets) => self.view.menu = None,
+            Some(PopupKind::Player(..) | PopupKind::Presets) => self.view.menu = None,
             Some(PopupKind::List(_)) => self.view.editor.dialog = None,
             None => {}
         }
@@ -181,7 +201,7 @@ impl App {
             return;
         };
         match self.view.popup_kind() {
-            Some(PopupKind::Player(p)) => self.context_activate(p, el),
+            Some(PopupKind::Player(p, _)) => self.context_activate(p, el),
             Some(PopupKind::List(n)) => {
                 self.dismiss_popup();
                 self.action(editor::MENUS[n][row].1);
@@ -315,7 +335,7 @@ impl App {
                             self.preset_key(index, &event.logical_key);
                         }
                     }
-                    PopupKind::Player(p) => self.context_key(p, &event.logical_key, el),
+                    PopupKind::Player(p, _) => self.context_key(p, &event.logical_key, el),
                     PopupKind::List(n) => {
                         let len = editor::MENUS[n].len();
                         let row = &mut self.view.context.row;

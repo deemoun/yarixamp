@@ -51,8 +51,10 @@ pub enum Action {
     Tags,
     Open,
     Save,
+    Speed(u16),
 }
-pub const MENUS: [&[(&str, Action)]; 5] = [
+pub const SPEED_MENU: usize = 5;
+pub const MENUS: [&[(&str, Action)]; 6] = [
     &[("Add files", Action::Add), ("Add folder", Action::Folder)],
     &[
         ("Remove selected", Action::Remove),
@@ -79,6 +81,17 @@ pub const MENUS: [&[(&str, Action)]; 5] = [
     &[
         ("Open playlist", Action::Open),
         ("Save playlist", Action::Save),
+    ],
+    &[
+        ("1×", Action::Speed(100)),
+        ("1.25×", Action::Speed(125)),
+        ("1.5×", Action::Speed(150)),
+        ("1.75×", Action::Speed(175)),
+        ("2×", Action::Speed(200)),
+        ("2.25×", Action::Speed(225)),
+        ("2.5×", Action::Speed(250)),
+        ("2.75×", Action::Speed(275)),
+        ("3×", Action::Speed(300)),
     ],
 ];
 fn alert(msg: impl ToString) {
@@ -174,6 +187,13 @@ impl App {
             Action::Bookmark => {
                 if let Err(e) = self.bookmark(true) {
                     alert(e)
+                }
+            }
+            Action::Speed(speed_percent) => {
+                if self.state.can_set_stream_speed() {
+                    let mut sound = self.state.sound;
+                    sound.speed_percent = speed_percent;
+                    self.send(Command::Effects(sound));
                 }
             }
             Action::Add => self.pick_files(false),
@@ -468,6 +488,13 @@ impl App {
         self.redraw();
         true
     }
+    pub fn open_speed_menu(&mut self) {
+        if self.state.can_set_stream_speed() {
+            self.view.editor.dialog = Some(Dialog::Menu(SPEED_MENU));
+            self.redraw();
+        }
+    }
+
     pub fn playlist_click(
         &mut self,
         x: i32,
@@ -500,9 +527,7 @@ impl App {
                     10..=35 => self.open_radio(""),
                     #[cfg(not(target_os = "macos"))]
                     10..=35 => self.open_settings(_el, 2),
-                    39..=64 => self.adjust_speed(-10),
-                    68..=93 => self.adjust_speed(0),
-                    97..=122 => self.adjust_speed(10),
+                    39..=122 => self.open_speed_menu(),
                     _ if (22..=47).contains(&(w as i32 - x)) => self.send(Command::Stop),
                     _ => return false,
                 }

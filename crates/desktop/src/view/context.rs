@@ -1,4 +1,5 @@
-//! Classic two-column menu in skin coordinates.
+//! Player context menus and menu-bar dropdowns in skin coordinates.
+use super::modern::Heading;
 use super::*;
 use crate::{App, Command, editor::Action, profile};
 use winit::event_loop::ActiveEventLoop;
@@ -47,6 +48,91 @@ const ROW: usize = 18;
 const TOP: usize = 3;
 const SPLIT: usize = 99;
 type Entry<'a> = (&'a str, Item);
+const PLAYBACK: &[Entry] = &[
+    ("Previous\tZ", Key("z")),
+    ("Play\tX", Key("x")),
+    ("Play / pause\tSpace", Toggle),
+    ("Stop\tV", Key("v")),
+    ("Next\tB", Key("b")),
+    ("Shuffle\tS", Key("s")),
+    ("Repeat\tR", Key("r")),
+    ("Back 15 seconds", Jump(-15)),
+    ("Forward 30 seconds", Jump(30)),
+];
+const TIMER_ITEMS: &[Entry] = &[
+    ("15 minutes", Sleep(15)),
+    ("30 minutes", Sleep(30)),
+    ("45 minutes", Sleep(45)),
+    ("60 minutes", Sleep(60)),
+    ("Off", Sleep(0)),
+    ("Back", Back),
+];
+const DROP_WIDTH: usize = 164;
+
+impl Heading {
+    pub(crate) fn title(self) -> &'static str {
+        match self {
+            Self::File => "File",
+            Self::Play => "Play",
+            Self::Options => "Options",
+            Self::View => "View",
+            Self::Help => "Help",
+            Self::Playlist => "Playlist",
+            Self::Sort => "Sort",
+        }
+    }
+
+    fn items(self) -> &'static [Entry<'static>] {
+        match self {
+            Self::File => &[
+                ("Open files...\tO", Key("o")),
+                ("Open radio stream...", Radio),
+                ("Add files...", Edit(Action::Add)),
+                ("Add folder...", Edit(Action::Folder)),
+                ("Open playlist...", Edit(Action::Open)),
+                ("Save playlist...", Edit(Action::Save)),
+                ("File info...", Edit(Action::Tags)),
+                ("Exit YarixAmp\tQ", Key("q")),
+            ],
+            Self::Play => PLAYBACK,
+            Self::Options => &[
+                ("Settings...\t,", Key(",")),
+                ("Audio settings...\tU", Key("u")),
+                ("Always on top\tA", Key("a")),
+                ("Remaining time", Clock),
+                ("Skin Museum...", Museum),
+                ("Sleep timer", Timer),
+            ],
+            Self::View => &[
+                ("Playlist\tP", Key("p")),
+                ("Equalizer\tE", Key("e")),
+                ("Media library\tM", Key("m")),
+                #[cfg(target_os = "macos")]
+                ("Album art", Art),
+                ("Cycle visualization", Visual),
+                ("Windowshade\tW", Key("w")),
+                ("Cycle size\tD", Key("d")),
+            ],
+            Self::Help => &[
+                ("About YarixAmp...", About),
+                ("Check for Updates...", Updates),
+                ("Support YarixAmp", Support),
+            ],
+            Self::Playlist => &[
+                ("Jump to track...", Edit(Action::Jump)),
+                ("Select all", Edit(Action::All)),
+                ("Select none", Edit(Action::None)),
+                ("Invert selection", Edit(Action::Invert)),
+                ("Bookmark selected", Edit(Action::Bookmark)),
+                ("Remove duplicates", Edit(Action::Unique)),
+            ],
+            Self::Sort => &[
+                ("Sort by title", Edit(Action::Sort)),
+                ("Reverse list", Edit(Action::Reverse)),
+            ],
+        }
+    }
+}
 const GROUPS: &[(&str, &[Entry])] = &[
     (
         "Play",
@@ -58,20 +144,7 @@ const GROUPS: &[(&str, &[Entry])] = &[
             ("Jump to track...\tJ", Key("j")),
         ],
     ),
-    (
-        "Playback",
-        &[
-            ("Previous\tZ", Key("z")),
-            ("Play\tX", Key("x")),
-            ("Play / pause\tSpace", Toggle),
-            ("Stop\tV", Key("v")),
-            ("Next\tB", Key("b")),
-            ("Shuffle\tS", Key("s")),
-            ("Repeat\tR", Key("r")),
-            ("Back 15 seconds", Jump(-15)),
-            ("Forward 30 seconds", Jump(30)),
-        ],
-    ),
+    ("Playback", PLAYBACK),
     (
         "Bookmarks",
         &[("Bookmark current", Add), ("Bookmark selection", Selected)],
@@ -139,6 +212,7 @@ const GROUPS: &[(&str, &[Entry])] = &[
 
 #[derive(Default, Clone, Copy, PartialEq)]
 pub struct Context {
+    pub(crate) dropdown: Option<(Heading, usize)>,
     pub(crate) group: usize,
     pub(crate) row: Option<usize>,
     page: usize,
@@ -151,18 +225,17 @@ impl Context {
     pub fn spoken(self, v: &View) -> String {
         let entries = self.entries(v);
         let choice = self.row.and_then(|i| entries.get(i)).map_or("", |e| e.0);
-        format!("{} menu {choice}", GROUPS[self.group].0)
+        let title = self
+            .dropdown
+            .map_or(GROUPS[self.group].0, |(h, _)| h.title());
+        format!("{title} menu {choice}")
     }
     fn entries(self, v: &View) -> Vec<Entry<'_>> {
         if self.timer_parent.is_some() {
-            return vec![
-                ("15 minutes", Sleep(15)),
-                ("30 minutes", Sleep(30)),
-                ("45 minutes", Sleep(45)),
-                ("60 minutes", Sleep(60)),
-                ("Off", Sleep(0)),
-                ("Back", Back),
-            ];
+            return TIMER_ITEMS.to_vec();
+        }
+        if let Some((heading, _)) = self.dropdown {
+            return heading.items().to_vec();
         }
         if let Some(i) = self.mark {
             if !v.bookmarks[i].url.starts_with("file:") {
@@ -207,6 +280,15 @@ impl Context {
     }
 
     pub(super) fn hit(&mut self, x: i32, y: i32, count: usize) -> bool {
+        if self.dropdown.is_some() {
+            if !(TOP as i32..(DROP_WIDTH - TOP) as i32).contains(&x)
+                || !(TOP as i32..(TOP + count * ROW) as i32).contains(&y)
+            {
+                return false;
+            }
+            self.row = Some((y as usize - TOP) / ROW);
+            return true;
+        }
         if y < TOP as i32 || !(5..WIDTH as i32 - 5).contains(&x) {
             return false;
         }
@@ -326,12 +408,20 @@ impl Canvas {
     ) {
         let c = v.context;
         let entries = c.entries(v);
-        let offset = c.offset(entries.len());
+        let (start, width, offset) = if c.dropdown.is_some() {
+            (TOP, DROP_WIDTH - 2 * TOP, 0)
+        } else {
+            (SPLIT + 2, WIDTH - SPLIT - 7, c.offset(entries.len()))
+        };
         let t = self.theme;
         let normal = (t.face, t.label);
         let highlight = (t.accent, t.button_text(true));
-        self.rect(1, 1, WIDTH - 2, GROUPS.len() * ROW + 4, t.face);
-        self.rect(SPLIT, TOP, 1, GROUPS.len() * ROW, t.edge);
+        if c.dropdown.is_some() {
+            self.rect(1, 1, DROP_WIDTH - 2, entries.len() * ROW + 4, t.face);
+        } else {
+            self.rect(1, 1, WIDTH - 2, GROUPS.len() * ROW + 4, t.face);
+            self.rect(SPLIT, TOP, 1, GROUPS.len() * ROW, t.edge);
+        }
         let classic = self
             .selection()
             .is_some_and(|p| p.ends_with(crate::museum::FILE));
@@ -367,8 +457,10 @@ impl Canvas {
                 }
             }
         };
-        for (i, (title, _)) in GROUPS.iter().enumerate() {
-            line(5, SPLIT - 7, i, title, c.group == i, false, true);
+        if c.dropdown.is_none() {
+            for (i, (title, _)) in GROUPS.iter().enumerate() {
+                line(5, SPLIT - 7, i, title, c.group == i, false, true);
+            }
         }
         for (i, (title, cmd)) in entries.into_iter().enumerate() {
             let title = if cmd == Add && s.station.is_some() {
@@ -394,8 +486,8 @@ impl Canvas {
                 _ => false,
             };
             line(
-                SPLIT + 2,
-                WIDTH - SPLIT - 7,
+                start,
+                width,
                 i + offset,
                 title,
                 c.row == Some(i),
@@ -430,7 +522,9 @@ impl App {
             winit::keyboard::Key::Named(Escape | ArrowLeft) if c.mark.is_some() => {
                 c.row = Some(2 + c.mark.take().unwrap() % PAGE);
             }
-            winit::keyboard::Key::Named(ArrowLeft) if c.row.is_some() => c.row = None,
+            winit::keyboard::Key::Named(ArrowLeft) if c.row.is_some() && c.dropdown.is_none() => {
+                c.row = None
+            }
             winit::keyboard::Key::Named(k @ (ArrowUp | ArrowDown)) => {
                 let step = if k == ArrowUp { -1 } else { 1 };
                 if let Some(row) = c.row {
@@ -438,6 +532,12 @@ impl App {
                         (row as isize + step).rem_euclid(c.entries(&self.view).len() as isize)
                             as usize,
                     );
+                } else if c.dropdown.is_some() {
+                    c.row = Some(if step < 0 {
+                        c.entries(&self.view).len() - 1
+                    } else {
+                        0
+                    });
                 } else {
                     c.group = (c.group as isize + step).rem_euclid(GROUPS.len() as isize) as usize;
                     c.page = 0;
@@ -574,11 +674,11 @@ fn menu_rows_and_bookmark_pages() {
     assert!(matches!(c.entries(&v)[6].1, Previous));
 }
 
-use crate::editor::{Dialog, MENUS};
+use crate::editor::{Dialog, MENUS, SPEED_MENU};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum PopupKind {
-    Player(Panel),
+    Player(Panel, usize),
     Presets,
     List(usize),
 }
@@ -587,7 +687,16 @@ impl View {
     pub(crate) fn popup_kind(&self) -> Option<PopupKind> {
         if let Some(p) = self.menu {
             return match self.menu_kind {
-                Menu::Main => Some(PopupKind::Player(p)),
+                Menu::Main => Some(PopupKind::Player(
+                    p,
+                    self.context.dropdown.map_or(0, |(heading, _)| {
+                        if self.context.timer_parent.is_some() {
+                            TIMER_ITEMS.len()
+                        } else {
+                            heading.items().len()
+                        }
+                    }),
+                )),
                 Menu::Presets(_) => Some(PopupKind::Presets),
                 _ => None,
             };
@@ -646,17 +755,25 @@ impl App {
     }
 }
 
+pub(crate) fn popup_zoom(player: f64) -> f64 {
+    player.clamp(1.25, 2.)
+}
+
 impl PopupKind {
     pub(crate) fn size(self) -> (usize, usize) {
         match self {
             Self::Presets => (204, (crate::presets::PAGE + 1) * ROW + TOP * 2),
-            Self::Player(_) => (WIDTH, GROUPS.len() * ROW + 2 * TOP),
-            Self::List(n) => (148, MENUS[n].len() * ROW + 2 * TOP),
+            Self::Player(_, 0) => (WIDTH, GROUPS.len() * ROW + 2 * TOP),
+            Self::Player(_, rows) => (DROP_WIDTH, rows * ROW + 2 * TOP),
+            Self::List(n) => (
+                if n == SPEED_MENU { 72 } else { 148 },
+                MENUS[n].len() * ROW + 2 * TOP,
+            ),
         }
     }
     pub(crate) fn hover(self, v: &mut View, x: i32, y: i32) {
         match self {
-            Self::Player(_) => {
+            Self::Player(..) => {
                 let count = v.context.entries(v).len();
                 if !v.context.hit(x, y, count) {
                     v.context.row = None;
@@ -735,10 +852,10 @@ impl Canvas {
                     }
                 }
             }
-            PopupKind::Player(p) => self.context(v, s, p, &mut labels),
+            PopupKind::Player(p, _) => self.context(v, s, p, &mut labels),
             PopupKind::List(n) => {
                 self.rect(1, 1, w - 2, h - 2, t.face);
-                for (i, (label, _)) in MENUS[n].iter().enumerate() {
+                for (i, (label, action)) in MENUS[n].iter().enumerate() {
                     let y = TOP + i * ROW;
                     let colors = if v.context.row == Some(i) {
                         self.rect(TOP, y, w - 2 * TOP, ROW, t.accent);
@@ -746,7 +863,12 @@ impl Canvas {
                     } else {
                         (t.face, t.label)
                     };
-                    self.menu_label(&mut labels, [10, y, w - 20], (label, ""), colors);
+                    let check = if *action == Action::Speed(s.sound.speed_percent) {
+                        "✓"
+                    } else {
+                        ""
+                    };
+                    self.menu_label(&mut labels, [10, y, w - 20], (label, check), colors);
                 }
             }
         }
@@ -773,7 +895,11 @@ fn popup_targets_and_long_bookmarks_at_fractional_dpi() {
         kind.hover(&mut v, -1, 10);
         assert_eq!(v.context.row, None);
     }
-    let kind = PopupKind::Player(Panel::Main);
+    for (i, (_, action)) in MENUS[SPEED_MENU].iter().enumerate() {
+        assert!(*action == Action::Speed(100 + i as u16 * 25));
+    }
+    assert_eq!(MENUS[SPEED_MENU].len(), 9);
+    let kind = PopupKind::Player(Panel::Main, 0);
     kind.hover(&mut v, 10, (TOP + BOOKS * ROW) as i32);
     let y = TOP + (v.context.offset(3) + 2) * ROW;
     kind.hover(&mut v, 120, y as i32);
@@ -799,5 +925,43 @@ fn popup_targets_and_long_bookmarks_at_fractional_dpi() {
                 assert!(row >= y as f32 && row < (y + ROW) as f32);
             }
         }
+    }
+}
+
+#[test]
+fn modern_menu_bar_targets_one_column_per_heading() {
+    let mut v = View {
+        modern: true,
+        ..Default::default()
+    };
+    let mut canvas = Canvas::preview();
+    let state = State::default();
+    for (panel, left, heading, first) in [
+        (Panel::Main, 5, Heading::File, Key("o")),
+        (Panel::Main, 36, Heading::Play, Key("z")),
+        (Panel::Main, 71, Heading::Options, Key(",")),
+        (Panel::Main, 122, Heading::View, Key("p")),
+        (Panel::Main, 160, Heading::Help, About),
+        (Panel::Playlist, 5, Heading::File, Key("o")),
+        (Panel::Playlist, 36, Heading::Playlist, Edit(Action::Jump)),
+        (Panel::Playlist, 83, Heading::Sort, Edit(Action::Sort)),
+        (Panel::Playlist, 117, Heading::Help, About),
+    ] {
+        assert_eq!(
+            v.modern_hit(panel, left as i32 + 10, 26),
+            modern::Hit::Dropdown(heading, left)
+        );
+        v.menu = Some(panel);
+        v.context.dropdown = Some((heading, left));
+        let kind = v.popup_kind().unwrap();
+        let (w, h) = kind.size();
+        assert_eq!((w, h), (DROP_WIDTH, 2 * TOP + heading.items().len() * ROW));
+        kind.hover(&mut v, 8, 8);
+        assert!(v.context.entries(&v)[v.context.row.unwrap()].1 == first);
+        kind.hover(&mut v, (w - 5) as i32, (h - TOP - 1) as i32);
+        assert_eq!(v.context.row, Some(heading.items().len() - 1));
+        let mut pixels = vec![0; w * h * 4];
+        canvas.draw_popup(kind, &v, &state, &mut pixels, w * 2);
+        assert!(pixels.contains(&canvas.theme.accent));
     }
 }

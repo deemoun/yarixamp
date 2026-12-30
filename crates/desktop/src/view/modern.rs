@@ -20,18 +20,29 @@ pub(crate) const SHADE: [(usize, usize, usize, usize); 6] = [
     (229, 10, 14, 9),
 ];
 pub(crate) const BANDS: [usize; 11] = [99, 151, 169, 187, 205, 223, 241, 259, 277, 295, 313];
-const MAIN_MENU: [(&str, usize, usize); 5] = [
-    ("file", 31, 0),
-    ("play", 35, 1),
-    ("options", 51, 7),
-    ("view", 38, 5),
-    ("help", 37, 8),
+#[derive(Debug, PartialEq, Copy, Clone)]
+pub(crate) enum Heading {
+    File,
+    Play,
+    Options,
+    View,
+    Help,
+    Playlist,
+    Sort,
+}
+
+const MAIN_MENU: [(&str, usize, Heading); 5] = [
+    ("file", 31, Heading::File),
+    ("play", 35, Heading::Play),
+    ("options", 51, Heading::Options),
+    ("view", 38, Heading::View),
+    ("help", 37, Heading::Help),
 ];
-const LIST_MENU: [(&str, usize, usize); 4] = [
-    ("file", 31, 0),
-    ("playlist", 47, 3),
-    ("sort", 34, 3),
-    ("help", 37, 8),
+const LIST_MENU: [(&str, usize, Heading); 4] = [
+    ("file", 31, Heading::File),
+    ("playlist", 47, Heading::Playlist),
+    ("sort", 34, Heading::Sort),
+    ("help", 37, Heading::Help),
 ];
 const LIST_BUTTONS: [(&str, usize, usize); 4] = [
     ("add", 5, 46),
@@ -574,7 +585,7 @@ impl Canvas {
         self.part("player.pl.resizer", w - 20, h - 19);
     }
 }
-fn menus(p: Panel) -> &'static [(&'static str, usize, usize)] {
+fn menus(p: Panel) -> &'static [(&'static str, usize, Heading)] {
     if p == Panel::Main {
         &MAIN_MENU
     } else {
@@ -588,12 +599,12 @@ pub(crate) enum Hit {
     Close,
     Shade,
     Minimize,
-    Menu(usize),
+    Menu,
+    Dropdown(Heading, usize),
     About,
     Tab(usize),
     Theme(usize),
     Option(usize),
-    Sort,
     Transport(usize),
     Volume,
     Balance,
@@ -656,7 +667,7 @@ impl View {
                 6..=18 => return Close,
                 19..=30 => return Shade,
                 31..=42 if p == Panel::Main => return Minimize,
-                _ if (4..19).contains(&x) => return Menu(0),
+                _ if (4..19).contains(&x) => return Menu,
                 _ if !short => return Move,
                 _ => {}
             }
@@ -675,13 +686,9 @@ impl View {
         }
         if p != Panel::Eq && y < 35 {
             let mut left = 5;
-            for &(name, width, group) in menus(p) {
+            for &(_, width, heading) in menus(p) {
                 if (left..left + width).contains(&x) {
-                    return match name {
-                        "help" => About,
-                        "sort" => Sort,
-                        _ => Menu(group),
-                    };
+                    return Dropdown(heading, left);
                 }
                 left += width;
             }
@@ -756,12 +763,12 @@ impl Hit {
             Close => "Close",
             Shade => "Toggle compact view",
             Minimize => "Minimize",
-            Menu(_) => "Player menu",
+            Menu => "Player menu",
+            Dropdown(heading, _) => heading.title(),
             About => "About YarixAmp",
             Tab(i) => ["Equalizer", "Options", "Color themes"][i],
             Theme(_) => "Apply color theme",
             Option(_) => "Toggle option",
-            Sort => "Track actions and sorting",
             Transport(i) => ["Previous", "Play", "Pause", "Stop", "Next", "Open files"][i],
             Volume => "Volume",
             Balance => "Balance",

@@ -362,7 +362,8 @@ Refresh public previews using the phase 16.4 procedure below.
 Keep `./run.sh --gui` as a macOS alias. The player in `crates/desktop` uses
 winit for events, softbuffer for pixels and rfd for local file selection.
 Keep hit testing in skin coordinates. Keep transient menus in windows/popup.rs
-and view/context.rs, independent of saved window geometry and player zoom.
+and view/context.rs, independent of saved window geometry. Scale menus with
+player zoom within readable limits. Anchor Modern dropdowns to their headings.
 Use YARIXAMP_TEST_POPUP=1 with --smoke-test to verify the main and EQ menus,
 page navigation and dismissal. Keep preset hit tests and labels in view/context.rs.
 Share tooltip targets in cursor.rs and use the current playlist mode. Keep

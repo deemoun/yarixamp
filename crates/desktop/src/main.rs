@@ -407,7 +407,7 @@ impl App {
             sound
                 .speed_percent
                 .saturating_add_signed(step)
-                .clamp(50, 200)
+                .clamp(50, 300)
         };
         self.send(Command::Effects(sound));
     }
@@ -539,9 +539,12 @@ impl App {
                 Close => self.close(p, el),
                 Shade => self.shade(p),
                 Minimize => self.minimize(),
-                Menu(group) => {
+                Menu => self.open_context(p, false),
+                Dropdown(view::modern::Heading::Sort, _) | List(_)
+                    if self.state.station.is_some() => {}
+                Dropdown(heading, left) => {
                     self.open_context(p, false);
-                    self.view.context.group = group;
+                    self.view.context.dropdown = Some((heading, left));
                 }
                 Move => self.begin_move(p),
                 About => self.show_dialog(el, support::Kind::About),
@@ -588,8 +591,6 @@ impl App {
                 Auto => self.send(Command::AutoEq),
                 Presets => self.open_presets(),
                 Gain(i) => self.drag = Some(Drag::Gain(i)),
-                Sort | List(_) if self.state.station.is_some() => {}
-                Sort => self.view.editor.dialog = Some(editor::Dialog::Menu(3)),
                 List(i) => {
                     self.view.editor.track_menu = !self.view.display.single_click;
                     self.view.editor.dialog = Some(editor::Dialog::Menu(i));
@@ -1095,6 +1096,7 @@ impl ApplicationHandler<Message> for App {
             || (state.station.is_some()
                 && (old.title != state.title
                     || old.stream_speed != state.stream_speed
+                    || old.sound.speed_percent != state.sound.speed_percent
                     || old.podcast != state.podcast
                     || (!state.podcast
                         && (state.duration - state.position).round()

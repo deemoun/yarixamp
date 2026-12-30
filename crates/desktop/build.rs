@@ -38,7 +38,6 @@ fn main() {
             "UserNotifications",
             "CoreImage",
             "OpenGL",
-            "ServiceManagement",
             "UniformTypeIdentifiers",
             "ImageIO",
             "MediaPlayer",

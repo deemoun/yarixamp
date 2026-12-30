@@ -638,9 +638,9 @@ list and restores the local playlist. Press Play to resume local listening.
 - During live radio the bar covers up to 90 seconds of recent audio, limited
   to 32 MiB of stereo PCM. The row shows the delay or LIVE. Pause keeps
   recording into memory and the oldest samples expire. Drag right to catch up.
-- **SLOW**, **1X** and **FAST** change the playback speed in Audio settings.
+- **Speed** in the stream playlist opens a picker from 1× to 3× in 0.25× steps.
   Use `[` and `]` for 10 percentage point steps or `\` for normal speed.
-  The range is 50–200%. Speed changes preserve the selected pitch. During an
+  Audio settings allow 50–300%. Speed changes preserve the selected pitch. During an
   episode, the − and + buttons in Podcasts adjust the playing episode and
   clicking the percentage resets it to 100%. The speed follows the RSS feed
   across episodes and downloads. Direct episodes outside a feed use their
@@ -782,7 +782,7 @@ Click or drag a slider for larger changes. **Esc** closes the window.
 - **Visualization** switches between a 19-band spectrum with peak markers,
   waveform and off. Click the display under the time to cycle modes.
   The renderer reads the active skin's VISCOLOR palette.
-- **Effects** adjust speed from 50% to 200%, pitch by up to 24 semitones
+- **Effects** adjust speed from 50% to 300%, pitch by up to 24 semitones
   either way and reverb with seven presets. The ten-band EQ stays on **E**.
 - **LFE mix** controls how much of the low-frequency effects channel goes to
   both stereo speakers. The default is 50%. Choose Off to omit that channel
@@ -837,9 +837,8 @@ Additional macOS pages are available from the sidebar.
 | F12 | Radio filters | Sources, comma-separated languages and a 10–10000 station limit per manual download |
 
 Random skin selection uses the current local skin's folder. Hiding the Dock
-icon keeps the menu bar controls available. **General → Open at login**
-requires explicit confirmation. Login status comes
-from macOS. Settings imports leave login, Dock, menu bar, random skins
+icon keeps the menu bar controls available. Manage any existing login item in
+macOS System Settings. Settings imports leave Dock, menu bar, random skins
 and automatic rescanning unchanged.
 
 Use **Tab** and **Shift+Tab** to move between options. **Home** and **End**
@@ -918,7 +917,8 @@ or x86_64 for Intel when an Intel download is available.
    portable marker. Open the new copy and check the playlist and settings
    before discarding the old copy. For rollback, restore both the previous
    app and its matching profile backup with the player closed.
-3. Before removal, turn off **Open at login** and undo any file associations
+3. Before removal, remove any YarixAmp login item in macOS System Settings
+   and undo any file associations
    under **File types and document icons**. Disconnect servers and sign
    out of plug-ins if you want to remove saved Keychain logins. Quit and
    move the app to Trash. This leaves the profile and media in place.
