@@ -1009,7 +1009,7 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       media controls and verify 38 min 37 s of real-time playback, frame
       updates, memory and session position on macOS arm64.
 
-## Phase 16.2 — Android trial signing
+## Phase 16.2 — Android release signing
 
 - [x] Build and lint the non-debuggable 1.0.4 release variant for ARM64
       and x86_64. Sign a copy with a disposable key and verify the signature,
@@ -1022,8 +1022,10 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [x] Include Android debug builds, lint and APK verification in the
       [main release workflow](.github/workflows/rust.yml). Keep the APK
       and checksum in Actions artifacts only.
-- [ ] Before public Android distribution, choose a permanent key, verify
-      upgrades and test the workflow on GitHub with explicit approval.
+- [x] Set up a permanent signing key and main-only GitHub environment.
+      Isolate signing from Gradle and verify the release certificate.
+- [ ] Before public Android distribution, verify in-place upgrades and
+      test the production workflow on GitHub with explicit approval.
       Never attach a temporary-key APK to a public release.
 
 ## Phase 16.3 — Plug-in release audit

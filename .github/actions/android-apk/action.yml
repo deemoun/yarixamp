@@ -1,8 +1,8 @@
 name: Build Android APK
-description: Build and verify a debug APK or a temporarily signed release candidate.
+description: Build and lint Android. Stage release inputs for an isolated signing job.
 inputs:
   variant:
-    description: debug or trial
+    description: debug or release
     required: true
 runs:
   using: composite
@@ -46,17 +46,28 @@ runs:
       run: |
         case "$VARIANT" in
           debug) tasks=(assembleDebug assembleDebugAndroidTest lintDebug) ;;
-          trial) tasks=(assembleRelease lintRelease) ;;
+          release) tasks=(assembleRelease lintRelease) ;;
           *) exit 1 ;;
         esac
         android/gradlew -p android --no-daemon "${tasks[@]}"
+    - name: Transfer the unsigned build to the signing job
+      if: inputs.variant == 'release'
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: unsigned-android-${{ github.run_attempt }}
+        path: |
+          android/build/outputs/apk/release/YarixAmp-release-unsigned.apk
+          android/build/notices/Rust-notices.txt
+        retention-days: 1
+        if-no-files-found: error
+        compression-level: 0
     - name: Verify and stage the player APK
+      if: inputs.variant == 'debug'
       id: package
       shell: bash
-      env:
-        VARIANT: ${{ inputs.variant }}
-      run: bash scripts/package_android.sh "$VARIANT"
+      run: bash scripts/package_android.sh debug
     - uses: actions/upload-artifact@v4
+      if: inputs.variant == 'debug'
       with:
         name: ${{ steps.package.outputs.name }}
         path: |

@@ -62,17 +62,17 @@ Extracted contents matched except for Mach-O UUIDs and code signatures
 in libavcodec and the two SHOUTcast tools. Original ZIP hashes remain
 authoritative. Review licensing for the final distribution separately.
 
-## Android trial artifacts
+## Android APKs
 
 Full [main release runs](.github/workflows/rust.yml) build and lint Android
 at the selected version. The debug APK and checksum stay in Actions artifacts.
 Only desktop artifacts are downloaded for draft creation.
 
 The [manual release build](android/README.md#manual-apk-build) produces
-a non-debuggable `android-release-trial.apk` and a SHA-256 sidecar.
-Its temporary certificate cannot sign future updates. Exclude trial and
-debug APKs from public releases. Require stable signing and a verified
-in-place upgrade before distributing an Android release.
+a non-debuggable `YarixAmp-<version>-android-release.apk` and a SHA-256
+sidecar. Only the isolated signing job uses the permanent certificate.
+Verify an in-place upgrade before public distribution. Never publish
+unsigned, trial or debug APKs.
 
 ## Android notices and APE decoder
 

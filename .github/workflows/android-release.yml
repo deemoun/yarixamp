@@ -1,21 +1,65 @@
-name: YarixAmp Android Release APK (trial)
+name: YarixAmp Android Release APK (Production)
 "on":
   workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  BUILD_TOOLS: "36.0.0"
+
 jobs:
-  apk:
+  build:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
       CARGO_INCREMENTAL: "0"
-      BUILD_TOOLS: "36.0.0"
+    outputs:
+      artifact: unsigned-android-${{ github.run_attempt }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Require the main branch
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run Android production signing from main."
+          exit 1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: ./.github/actions/android-apk
         with:
-          variant: trial
+          variant: release
+
+  sign:
+    needs: build
+    environment: android-production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/package_android.sh
+            Cargo.toml
+            LICENSE
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: android/build
+      - name: Install Android signing tools
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;$BUILD_TOOLS"'
+      - name: Sign and verify release APK
+        id: package
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: bash scripts/package_android.sh release
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            build/android-apk/${{ steps.package.outputs.name }}.apk
+            build/android-apk/${{ steps.package.outputs.name }}.apk.sha256
+          if-no-files-found: error
+          compression-level: 0

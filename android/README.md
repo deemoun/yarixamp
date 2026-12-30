@@ -361,9 +361,19 @@ workflows. Neither runs an emulator or creates a release.
 
 - [YarixAmp Android Debug APK](../.github/workflows/android.yml) builds both
   debug APKs and runs lint. Only the player and checksum are uploaded.
-- [YarixAmp Android Release APK (trial)](../.github/workflows/android-release.yml)
-  builds the release variant and runs release lint. It signs a test copy
-  with a fresh temporary key. No repository secrets are required.
+- [YarixAmp Android Release APK (Production)](../.github/workflows/android-release.yml)
+  runs on `main`. It builds and lints the release variant, then signs it
+  on a separate runner. Download `YarixAmp-<version>-android-release` for
+  the verified APK and SHA-256 checksum. The one-day `unsigned-android-*`
+  artifact is only for transfer between jobs.
+
+The `android-production` environment allows only the `main` branch.
+Its secrets are `ANDROID_KEYSTORE_BASE64` (single-line Base64 of the
+PKCS12 file, alias `yarixamp`) and `ANDROID_KEYSTORE_PASSWORD` (the same
+password for the store and key). Only the signing step receives them.
+The packager checks the certificate SHA-256 fingerprint before staging.
+Keep independent, secure backups of the keystore and password. Reuse the
+same key and increment the version code for updates.
 
 To reproduce the trial locally with JDK 21 and Build Tools 36.0.0, run
 
@@ -381,7 +391,7 @@ Run `shasum -a 256 -c *.apk.sha256` in the extracted artifact directory.
 same as the regular app. Each trial has a different signing certificate.
 Android rejects updates across different keys, including debug builds.
 Uninstalling deletes private playlists and settings. Never publish a
-trial APK. A public release needs a durable signing key and an update test.
+trial APK. Test in-place upgrades between production builds before distribution.
 
 ## Test a disposable emulator
 

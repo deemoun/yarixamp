@@ -35,7 +35,7 @@ chmod +x "YarixAmp-1.0.6-Linux-$(uname -m).AppImage"
 "./YarixAmp-1.0.6-Linux-$(uname -m).AppImage"
 ```
 
-If FUSE is unavailable, append `--appimage-extract-and-run` to the second command. For the separate Android trial, see the [Android test build instructions](android/README.md#manual-apk-build). Temporary signatures prevent in-place updates across builds.
+If FUSE is unavailable, append `--appimage-extract-and-run` to the second command. For Android, see the [debug and production APK instructions](android/README.md#manual-apk-build). Only production builds use a persistent signing key.
 
 ## Build and run
 

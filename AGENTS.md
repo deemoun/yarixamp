@@ -248,9 +248,9 @@ with periodic updates disabled. Exercise SystemCheck.kt through the media
 test on a disposable emulator. Report head-unit testing separately from
 platform MediaBrowser and simulated headset checks.
 
-Keep android.yml (debug) and android-release.yml (trial) manual-only with
-read-only permissions. Share .github/actions/android-apk and upload only
-the selected verified APK and checksum. See phase 16.2 below.
+Keep android.yml (debug) and android-release.yml (production) manual-only
+with read-only permissions. Share .github/actions/android-apk. Keep signing
+on a separate runner. See phase 16.2 below.
 Keep long playback probes in androidTest. Use the [soak procedure](android/README.md#long-playback-check)
 on a disposable queue. Compare visible and screen-off samples separately.
 Verify the playback wake lock is released after Stop. Emulator CPU time,
@@ -1146,7 +1146,7 @@ Use disposable 1.0.3 profiles with update checks off. Quit normally and
 compare settings, session rows, shuffle order and position after two
 reopens. Keep the original session fixture independent of current serializers.
 
-### Phase 16.2 — Android trial signing
+### Phase 16.2 — Android release signing
 
 Follow [the Android build guide](android/README.md#manual-apk-build).
 Build assembleRelease and lintRelease before running
@@ -1154,7 +1154,10 @@ Build assembleRelease and lintRelease before running
 temporary key outside the workspace. Do not save keys or passwords in
 Gradle, caches or artifacts. Keep debug checks intact. Use a disposable
 emulator for installation. Never uninstall an existing user profile or
-publish a trial. Permanent signing requires a separate decision.
+publish a trial. For production, run package_android.sh release
+only with the permanent key. Keep the certificate pin, main-only
+android-production environment and step-scoped secrets. Transfer only
+the unsigned APK and notices to the signing runner.
 
 ### Phase 16.3 — Plug-in release audit
 
