@@ -64,6 +64,10 @@ authoritative. Review licensing for the final distribution separately.
 
 ## Android trial artifacts
 
+Full [main release runs](.github/workflows/rust.yml) build and lint Android
+at the selected version. The debug APK and checksum stay in Actions artifacts.
+Only desktop artifacts are downloaded for draft creation.
+
 The [manual release build](android/README.md#manual-apk-build) produces
 a non-debuggable `android-release-trial.apk` and a SHA-256 sidecar.
 Its temporary certificate cannot sign future updates. Exclude trial and

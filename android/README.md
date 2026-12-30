@@ -350,10 +350,16 @@ to check the Android resources and code locally.
 
 ## Manual APK build
 
-Both workflows use **Run workflow** in GitHub Actions and require read-only
-repository access. Neither publishes a release or runs an emulator.
+The [YarixAmp Main Release (Desktop + Android Debug)](../.github/workflows/rust.yml)
+workflow runs Android checks alongside the desktop builds. A full run uploads
+`YarixAmp-<version>-android-debug` under **Artifacts** with the player APK
+and its SHA-256 checksum. The APK stays out of the desktop release draft.
+Gradle signs debug APKs automatically. No signing secrets are required.
 
-- [YarixAmp Android APK](../.github/workflows/android.yml) builds both
+For Android alone, choose **Run workflow** on either of these read-only
+workflows. Neither runs an emulator or creates a release.
+
+- [YarixAmp Android Debug APK](../.github/workflows/android.yml) builds both
   debug APKs and runs lint. Only the player and checksum are uploaded.
 - [YarixAmp Android Release APK (trial)](../.github/workflows/android-release.yml)
   builds the release variant and runs release lint. It signs a test copy

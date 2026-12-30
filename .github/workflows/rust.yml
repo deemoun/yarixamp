@@ -1,4 +1,4 @@
-name: YarixAmp
+name: YarixAmp Main Release (Desktop + Android Debug)
 "on":
   workflow_dispatch:
     inputs:
@@ -67,6 +67,25 @@ jobs:
             echo "::error::$TAG already exists. Check the draft or choose a new version."
             exit 1
           fi
+
+  android:
+    name: Android debug APK and lint
+    needs: prepare
+    if: ${{ !inputs.video_only && !inputs.windows_only }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      BUILD_TOOLS: "36.0.0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Apply the resolved version to this checkout
+        run: python3 scripts/release_version.py --apply --version="$VERSION"
+      - uses: ./.github/actions/android-apk
+        with:
+          variant: debug
 
   build:
     needs: prepare
@@ -379,7 +398,7 @@ jobs:
             build/video-codecs/video-codecs.txt
 
   draft:
-    needs: [prepare, build]
+    needs: [prepare, build, android]
     if: ${{ !inputs.video_only && !inputs.windows_only }}
     timeout-minutes: 15
     runs-on: ubuntu-24.04
@@ -399,7 +418,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
-          pattern: YarixAmp-*
+          pattern: YarixAmp-${{ needs.prepare.outputs.version }}-@(macOS|Linux|Windows)-*
           path: packages
           merge-multiple: true
       - name: Verify assets and create an unpublished draft

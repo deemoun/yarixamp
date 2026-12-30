@@ -1159,7 +1159,7 @@ adapters for windows, media keys and video presentation.
 
 ## Manual builds
 
-Open [Actions → YarixAmp](https://github.com/deemoun/yarixamp/actions/workflows/rust.yml),
+Open [Actions → YarixAmp Main Release (Desktop + Android Debug)](https://github.com/deemoun/yarixamp/actions/workflows/rust.yml),
 click **Run workflow** and choose a branch. Pushes and pull requests never start a build.
 
 The default version lives in `[workspace.package]` in the root `Cargo.toml`.
@@ -1173,8 +1173,12 @@ differ from the app in Applications.
   use that version for About, update checks, the CLI, packages and the draft.
   The workflow never commits
   those edits. A suffix like `-rc.1` marks the draft as a pre-release.
-- The default builds run on Apple Silicon, Linux x86-64, Linux ARM64 and Windows
-  x64. Select **Also build separate macOS Intel** for a fifth, cross-built target.
+- The desktop builds run on Apple Silicon, Linux x86-64, Linux ARM64 and Windows
+  x64. Select **Also build separate macOS Intel** for a fifth, cross-built desktop target.
+- A full run also builds and lints [Android](android/README.md#manual-apk-build)
+  at the selected version. The desktop draft waits for this check to pass.
+  Find the debug APK and checksum under **Artifacts** on the run page.
+  Windows-only and video-only runs skip Android.
 - Leave **video_only** and **windows_only** off to build a release. The workflow checks the tag
   before starting the builds and again before creating the draft. Short
   video sync checks run on Windows and Linux as part of the workspace tests.

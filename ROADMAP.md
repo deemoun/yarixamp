@@ -1019,6 +1019,9 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [x] Prepare and statically validate a separate read-only
       [manual release workflow](.github/workflows/android-release.yml).
       Retain manual debug builds and share packaging checks.
+- [x] Include Android debug builds, lint and APK verification in the
+      [main release workflow](.github/workflows/rust.yml). Keep the APK
+      and checksum in Actions artifacts only.
 - [ ] Before public Android distribution, choose a permanent key, verify
       upgrades and test the workflow on GitHub with explicit approval.
       Never attach a temporary-key APK to a public release.

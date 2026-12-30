@@ -1,4 +1,4 @@
-name: YarixAmp Android APK
+name: YarixAmp Android Debug APK
 "on":
   workflow_dispatch:
 

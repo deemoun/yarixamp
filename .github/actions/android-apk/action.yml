@@ -11,7 +11,7 @@ runs:
       with:
         distribution: temurin
         java-version: "21"
-        cache: gradle
+        cache: ${{ env.CLEAN_BUILD != 'true' && 'gradle' || '' }}
         cache-dependency-path: |
           android/*.gradle
           android/gradle.properties
@@ -29,6 +29,7 @@ runs:
         rustup target add aarch64-linux-android x86_64-linux-android
         echo "RUST_VERSION=$(rustc -V)" >> "$GITHUB_ENV"
     - uses: actions/cache@v4
+      if: env.CLEAN_BUILD != 'true'
       with:
         path: |
           ~/.cargo/registry/index
