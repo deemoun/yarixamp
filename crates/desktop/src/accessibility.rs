@@ -181,7 +181,11 @@ impl Tree {
                         rect([164, 89, 46, 15], [310, 76, 40, 23]),
                     ),
                     (
-                        "Repeat",
+                        if s.repeat_one {
+                            "Repeat one track"
+                        } else {
+                            "Repeat playlist"
+                        },
                         "repeat",
                         s.repeat,
                         rect([210, 89, 28, 15], [310, 53, 40, 23]),

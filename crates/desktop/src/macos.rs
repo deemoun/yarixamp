@@ -389,7 +389,7 @@ impl App {
             "previous" => self.send(Command::Step(true)),
             "next" => self.send(Command::Step(false)),
             "shuffle" => self.send(Command::Shuffle),
-            "repeat" => self.send(Command::Repeat),
+            "repeat" => self.send(Command::CycleRepeat),
             "mute" => self.send(Command::Mute),
             "louder" => self.send(Command::Volume(self.state.volume + 0.05)),
             "quieter" => self.send(Command::Volume(self.state.volume - 0.05)),

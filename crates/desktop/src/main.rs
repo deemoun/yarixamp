@@ -577,7 +577,7 @@ impl App {
                 }
                 Mute => self.send(Command::Mute),
                 Shuffle => self.send(Command::Shuffle),
-                Repeat => self.send(Command::Repeat),
+                Repeat => self.send(Command::CycleRepeat),
                 Expand => {
                     self.view.large_visual ^= true;
                     self.resize();
@@ -640,7 +640,7 @@ impl App {
                     (219..=241, 58..=69) => self.toggle(Panel::Eq),
                     (242..=264, 58..=69) => self.toggle(Panel::Playlist),
                     (164..=209, 89..=103) => self.send(Command::Shuffle),
-                    (210..=237, 89..=103) => self.send(Command::Repeat),
+                    (210..=237, 89..=103) => self.send(Command::CycleRepeat),
 
                     _ => self.view.pressed = button(x, y),
                 },
@@ -779,7 +779,7 @@ impl App {
                 "p" => self.toggle(Panel::Playlist),
                 "e" => self.toggle(Panel::Eq),
                 "s" => self.send(Command::Shuffle),
-                "r" => self.send(Command::Repeat),
+                "r" => self.send(Command::CycleRepeat),
                 "q" => el.exit(),
                 _ => {}
             },
@@ -1068,6 +1068,7 @@ impl ApplicationHandler<Message> for App {
             || old.error != state.error
             || old.shuffle != state.shuffle
             || old.repeat != state.repeat
+            || old.repeat_one != state.repeat_one
             || old.auto_eq != state.auto_eq
             || old.eq != state.eq
             || old.manual != state.manual

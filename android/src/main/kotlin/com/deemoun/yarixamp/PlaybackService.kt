@@ -72,10 +72,13 @@ internal class PlaybackService : Service() {
     var repeatOne = false
         private set
 
-    fun cycleRepeat() {
-        val one = repeat && !repeatOne
-        repeat = !repeat || one
-        repeatOne = one
+    val repeatMode get() = if (repeatOne) 2 else if (repeat) 1 else 0
+
+    fun cycleRepeat() = selectRepeat((repeatMode + 1) % 3)
+
+    fun selectRepeat(mode: Int) {
+        repeat = mode != 0
+        repeatOne = mode == 2
         sync(false)
     }
     private val thread = HandlerThread("YarixAmp")

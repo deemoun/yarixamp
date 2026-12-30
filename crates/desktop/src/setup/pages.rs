@@ -74,7 +74,7 @@ pub(super) const TITLE_SIZE: usize = 16;
 pub(super) const DISPLAY_STEP: usize = 26;
 const PLAY: &[&str] = &[
     "Shuffle",
-    "Repeat playlist",
+    "Repeat",
     "Manual playlist advance",
     "Enable equalizer",
     "Load EQ preset by genre",
@@ -442,6 +442,9 @@ impl Setup {
                 #[cfg(target_os = "linux")]
                 FILE_TYPES | MORE_TYPES => {
                     "Only checked types on this page will change after confirmation."
+                }
+                PLAYBACK if state.repeat_one => {
+                    "Repeat one track is on. Press R in the player to turn it off."
                 }
                 PLAYBACK => "Manual advance stops at the end of each track.",
                 #[cfg(target_os = "macos")]

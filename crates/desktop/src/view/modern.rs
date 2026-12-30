@@ -348,6 +348,10 @@ impl Canvas {
             self.part(&format!("player.button.{key}"), 314, y + 4);
             self.led(on, 335, y + 4);
         }
+        if s.repeat_one {
+            self.rect(336, 59, 10, 10, 0x163a82);
+            self.label("1", 339, 61, 1, (0x163a82, 0xffffff));
+        }
         self.part("player.seekbar.left", 6, 110);
         self.stretch("player.seekbar.center", 16, 110, 233, 13);
         self.part("player.seekbar.right", 249, 110);
@@ -775,7 +779,7 @@ impl Hit {
             Seek => "Seek",
             Mute => "Mute",
             Shuffle => "Shuffle",
-            Repeat => "Repeat",
+            Repeat => "Repeat playlist / one track / off",
             Clock => "Elapsed or remaining time",
             Expand => "Expand or collapse visualization",
             Visual => "Change visualization",
@@ -824,6 +828,9 @@ fn layout_targets_and_seek() {
     }
     assert_eq!(v.modern_hit(Panel::Eq, 45, 80), Presets);
     assert_eq!(v.modern_hit(Panel::Main, 294, 154), Drawer);
+    assert_eq!(v.modern_hit(Panel::Main, 320, 63), Repeat);
+    assert_eq!(v.modern_hit(Panel::Main, 341, 63), Repeat);
+    assert_eq!(v.modern_hit(Panel::Main, 320, 85), Shuffle);
     assert_eq!(v.modern_hit(Panel::Main, 44, 115), Seek);
     let grab = v.seek_grab(&s, 124.).unwrap();
     assert_eq!(v.preview_seek(124., grab), 0.5);

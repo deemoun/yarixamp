@@ -795,6 +795,9 @@ impl Canvas {
         }
         self.toggle("SHUF", s.shuffle, 164, 89);
         self.toggle("REP", s.repeat, 210, 89);
+        if s.repeat_one {
+            self.label("1", 239, 93, 1, (0x163a82, 0xffffff));
+        }
         self.toggle("EQ", v.visible[1], 219, 58);
         self.toggle("PL", v.visible[2], 242, 58);
         self.sprite(

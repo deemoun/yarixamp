@@ -89,7 +89,7 @@ The Mac app is ad hoc signed and not notarized. Windows downloads are unsigned. 
 | **Z** / **B** | Previous / next track |
 | **←** / **→** | Seek backward / forward |
 | **↑** / **↓** | Volume up / down |
-| **S** / **R** | Shuffle / repeat |
+| **S** / **R** | Shuffle / cycle repeat (playlist, one track, off) |
 | **D** | Change player size |
 
 On Windows and Linux, minimize to the system tray and right-click its icon for playback controls. Without a tray, the player minimizes normally. Closing the main window quits the player.

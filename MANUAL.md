@@ -128,8 +128,12 @@ About opens the project. **Support YarixAmp** opens the donation page.
 
 Drop local files onto the window
 or press **O** to replace the queue. **Space** toggles playback, **Z/B** skip
-tracks, the arrow keys seek and adjust volume, **S/R** toggle shuffle and
-repeat, **E/P** show the equalizer or playlist, and **D** cycles through 1x to 4x.
+tracks, the arrow keys seek and adjust volume, **S** toggles shuffle,
+**R** cycles repeat modes, **E/P** show the equalizer or playlist, and **D** cycles through 1x to 4x.
+Click **Repeat** or press **R** once to repeat the playlist, twice to loop the
+current track (marked **1**) and a third time to turn repeat off. Previous and
+Next still change tracks. Manual advance stops playback at the track boundary.
+
 Drag the seek bar to hear the music as you move. Release to land on the
 selected time. Dragging while paused keeps playback paused.
 Hover over controls for help, including EQ frequencies and playlist actions.
@@ -393,7 +397,7 @@ bundled artwork. Media files are never rewritten.
 | ⌘M / ⌘1 | Minimize the player group / bring it back |
 | ⇧⌘W / ⇧⌘D / ⇧⌘T | Fold the active panel / cycle scale / pin panels |
 | ⇧⌘Space / ⌘. | Play or pause / stop |
-| ⌘[ / ⌘] / ⇧⌘R | Previous / next / toggle repeat |
+| ⌘[ / ⌘] / ⇧⌘R | Previous / next / cycle repeat modes |
 | ⌘− / ⌘= / ⇧⌘M | Volume down / up / mute or restore |
 | ⌘W / ⌘Q | Close the focused window / quit |
 

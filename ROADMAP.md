@@ -1096,6 +1096,8 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 
 ## 1.0.7 — Playback fixes
 
+- [x] Cycle desktop and Android skin Repeat through playlist, one track and off. Keep manual
+      track changes available and preload the selected repeat target.
 - [x] [Stop Android playback when closing the player](#phase-1325--closing-the-player).
 - [x] Show local track and radio bitrate in Android skins and Now Playing.
 

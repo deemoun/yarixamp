@@ -187,6 +187,8 @@ pub struct Settings {
     pub balance: f32,
     pub shuffle: bool,
     pub repeat: bool,
+    #[serde(default)]
+    pub repeat_one: bool,
     pub eq: bool,
     #[serde(default)]
     pub auto_eq: bool,
@@ -465,6 +467,7 @@ impl App {
             balance: state.balance,
             shuffle: state.shuffle,
             repeat: state.repeat,
+            repeat_one: state.repeat_one,
             eq: state.eq,
             auto_eq: state.auto_eq,
             gains: state.gains,
@@ -982,6 +985,7 @@ mod tests {
             balance: -0.25,
             shuffle: true,
             repeat: false,
+            repeat_one: false,
             eq: true,
             auto_eq: true,
             gains: [1.; 11],

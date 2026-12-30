@@ -2,6 +2,8 @@
 
 ## 1.0.7 — Unreleased
 
+- Press Repeat twice on desktop or Android to loop one track. A **1** marks the mode.
+  Click again to turn repeat off.
 - Stop Android music and radio when you swipe YarixAmp away in Recents
   or tap the player’s close button in classic or Winamp Modern skins.
   Pressing Home still lets you listen in the background.

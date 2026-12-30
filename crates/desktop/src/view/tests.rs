@@ -225,6 +225,7 @@ fn classic_window_and_panels() {
         ("playlist", Panel::Playlist),
         ("playlist-menu", Panel::Playlist),
         ("playing", Panel::Main),
+        ("repeat-one", Panel::Main),
     ] {
         view.menu_kind = match name {
             "presets" => Menu::Presets(13),
@@ -288,6 +289,8 @@ fn classic_window_and_panels() {
             state.bitrate = 320;
             state.rate = 44;
         }
+        state.repeat_one = name == "repeat-one";
+        state.repeat = state.repeat_one;
         let d = preview.scale();
         let frame = preview.draw(&state, &view, panel);
         assert_eq!(frame.len(), view.size(panel).0 * view.size(panel).1 * d * d);

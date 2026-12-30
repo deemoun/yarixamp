@@ -465,6 +465,8 @@ impl Canvas {
         for (i, (title, cmd)) in entries.into_iter().enumerate() {
             let title = if cmd == Add && s.station.is_some() {
                 "Bookmark station"
+            } else if cmd == Key("r") && s.repeat_one {
+                "Repeat one track\tR"
             } else {
                 title
             };

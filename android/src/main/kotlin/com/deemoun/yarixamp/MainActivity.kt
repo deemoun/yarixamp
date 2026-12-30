@@ -219,6 +219,7 @@ class MainActivity : Activity() {
 
         // Keep the Modern drawer flush with the player.
         if (skin != null) tools.bringToFront() else eq.bringToFront()
+        val repeatBox = fixed?.boxes?.get("repeat")
         main.bind(panelHeight, columns) {
             val title = player.radioTitle ?: tracks.getOrNull(current)?.song?.name ?: "Tap + Files or Library"
             val state = if (!player.active) "STOP" else if (player.paused) "PAUSE" else "PLAY"
@@ -239,6 +240,11 @@ class MainActivity : Activity() {
                 trackTitle(title, position, font, size, marquee, true)
             } else player(title, state, position, seek.max, player.frame, mix, player.shuffle,
                 player.repeat, drawer, pl, player.radioTitle != null, font, size, marquee, player.kbps)
+            if (player.repeatOne) when {
+                repeatBox != null -> repeatBadge(repeatBox.right - 10, repeatBox.top)
+                layout != null -> repeatBadge(336, 59)
+                fixed == null -> repeatBadge(237, 91)
+            }
         }
         eq.bind(eqHeight, auxiliary) {
             if (layout != null) layout.equalizer(this, mix, adjusting, prefs.getInt("crossfade", 0))
@@ -318,10 +324,9 @@ class MainActivity : Activity() {
                 player.shuffle = it
                 player.sync(false)
             }
-            if ("repeat" !in boxes) ui.toggle(controls, "Repeat playlist", player.repeat) {
-                player.repeat = it
-                player.sync(false)
-            }
+            if ("repeat" !in boxes) ui.choice(controls, "Repeat",
+                listOf("Off", getString(R.string.repeat_queue), getString(R.string.repeat_one)),
+                player.repeatMode, player::selectRepeat)
         }
         pluginControls(controls)
         choice(lists, "rowFont", R.string.list_font, R.array.list_fonts, 0)
@@ -373,9 +378,8 @@ class MainActivity : Activity() {
             player.shuffle = !player.shuffle
             player.sync(false)
         }
-        button("repeat", "Repeat playlist", if (modern) Rect(306,44,354,74) else Rect(210,85,248,116)) {
-            player.repeat = !player.repeat
-            player.sync(false)
+        button("repeat", "Repeat playlist, one track or off", if (modern) Rect(306,44,354,74) else Rect(210,85,248,116)) {
+            player.cycleRepeat()
         }
         button("eq", "Equalizer", if (modern) Rect(269,131,319,164) else Rect(216,43,242,71)) { toggle(eq) }
         button("pl", "Playlist", if (modern) Rect(290,102,319,131) else Rect(242,43,275,71)) { toggle(playlist) }

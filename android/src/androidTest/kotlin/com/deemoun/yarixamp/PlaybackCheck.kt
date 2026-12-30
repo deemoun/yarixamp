@@ -274,6 +274,14 @@ class PlaybackCheck : Instrumentation() {
                     val width = if (pro) 377 else if (modern) 354 else 275
                     val height = if (pro) 168 else if (modern) 164 else 116
                     check(kotlin.math.abs(panel.height - panel.width * height.toFloat() / width) <= 1)
+                    if (name != "Fixed.wal") {
+                        val repeatButton = (0 until panel.childCount).map { panel.getChildAt(it) }
+                            .first { it.contentDescription?.startsWith("Repeat") == true }
+                        for (mode in listOf(1, 2, 0)) {
+                            repeatButton.performClick()
+                            check(activity.player.repeatMode == mode) { "$name repeat mode $mode" }
+                        }
+                    }
                     if (pro) {
                         val header = activity.findViewById<Panel>(R.id.playlist_header)
                         fun pixel(view: Panel, x: Int, y: Int, h: Int): Int {
@@ -849,6 +857,8 @@ class PlaybackCheck : Instrumentation() {
                 ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use {
                     Native.open(app, it.fd, "flac")
                     check(Native.peek(0) == 1)
+                }
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use {
                     check(Native.preload(1, it.fd, "flac", 0, 0))
                 }
                 val samples = FloatArray(21)
@@ -862,8 +872,12 @@ class PlaybackCheck : Instrumentation() {
                 check(samples[0] < .2f && Native.peek(1) == 2)
                 ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use {
                     check(Native.preload(2, it.fd, "flac", 0, 0))
-                    Native.sync(ids, 1, false, false, 8, one = true)
-                    check(Native.peek(1) == 1 && Native.preload(1, it.fd, "flac", 0, 0))
+                }
+                Native.sync(ids, 1, false, false, 8, one = true)
+                check(Native.peek(1) == 1)
+                // Each deck needs its own file offset, as in PlaybackService.
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use {
+                    check(Native.preload(1, it.fd, "flac", 0, 0))
                 }
                 val deadline = SystemClock.elapsedRealtime() + 3000
                 while (true) {

@@ -66,6 +66,7 @@ pub enum Command {
     Manual,
     Shuffle,
     Repeat,
+    CycleRepeat,
     Eq,
     AutoEq,
     Presets(Arc<Vec<Preset>>),
@@ -109,6 +110,7 @@ pub struct State {
     pub manual: bool,
     pub shuffle: bool,
     pub repeat: bool,
+    pub repeat_one: bool,
     pub eq: bool,
     pub auto_eq: bool,
     pub gains: [f32; 11],
@@ -159,6 +161,7 @@ impl Default for State {
             manual: false,
             shuffle: false,
             repeat: false,
+            repeat_one: false,
             eq: true,
             auto_eq: false,
             gains: [0.; 11],
@@ -493,8 +496,15 @@ impl Audio {
         self.queue
             .sync(&ids, current, self.ui.shuffle, reset, seed());
     }
+    fn next_row(&self) -> Option<usize> {
+        if self.ui.repeat_one {
+            self.queue.current()
+        } else {
+            self.queue.peek()
+        }
+    }
     fn next_id(&self) -> Option<u64> {
-        self.queue.peek().map(|i| self.tracks[i].id)
+        self.next_row().map(|i| self.tracks[i].id)
     }
     fn handle(&mut self, command: Command) -> Result<()> {
         self.handle_prepared(command, None)
@@ -716,9 +726,9 @@ impl Audio {
                 if self.ui.shuffle != s.shuffle {
                     self.handle(Shuffle)?;
                 }
-                if self.ui.repeat != s.repeat {
-                    self.handle(Repeat)?;
-                }
+                self.ui.repeat = s.repeat;
+                self.ui.repeat_one = s.repeat && s.repeat_one;
+                self.queue.repeat = s.repeat;
                 if self.ui.eq != s.eq {
                     self.handle(Eq)?;
                 }
@@ -909,8 +919,10 @@ impl Audio {
                 self.ui.shuffle = !self.ui.shuffle;
                 self.sync(self.queue.current().unwrap_or(0), true);
             }
-            Repeat => {
-                self.ui.repeat = !self.ui.repeat;
+            Repeat | CycleRepeat => {
+                self.ui.repeat_one =
+                    matches!(command, CycleRepeat) && self.ui.repeat && !self.ui.repeat_one;
+                self.ui.repeat = !self.ui.repeat || self.ui.repeat_one;
                 self.queue.repeat = self.ui.repeat;
             }
             Eq => {
@@ -940,7 +952,7 @@ impl Audio {
 
     // Prepare only the decoder. Never change the device clock under a playing track.
     fn prepare_direct_next(&mut self) -> Result<()> {
-        let Some(index) = self.queue.peek() else {
+        let Some(index) = self.next_row() else {
             return Ok(());
         };
         let row = self.tracks[index].clone();
@@ -1102,7 +1114,11 @@ impl Audio {
                 self.finish_episode();
                 if !self.stop_after
                     && !self.ui.manual
-                    && let Some(i) = self.queue.advance(false, 1., seed())
+                    && let Some(i) = if self.ui.repeat_one {
+                        self.queue.current()
+                    } else {
+                        self.queue.advance(false, 1., seed())
+                    }
                 {
                     let prepared = self
                         .direct_next
@@ -1142,7 +1158,7 @@ impl Audio {
             && !self.stop_after
             && !self.ui.manual
             && self.ui.sound.crossfade == 0.
-            && let Some(i) = self.queue.peek()
+            && let Some(i) = self.next_row()
             && self.session.player().status() == Status::Playing
             && self.tracks[i].local()
             && crate::list::can_preload(&self.tracks[i].track.path)
@@ -1856,6 +1872,52 @@ fn direct_preload_is_discarded_on_reorder() -> Result<()> {
     rows.swap(1, 2);
     a.handle(Command::List(rows.into(), false))?;
     assert!(a.direct_next.is_none() && cancelled.load(Ordering::Relaxed));
+    Ok(())
+}
+
+#[test]
+fn repeat_one_preserves_shuffle_and_preload_target() -> Result<()> {
+    let mut a = Audio::default();
+    let rows = crate::list::load(vec!["first.wav".into(), "second.wav".into()])?;
+    a.handle(Command::List(rows.into(), false))?;
+    a.handle(Command::Shuffle)?;
+    a.handle(Command::CycleRepeat)?;
+    let next = a.next_id();
+    assert!(a.ui.repeat && !a.ui.repeat_one);
+    assert_ne!(next, Some(a.ui.current));
+    a.handle(Command::CycleRepeat)?;
+    assert_eq!(a.next_id(), Some(a.ui.current));
+    assert!(a.ui.repeat_one);
+    a.handle(Command::CycleRepeat)?;
+    assert!(!a.ui.repeat && !a.ui.repeat_one);
+    assert_eq!(a.next_id(), next);
+    Ok(())
+}
+
+#[test]
+#[ignore = "Requires an audio output and two short silent WAVs"]
+fn repeat_one_on_device() -> Result<()> {
+    let paths = std::env::var_os("YARIXAMP_SWITCH_AUDIO").unwrap();
+    let rows = crate::list::load(std::env::split_paths(&paths).collect())?;
+    let mut a = Audio::default();
+    a.handle(Command::Volume(0.))?;
+    a.handle(Command::List(rows.into(), true))?;
+    a.handle(Command::CycleRepeat)?;
+    a.handle(Command::CycleRepeat)?;
+    for expected in [0, 0, 1] {
+        if expected == 1 {
+            a.handle(Command::CycleRepeat)?;
+        }
+        let id = a.session.player().track().id;
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while a.session.player().track().id == id {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(10));
+            a.tick()?;
+        }
+        assert_eq!(a.queue.current(), Some(expected));
+        assert_eq!(a.session.player().status(), Status::Playing);
+    }
     Ok(())
 }
 

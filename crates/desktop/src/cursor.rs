@@ -420,7 +420,7 @@ fn tooltip(
             (219..=241, 58..=69) => "Equalizer",
             (242..=264, 58..=69) => "Playlist",
             (164..=209, 89..=103) => "Shuffle",
-            (210..=237, 89..=103) => "Repeat",
+            (210..=237, 89..=103) => "Repeat playlist / one track / off",
             (253..=265, 91..=105) => {
                 if library {
                     "Media library"

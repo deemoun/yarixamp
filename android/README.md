@@ -140,7 +140,7 @@ clears the saved position. Named playlists and live radio never resume.
   move them after the current track, add them to a saved list or remove them.
   **Play next** prioritizes these tracks even during shuffle. The skinned
   playlist also offers single-row actions on long-press.
-- In Now Playing, tap Repeat to cycle through playlist, one track and off.
+- In any player skin or Now Playing, tap Repeat to cycle through playlist, one track and off.
   Repeat One keeps playing the current track until you skip or switch modes.
   The queue and selected row return after restart with playback stopped.
 - Choose **Playlists → Save current as…** to take a named snapshot. Select a

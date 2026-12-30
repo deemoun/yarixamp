@@ -28,6 +28,14 @@ internal fun Canvas.label(value: String, x: Int, y: Int, size: Int) {
     drawText(value, x.toFloat(), y.toFloat(), textPaint)
 }
 
+internal fun Canvas.repeatBadge(x: Int, y: Int) {
+    textPaint.color = 0xff163a82.toInt()
+    drawRect(x.toFloat(), y.toFloat(), x + 10f, y + 10f, textPaint)
+    textPaint.color = Color.WHITE
+    textPaint.textSize = 10f
+    drawText("1", x + 2f, y + 8.5f, textPaint)
+}
+
 internal fun Canvas.toggle(key: String, enabled: Boolean, x: Int, y: Int) =
     sprite(key + if (enabled) "_ON" else "_OFF", x, y)
 
