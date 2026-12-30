@@ -93,7 +93,10 @@ internal fun MainActivity.showLibrary(
         clearFocus()
     }
     val sort = button("A–Z")
+    var gallery = player.preferences.getBoolean("albumGrid", true)
+    val mode = button("List").apply { visibility = View.GONE }
     filter.addView(input, LP(0, -2, 1f))
+    filter.addView(mode)
     filter.addView(sort)
     val tabs = LinearLayout(this)
     val rail = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -134,17 +137,78 @@ internal fun MainActivity.showLibrary(
             addView(status)
         }, LP(-1, 0, 1f))
     }
+    val miniArt = ImageView(this).apply {
+        scaleType = ImageView.ScaleType.CENTER_CROP
+        background = shape(0xff253150.toInt(), 8)
+        clipToOutline = true
+        setImageResource(R.drawable.record)
+    }
+    val miniTitle = label(15).apply { setTypeface(null, Typeface.BOLD) }
+    val miniDetail = label(12, muted)
+    fun control(icon: Int, description: Int, click: () -> Unit) = ImageButton(this).apply {
+        setBackgroundResource(android.R.drawable.list_selector_background)
+        setColorFilter(accent)
+        setImageResource(icon)
+        contentDescription = getString(description)
+        setOnClickListener { click() }
+    }
+    val toggle = control(R.drawable.ic_play, R.string.play) {
+        if (player.active) player.togglePause() else if (!player.session.isActive) player.play(player.current, player.resumeMs)
+    }
+    val skip = control(R.drawable.ic_next, R.string.next) { player.step(false) }
+    val mini = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        background = shape(surface, 16)
+        setPadding(dp(8), dp(6), dp(6), dp(6))
+        setOnClickListener { openPlayer() }
+        addView(miniArt, LP(dp(42), dp(42)))
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(miniTitle)
+            addView(miniDetail)
+        }, LP(0, -2, 1f).apply { marginStart = dp(12) })
+        addView(toggle, LP(dp(48), dp(48)))
+        addView(skip, LP(dp(48), dp(48)))
+    }
+    body.addView(mini, LP(-1, -2).apply { topMargin = dp(6) })
+    libraryPlayer = {
+        val song = player.tracks.getOrNull(player.current)?.song
+        val live = player.radioTitle
+        mini.visibility = if (song == null && live == null) View.GONE else View.VISIBLE
+        val playing = player.active && !player.paused
+        if (toggle.tag != playing) {
+            toggle.tag = playing
+            toggle.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
+            toggle.contentDescription = getString(if (playing) R.string.pause else R.string.play)
+        }
+        skip.visibility = if (live == null) View.VISIBLE else View.GONE
+        val caption = live ?: player.artwork?.title ?: song?.name.orEmpty()
+        val line = player.artwork?.artist?.takeIf { it.isNotBlank() } ?: player.audioStatus
+        if (miniTitle.text != caption) miniTitle.text = caption
+        if (miniDetail.text != line) miniDetail.text = line
+        if (miniArt.tag !== player.cover) {
+            miniArt.tag = player.cover
+            if (player.cover == null) miniArt.setImageResource(R.drawable.record)
+            else miniArt.setImageBitmap(player.cover)
+        }
+    }
+    libraryPlayer?.invoke()
+    val feature = ScrollView(this)
     val panel = LinearLayout(this).apply {
         setPadding(dp(12), dp(6), dp(12), dp(8))
         fitsSystemWindows = true
         addView(side, LP(dp(158), -1).apply { marginEnd = dp(12) })
+        addView(feature, LP(dp(200), -1).apply { marginEnd = dp(16) })
         addView(body, LP(0, -1, 1f))
     }
+    browser = dialog
     dialog.setContentView(panel)
     dialog.show()
     dialog.window?.setLayout(-1, -1)
     val covers = Executors.newSingleThreadExecutor()
-    val cache = LruCache<Uri, Artwork>(32)
+    val cache = object : LruCache<Uri, Artwork>(8 * 1024 * 1024) {
+        override fun sizeOf(key: Uri, value: Artwork) = 4096 + (value.bitmap?.allocationByteCount ?: 0)
+    }
     val items = mutableListOf<LibraryRow>()
     val chosen = linkedSetOf<LibraryRow>()
     var query = LibraryQuery()
@@ -157,7 +221,7 @@ internal fun MainActivity.showLibrary(
     var restore = 0
 
     val swatches = intArrayOf(0xff263456.toInt(), 0xff402c50.toInt(), 0xff143e48.toInt(), 0xff343059.toInt())
-    class Tile(album: Boolean, val large: Boolean = false) {
+    class Tile(val album: Boolean, val large: Boolean = false) {
         val image = ImageView(this@showLibrary).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             clipToOutline = true
@@ -178,7 +242,8 @@ internal fun MainActivity.showLibrary(
             tag = this@Tile
             orientation = if (album) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(6), 0, dp(6))
+            val edge = if (album || large) dp(8) else 0
+            setPadding(edge, dp(8), edge, dp(8))
             val art = object : FrameLayout(context) {
                 override fun onMeasure(w: Int, h: Int) {
                     super.onMeasure(w, if (album) w else h)
@@ -186,7 +251,7 @@ internal fun MainActivity.showLibrary(
             }
             art.addView(initials)
             art.addView(image)
-            val side = dp(if (large) 96 else 50)
+            val side = dp(if (large) 128 else 50)
             addView(art, if (album) LP(-1, -2) else LP(side, side))
             val lines = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
@@ -200,19 +265,30 @@ internal fun MainActivity.showLibrary(
         fun bind(row: LibraryRow) {
             val marked = row in chosen
             view.isSelected = marked
-            view.background = if (marked) shape(0xff284563.toInt()) else null
+            view.background = when {
+                marked -> shape(0xff284563.toInt())
+                album || large -> shape(surface, 16)
+                else -> null
+            }
             name.text = if (marked) getString(R.string.marked_title, row.title) else row.title
             info.text = row.subtitle
-            val uri = row.song.uri
-            job?.cancel(false)
-            image.tag = row
             val number = if (detail != null && query.shelf == Shelf.ALBUMS && !large) row.number else 0
-            initials.text = if (number > 0) (number % 1000).toString() else row.title.take(1).uppercase()
-            initials.background = if (number > 0) null else shape(swatches[row.title.hashCode() and 3])
             star.visibility = if (row.key == null && chosen.isEmpty()) View.VISIBLE else View.GONE
             star.text = if (row.favorite) "★" else "☆"
             star.setTextColor(if (row.favorite) accent else muted)
             star.contentDescription = (if (row.favorite) "Remove from favorites" else "Add to favorites") + ", " + row.title
+            if (image.tag === row) return
+            val uri = row.song.uri
+            job?.cancel(false)
+            image.tag = row
+            initials.text = if (number > 0) (number % 1000).toString() else row.title.take(1).uppercase()
+            val swatch = swatches[row.title.hashCode() and 3]
+            initials.background = when {
+                number > 0 -> null
+                album || large -> GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(swatch, 0xff10162c.toInt())).apply { cornerRadius = dp(12).toFloat() }
+                else -> shape(swatch)
+            }
             if (number > 0) {
                 image.setImageDrawable(null)
                 return
@@ -232,11 +308,23 @@ internal fun MainActivity.showLibrary(
 
     val summary = Tile(false, true)
     collection.addView(summary.view)
+    val spotlight = Tile(true, true)
+    feature.addView(spotlight.view)
     fun layout() {
         val wide = panel.width >= dp(600)
         grid.columnWidth = dp(if (panel.height < dp(440)) 114 else 142)
-        val expanded = detail != null && panel.height >= dp(500)
-        side.visibility = if (wide) View.VISIBLE else View.GONE
+        val album = detail != null && query.shelf == Shelf.ALBUMS
+        val split = album && wide
+        val expanded = !split && detail != null && panel.height >= dp(560)
+        side.visibility = if (wide && !split) View.VISIBLE else View.GONE
+        feature.visibility = if (split) View.VISIBLE else View.GONE
+        val width = (panel.width / 3).coerceIn(dp(172), dp(312))
+        if (split && feature.layoutParams.width != width) {
+            feature.layoutParams = feature.layoutParams.apply { this.width = width }
+        }
+        val cover = if (split) spotlight else summary
+        if ((expanded || split) && cover.image.tag !== detail) cover.bind(checkNotNull(detail))
+        mode.visibility = if (query.shelf == Shelf.ALBUMS && detail == null) View.VISIBLE else View.GONE
         strip.visibility = if (!wide && detail == null) View.VISIBLE else View.GONE
         collection.visibility = if (expanded) View.VISIBLE else View.GONE
         val selecting = chosen.isNotEmpty()
@@ -245,7 +333,7 @@ internal fun MainActivity.showLibrary(
         val tracks = !selecting && items.firstOrNull()?.key == null && items.isNotEmpty()
         add.visibility = if (tracks) View.VISIBLE else View.GONE
         play.visibility = if (tracks && detail != null) View.VISIBLE else View.GONE
-        val heading = if (selecting) getString(R.string.selected_count, chosen.size) else if (expanded) query.shelf.label else detail?.title ?: getString(R.string.library)
+        val heading = if (selecting) getString(R.string.selected_count, chosen.size) else if (expanded || split) query.shelf.label else detail?.title ?: getString(R.string.library)
         if (title.text != heading) title.text = heading
     }
     panel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layout() }
@@ -265,7 +353,7 @@ internal fun MainActivity.showLibrary(
                     if (!favorite && query.shelf == Shelf.FAVORITES) items.removeAt(position)
                     else items[position] = row.copy(favorite = favorite)
                     notifyDataSetChanged()
-                    add.text = getString(R.string.library_add, items.size)
+                    add.text = if (hasMore) getString(R.string.library_all) else getString(R.string.library_add, items.size)
                     if (items.isEmpty()) {
                         add.visibility = View.GONE
                         status.setText(R.string.favorites_hint)
@@ -278,7 +366,7 @@ internal fun MainActivity.showLibrary(
     }
     val rows = adapter(false)
     val cards = adapter(true)
-    fun albums() = query.shelf == Shelf.ALBUMS && detail == null
+    fun albums() = gallery && query.shelf == Shelf.ALBUMS && detail == null
     fun showRows() {
         if (albums()) cards.notifyDataSetChanged() else rows.notifyDataSetChanged()
     }
@@ -300,7 +388,7 @@ internal fun MainActivity.showLibrary(
             hasMore = page.size > Library.PAGE
             more.visibility = if (hasMore) View.VISIBLE else View.GONE
             layout()
-            add.text = getString(R.string.library_add, items.size)
+            add.text = if (hasMore) getString(R.string.library_all) else getString(R.string.library_add, items.size)
             status.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
             status.text = when {
                 query.text.isNotBlank() -> "No matches"
@@ -320,6 +408,21 @@ internal fun MainActivity.showLibrary(
         }
     }
     val refresh = Runnable { load(0) }
+    fun display() {
+        mode.text = if (gallery) "List" else "Grid"
+        mode.contentDescription = if (gallery) "Show album list" else "Show album grid"
+        list.visibility = if (albums()) View.GONE else View.VISIBLE
+        grid.visibility = if (albums()) View.VISIBLE else View.GONE
+        if (albums()) { list.adapter = null; grid.adapter = cards }
+        else { grid.adapter = null; list.adapter = rows }
+    }
+    mode.setOnClickListener {
+        val first = (if (albums()) grid else list).firstVisiblePosition
+        gallery = !gallery
+        player.preferences.edit().putBoolean("albumGrid", gallery).apply()
+        display()
+        (if (albums()) grid else list).setSelection(first)
+    }
     fun navigate(next: LibraryQuery, selected: LibraryRow? = null, position: Int = 0) {
         chosen.clear()
         restore = position
@@ -327,7 +430,7 @@ internal fun MainActivity.showLibrary(
         hasMore = false
         query = next
         detail = selected
-        if (selected != null) summary.bind(selected)
+        feature.scrollTo(0, 0)
         layout()
         back.contentDescription = if (selected == null) "Close library" else "Back to ${query.shelf.label}"
         input.clearFocus()
@@ -345,10 +448,7 @@ internal fun MainActivity.showLibrary(
             tab.background = shape(if (tab.isSelected) surface else Color.TRANSPARENT)
             tab.setTextColor(if (tab.isSelected) accent else muted)
         }
-        list.visibility = if (albums()) View.GONE else View.VISIBLE
-        grid.visibility = if (albums()) View.VISIBLE else View.GONE
-        if (albums()) { list.adapter = null; grid.adapter = cards }
-        else { grid.adapter = null; list.adapter = rows }
+        display()
         load(0)
     }
     fun select(row: LibraryRow?) {
@@ -424,15 +524,46 @@ internal fun MainActivity.showLibrary(
                 }
             }.show()
     }
-    add.setOnClickListener { append(items.map { it.song }, false); dialog.dismiss() }
-    play.setOnClickListener { append(items.map { it.song }, true); dialog.dismiss() }
+    fun enqueue(start: Boolean) {
+        if (hasMore) {
+            val request = query
+            add.isEnabled = false
+            play.isEnabled = false
+            status.setText(R.string.library_loading)
+            status.visibility = View.VISIBLE
+            onStorage({ player.library.matches(request) }, {
+                add.isEnabled = true
+                play.isEnabled = true
+                if (items.isNotEmpty()) status.visibility = View.GONE
+            }) { songs ->
+                if (dialog.isShowing && request == query && songs.isNotEmpty()) {
+                    append(songs, start)
+                    dialog.dismiss()
+                }
+            }
+        } else {
+            append(items.map { it.song }, start)
+            dialog.dismiss()
+        }
+    }
+    add.setOnClickListener { enqueue(false) }
+    play.setOnClickListener { enqueue(true) }
     more.setOnClickListener { if (!loading) load(items.size) }
     sort.setOnClickListener { navigate(query.copy(reverse = !query.reverse), detail) }
     back.setOnClickListener { leave() }
-    scanButton.setOnClickListener { dialog.dismiss(); scan() }
+    scanButton.setOnClickListener { scan() }
+    refreshLibrary = {
+        cache.evictAll()
+        navigate(query)
+    }
     dialog.goBack = ::leave
     dialog.setOnDismissListener {
         input.removeCallbacks(refresh)
+        if (browser === dialog) {
+            browser = null
+            libraryPlayer = null
+            refreshLibrary = null
+        }
         covers.shutdownNow()
     }
     navigate(query)

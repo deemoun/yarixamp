@@ -567,6 +567,7 @@ class MainActivity : Activity() {
             findViewById<View>(R.id.audio_route).contentDescription = "Audio output, ${player.outputLabel}, ${player.audioStatus}"
         }
         updateAudioDialog?.invoke()
+        libraryPlayer?.invoke()
         nowPlaying?.render(queueChanged)
         if (queueChanged) {
             dragging = false
@@ -593,7 +594,7 @@ class MainActivity : Activity() {
         player.onStorage(task, complete) { if (!isDestroyed && !isFinishing) done(it) }
     }
 
-    private fun openPlayer(queue: Boolean = false) {
+    internal fun openPlayer(queue: Boolean = false) {
         nowPlaying = NowPlaying(this, rows, wal?.background).apply {
             setOnDismissListener { nowPlaying = null }
             show()
@@ -655,30 +656,66 @@ class MainActivity : Activity() {
             }.show()
     }
 
-    private val permission get() = if (Build.VERSION.SDK_INT >= 33)
-        android.Manifest.permission.READ_MEDIA_AUDIO else android.Manifest.permission.READ_EXTERNAL_STORAGE
+    internal var libraryPlayer: (() -> Unit)? = null
+    internal var refreshLibrary: (() -> Unit)? = null
+    internal var browser: android.app.Dialog? = null
 
     private fun browse() {
         if (!player.ready) return
         showLibrary(prefs.getInt("librarySize", 1), prefs.getInt("libraryFont", 0),
             { query, offset, result -> onStorage({ library.browse(query, offset) }, done = result) },
             player::append) {
-            if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) scan()
-            else requestPermissions(arrayOf(permission), 2)
+            if (checkSelfPermission(Library.permission) == PackageManager.PERMISSION_GRANTED) scan()
+            else requestPermissions(arrayOf(Library.permission), 2)
         }
     }
 
-    private var scanning = false
+    private var scanning: android.os.CancellationSignal? = null
+    private var scanDialog: AlertDialog? = null
 
     private fun scan() {
-        if (scanning) return
-        scanning = true
-        val progress = Toast.makeText(this, "Scanning music…", Toast.LENGTH_SHORT)
-        progress.show()
-        onStorage({ library.scan() }, { scanning = false; progress.cancel() }) { count ->
-            player.catalogChanged?.invoke(true)
-            player.message("Found $count tracks")
-            if (!isStopped) browse()
+        if (scanning != null) return
+        val signal = android.os.CancellationSignal()
+        scanning = signal
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            val pad = (24 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, pad / 2)
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Scanning music")
+            .setMessage("Reading device library…").setView(bar)
+            .setNegativeButton("Cancel") { _, _ -> signal.cancel() }
+            .setOnCancelListener { signal.cancel() }.show()
+        scanDialog = dialog
+        val db = library
+        onStorage({
+            runCatching {
+                db.scan(signal) { count, total ->
+                    runOnUiThread {
+                        if (dialog.isShowing && !signal.isCanceled) {
+                            bar.isIndeterminate = false
+                            bar.max = total
+                            bar.progress = count
+                            dialog.setMessage(getString(R.string.scan_progress, count, total))
+                        }
+                    }
+                }
+            }
+        }) { result ->
+            scanning = null
+            scanDialog = null
+            dialog.dismiss()
+            result.fold({ count ->
+                player.catalogChanged?.invoke(true)
+                player.message("Found $count tracks")
+                refreshLibrary?.invoke()
+            }, { error ->
+                player.message(when (error) {
+                    is android.os.OperationCanceledException -> "Scan cancelled. Library unchanged."
+                    is SecurityException -> "Music access lost. Allow access and scan again."
+                    else -> "Scan failed. Check storage and try again. Library unchanged."
+                })
+            })
         }
     }
 
@@ -868,6 +905,9 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        scanning?.cancel()
+        scanDialog?.dismiss()
+        browser?.dismiss()
         audioDialog?.dismiss()
         nowPlaying?.dismiss()
         unbindService(connection)

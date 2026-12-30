@@ -2,6 +2,9 @@
 
 ## 1.0.7 — Unreleased
 
+- Browse Android albums in a grid or list, control playback from the library
+  and open albums beside their tracks on wide screens. Add or play all
+  matching tracks across pages. Cancel a scan without losing the last index.
 - Check the current Android audio output, review playback errors and restart
   the audio engine from the playlist, Now Playing or Settings. A device
   change during an interruption cancels automatic playback on focus return.

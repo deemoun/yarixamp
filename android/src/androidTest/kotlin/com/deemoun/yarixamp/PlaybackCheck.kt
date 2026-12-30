@@ -28,6 +28,7 @@ class PlaybackCheck : Instrumentation() {
     private var soak: String? = null
     private var checkWasm = false
     private var checkMedia = false
+    private var checkLibrary = false
     private var checkUi = false
     private var checkAlbum = false
     private var externalApe = false
@@ -68,6 +69,7 @@ class PlaybackCheck : Instrumentation() {
         checkAlbum = arguments?.getString("album") == "true"
         externalApe = arguments?.getString("ape") == "true"
         checkMedia = arguments?.getString("media") == "true"
+        checkLibrary = arguments?.getString("library") == "true"
         checkUi = arguments?.getString("ui") == "true"
         super.onCreate(arguments)
         start()
@@ -744,6 +746,7 @@ class PlaybackCheck : Instrumentation() {
 
     override fun onStart() {
         val result = runCatching {
+            if (checkLibrary) return@runCatching libraryCheck(targetContext.applicationContext)
             soak?.let { return@runCatching playbackSoak(it.toInt()) }
             if (checkWasm) return@runCatching checkPlugins()
             if (checkMedia || checkUi) mediaCheck()

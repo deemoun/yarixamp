@@ -28,22 +28,33 @@ Tap **+ Files** to play a song, then tap the cover or record icon for
 - Choose **Library → Scan** to index tracks Android marks as music in MediaStore.
   Android 13+ requests audio access. Android 9–12 uses the older external storage
   read permission. No write or all-files permission is requested.
-  Repeat Scan after adding or removing music. Scans never change playlists.
+  Repeat Scan after adding, editing or removing music. Scan checks the
+  catalog for changes and writes only new or changed rows. Android 11+
+  supplies per-volume versions and per-track generations. Older versions
+  compare metadata. Cancel or a failed scan keeps the previous index.
+  Scans never change playlists. On Android 10+ tracks previously scanned
+  with volume information stay indexed while their card is disconnected.
+  Reconnect the card and scan again to refresh them.
 - Browse **Tracks**, **Albums**, **Artists**, **Genres** and **Folders**.
   Swipe the category strip on a phone. Wide screens have a sidebar.
   After upgrading, scan again to populate the new categories. Repeat folder
   scans for separately indexed folders. Device categories use MediaStore
   tags and, on Android 10+, relative folder names. Folder scans group music
   by directory and CUE source. Albums use local cover art when available.
-  Tap a collection to open its track list.
+  In Albums, switch between **List** and **Grid**. The library remembers
+  the layout. Tap an album to see the cover above the tracks on a phone
+  or alongside them on a wide screen. The mini-player appears for a queue
+  or live station. Tap its title for Now Playing or use the transport buttons
+  without leaving the library.
 - Search within the current view by filename, title, artist, album, folder
   or genre. Enter several words in any order. Tap the sort control to reverse
   the order. Tap a result to append and play. Long-press a track or album
   to select it, tap more items, then choose **Actions → Play next**,
   **Add to queue** or **Add to playlist**. Selected albums include every
-  track, even across pages. Back cancels selection. Use **Add** to append
-  the displayed results. **Play** in a collection appends
-  the displayed tracks and starts the first one.
+  track, even across pages. Back cancels selection. Use **Add** or **Add all** to
+  append every matching track in the current sort order, including pages
+  you have not scrolled to. **Play** in a collection does the same and starts
+  the first match.
   Scrolling near the end loads another 200 matches automatically.
   **Show more** also loads the next page.
 - Tap a track's star to toggle **Favorites**. **Recently played** lists
@@ -516,6 +527,21 @@ and restart. Allow Scan, search for one file and save the queue under a name.
 Clear the queue and open the saved list. Verify silent restoration, selection
 and duplicates after restart. Temporarily move a fixture out of MediaStore
 and rescan. Check that the library changes while the saved list remains intact.
+
+## Large library check
+
+Run the following on a disposable emulator with both debug APKs installed.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e library true com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck
+```
+
+The test feeds a generated 50,000-row cursor into the production merge
+using a temporary database. It checks unchanged and changed rows, rollback,
+a disconnected volume, the last page, search, a 500-track album, favorites
+and a saved playlist. Timings exclude Android media discovery. Also scan
+real files during playback, cancel a rescan and compare the previous index.
+Verify Add all before scrolling to the second page.
 
 ## Background playback check
 

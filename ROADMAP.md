@@ -9,7 +9,7 @@ Keep the classic skinned player fast, usable offline and free of telemetry.
 
 **Plug-ins — [14.8 · Plug-in manager and isolation checks](#phase-148--plug-in-manager-and-isolation-checks).**
 
-**Android — [13.26 · Audio Recovery 2.0](#phase-1326--audio-recovery-20).**
+**Android — [13.27 · Music Library 2.0](#phase-1327--music-library-20).**
 
 **Desktop — 17.7 · Settings controls and static WAL artwork (1.0.6).**
 
@@ -849,6 +849,23 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       Run media checks in both orientations with injected Bluetooth, USB,
       wired headphone and speaker transitions. Check tablet layouts visually.
 - [ ] Verify physical Bluetooth and USB handoffs during calls and voice messages.
+
+## Phase 13.27 — Music Library 2.0
+
+- [x] Merge changed MediaStore rows in one cancellable transaction, show progress
+      and preserve indexed tracks on disconnected volumes on Android 10+.
+      Keep playback preloading independent of the scan.
+- [x] Switch albums between a list and a cover grid. Keep the mini-player
+      visible with a queue or station. Show cover art beside the track list
+      on wide screens. Limit the thumbnail cache to 8 MiB.
+- [x] Apply Add all and collection Play to the full ordered search result.
+      Keep browsing in pages of 200. Check a 500-track album, 50,000 indexed
+      tracks, incremental updates and rollback on the Android 14 emulator.
+- [x] Check phone and tablet layouts in portrait and landscape. Cancel a scan
+      during playback, then index 10,002 MediaStore tracks and verify Add all
+      appends all 10,002 without scrolling past the first page.
+- [ ] Check SD card ejection and reinsertion on physical devices and verify
+      behavior with older vendor MediaStore providers.
 
 ## Phase 14.0 — YarixAmp packages
 

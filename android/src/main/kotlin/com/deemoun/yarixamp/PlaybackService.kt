@@ -36,6 +36,7 @@ internal class PlaybackService : Service() {
     val library by lazy { Library(applicationContext) }
     private companion object {
         val storage = Executors.newSingleThreadExecutor()
+        val preload = Executors.newSingleThreadExecutor()
     }
     var ready = false
         private set
@@ -443,7 +444,7 @@ internal class PlaybackService : Service() {
                 val song = tracks.getOrNull(next)?.song ?: return@main
                 val seconds = if (usb) 0 else fade
                 val mode = if (usb) 0 else gain
-                storage.execute prepare@{
+                preload.execute prepare@{
                     fun stale() = id != generation || revision != queueRevision
                     if (stale() || song.uri.scheme != "content") return@prepare
                     try {

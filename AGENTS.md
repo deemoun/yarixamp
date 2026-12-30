@@ -120,7 +120,7 @@ Preserve bundle IDs and API 1 behavior. Only send stationURL with an active
 network grant and radio.record. Keep credential-bearing URLs private.
 Test file writes on disposable copies and servers on loopback only.
 
-### Android core and Kotlin host · Phases 13.0–13.26
+### Android core and Kotlin host · Phases 13.0–13.27
 
 Android and desktop now share `main`. Keep the core
 an rlib. Keep JNI in `crates/android` and use only the application context
@@ -187,8 +187,11 @@ queue adapter and service transport. Read metadata and bounded local artwork
 on the storage executor in Artwork.kt. Keep system thumbnails at most 256 px.
 
 Use Android SQLite in Library.kt for the MediaStore index and playlists.
-Keep Android library grouping, search and sorting in Library.browse and
-the adaptive list and album grid in Browser.kt. Key favorites and play
+Share Library.catalog between paged browsing and full-result queue actions.
+Keep the adaptive grid, list, album detail and mini-player in Browser.kt.
+Keep MediaStore changes transactional and cancellable. Preserve offline
+volumes and check incremental writes with LibraryCheck.kt. Preload audio
+on the dedicated executor so scans cannot delay the next file. Key favorites and play
 history by document and CUE position. Record only successful local opens
 and handoffs. Load bounded local covers off the UI and playback threads.
 Keep queries and transactions on the storage executor, separate from playback.
