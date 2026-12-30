@@ -10,13 +10,15 @@ A Winamp-style music player for **macOS, Windows and Linux**, written in Rust. D
   <img src="guide/images/afterglow.png" width="375" alt="YarixAmp with the Afterglow skin, spectrum display, ten-band equalizer and playlist">
 </p>
 
-## Highlights in 1.0.6
+## Highlights in 1.0.6 (in development)
 
-Windows offers a per-user MSI and a separate portable EXE. Desktop update notifications now require a download for your platform.
+- **Podcasts** — Choose **Speed** in the stream playlist to listen at up to 3× while preserving pitch. YarixAmp remembers your speed for each feed.
+- **Windows** — Choose the per-user MSI for installation or the portable EXE to run directly.
+- **Desktop updates** — If you enable update notifications, YarixAmp checks that a download is available for your platform before recommending a release.
 
-Listen to 5.1 and 7.1 recordings on stereo headphones, edit tags across an album with **F2**, and choose separate fonts for the playlist, library and track title. [All changes since 1.0.3](CHANGELOG.md)
+[Full changelog](CHANGELOG.md) · [Android features and testing](android/README.md)
 
-The screenshots show the 1.0.5 desktop build with Afterglow and sample tracks. The [Android project](android/README.md) is available for testing separately.
+The screenshots show the 1.0.6 development build on macOS with the bundled Afterglow skin and sample tracks.
 
 ## Get started
 
@@ -67,7 +69,7 @@ On Windows and Linux, minimize to the system tray and right-click its icon for p
 
 Press **M**, choose **Add folder** and search by artist, album or title. Choose **Play** to listen now or **Enqueue** to add a selection to the [playlist](MANUAL.md#playlist-editor). Save searches you use often as [smart views](MANUAL.md#media-library).
 
-![Media library showing a saved year filter, demo tracks and playback controls](guide/images/desktop-library-1x.png)
+![Media library with All music selected, nine sample tracks and Play and Enqueue controls](guide/images/desktop-library-1x.png)
 
 ## Tune your sound
 
