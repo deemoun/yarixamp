@@ -11,14 +11,15 @@ if ($files.Count -ne 2 -or $player.Count -ne 1 -or
     throw 'Expected a matching Windows player and installer'
 }
 
-# A fresh hosted runner can lose the Defender RPC connection during a signature update.
+# A fresh runner can lose the Defender RPC connection or have another installation in progress.
 for ($attempt = 1; $attempt -le 3; $attempt++) {
     try {
         Update-MpSignature -UpdateSource MMPC
         break
     } catch {
-        if ($attempt -eq 3 -or $_.FullyQualifiedErrorId -notlike 'HRESULT 0x800706be,*') { throw }
-        Write-Warning 'Defender signature update lost its RPC connection. Retrying in 45 seconds.'
+        $code = ($_.FullyQualifiedErrorId -split ',', 2)[0]
+        if ($attempt -eq 3 -or $code -notin 'HRESULT 0x800706be', 'HRESULT 0x80070652') { throw }
+        Write-Warning "Defender signature update failed ($code). Retrying in 45 seconds."
         Start-Sleep -Seconds 45
     }
 }
