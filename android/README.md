@@ -256,6 +256,9 @@ The player reads embedded images and can use local MediaStore thumbnails on
 Android 10+. Missing art never triggers an online lookup. Audio details include
 bitrate, sample rate and bit depth when available. On Android 9–11 the player
 reads sample rate and bit depth directly from local FLAC headers.
+Skins also show bitrate in kbps. If a file has no reported bitrate, the
+player estimates the average from file size and duration when both are
+available. Radio uses the bitrate reported by the station or decoder.
 
 ![Now Playing in landscape with album art beside the playback controls](../guide/images/android-landscape.png)
 

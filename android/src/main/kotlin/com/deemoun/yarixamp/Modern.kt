@@ -69,7 +69,8 @@ internal class Modern(atlas: Map<String, IntArray>) {
     private fun state(on: Boolean) = if (on) "on" else "off"
 
     fun player(canvas: Canvas, status: String, position: Int, duration: Int, frame: FloatArray,
-               mix: FloatArray, shuffle: Boolean, repeat: Boolean, drawer: Boolean, playlist: Boolean) = with(canvas) {
+               mix: FloatArray, shuffle: Boolean, repeat: Boolean, drawer: Boolean, playlist: Boolean,
+               kbps: Int = 0, rate: Int = 0) = with(canvas) {
         drawColor(0xff9098aa.toInt())
         title("WINAMP")
         part("wasabi.button.exit", 337, 4)
@@ -110,6 +111,8 @@ internal class Modern(atlas: Map<String, IntArray>) {
         }
         part("player.songinfo.kbps", 101, 55)
         part("player.songinfo.khz", 151, 55)
+        if (kbps > 0) label(kbps.toString(), 124, 63, 8)
+        if (rate > 0) label((rate / 1000).toString(), 174, 63, 8)
         part("player.songinfo.stereomono", 101, 65)
         part("player.songinfo.eq.${state(mix[2] != 0f)}", 194, 55)
         part("player.visualization.background", 211, 50)

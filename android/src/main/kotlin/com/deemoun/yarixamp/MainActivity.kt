@@ -21,7 +21,7 @@ internal object Native {
     init { System.loadLibrary("yarixamp_android") }
     external fun tune(context: Context, address: String)
     external fun ready(outputMode: Int = 0): Boolean
-    external fun nowPlaying(): String?
+    external fun nowPlaying(kbps: IntArray): String?
     external fun skinAccent(): Int
     external fun skinPreview(archive: ByteArray, modern: Boolean, keys: Array<String>, atlas: HashMap<String, IntArray>): Array<IntArray>?
     external fun skin(archive: ByteArray, modern: Boolean, atlas: HashMap<String, IntArray> = hashMapOf()): Boolean
@@ -230,14 +230,15 @@ class MainActivity : Activity() {
             val size = prefs.getInt("titleSize", 2)
             val marquee = prefs.getBoolean("marquee", true)
             if (fixed != null) {
-                fixed.draw(this, title, state == "PLAY", position, seek.max, player.frame, mix,
+                val caption = if (player.kbps > 0) "${player.kbps} kbps · $title" else title
+                fixed.draw(this, caption, state == "PLAY", position, seek.max, player.frame, mix,
                     player.shuffle, player.repeat, drawer, pl, font, size, marquee)
             } else if (layout != null) {
                 layout.player(this, state.lowercase(), position, seek.max, player.frame, mix,
-                    player.shuffle, player.repeat, drawer, pl)
+                    player.shuffle, player.repeat, drawer, pl, player.kbps, player.artwork?.rate ?: 0)
                 trackTitle(title, position, font, size, marquee, true)
             } else player(title, state, position, seek.max, player.frame, mix, player.shuffle,
-                player.repeat, drawer, pl, player.radioTitle != null, font, size, marquee)
+                player.repeat, drawer, pl, player.radioTitle != null, font, size, marquee, player.kbps)
         }
         eq.bind(eqHeight, auxiliary) {
             if (layout != null) layout.equalizer(this, mix, adjusting, prefs.getInt("crossfade", 0))

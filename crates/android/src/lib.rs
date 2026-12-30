@@ -791,10 +791,13 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_ready(
 pub extern "system" fn Java_com_deemoun_yarixamp_Native_nowPlaying(
     env: JNIEnv,
     _: JObject,
+    kbps: JIntArray,
 ) -> jstring {
     RADIO
         .with_borrow(|tuner| {
             let info = tuner.as_ref()?.info();
+            env.set_int_array_region(&kbps, 0, &[info.bitrate as jint])
+                .ok()?;
             let title = if info.title.is_empty() {
                 info.station
             } else {

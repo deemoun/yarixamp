@@ -229,13 +229,13 @@ internal fun skinPreview(data: ByteArray, modern: Boolean, name: String = ""): B
 internal fun Canvas.player(title: String, state: String, position: Int, duration: Int,
                            frame: FloatArray, mix: FloatArray, shuffle: Boolean, repeat: Boolean,
                            eq: Boolean, playlist: Boolean, live: Boolean,
-                           titleFont: Int, titleSize: Int, marquee: Boolean) {
+                           titleFont: Int, titleSize: Int, marquee: Boolean, kbps: Int) {
     playerLayers(state, position, duration, mix, shuffle, repeat, eq, playlist) { key, x, y -> sprite(key, x, y) }
     trackTitle(title, position, titleFont, titleSize, marquee)
     ink.color = 0xff080b19.toInt()
     drawRect(109f, 39f, 200f, 51f, ink)
     label(if (live) "LIVE" else if (duration == 0) "LOCAL" else "%d:%02d".format(duration / 60000, duration / 1000 % 60), 110, 49, 8)
-    label("VOL " + (100 * mix[0]).roundToInt() + "%", 148, 49, 8)
+    label(if (kbps > 0) "$kbps kbps" else "VOL " + (100 * mix[0]).roundToInt() + "%", 148, 49, 8)
     for (i in 0..18) {
         ink.color = if (i < 12) 0xff55e7f1.toInt() else 0xffff4796.toInt()
         drawRect(24f + i * 4, 58f - 14 * frame[i + 2].coerceIn(0f, 1f), 27f + i * 4, 59f, ink)

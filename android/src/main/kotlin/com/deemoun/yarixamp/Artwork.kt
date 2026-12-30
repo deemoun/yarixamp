@@ -7,9 +7,10 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.util.Size
+import kotlin.math.roundToInt
 
 internal data class Artwork(val title: String?, val artist: String?, val album: String?, val bitmap: Bitmap?,
-    val full: Bitmap? = bitmap, val quality: String = "")
+    val full: Bitmap? = bitmap, val quality: String = "", val kbps: Int = 0, val rate: Int = 0)
 
 internal fun thumbnail(bytes: ByteArray, limit: Int): Bitmap? {
     if (bytes.size !in 1..(16 shl 20)) return null
@@ -30,7 +31,7 @@ internal fun ContentResolver.artwork(uri: Uri, playing: Boolean = false): Artwor
     var rate: Int? = null
     var bits: Int? = null
     try {
-        openAssetFileDescriptor(uri, "r")?.use { asset ->
+        val bytes = openAssetFileDescriptor(uri, "r")?.use { asset ->
             if (asset.parcelFileDescriptor.statSize <= 0) return null
             // Before Android 12 the retriever omits sample rate and depth. Read only FLAC STREAMINFO.
             if (playing && Build.VERSION.SDK_INT < 31 && asset.length >= 42) {
@@ -45,16 +46,26 @@ internal fun ContentResolver.artwork(uri: Uri, playing: Boolean = false): Artwor
             }
             if (asset.declaredLength >= 0) reader.setDataSource(asset.fileDescriptor, asset.startOffset, asset.declaredLength)
             else reader.setDataSource(asset.fileDescriptor)
+            asset.length
         } ?: return null
         fun text(key: Int) = reader.extractMetadata(key)?.trim()?.takeIf { it.isNotEmpty() }?.take(200)
         if (playing && Build.VERSION.SDK_INT >= 31) {
             rate = text(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull()
             bits = text(MediaMetadataRetriever.METADATA_KEY_BITS_PER_SAMPLE)?.toIntOrNull()
         }
+        val kbps = if (!playing) 0 else {
+            val bps = text(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull() ?: 0
+            val ms = text(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
+            when {
+                bps > 0 -> (bps / 1000.0).roundToInt()
+                bytes > 0 && ms > 0 -> (bytes * 8.0 / ms).roundToInt()
+                else -> 0
+            }
+        }
         val quality = if (!playing) "" else listOfNotNull(
             bits?.takeIf { it > 0 }?.let { "$it-bit" },
             rate?.takeIf { it > 0 }?.let { "${(it / 1000.0).toString().removeSuffix(".0")} kHz" },
-            text(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()?.takeIf { it >= 1000 }?.let { "${it / 1000} kbps" }
+            kbps.takeIf { it > 0 }?.let { "$it kbps" }
         ).joinToString(" · ")
         val full = reader.embeddedPicture?.let { thumbnail(it, if (playing) 768 else 256) } ?: if (Build.VERSION.SDK_INT >= 29 && uri.authority == "media") {
             runCatching { loadThumbnail(uri, Size(256, 256), null) }.getOrNull()
@@ -65,7 +76,7 @@ internal fun ContentResolver.artwork(uri: Uri, playing: Boolean = false): Artwor
                 maxOf(1, it.height * 256 / side), true)
         }
         return Artwork(text(MediaMetadataRetriever.METADATA_KEY_TITLE),
-            text(MediaMetadataRetriever.METADATA_KEY_ARTIST), text(MediaMetadataRetriever.METADATA_KEY_ALBUM), cover, full, quality)
+            text(MediaMetadataRetriever.METADATA_KEY_ARTIST), text(MediaMetadataRetriever.METADATA_KEY_ALBUM), cover, full, quality, kbps, rate ?: 0)
     } finally {
         reader.release()
     }

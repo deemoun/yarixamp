@@ -29,6 +29,8 @@ internal class PlaybackService : Service() {
     internal var artwork: Artwork? = null
         private set
     @Volatile private var artworkId: Long? = null
+    private var radioKbps = 0
+    val kbps get() = if (!active) 0 else if (radioTitle != null) radioKbps else artwork?.kbps ?: 0
     val cover get() = artwork?.bitmap
     data class Track(val id: Long, val song: Song)
     val library by lazy { Library(applicationContext) }
@@ -356,6 +358,7 @@ internal class PlaybackService : Service() {
         checkpoint(0)
         cancelClicks()
         station = name.take(80)
+        radioKbps = 0
         radioTitle = "Connecting…"
         active = false
         paused = false
@@ -464,7 +467,8 @@ internal class PlaybackService : Service() {
                 return@postDelayed
             }
             val row = Native.tick(data)
-            val title = if (live) Native.nowPlaying()?.take(128)?.takeUnless { "://" in it || it.isBlank() } else null
+            val bitrate = if (live) IntArray(1) else null
+            val title = if (bitrate != null) Native.nowPlaying(bitrate)?.take(128)?.takeUnless { "://" in it || it.isBlank() } else null
             ui.post main@{
                 if (id != generation) return@main
                 if (row == -3) return@main stop("Audio output lost or bit-perfect volume changed.")
@@ -505,6 +509,7 @@ internal class PlaybackService : Service() {
                     keepAwake()
                 }
                 val metadataChanged = data[1] != frame[1] || (title != null && title != radioTitle)
+                if (bitrate != null) radioKbps = bitrate[0]
                 if (title != null) radioTitle = title
                 frame = data
                 if (frame[0] >= fade) fadingIn = false

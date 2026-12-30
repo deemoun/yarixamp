@@ -1097,6 +1097,7 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 ## 1.0.7 — Playback fixes
 
 - [x] [Stop Android playback when closing the player](#phase-1325--closing-the-player).
+- [x] Show local track and radio bitrate in Android skins and Now Playing.
 
 ## 1.0.6 — Windows MSI and desktop updates
 

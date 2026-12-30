@@ -619,18 +619,18 @@ class PlaybackCheck : Instrumentation() {
                         val input = socket.getInputStream().bufferedReader()
                         while (!input.readLine().isNullOrBlank()) {}
                         val output = socket.getOutputStream()
-                        output.write("HTTP/1.1 200 OK\r\nContent-Type: audio/${name.substringAfterLast('.')}\r\nicy-name: Test FM\r\nConnection: close\r\n\r\n".toByteArray())
+                        output.write("HTTP/1.1 200 OK\r\nContent-Type: audio/${name.substringAfterLast('.')}\r\nicy-br: 128\r\nicy-name: Test FM\r\nConnection: close\r\n\r\n".toByteArray())
                         context.assets.open(name).use { it.copyTo(output) }
                     }
                     await("$name radio signal") {
-                        player.radioTitle == "Test FM" && player.frame[0] > 0f && player.frame.drop(2).max() > .01f
+                        player.radioTitle == "Test FM" && player.kbps == 128 && player.frame[0] > 0f && player.frame.drop(2).max() > .01f
                     }
                     check(controller.playbackState!!.actions and PlaybackState.ACTION_SEEK_TO == 0L)
                     if (name == "tone.flac") runOnMainSync {
                         player.onTaskRemoved(activity.intent)
                         check(!player.session.isActive && !player.active && player.radioTitle == null)
                     }
-                    await("radio end") { !player.active && player.radioTitle == null }
+                    await("radio end") { !player.active && player.radioTitle == null && player.kbps == 0 }
                 }
             }
             val fade = player.preferences.getInt("crossfade", 0)
@@ -640,7 +640,7 @@ class PlaybackCheck : Instrumentation() {
                     player.audioOptions()
                     player.play(0)
                 }
-                await("first deck") { player.frame[1] > 10f }
+                await("first deck") { player.frame[1] > 10f && player.kbps > 0 }
                 val start = SystemClock.elapsedRealtime()
                 controls.seekTo((player.frame[1] * 1000).toLong() - 3400)
                 await("crossfade handoff") { player.current == 1 && player.frame[0] > .15f }

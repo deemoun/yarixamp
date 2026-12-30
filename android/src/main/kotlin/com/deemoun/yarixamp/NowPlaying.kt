@@ -290,7 +290,8 @@ internal class NowPlaying(activity: MainActivity, rows: BaseAdapter, queueColor:
         val live = player.radioTitle
         val song = player.tracks.getOrNull(player.current)?.song?.takeIf { live == null }
         val meta = player.artwork
-        if (queueChanged || art.tag !== meta || title.tag != live) {
+        if (queueChanged || art.tag !== meta || title.tag != live || quality.tag != player.kbps) {
+            quality.tag = player.kbps
             if (queueChanged) dragging = false
             art.tag = meta
             title.tag = live
@@ -303,7 +304,8 @@ internal class NowPlaying(activity: MainActivity, rows: BaseAdapter, queueColor:
                 else -> listOfNotNull(explicit?.details?.ifBlank { null } ?: meta?.artist, meta?.album)
                     .distinct().joinToString(" · ").ifBlank { song.details }
             }
-            quality.text = listOfNotNull(song?.extension?.uppercase()?.take(10), meta?.quality)
+            quality.text = listOfNotNull(song?.extension?.uppercase()?.take(10), meta?.quality,
+                player.kbps.takeIf { live != null && it > 0 }?.let { "$it kbps" })
                 .filter { it.isNotBlank() }.joinToString(" · ")
             for (button in listOf(shuffle, previous, next, repeat)) {
                 button.isEnabled = song != null

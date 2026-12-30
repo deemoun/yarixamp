@@ -5,6 +5,8 @@
 - Stop Android music and radio when you swipe YarixAmp away in Recents
   or tap the player’s close button in classic or Winamp Modern skins.
   Pressing Home still lets you listen in the background.
+- Show bitrate in Android player skins for local tracks and radio streams.
+  Now Playing also shows the stream bitrate when available.
 
 ## 1.0.6 — Unreleased
 
