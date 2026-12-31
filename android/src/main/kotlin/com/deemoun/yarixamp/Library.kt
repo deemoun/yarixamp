@@ -208,10 +208,12 @@ internal class Library(private val app: Context, database: String = "music.db") 
         }
     }
 
+    fun folderName(tree: Uri) = if (Docs.isTreeUri(tree)) runCatching {
+        document(Docs.buildDocumentUriUsingTree(tree, Docs.getTreeDocumentId(tree))).name
+    }.getOrNull() else null
+
     fun indexFolder(tree: Uri, songs: List<Song>) {
-        val root = if (Docs.isTreeUri(tree)) runCatching {
-            document(Docs.buildDocumentUriUsingTree(tree, Docs.getTreeDocumentId(tree))).name
-        }.getOrNull() else null
+        val root = folderName(tree)
         transaction {
             delete("folder_music", "tree=?", arrayOf(tree.toString()))
             compileStatement("INSERT INTO folder_music VALUES(NULL,?,?,?,?,?,?,?,?,?)").use { insert ->
@@ -235,7 +237,7 @@ internal class Library(private val app: Context, database: String = "music.db") 
     }
 
     private fun android.database.Cursor.song() = Song(Uri.parse(getString(0)), getString(1),
-        getString(2), getString(3), getDouble(4), getDouble(5), if (isNull(6)) null else getLong(6))
+        getString(2).orEmpty(), getString(3), getDouble(4), getDouble(5), if (isNull(6)) null else getLong(6))
 
     fun search(query: String, offset: Int) = browse(LibraryQuery(text = query), offset).map { it.song }
 
@@ -387,7 +389,7 @@ internal class Library(private val app: Context, database: String = "music.db") 
             compileStatement("INSERT INTO entries VALUES(?,?,?,?,?,?,?,?)").use { insert ->
                 insert.bindString(1, name)
                 playlist.songs.forEachIndexed { index, song ->
-                    require(song.uri.scheme == "content")
+                    require(song.uri.scheme == "content" || song.uri.scheme == "missing")
                     insert.bindLong(2, index.toLong())
                     insert.bindString(3, song.uri.toString())
                     insert.bindString(4, song.name)
@@ -448,6 +450,52 @@ internal class Library(private val app: Context, database: String = "music.db") 
                 } catch (_: SecurityException) { /* Already revoked. */ }
             }
         }
+    }
+
+    fun playlistDocuments(): List<Song> = readableDatabase.rawQuery(
+        "SELECT uri,name,details,coalesce(source,name),begin,finish,NULL FROM entries GROUP BY uri", null
+    ).use { rows -> buildList { while (rows.moveToNext()) add(rows.song()) } }
+
+    fun indexedVolumes(): Map<Uri, String> = readableDatabase.rawQuery(
+        "SELECT uri,volume FROM music WHERE volume != '' AND uri IN (SELECT uri FROM entries)", null
+    ).use { rows -> buildMap { while (rows.moveToNext()) put(Uri.parse(rows.getString(0)), rows.getString(1)) } }
+
+    fun repair(changes: Map<Uri, Song>, grant: Uri?) {
+        require(changes.isNotEmpty() && changes.values.all { it.uri.scheme == "content" })
+        val previous = changes.keys.mapTo(mutableSetOf()) { it.toString() }
+        if (grant != null) resolver.takePersistableUriPermission(grant, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            transaction {
+                for ((old, file) in changes) {
+                    val from = old.toString()
+                    val to = file.uri.toString()
+                    val count = update("entries", android.content.ContentValues().apply {
+                        put("uri", to)
+                        put("source", file.source)
+                    }, "uri=?", arrayOf(from))
+                    if (count == 0) throw PlaylistError("Playlist changed. Check files again.")
+                    if (from == to) continue
+                    execSQL("""INSERT OR REPLACE INTO marks
+                        SELECT ?,begin,segment,max(favorite),max(played) FROM marks
+                        WHERE uri IN (?,?) GROUP BY begin,segment""", arrayOf(to, from, to))
+                    delete("marks", "uri=?", arrayOf(from))
+                    val key = grantKey(to)
+                    execSQL("UPDATE folder_music SET tree=?,uri=?,source=? WHERE uri=?",
+                        arrayOf(key, to, file.source, from))
+                    // Keep marked tracks visible even if their old MediaStore row disappeared.
+                    execSQL("""INSERT INTO folder_music
+                        SELECT NULL,?,uri,name,details,source,begin,finish,?, 'Recovered'
+                        FROM entries e WHERE uri=? AND EXISTS
+                        (SELECT 1 FROM marks WHERE uri=e.uri AND begin=e.begin AND segment=(e.begin>0 OR e.finish>=0))
+                        AND NOT EXISTS (SELECT 1 FROM catalog WHERE uri=e.uri AND begin=e.begin AND segment=(e.begin>0 OR e.finish>=0))
+                        GROUP BY begin,(begin>0 OR finish>=0)""", arrayOf(key, file.source.lowercase(), to))
+                }
+            }
+        } catch (e: Exception) {
+            if (grant != null) releaseUnused(setOf(grant.toString()))
+            throw e
+        }
+        releaseUnused(previous)
     }
 
     fun document(uri: Uri): Song {

@@ -2,6 +2,10 @@
 
 ## 1.0.7 — Unreleased
 
+- Repair missing Android playlist files from a selected file or folder.
+  Preview replacements before applying them across playlists. Keep track
+  order, duplicates, CUE positions and favorites. Release the playing file
+  when Android ejects its volume and wait for Play after reconnecting.
 - Refresh the Android player with skin-aware controls, a compact layout,
   optional playlist covers and playback actions on long-press.
 - Fix unexpected Android playback stops when a previous media notification

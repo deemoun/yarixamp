@@ -102,11 +102,14 @@ class MainActivity : Activity() {
         override fun getView(position: Int, reuse: View?, parent: ViewGroup): View {
             val row = reuse as? TrackLabel ?: TrackLabel(parent.context)
             row.styleMusicRow(prefs.getInt("rowSize", 1), prefs.getInt("rowFont", 0))
-            row.text = getString(R.string.track_row, position + 1, tracks[position].song.name)
+            val song = tracks[position].song
+            val issue = if (song.uri.scheme == "missing") FileIssue.MISSING else player.problems[song.uri]
+            val title = if (issue == null) song.name else "⚠ ${issue.label} · ${song.name}"
+            row.text = getString(R.string.track_row, position + 1, title)
             row.isSelected = player.radioTitle == null && position == current
             row.setBackgroundColor(if (row.isSelected) wal?.selection ?: 0xff193e53.toInt() else 0)
             row.setTextColor(if (row.isSelected) wal?.current ?: 0xff55fafa.toInt() else wal?.text ?: 0xffbcc2ed.toInt())
-            row.bind(covers, tracks[position].song.uri.takeIf { prefs.getBoolean("queueCovers", true) },
+            row.bind(covers, song.uri.takeIf { issue == null && prefs.getBoolean("queueCovers", true) },
                 if (row.isSelected) player.audioStatus else null, player.active, player.paused)
             return row
         }
@@ -658,10 +661,12 @@ class MainActivity : Activity() {
         }
     }
 
+    internal val repair = Repair(this)
+
     private fun playlists() {
         if (!player.ready) return
         onStorage({ library.names() }) { names ->
-            val actions = listOf("Save current as…", "Import playlist or CUE…", "Export queue…", "Scan music folder…", "Clear current queue", "Manage queue…") + names.map { "♫  $it" }
+            val actions = listOf("Save current as…", "Import playlist or CUE…", "Export queue…", "Scan music folder…", "Clear current queue", "Manage queue…", "Repair playlist…") + names.map { "♫  $it" }
             AlertDialog.Builder(this).setTitle("Playlists · ${tracks.size} tracks")
                 .setItems(actions.toTypedArray()) { _, i ->
                     when (i) {
@@ -673,11 +678,13 @@ class MainActivity : Activity() {
                             player.restore(Playlist(emptyList(), 0), true)
                         }
                         5 -> openPlayer(true)
+                        6 -> repair.check()
                         else -> {
-                            val name = names[i-6]
+                            val name = names[i-7]
                             AlertDialog.Builder(this).setTitle(name)
-                                .setItems(arrayOf("Open", "Append", "Delete saved list")) { _, action ->
-                                    if (action == 2) confirm("Delete “$name”? Files will stay.", "Delete") {
+                                .setItems(arrayOf("Open", "Append", "Delete saved list", "Repair playlist…")) { _, action ->
+                                    if (action == 3) repair.check(name)
+                                    else if (action == 2) confirm("Delete “$name”? Files will stay.", "Delete") {
                                         onStorage({ library.remove(name) }) { player.message("Playlist deleted") }
                                     } else onStorage({ library.load(name) }) {
                                         if (action == 0) player.restore(it, true) else player.append(it.songs, false)
@@ -762,11 +769,12 @@ class MainActivity : Activity() {
             dialog.dismiss()
             result.fold({ count ->
                 player.catalogChanged?.invoke(true)
-                player.message("Found $count tracks")
+                if (!isStopped) repair.check(null, "Found $count tracks")
                 refreshLibrary?.invoke()
             }, { error ->
                 player.message(when (error) {
                     is android.os.OperationCanceledException -> "Scan cancelled. Library unchanged."
+                    is android.database.sqlite.SQLiteFullException -> "Storage full. Free space and scan again."
                     is SecurityException -> "Music access lost. Allow access and scan again."
                     else -> "Scan failed. Check storage and try again. Library unchanged."
                 })
@@ -805,6 +813,7 @@ class MainActivity : Activity() {
         if (index != current) options.add("Play next")
         if (index > 0) options.add("Move up")
         if (index < tracks.lastIndex) options.add("Move down")
+        options.add("Repair file…")
         options.add("Remove from playlist")
         AlertDialog.Builder(this).setTitle(track.song.name).setItems(options.toTypedArray()) { _, i ->
             val at = tracks.indexOfFirst { it.id == track.id }
@@ -815,6 +824,7 @@ class MainActivity : Activity() {
                 "Pause" -> if (at == current && player.radioTitle == null && player.active && !player.paused) player.togglePause()
                 "Manage queue…" -> openPlayer(true)
                 "Add to playlist…" -> addToPlaylist(listOf(track.song))
+                "Repair file…" -> repair.check(one = tracks[at].song)
                 "Play next" -> player.moveNext(setOf(track.id))
                 "Move up" -> player.move(track.id, at - 1)
                 "Move down" -> player.move(track.id, at + 1)
@@ -866,6 +876,7 @@ class MainActivity : Activity() {
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         super.onActivityResult(request, result, data)
         if (result != RESULT_OK || data == null) {
+            if (request == 8 || request == 9) repair.dismiss()
             pendingExport = null
             pendingLists = emptyList()
             return
@@ -876,6 +887,7 @@ class MainActivity : Activity() {
     private fun documents(request: Int, data: Intent) {
         if (request == 1 || request == 2) return importFiles(data, request == 2)
         val uri = data.data?.takeIf { it.scheme == "content" } ?: return
+        if (request == 8 || request == 9) return repair.preview(uri, request == 9)
         if (request == 7) return importSkin(uri)
         if (request == 6) return importPlugin(uri)
         if (request == 5) {
@@ -903,16 +915,19 @@ class MainActivity : Activity() {
             result
         }) { result ->
             if (scan) {
-                player.message(result.report())
                 player.catalogChanged?.invoke(true)
-                if (!isStopped) browse()
+                if (!isStopped) {
+                    browse()
+                    repair.check(null, result.report())
+                }
             } else addImported(result, uri)
         }
     }
 
     private fun addSongs(songs: List<Song>, play: Boolean, tree: android.net.Uri? = null) {
         onStorage({
-            val grants = if (tree != null) listOf(tree) else songs.map { it.uri }.distinct()
+            val grants = if (tree != null) listOf(tree).filter { songs.any { it.uri.scheme == "content" } }
+                else songs.map { it.uri }.filter { it.scheme == "content" }.distinct()
             var temporary = false
             for (uri in grants) {
                 try {
@@ -971,6 +986,7 @@ class MainActivity : Activity() {
         covers.close()
         scanning?.cancel()
         scanDialog?.dismiss()
+        repair.dismiss()
         browser?.dismiss()
         audioDialog?.dismiss()
         nowPlaying?.dismiss()

@@ -6,6 +6,7 @@ import android.media.*
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.*
+import android.net.Uri
 import android.view.KeyEvent
 import android.view.ViewConfiguration
 import android.widget.Toast
@@ -35,6 +36,7 @@ internal class PlaybackService : Service() {
     data class Track(val id: Long, val song: Song)
     val library by lazy { Library(applicationContext) }
     private companion object {
+        const val DISCONNECTED = "Storage disconnected. Reconnect it and press Play."
         val storage = Executors.newSingleThreadExecutor()
         val preload = Executors.newSingleThreadExecutor()
     }
@@ -114,6 +116,75 @@ internal class PlaybackService : Service() {
     }
     // Volume, balance, EQ, preamp, ten bands, speed, pitch, reverb, room and LFE.
     val mix = FloatArray(19).apply { this[0] = .8f; this[14] = 1f; this[18] = 50f }
+    val problems = mutableMapOf<Uri, FileIssue>()
+
+    fun repair(changes: Map<Uri, Song>, grant: Uri?) {
+        val revision = queueRevision
+        onStorage({
+            if (changes.values.any { contentResolver.probe(it.uri) != null })
+                throw PlaylistError("Replacement unavailable. Check the selected files again.")
+            library.repair(changes, grant)
+        }) {
+            if (radioTitle == null && tracks.getOrNull(current)?.song?.uri in changes)
+                stop(clearPosition = false)
+            fun replace(track: Track): Track {
+                val file = changes[track.song.uri] ?: return track
+                failedRows.remove(track.id)
+                return track.copy(song = track.song.copy(uri = file.uri, source = file.source))
+            }
+            for (i in tracks.indices) tracks[i] = replace(tracks[i])
+            removed = removed.map { IndexedValue(it.index, replace(it.value)) }
+            if (removed.isNotEmpty()) {
+                val held = removed.mapTo(mutableSetOf()) { it.value.song.uri.toString() }
+                onStorage({ library.holdForUndo(held) }) {}
+            }
+            problems.keys.removeAll(changes.keys)
+            problems.keys.removeAll(changes.values.map { it.uri }.toSet())
+            sync(save = queueRevision != revision)
+            catalogChanged?.invoke(true)
+            message("Repaired ${changes.size} files")
+        }
+    }
+
+    private var indexedVolumes = emptyMap<Uri, String>()
+    private val volumes = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            // vold may terminate a process holding the volume within a few hundred milliseconds.
+            if (intent.action == Intent.ACTION_MEDIA_EJECT) {
+                val volume = intent.data?.lastPathSegment
+                val uri = tracks.getOrNull(current)?.song?.uri
+                if (uri != null && volume != null && volume.equals(uri.volumeId() ?: indexedVolumes[uri], true)) {
+                    problems[uri] = FileIssue.OFFLINE
+                    if (session.isActive && radioTitle == null) stop(DISCONNECTED)
+                } else if (preloaded && volume != null) {
+                    sync(save = false)
+                }
+            }
+            ui.removeCallbacks(refreshFiles)
+            ui.postDelayed(refreshFiles, 500)
+        }
+    }
+
+    private val refreshFiles = Runnable {
+        val songs = tracks.map { it.song }
+        val revision = queueRevision
+        val previous = problems.filterValues { it == FileIssue.OFFLINE || it == FileIssue.MISSING || it == FileIssue.ACCESS }
+        onStorage({
+            val index = library.indexedVolumes()
+            val offline = offlineFiles(songs, index)
+            Triple(index, offline, previous.keys.filter { it !in offline && contentResolver.probe(it) == null })
+        }) { (index, offline, restored) ->
+            indexedVolumes = index
+            if (revision != queueRevision) return@onStorage
+            for (uri in restored) if (problems[uri] == previous[uri]) problems.remove(uri)
+            if (audioIssue == DISCONNECTED && tracks.getOrNull(current)?.song?.uri in restored) audioIssue = null
+            for (uri in offline) problems[uri] = FileIssue.OFFLINE
+            if (session.isActive && radioTitle == null && tracks.getOrNull(current)?.song?.uri in offline)
+                stop(DISCONNECTED)
+            if (offline.isNotEmpty() || restored.isNotEmpty()) changed?.invoke(true)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         thread.start()
@@ -122,6 +193,14 @@ internal class PlaybackService : Service() {
         for (i in 14..18) mix[i] = settings.getFloat(i.toString(), mix[i])
         audioOptions()
         setupMedia()
+        val filter = IntentFilter().apply {
+            addDataScheme("file")
+            for (event in listOf(Intent.ACTION_MEDIA_EJECT, Intent.ACTION_MEDIA_REMOVED,
+                Intent.ACTION_MEDIA_UNMOUNTED, Intent.ACTION_MEDIA_MOUNTED, Intent.ACTION_MEDIA_BAD_REMOVAL))
+                addAction(event)
+        }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(volumes, filter, RECEIVER_NOT_EXPORTED)
+        else registerReceiver(volumes, filter)
         updateMix()
         onStorage({ library.load("") }, { ready = true }) {
             canSave = true
@@ -145,7 +224,10 @@ internal class PlaybackService : Service() {
         changed?.invoke(true)
         if (save && canSave) {
             val queue = snapshot()
-            onStorage({ library.save("", queue) }) {}
+            onStorage({
+                library.save("", queue)
+                library.indexedVolumes()
+            }) { indexedVolumes = it }
         }
         val ids = LongArray(tracks.size) { tracks[it].id }
         syncedIds = ids
@@ -165,7 +247,7 @@ internal class PlaybackService : Service() {
                 if (destroyed) return@post
                 complete()
                 result.fold(done) {
-                    message(if (it is PlaylistError) it.message!! else if (it is SecurityException) "Access denied. Try Scan or + Files."
+                    message(if (it.lowSpace()) "Storage full. Free space and try again." else if (it is PlaylistError) it.message!! else if (it is SecurityException) "Access denied. Try Scan or + Files."
                         else "Could not read or update local music. Check access and free space.")
                 }
             }
@@ -196,6 +278,7 @@ internal class PlaybackService : Service() {
         current = saved.selected
         resumeMs = if (preferences.getBoolean("resume", true)) saved.resumeMs else 0
         sync(save)
+        if (tracks.isNotEmpty()) refreshFiles.run()
     }
 
     fun append(songs: List<Song>, start: Boolean) {
@@ -325,7 +408,7 @@ internal class PlaybackService : Service() {
                 if (id != generation) return@post
                 if (!keepUsb) Native.stop()
                 Native.mix(settings)
-                require(track.song.uri.scheme == "content")
+                if (track.song.uri.scheme != "content") throw java.io.FileNotFoundException()
                 val asset = contentResolver.openAssetFileDescriptor(track.song.uri, "r")
                     ?: throw java.io.FileNotFoundException()
                 asset.withAudioFile(cacheDir, { id != generation }, albumCopy, track.song) {
@@ -334,11 +417,12 @@ internal class PlaybackService : Service() {
                 }
                 ui.post main@{
                     if (id != generation) return@main
+                    val repaired = problems.remove(track.song.uri) != null
                     active = true
                     refreshRoute()
                     if (!reopening && retriedFlac != track.id) onStorage({ library.mark(track.song) }) {}
                     updateState()
-                    changed?.invoke(false)
+                    changed?.invoke(repaired)
                     poll(id)
                 }
             } catch (e: Exception) {
@@ -348,7 +432,7 @@ internal class PlaybackService : Service() {
                     is IOException if e.message?.startsWith("Output:") == true -> e.message
                     is SecurityException -> "Access lost. Scan the library or pick the file again."
                     is java.io.FileNotFoundException -> "File unavailable. Rescan or pick it again."
-                    is IOException if e.message == "Audio stream too large" ->
+                    is IOException if e.lowSpace() ->
                         "Not enough temporary space. Open a local copy of the album."
                     is IOException if e.message == "Incomplete audio stream" ->
                         "The file provider returned incomplete audio. Try a local copy."
@@ -363,7 +447,12 @@ internal class PlaybackService : Service() {
                 }
                 ui.post main@{
                     if (id != generation) return@main
-                    val skip = automatic && !repeatOne && outputMode == 0 &&
+                    val issue = e.fileIssue()
+                    if (issue != null && problems[track.song.uri] != FileIssue.OFFLINE) {
+                        problems[track.song.uri] = issue
+                        changed?.invoke(true)
+                    }
+                    val skip = automatic && !e.lowSpace() && !repeatOne && outputMode == 0 &&
                         (e is SecurityException || e is IOException && e.message?.startsWith("Output:") != true) &&
                         preferences.getBoolean("skipUnreadable", false)
                     if (skip && failedRows.add(track.id) && failedRows.size < tracks.size) {
@@ -443,6 +532,7 @@ internal class PlaybackService : Service() {
             ui.post main@{
                 if (id != generation || revision != queueRevision || !preloaded) return@main
                 val song = tracks.getOrNull(next)?.song ?: return@main
+                if (problems[song.uri] == FileIssue.OFFLINE) return@main
                 val seconds = if (usb) 0 else fade
                 val mode = if (usb) 0 else gain
                 preload.execute prepare@{
@@ -526,6 +616,8 @@ internal class PlaybackService : Service() {
                             retriedFlac = track.id
                         } else {
                             if (position > 0) frame = data
+                            problems[track.song.uri] = FileIssue.INVALID
+                            changed?.invoke(true)
                             stop("FLAC ended early. Check the file or try a local copy.")
                         }
                         return@main
@@ -546,6 +638,7 @@ internal class PlaybackService : Service() {
                     preloaded = false
                     resumeMs = 0
                     val song = tracks[index].song
+                    problems.remove(song.uri)
                     onStorage({ library.mark(song) }) {}
                     if (canSave) onStorage({ library.select(index) }) {}
                 }
@@ -1101,6 +1194,8 @@ internal class PlaybackService : Service() {
         audio.unregisterAudioDeviceCallback(devices)
         router.removeCallback(routeEvents)
         ui.removeCallbacks(refresh)
+        unregisterReceiver(volumes)
+        ui.removeCallbacks(refreshFiles)
         unregisterReceiver(noisy)
         session.release()
         thread.quitSafely()

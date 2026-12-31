@@ -11,7 +11,7 @@ import java.io.StringWriter
 
 internal class PlaylistError(message: String) : Exception(message)
 internal val playlistFormats = listOf("m3u8", "m3u", "pls", "xspf", "cue")
-private val audioTypes = setOf("ape", "mp3", "mp2", "flac", "wav", "ogg", "oga", "opus", "aac", "m4a",
+internal val audioTypes = setOf("ape", "mp3", "mp2", "flac", "wav", "ogg", "oga", "opus", "aac", "m4a",
     "m4b", "alac", "aif", "aiff", "au", "snd", "mid", "midi", "kar", "rmi", "adts", "3gp")
 private const val LIMIT = 2 * 1024 * 1024
 
@@ -63,18 +63,22 @@ internal class PlaylistFiles(files: List<Song>) {
     private val byPath = files.groupBy { it.source.lowercase() }
     private val flat = files.all { '/' !in it.source }
 
-    private fun resolve(base: String, path: String): Song? {
+    private fun relative(base: String, path: String): String? {
         val parts = base.split('/').filter { it.isNotEmpty() }.toMutableList()
         for (piece in path.split('/')) when (piece) {
             "", "." -> Unit
             ".." -> if (parts.isEmpty()) return null else parts.removeAt(parts.lastIndex)
             else -> parts.add(piece)
         }
-        val key = parts.joinToString("/").lowercase()
+        return parts.joinToString("/")
+    }
+
+    private fun resolve(relative: String): Song? {
+        val key = relative.lowercase()
         return byPath[key]?.singleOrNull() ?: if (flat) byPath[key.substringAfterLast('/')]?.singleOrNull() else null
     }
 
-    fun read(data: ByteArray, list: Song, result: Imported) {
+    fun read(data: ByteArray, list: Song, result: Imported, keepMissing: Boolean = false) {
         val ext = list.extension
         val text = Native.parseList(data, ext) ?: run { result.invalid++; return }
         val entries = JSONArray(text)
@@ -88,8 +92,16 @@ internal class PlaylistFiles(files: List<Song>) {
                 result.invalid++
                 continue
             }
-            val file = resolve(base, path)
-            if (file == null) { result.missing++; continue }
+            val relative = relative(base, path)
+            var file = relative?.let(::resolve)
+            if (file == null) {
+                result.missing++
+                if (!keepMissing || relative == null || path.startsWith('/') || relative.length > 1024 ||
+                    relative.substringAfterLast('.', "").lowercase() !in audioTypes) continue
+                // An opaque local identity, never a provider URI from the playlist.
+                val id = Uri.Builder().scheme("missing").appendPath(list.uri.toString()).appendPath(relative).build()
+                file = Song(id, relative.substringAfterLast('/'), source = relative)
+            }
             if (file.extension !in audioTypes) { result.invalid++; continue }
             val title = entry.optString("title").ifBlank { file.name }
             result.add(file.copy(name = title, details = entry.optString("artist"),
@@ -120,7 +132,7 @@ internal fun ContentResolver.importLists(lists: List<Song>, files: List<Song>, s
                 bytes.write(buffer, 0, n)
             }
         }
-        index.read(bytes.toByteArray(), list, result)
+        index.read(bytes.toByteArray(), list, result, keepMissing = !scan)
     }
     if (scan) {
         val covered = result.songs.mapTo(mutableSetOf()) { it.uri }

@@ -80,8 +80,28 @@ Tap **+ Files** to play a song, then tap the cover or record icon for
   formats use `#t=start,end` for track ranges. Other players may ignore these
   ranges and play the full file.
 
-Import skips remote links and unavailable files. Limits are 2 MiB per list, 16 MiB of lists per import,
+Import skips remote links and unsafe paths. Missing relative audio references
+stay in the list with a warning. Limits are 2 MiB per list, 16 MiB per import,
 20,000 folder items and 10,000 tracks per import or export.
+
+### Repair a playlist
+
+Choose **Playlists → Repair playlist** for the queue or open a saved list's
+menu and choose **Repair playlist**. Library scans also check files referenced
+by the queue and saved lists. The check tests access. Some decoding errors
+only appear during playback.
+
+Tap a problem to pick a file, or long-press a player row and choose
+**Repair file**. **Find in folder** searches only the selected folder and
+its subfolders. Review the proposed paths, tick the matches you trust and
+press **Apply**. A matching name alone cannot verify the recording. Pick
+ambiguous files individually. Changes affect every occurrence of the same
+document across the queue and saved lists. Titles, duplicates, CUE ranges,
+favorites and listening history stay with the tracks. Audio files are untouched.
+
+If storage disconnects, reconnect it and use **Recheck** if needed.
+Press **Play** to resume. If temporary space runs out, free space or choose
+a local seekable copy. The app reserves 64 MiB when copying provider streams.
 
 ### Monkey's Audio
 
@@ -466,6 +486,17 @@ android/gradlew -p android assembleDebug assembleDebugAndroidTest
 adb -s "$ANDROID_SERIAL" install -r android/build/outputs/apk/debug/YarixAmp-debug.apk
 adb -s "$ANDROID_SERIAL" install -r android/build/outputs/apk/androidTest/debug/YarixAmp-debug-androidTest.apk
 adb -s "$ANDROID_SERIAL" shell am instrument -w com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck
+```
+
+Use a disposable English-language Android 16 emulator with playback position
+enabled for file recovery tests. This check temporarily replaces the queue,
+creates pending FLAC documents and checks preview cancellation, rollback,
+stable IDs, CUE playback and favorites. Run in both orientations on phones
+and tablets. Separately test a removable volume during playback, verifying
+that the process survives eject and reconnection waits for Play.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e repair true com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck
 ```
 
 To check Now Playing, immersive visualizer controls, Settings, Audio effects

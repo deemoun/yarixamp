@@ -9,7 +9,7 @@ Keep the classic skinned player fast, usable offline and free of telemetry.
 
 **Plug-ins — [14.8 · Plug-in manager and isolation checks](#phase-148--plug-in-manager-and-isolation-checks).**
 
-**Android — [13.29 · Player UI 2.0](#phase-1329--player-ui-20).**
+**Android — [13.30 · File Recovery & Storage Reliability](#phase-1330--file-recovery--storage-reliability).**
 
 **Desktop — 17.7 · Settings controls and static WAL artwork (1.0.6).**
 
@@ -899,6 +899,19 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       412 × 860 and 800 × 1280. Check Afterglow and Winamp Classic WSZ,
       Winamp Modern, WMP Aero, Sony Walkman (mapped controls), ClassicPro
       Aperture and ClassicPro 2 Aluminum WAL. Stack output labels when tight.
+
+## Phase 13.30 — File Recovery & Storage Reliability
+
+- [x] Retain safe missing local references on playlist import. Show file
+      problems in the queue and report inaccessible references after scans.
+- [x] Preview individual files and folder matches. Require explicit selection
+      for folder replacements and skip ambiguous matches. Update references
+      and favorites together without changing order, duplicates or CUE ranges.
+- [x] Release the playing document on volume eject. Recheck availability
+      on mount and wait for Play. Stop automatic skips on storage exhaustion.
+- [x] Exercise recovery on Android 16 in both orientations at 412 × 860
+      and 800 × 1280. Check virtual SD eject during FLAC playback, remount
+      and manual resume. Physical media testing remains open.
 
 ## Phase 14.0 — YarixAmp packages
 
