@@ -37,6 +37,15 @@ internal class Options(context: Context) : LinearLayout(context) {
         addView(pages, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
 
+    val hasTabs get() = tabs.childCount > 0
+    var pageIndex: Int
+        get() = (0 until tabs.childCount).firstOrNull { tabs.getChildAt(it).id == tabs.checkedRadioButtonId } ?: 0
+        set(index) { tabs.getChildAt(index)?.let { tabs.check(it.id) } }
+
+    var pageScroll: Int
+        get() = pages.getChildAt(pageIndex)?.scrollY ?: 0
+        set(y) { pages.getChildAt(pageIndex)?.let { it.post { it.scrollTo(0, y) } } }
+
     fun dialog(title: String) = AlertDialog.Builder(context, R.style.OptionsDialog)
         .setTitle(title).setView(this).setPositiveButton("Done", null)
 

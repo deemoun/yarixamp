@@ -27,6 +27,7 @@ import java.util.zip.ZipOutputStream
 /** Exercise the real Android sink, JNI descriptor handoff and Rust mixer on one thread. */
 class PlaybackCheck : Instrumentation() {
     private var checkRepair = false
+    private var checkSession = false
     private var background: String? = null
     private var soak: String? = null
     private var checkWasm = false
@@ -68,6 +69,7 @@ class PlaybackCheck : Instrumentation() {
 
     override fun onCreate(arguments: Bundle?) {
         checkRepair = arguments?.getString("repair") == "true"
+        checkSession = arguments?.getString("session") == "true"
         background = arguments?.getString("background")
         soak = arguments?.getString("soak")
         checkWasm = arguments?.getString("wasm") == "true"
@@ -562,6 +564,7 @@ class PlaybackCheck : Instrumentation() {
             }
         }
         await("service binding") { activity.mediaController != null && activity.player.ready }
+        if (checkSession) return sessionCheck(activity, ::await)
         if (checkRepair) return repairCheck(activity, ::await)
         background?.let { return backgroundCheck(activity, it.toInt(), ::await) }
         run {
@@ -575,7 +578,7 @@ class PlaybackCheck : Instrumentation() {
                         LibraryRow(Song(Uri.parse("content://fixture/${offset + it}"), "Track ${offset + it}"), "Track ${offset + it}", "")
                     }
                     activity.window.decorView.post { done(page) }
-                }, { _, _ -> error("Scrolling must not enqueue tracks") }, {})
+                }, { _, _ -> error("Scrolling must not enqueue tracks") }, null, {})
                 list = dialog.findViewById(android.R.id.list)
             }
             await("first library page") { list.count == Library.PAGE + 1 && list.childCount > 0 }
@@ -802,7 +805,8 @@ class PlaybackCheck : Instrumentation() {
             if (checkLibrary) return@runCatching libraryCheck(targetContext.applicationContext)
             soak?.let { return@runCatching playbackSoak(it.toInt()) }
             if (checkWasm) return@runCatching checkPlugins()
-            if (checkMedia || checkUi || checkRepair || background != null) mediaCheck()
+            if (checkMedia || checkUi || checkSession || checkRepair || background != null) mediaCheck()
+            if (checkSession) return@runCatching "PASS session snapshot, diagnostics and UI recreation"
             if (checkRepair) return@runCatching "PASS missing files, repair preview, CUE, marks and storage"
             if (background != null) return@runCatching "PASS background playback, pause, seek and $background switches"
             if (checkUi) return@runCatching "PASS Now Playing, Settings, effects Reset and WSZ/WAL gallery"

@@ -9,7 +9,7 @@ Keep the classic skinned player fast, usable offline and free of telemetry.
 
 **Plug-ins — [14.8 · Plug-in manager and isolation checks](#phase-148--plug-in-manager-and-isolation-checks).**
 
-**Android — [13.30 · File Recovery & Storage Reliability](#phase-1330--file-recovery--storage-reliability).**
+**Android — [13.31 · Session Recovery & Crash Protection](#phase-1331--session-recovery--crash-protection).**
 
 **Desktop — 17.7 · Settings controls and static WAL artwork (1.0.6).**
 
@@ -912,6 +912,23 @@ the Vulkan Video path nor the Rust AVC decoder ships.
 - [x] Exercise recovery on Android 16 in both orientations at 412 × 860
       and 800 × 1280. Check virtual SD eject during FLAC playback, remount
       and manual resume. Physical media testing remains open.
+
+## Phase 13.31 — Session Recovery & Crash Protection
+
+- [x] Keep a separate atomic working queue snapshot. Preserve damaged SQLite
+      files for recovery and validate player and effects preferences.
+- [x] Remember library and queue searches, navigation and scroll positions.
+      Keep pending picker rows outside Android saved state.
+- [x] Fall back to Afterglow after a failed skin load. Keep only the last
+      20 local diagnostic events without paths, station addresses or titles.
+- [x] Upgrade debug 1.0.6 to 1.0.7 in place on Android 16. Check schema 4
+      to 5, 510 library rows, named list, duplicate and CUE entries, audio
+      permission, settings and silent resume at 7.2 seconds.
+- [x] Exercise session recreation on an Android 16 phone and tablet in both
+      orientations. Kill the app during file selection and verify the repair
+      preview. Resume M3U folder selection after a process kill and append
+      all three tracks in order. Test bad preferences, corrupt WAL and a damaged database.
+      Restore the four-row queue with a 10.88 s resume point on first launch.
 
 ## Phase 14.0 — YarixAmp packages
 

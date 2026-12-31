@@ -70,12 +70,18 @@ private fun Context.archive(key: String): File {
     return File(filesDir, key)
 }
 
-private fun MainActivity.applySkin(requested: String, bytes: ByteArray? = null, name: String? = null) {
+private val skinProcess = java.util.UUID.randomUUID().toString()
+
+private fun MainActivity.applySkin(requested: String, bytes: ByteArray? = null, name: String? = null,
+    restoring: Boolean = false) {
     val app = applicationContext
     downloads.execute {
         var layout: Wal? = null
         var changed = false
+        val attempt = java.util.UUID.randomUUID().toString()
         val result = runCatching {
+            if (restoring && app.skins.contains("attempt") && app.skins.all["process"] != skinProcess)
+                error("Previous skin load was interrupted")
             // Recover if the process stopped between deleting a skin and saving the selection.
             val missing = bytes == null && requested.isNotEmpty() && !app.archive(requested).exists()
             val key = if (missing) "" else requested
@@ -101,6 +107,8 @@ private fun MainActivity.applySkin(requested: String, bytes: ByteArray? = null, 
                     throw error
                 }
             }
+            if (key.isNotEmpty()) check(app.skins.edit().putString("attempt", attempt)
+                .putString("process", skinProcess).commit())
             val atlas = hashMapOf<String, IntArray>()
             if (!Native.skin(data, key.endsWith(".wal"), atlas)) {
                 if (bytes != null) app.archive(key).delete()
@@ -113,7 +121,28 @@ private fun MainActivity.applySkin(requested: String, bytes: ByteArray? = null, 
             if (missing) prefs.remove(requested)
             check(prefs.commit())
         }
-        refreshSkin(changed, layout, if (result.isFailure) "Cannot apply this skin. Choose another." else null)
+        val fallback = restoring && result.isFailure
+        if (fallback) {
+            app.record(Incident.SKIN)
+            app.skins.edit().putString("active", "").remove("attempt").remove("process").commit()
+            changed = Native.skin(byteArrayOf(), false)
+            layout = null
+        }
+        refreshSkin(changed, layout, when {
+            fallback -> "Skin could not start. Restored Afterglow."
+            result.isFailure -> "Cannot apply this skin. Choose another."
+            else -> null
+        })
+        // Leave the marker in place through binding and the first frame.
+        runOnUiThread {
+            val root = window.decorView
+            root.postOnAnimation {
+                root.post {
+                    if (app.skins.all["attempt"] == attempt)
+                        app.skins.edit().remove("attempt").remove("process").apply()
+                }
+            }
+        }
     }
 }
 
@@ -127,13 +156,16 @@ private fun MainActivity.refreshSkin(changed: Boolean, layout: Wal?, error: Stri
 }
 
 internal fun MainActivity.restoreSkin() {
-    val key = skins.getString("active", null) ?: return
-    if (key.isNotEmpty()) applySkin(key)
+    val key = skins.all["active"] ?: return
+    if (key !is String) {
+        skins.edit().remove("active").apply()
+        record(Incident.SKIN)
+    } else if (key.isNotEmpty()) applySkin(key, restoring = true)
 }
 
 internal fun MainActivity.museum(load: (String, Int) -> ByteArray = ::download) {
     val installed = skins.all.keys.filter(::isSkin).map {
-        MuseumRow(it, skins.getString(it, null) ?: "Skin")
+        MuseumRow(it, skins.all[it] as? String ?: "Skin")
     }.sortedBy { it.name }
     val list = listOf(MuseumRow("", "Afterglow")) + installed
     val active = skins.getString("active", "")

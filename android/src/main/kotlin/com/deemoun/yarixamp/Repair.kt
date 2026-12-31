@@ -72,13 +72,11 @@ internal fun folderMatches(songs: List<Song>, files: List<Song>): Map<Uri, Song>
 
 internal class Repair(private val activity: MainActivity) {
     private val player get() = activity.player
-    private var pending = emptyList<Song>()
     private var dialog: AlertDialog? = null
 
     fun dismiss() {
         dialog?.cancel()
         dialog = null
-        pending = emptyList()
     }
 
     fun check(name: String? = "", report: String? = null, one: Song? = null) {
@@ -123,15 +121,13 @@ internal class Repair(private val activity: MainActivity) {
     }
 
     private fun pick(rows: List<Song>, folder: Boolean) {
-        pending = rows
         val intent = if (folder) Intent(Intent.ACTION_OPEN_DOCUMENT_TREE) else
             Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-        activity.startActivityForResult(intent, if (folder) 9 else 8)
+        activity.pickDocuments(intent, if (folder) 9 else 8, rows)
     }
 
-    fun preview(uri: Uri, folder: Boolean, songs: List<Song> = pending) {
-        pending = emptyList()
+    fun preview(uri: Uri, folder: Boolean, songs: List<Song>) {
         if (songs.isEmpty()) return player.message("Select Repair playlist again.")
         val service = player
         activity.onStorage({

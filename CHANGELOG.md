@@ -2,6 +2,9 @@
 
 ## 1.0.7 — Unreleased
 
+- Restore Android library and queue navigation after interruptions. Keep
+  a separate working queue backup, recover invalid settings and fall back
+  to Afterglow if a skin fails at startup. Add a local recovery log.
 - Repair missing Android playlist files from a selected file or folder.
   Preview replacements before applying them across playlists. Keep track
   order, duplicates, CUE positions and favorites. Release the playing file

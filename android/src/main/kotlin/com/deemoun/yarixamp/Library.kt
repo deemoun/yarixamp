@@ -45,7 +45,39 @@ internal data class LibraryRow(val song: Song, val title: String, val subtitle: 
 
 // The empty list name is reserved for the last working queue.
 internal class Library(private val app: Context, database: String = "music.db") :
-    SQLiteOpenHelper(app, database, null, 5) {
+    SQLiteOpenHelper(app, database, null, 5, app.preserveDatabase()) {
+    private val backup = if (database == "music.db") SessionFile(app, "queue.backup") else null
+
+    private fun mirror(queue: Playlist) {
+        try {
+            if (queue.songs.isEmpty()) backup?.clear() else backup?.write(queue)
+        } catch (_: Exception) {
+            app.record(Incident.BACKUP)
+        }
+    }
+
+    fun restoreQueue(): Playlist {
+        app.checkLastExit()
+        val current = try {
+            val present = readableDatabase.rawQuery("SELECT 1 FROM lists WHERE name=''", null).use { it.moveToFirst() }
+            if (present) load("") else null
+        } catch (_: android.database.sqlite.SQLiteDatabaseCorruptException) {
+            // A provider can still fail the first open after the corruption handler moved the files.
+            close()
+            null
+        }
+        if (current != null) return current.also(::mirror)
+        val saved = try {
+            backup?.read()
+        } catch (_: Exception) {
+            app.record(Incident.BACKUP)
+            null
+        } ?: return Playlist(emptyList(), 0)
+        save("", saved)
+        app.record(Incident.QUEUE)
+        return saved
+    }
+
     companion object {
         const val PAGE = 200
         val permission = if (Build.VERSION.SDK_INT >= 33)
@@ -402,11 +434,13 @@ internal class Library(private val app: Context, database: String = "music.db") 
             }
             old
         }
+        if (name.isEmpty()) mirror(playlist)
         releaseUnused(previous)
     }
 
     fun select(index: Int, resumeMs: Int = 0) {
         writableDatabase.execSQL("UPDATE lists SET selected=?,resume_ms=? WHERE name=''", arrayOf(index, resumeMs))
+        backup?.checkpoint(index, resumeMs)
     }
 
     fun remove(name: String) {
@@ -495,6 +529,7 @@ internal class Library(private val app: Context, database: String = "music.db") 
             if (grant != null) releaseUnused(setOf(grant.toString()))
             throw e
         }
+        if (backup != null) mirror(load(""))
         releaseUnused(previous)
     }
 

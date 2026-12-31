@@ -185,10 +185,13 @@ internal class PlaybackService : Service() {
         }
     }
 
+    private val monitors = mutableMapOf<String, SharedPreferences.OnSharedPreferenceChangeListener>()
+
     override fun onCreate() {
         super.onCreate()
         thread.start()
         worker = Handler(thread.looper)
+        for (name in listOf("player", "effects")) monitors[name] = applicationContext.protectSettings(name)
         val settings = getSharedPreferences("effects", MODE_PRIVATE)
         for (i in 14..18) mix[i] = settings.getFloat(i.toString(), mix[i])
         audioOptions()
@@ -202,7 +205,7 @@ internal class PlaybackService : Service() {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(volumes, filter, RECEIVER_NOT_EXPORTED)
         else registerReceiver(volumes, filter)
         updateMix()
-        onStorage({ library.load("") }, { ready = true }) {
+        onStorage({ library.restoreQueue() }, { ready = true }) {
             canSave = true
             restore(it)
         }
@@ -242,7 +245,9 @@ internal class PlaybackService : Service() {
 
     fun <T> onStorage(task: () -> T, complete: () -> Unit = {}, done: (T) -> Unit) {
         storage.execute {
-            val result = runCatching(task)
+            val result = runCatching(task).onFailure {
+                if (it !is OperationCanceledException) record(if (it.lowSpace()) Incident.FULL else Incident.STORAGE)
+            }
             ui.post {
                 if (destroyed) return@post
                 complete()
@@ -1178,7 +1183,10 @@ internal class PlaybackService : Service() {
         else removeNotification.run()
         refreshRoute()
         changed?.invoke(wasRadio)
-        if (error != null) message(error)
+        if (error != null) {
+            record(Incident.AUDIO)
+            message(error)
+        }
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -1199,6 +1207,8 @@ internal class PlaybackService : Service() {
         unregisterReceiver(noisy)
         session.release()
         thread.quitSafely()
+        for ((name, listener) in monitors)
+            getSharedPreferences(name, MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(listener)
         storage.execute { library.close() }
         super.onDestroy()
     }

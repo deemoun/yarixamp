@@ -34,6 +34,7 @@ internal fun MainActivity.showLibrary(
     size: Int, font: Int,
     search: (LibraryQuery, Int, (List<LibraryRow>) -> Unit) -> Unit,
     append: (List<Song>, Boolean) -> Unit,
+    saved: android.content.SharedPreferences? = null,
     scan: () -> Unit
 ): Dialog {
     val accent = Native.skinAccent().takeIf { Color.luminance(it) >= .38f } ?: 0xff55fafa.toInt()
@@ -219,6 +220,7 @@ internal fun MainActivity.showLibrary(
     var loading = false
     var hasMore = false
     var restore = 0
+    var restoreTop = saved?.getInt("positionTop", 0) ?: 0
 
     val swatches = intArrayOf(0xff263456.toInt(), 0xff402c50.toInt(), 0xff143e48.toInt(), 0xff343059.toInt())
     class Tile(val album: Boolean, val large: Boolean = false) {
@@ -401,9 +403,10 @@ internal fun MainActivity.showLibrary(
             showRows()
             loading = false
             if (restore >= items.size && hasMore) load(items.size)
-            else if (restore > 0) {
-                (if (albums()) grid else list).setSelection(restore)
+            else if (restore > 0 || restoreTop != 0) {
+                (if (albums()) grid else list).setSelectionFromTop(restore.coerceAtMost(items.lastIndex.coerceAtLeast(0)), restoreTop)
                 restore = 0
+                restoreTop = 0
             }
         }
     }
@@ -428,6 +431,7 @@ internal fun MainActivity.showLibrary(
         restore = position
         input.removeCallbacks(refresh)
         hasMore = false
+        screenChanged()
         query = next
         detail = selected
         feature.scrollTo(0, 0)
@@ -469,6 +473,7 @@ internal fun MainActivity.showLibrary(
     input.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
         override fun onQueryTextChange(value: String): Boolean {
             if (value == query.text) return true
+            screenChanged()
             query = query.copy(text = value)
             restore = 0
             revision++
@@ -500,7 +505,9 @@ internal fun MainActivity.showLibrary(
             true
         }
         view.setOnScrollListener(object : AbsListView.OnScrollListener {
-            override fun onScrollStateChanged(view: AbsListView, state: Int) {}
+            override fun onScrollStateChanged(view: AbsListView, state: Int) {
+                if (state == AbsListView.OnScrollListener.SCROLL_STATE_IDLE) screenChanged()
+            }
             override fun onScroll(view: AbsListView, first: Int, count: Int, total: Int) {
                 if (!loading && hasMore && count > 0 && first + count >= total - 12) load(items.size)
             }
@@ -554,18 +561,44 @@ internal fun MainActivity.showLibrary(
     scanButton.setOnClickListener { scan() }
     refreshLibrary = {
         cache.evictAll()
-        navigate(query)
+        navigate(query, detail)
     }
     dialog.goBack = ::leave
     dialog.setOnDismissListener {
         input.removeCallbacks(refresh)
         if (browser === dialog) {
+            saveBrowser = null
+            screenChanged()
             browser = null
             libraryPlayer = null
             refreshLibrary = null
         }
         covers.shutdownNow()
     }
-    navigate(query)
+    saveBrowser = { state ->
+        val visible = if (albums()) grid else list
+        state.putBoolean("library", true).putString("shelf", query.shelf.name)
+            .putString("query", query.text.take(512)).putBoolean("reverse", query.reverse)
+            .putInt("positionTop", if (restore > 0) restoreTop else visible.getChildAt(0)?.top ?: 0)
+            .putInt("position", if (restore > 0) restore else visible.firstVisiblePosition)
+        detail?.let {
+            state.putString("group", it.key).putString("title", it.title).putString("subtitle", it.subtitle)
+                .putString("cover", it.song.uri.toString()).putInt("parentIndex", parentIndex)
+                .putString("parentQuery", parent.text.take(512)).putBoolean("parentReverse", parent.reverse)
+        }
+    }
+    if (saved == null) navigate(query) else {
+        val shelf = Shelf.entries.firstOrNull { it.name == saved.getString("shelf", null) } ?: Shelf.TRACKS
+        parent = LibraryQuery(shelf, text = saved.getString("parentQuery", "").orEmpty(), reverse = saved.getBoolean("parentReverse", false))
+        parentIndex = saved.getInt("parentIndex", 0)
+        val key = saved.getString("group", null)?.takeIf { shelf.group != null }
+        val row = key?.let {
+            val name = saved.getString("title", "").orEmpty()
+            LibraryRow(Song(Uri.parse(saved.getString("cover", "").orEmpty()), name), name,
+                saved.getString("subtitle", "").orEmpty(), key)
+        }
+        navigate(LibraryQuery(shelf, key, saved.getString("query", "").orEmpty(), saved.getBoolean("reverse", false)),
+            row, saved.getInt("position", 0))
+    }
     return dialog
 }

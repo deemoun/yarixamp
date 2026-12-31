@@ -60,13 +60,14 @@ internal fun MainActivity.effects() {
         player.updateMix()
     }
     slider(space, 18, "Surround LFE mix", 0, 100, "%")
-    ui.dialog("Audio effects")
+    options = ui.dialog("Audio effects")
         .setNeutralButton("Reset") { _, _ ->
             mode = 1
             gain = 0
             floatArrayOf(1f, 0f, 0f, 0f, 50f).copyInto(mix, 14)
             player.updateMix()
         }.setOnDismissListener {
+            options = null
             val seconds = (mode - 1).coerceAtLeast(0)
             if (seconds != fade || (mode > 0) != prefs.getBoolean("gapless", true) ||
                 gain != prefs.getInt("gain", 0)) {
@@ -78,5 +79,5 @@ internal fun MainActivity.effects() {
             val effects = getSharedPreferences("effects", Context.MODE_PRIVATE).edit()
             for (i in 14..18) effects.putFloat(i.toString(), mix[i])
             effects.apply()
-        }.show()
+        }.show() to ui
 }

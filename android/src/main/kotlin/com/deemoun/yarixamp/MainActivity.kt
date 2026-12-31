@@ -65,14 +65,24 @@ class MainActivity : Activity() {
     private var scrolling = false
     private val prefs get() = player.preferences
     private var pendingPick: Pair<Int,Intent>? = null
-    private var pendingLists = emptyList<Song>()
+    private var pickerToken: String? = null
+    private var recreated = false
+    internal var saveBrowser: ((android.content.SharedPreferences.Editor) -> Unit)? = null
+    internal var options: Pair<AlertDialog, Options>? = null
+        set(value) {
+            field = value
+            screenChanged()
+        }
+    private val screen by lazy { getSharedPreferences("screen", MODE_PRIVATE) }
     private var pendingExport: ByteArray? = null
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             player = (binder as PlaybackService.LocalBinder).player
             mediaController = player.session.controller
             setup()
-            handleOpenIntent()
+            if (intent.action == Intent.ACTION_MAIN || recreated) {
+                onStorage({ Unit }) { if (player.ready && !isStopped) restoreScreen() }
+            } else handleOpenIntent()
             pendingPick?.let { (request, data) -> documents(request, data) }
             pendingPick = null
         }
@@ -117,7 +127,34 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        recreated = state != null
+        pickerToken = state?.getString("pickerToken")
         bindService(Intent(this, PlaybackService::class.java), connection, BIND_AUTO_CREATE)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("pickerToken", pickerToken)
+    }
+
+    private fun restoreScreen() {
+        if (screen.contains("first") && tracks.isNotEmpty()) {
+            followedId = tracks.getOrNull(current)?.id
+            list.setSelectionFromTop(screen.getInt("first", 0).coerceIn(tracks.indices), screen.getInt("top", 0))
+        }
+        if (screen.getBoolean("library", false)) browse(screen)
+        if (screen.getBoolean("playing", false)) {
+            openPlayer(screen.getBoolean("queue", false))
+            nowPlaying?.restoreScreen(screen)
+        }
+        when (screen.getString("options", null)) {
+            "settings" -> settings()
+            "effects" -> effects()
+        }
+        options?.second?.let {
+            it.pageIndex = screen.getInt("tab", 0)
+            it.pageScroll = screen.getInt("offset", 0)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -153,6 +190,7 @@ class MainActivity : Activity() {
         list.setOnScrollListener(object : AbsListView.OnScrollListener {
             override fun onScrollStateChanged(view: AbsListView, state: Int) {
                 scrolling = state != AbsListView.OnScrollListener.SCROLL_STATE_IDLE
+                if (!scrolling) screenChanged()
             }
             override fun onScroll(view: AbsListView, first: Int, count: Int, total: Int) {}
         })
@@ -412,6 +450,16 @@ class MainActivity : Activity() {
             setTextColor(ui.accent)
             setOnClickListener { audioOutput() }
         }, LinearLayout.LayoutParams(-1, -2))
+        playback.addView(Button(this).apply {
+            text = "Recovery log"
+            setTextColor(ui.accent)
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity, R.style.OptionsDialog).setTitle("Recovery log · On this device")
+                    .setMessage(incidents().ifBlank { "No recent errors." })
+                    .setNegativeButton("Close", null)
+                    .setNeutralButton("Clear") { _, _ -> clearIncidents() }.show()
+            }
+        }, LinearLayout.LayoutParams(-1, -2))
         choice(playback, "outputMode", R.string.output_mode, R.array.output_modes, 0)
         option(controls, "gestures", "Swipe to skip · double-tap ±10\u00a0s", prefs.getBoolean("gestures", true))
         option(controls, "eq", "Show equalizer", eq.visibility == View.VISIBLE) { toggle(eq, false) }
@@ -439,7 +487,8 @@ class MainActivity : Activity() {
         choice(title, "titleFont", R.string.title_font, R.array.list_fonts, 0)
         choice(title, "titleSize", R.string.title_text, R.array.title_sizes, 2)
         option(title, "marquee", getString(R.string.scroll_titles), prefs.getBoolean("marquee", true)) { main.invalidate() }
-        ui.dialog(getString(R.string.settings)).setNeutralButton("About") { _, _ -> about() }.show()
+        options = ui.dialog(getString(R.string.settings)).setNeutralButton("About") { _, _ -> about() }
+            .setOnDismissListener { options = null }.show() to ui
     }
 
     private fun toggle(panel: View, save: Boolean = true) {
@@ -654,10 +703,11 @@ class MainActivity : Activity() {
 
     internal fun openPlayer(queue: Boolean = false) {
         nowPlaying = NowPlaying(this, rows, wal?.background).apply {
-            setOnDismissListener { nowPlaying = null }
+            setOnDismissListener { nowPlaying = null; screenChanged() }
             show()
             render(true)
             if (queue) toggleQueue()
+            screenChanged()
         }
     }
 
@@ -722,11 +772,11 @@ class MainActivity : Activity() {
     internal var refreshLibrary: (() -> Unit)? = null
     internal var browser: android.app.Dialog? = null
 
-    private fun browse() {
+    private fun browse(saved: android.content.SharedPreferences? = null) {
         if (!player.ready) return
         showLibrary(prefs.getInt("librarySize", 1), prefs.getInt("libraryFont", 0),
             { query, offset, result -> onStorage({ library.browse(query, offset) }, done = result) },
-            player::append) {
+            player::append, saved) {
             if (checkSelfPermission(Library.permission) == PackageManager.PERMISSION_GRANTED) scan()
             else requestPermissions(arrayOf(Library.permission), 2)
         }
@@ -847,11 +897,31 @@ class MainActivity : Activity() {
     }
 
     private fun folder(lists: List<Song>) {
-        pendingLists = lists
-        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+        pickDocuments(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
             putExtra(Intent.EXTRA_LOCAL_ONLY, true)
-        }, if (lists.isEmpty()) 3 else 4)
+        }, if (lists.isEmpty()) 3 else 4, lists)
+    }
+
+    internal fun pickDocuments(intent: Intent, request: Int, songs: List<Song>) {
+        if (songs.isEmpty()) return startActivityForResult(intent, request)
+        val token = java.util.UUID.randomUUID().toString()
+        val file = SessionFile(applicationContext, "picker")
+        onStorage({ file.write(Playlist(songs, 0), token) }) {
+            pickerToken = token
+            startActivityForResult(intent, request)
+        }
+    }
+
+    private fun takeDocuments(done: (List<Song>) -> Unit) {
+        val token = pickerToken ?: return player.message("Select the files again.")
+        pickerToken = null
+        val file = SessionFile(applicationContext, "picker")
+        onStorage({
+            val songs = file.read(token)?.songs ?: throw PlaylistError("Select the files again.")
+            file.clear()
+            songs
+        }, done = done)
     }
 
     private fun export() {
@@ -878,7 +948,11 @@ class MainActivity : Activity() {
         if (result != RESULT_OK || data == null) {
             if (request == 8 || request == 9) repair.dismiss()
             pendingExport = null
-            pendingLists = emptyList()
+            if (pickerToken != null && request in listOf(4, 8, 9)) {
+                pickerToken = null
+                val file = SessionFile(applicationContext, "picker")
+                if (::player.isInitialized) onStorage({ file.clear() }) {}
+            }
             return
         }
         if (::player.isInitialized) documents(request, data) else pendingPick = request to data
@@ -887,7 +961,7 @@ class MainActivity : Activity() {
     private fun documents(request: Int, data: Intent) {
         if (request == 1 || request == 2) return importFiles(data, request == 2)
         val uri = data.data?.takeIf { it.scheme == "content" } ?: return
-        if (request == 8 || request == 9) return repair.preview(uri, request == 9)
+        if (request == 8 || request == 9) return takeDocuments { repair.preview(uri, request == 9, it) }
         if (request == 7) return importSkin(uri)
         if (request == 6) return importPlugin(uri)
         if (request == 5) {
@@ -900,10 +974,11 @@ class MainActivity : Activity() {
             return
         }
         if (request != 3 && request != 4) return
-        val scan = request == 3
-        val lists = pendingLists
-        pendingLists = emptyList()
-        if (!scan && lists.isEmpty()) return player.message("Please select the playlist again.")
+        if (request == 4) takeDocuments { readFolder(uri, it) } else readFolder(uri, emptyList())
+    }
+
+    private fun readFolder(uri: android.net.Uri, lists: List<Song>) {
+        val scan = lists.isEmpty()
         onStorage({
             val files = contentResolver.folderFiles(uri)
             val result = contentResolver.importLists(lists, files, scan)
@@ -975,10 +1050,36 @@ class MainActivity : Activity() {
         if (::player.isInitialized) attach()
     }
 
+    private val saveScreen = Runnable {
+        if (player.ready) {
+            val state = screen.edit().clear()
+            if (!isFinishing) {
+                state.putInt("first", list.firstVisiblePosition).putInt("top", list.getChildAt(0)?.top ?: 0)
+                saveBrowser?.invoke(state)
+                nowPlaying?.saveScreen(state)
+                options?.takeIf { it.first.isShowing }?.second?.let {
+                    state.putString("options", if (it.hasTabs) "settings" else "effects")
+                        .putInt("tab", it.pageIndex).putInt("offset", it.pageScroll)
+                }
+            }
+            state.apply()
+        }
+    }
+
+    internal fun screenChanged() {
+        if (isStopped || isDestroyed) return
+        window.decorView.removeCallbacks(saveScreen)
+        window.decorView.postDelayed(saveScreen, 350)
+    }
+
     override fun onStop() {
         isStopped = true
         if (::player.isInitialized && player.changed === observer) player.changed = null
-        if (::player.isInitialized) player.checkpoint()
+        if (::player.isInitialized) {
+            player.checkpoint()
+            window.decorView.removeCallbacks(saveScreen)
+            saveScreen.run()
+        }
         super.onStop()
     }
 
@@ -989,6 +1090,7 @@ class MainActivity : Activity() {
         repair.dismiss()
         browser?.dismiss()
         audioDialog?.dismiss()
+        options?.first?.dismiss()
         nowPlaying?.dismiss()
         unbindService(connection)
         super.onDestroy()

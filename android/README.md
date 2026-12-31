@@ -174,6 +174,23 @@ local playback also releases the decoder and output. Play reopens the
 document at the paused or newly selected position. Radio keeps its live
 buffer until Stop or session expiry.
 
+### Session recovery
+
+When Android recreates the player, it can reopen the library or play queue
+with its search and scroll position. The player also remembers the Settings
+tab. Press Play to resume. An interrupted folder import or file repair can
+continue when Android returns the picker result to the same task. If Android
+discards the task or revokes access, choose the documents again.
+
+The working queue has a separate private backup. If SQLite detects corruption,
+the app preserves the damaged database separately and tries to restore that
+queue. Export important named playlists separately. The queue backup does
+not contain the library index, named lists or music files.
+
+If a skin fails during startup, the player can switch back to Afterglow.
+**Settings → Player → Recovery log** shows up to 20 local diagnostic events.
+Use **Clear** to remove them. The log contains times and categories only.
+
 ## Playlists and playback
 
 <p align="center">
@@ -497,6 +514,14 @@ that the process survives eject and reconnection waits for Play.
 
 ```sh
 adb -s "$ANDROID_SERIAL" shell am instrument -w -e repair true com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck
+```
+
+On a disposable emulator only, exercise queue snapshots, interrupted writes,
+diagnostic limits and activity recreation. This check replaces the queue
+temporarily and clears the local diagnostic log.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e session true com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck
 ```
 
 To check Now Playing, immersive visualizer controls, Settings, Audio effects

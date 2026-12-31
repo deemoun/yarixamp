@@ -13,7 +13,7 @@ import android.widget.*
 import android.widget.LinearLayout.LayoutParams as LP
 import kotlin.math.abs
 
-internal class NowPlaying(activity: MainActivity, rows: BaseAdapter, queueColor: Int?) : Dialog(activity, R.style.YarixTheme) {
+internal class NowPlaying(private val activity: MainActivity, rows: BaseAdapter, queueColor: Int?) : Dialog(activity, R.style.YarixTheme) {
     private val player = activity.player
     private val accent = Native.skinAccent().takeIf { Color.luminance(it) >= .38f } ?: 0xff55fafa.toInt()
     private val muted = 0xffb5bfdf.toInt()
@@ -266,7 +266,17 @@ internal class NowPlaying(activity: MainActivity, rows: BaseAdapter, queueColor:
         window?.setLayout(-1, -1)
     }
 
+    fun saveScreen(state: android.content.SharedPreferences.Editor) {
+        state.putBoolean("playing", true).putBoolean("queue", queue.visibility == View.VISIBLE)
+        if (queue.visibility == View.VISIBLE) queue.saveScreen(state)
+    }
+
+    fun restoreScreen(state: android.content.SharedPreferences) {
+        if (queue.visibility == View.VISIBLE) queue.restoreScreen(state)
+    }
+
     fun toggleQueue() {
+        activity.screenChanged()
         val open = queue.visibility != View.VISIBLE
         queue.visibility = if (open) View.VISIBLE else View.GONE
         stage.visibility = if (open) View.GONE else View.VISIBLE

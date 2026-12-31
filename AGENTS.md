@@ -120,7 +120,7 @@ Preserve bundle IDs and API 1 behavior. Only send stationURL with an active
 network grant and radio.record. Keep credential-bearing URLs private.
 Test file writes on disposable copies and servers on loopback only.
 
-### Android core and Kotlin host · Phases 13.0–13.30
+### Android core and Kotlin host · Phases 13.0–13.31
 
 Android and desktop now share `main`. Keep the core
 an rlib. Keep JNI in `crates/android` and use only the application context
@@ -181,6 +181,11 @@ Keep Android file checks and picker previews in Repair.kt. Never open a
 missing playlist reference as a provider URI. Commit confirmed repairs in
 Library.repair and keep stable queue IDs. Release affected decks promptly
 on eject and never autoplay on mount. Run RepairCheck on disposable data.
+
+Keep recovery snapshots in Session.kt on the storage executor. Back up only
+the working queue, preserve damaged databases and never resume automatically.
+Keep picker tokens in saved state and diagnostics limited to fixed categories.
+Run SessionCheck with disposable data only.
 
 Keep search and gestures in QueueEditor.kt and edits in PlaybackService.
 Hold removed document grants through Undo. Keep Play Next and Repeat One

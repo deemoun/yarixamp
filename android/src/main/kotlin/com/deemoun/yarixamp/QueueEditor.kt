@@ -157,6 +157,7 @@ internal class QueueEditor(
         }, LP(-1, 0, 1f))
         addView(undo)
         list.adapter = results
+        list.setOnScrollChangeListener { _, _, _, _, _ -> activity.screenChanged() }
         list.emptyView = empty
         list.setOnItemClickListener { _, _, position, id ->
             val i = index(position)
@@ -171,6 +172,7 @@ internal class QueueEditor(
             override fun onQueryTextChange(value: String): Boolean {
                 refresh()
                 list.setSelection(0)
+                activity.screenChanged()
                 return true
             }
             override fun onQueryTextSubmit(value: String): Boolean { search.clearFocus(); return true }
@@ -218,6 +220,19 @@ internal class QueueEditor(
         } else if (search.query.isNotEmpty()) search.setQuery("", false)
         else return false
         return true
+    }
+
+    fun saveScreen(state: android.content.SharedPreferences.Editor) {
+        state.putString("queueQuery", search.query.toString().take(512))
+            .putInt("queueFirst", list.firstVisiblePosition).putInt("queueTop", list.getChildAt(0)?.top ?: 0)
+    }
+
+    fun restoreScreen(state: android.content.SharedPreferences) {
+        search.setQuery(state.getString("queueQuery", ""), false)
+        search.clearFocus()
+        refresh()
+        list.setSelectionFromTop(state.getInt("queueFirst", 0).coerceIn(0, (results.count - 1).coerceAtLeast(0)),
+            state.getInt("queueTop", 0))
     }
 
     fun open() {
