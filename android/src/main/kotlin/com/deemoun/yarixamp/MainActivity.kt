@@ -6,7 +6,7 @@ import android.content.Intent
 import android.graphics.Rect
 import android.app.AlertDialog
 import android.view.ViewGroup
-import android.text.TextUtils
+import android.graphics.drawable.GradientDrawable
 import kotlin.math.roundToInt
 import android.content.ComponentName
 import android.content.ServiceConnection
@@ -93,22 +93,21 @@ class MainActivity : Activity() {
     private val list by lazy { findViewById<ListView>(R.id.tracks) }
     private val scrollTrack by lazy { if (Build.VERSION.SDK_INT >= 29) list.verticalScrollbarTrackDrawable else null }
     private val scrollThumb by lazy { if (Build.VERSION.SDK_INT >= 29) list.verticalScrollbarThumbDrawable else null }
+    private val covers = QueueCovers()
     private val rows = object : BaseAdapter() {
         override fun hasStableIds() = true
         override fun getCount() = tracks.size
         override fun getItem(position: Int) = tracks[position]
         override fun getItemId(position: Int) = tracks.getOrNull(position)?.id ?: AdapterView.INVALID_ROW_ID
         override fun getView(position: Int, reuse: View?, parent: ViewGroup): View {
-            val row = reuse as? TextView ?: TextView(parent.context).apply {
-                setSingleLine()
-                ellipsize = TextUtils.TruncateAt.MIDDLE
-                gravity = android.view.Gravity.CENTER_VERTICAL
-            }
+            val row = reuse as? TrackLabel ?: TrackLabel(parent.context)
             row.styleMusicRow(prefs.getInt("rowSize", 1), prefs.getInt("rowFont", 0))
             row.text = getString(R.string.track_row, position + 1, tracks[position].song.name)
             row.isSelected = player.radioTitle == null && position == current
-            row.setBackgroundColor(if (row.isSelected) wal?.selection ?: 0xff54305e.toInt() else 0)
+            row.setBackgroundColor(if (row.isSelected) wal?.selection ?: 0xff193e53.toInt() else 0)
             row.setTextColor(if (row.isSelected) wal?.current ?: 0xff55fafa.toInt() else wal?.text ?: 0xffbcc2ed.toInt())
+            row.bind(covers, tracks[position].song.uri.takeIf { prefs.getBoolean("queueCovers", true) },
+                if (row.isSelected) player.audioStatus else null, player.active, player.paused)
             return row
         }
     }
@@ -172,54 +171,96 @@ class MainActivity : Activity() {
         restoreSkin()
         if (!isStopped) attach()
         val root = deck.parent as LinearLayout
+        val tools = findViewById<LinearLayout>(R.id.tools)
+        val actions = findViewById<LinearLayout>(R.id.playlist_actions)
+        val route = findViewById<LinearLayout>(R.id.audio_route)
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             val w = root.width - root.paddingLeft - root.paddingRight
             val h = root.height - root.paddingTop - root.paddingBottom
-            val wide = w > h
-            val direction = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            val usable = (h - findViewById<View>(R.id.tools).height).coerceAtLeast(1)
-            val panels = panelHeight + if (eq.visibility == View.VISIBLE) eqHeight * columns / auxiliary else 0
+            if (w <= 0 || h <= 0) return@addOnLayoutChangeListener
             val showList = playlist.visibility == View.VISIBLE
-            val size = minOf(if (wide && showList) w / 2 else w,
-                usable * columns / (panels + if (!wide && showList) 168 else 0))
-            if (root.orientation != direction || deck.layoutParams.width != size) {
+            val wide = showList && (w > h || w >= dp(900))
+            val direction = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            val compact = prefs.getBoolean("compactPlayer", false) || w < dp(360) || h < dp(560)
+            val bar = dp(if (compact) 48 else 60)
+            val panels = panelHeight + if (eq.visibility == View.VISIBLE) eqHeight * columns / auxiliary else 0
+            val header = if (classicPro != null) 29 else if (modern) 23 else 20
+            val reserve = if (showList && !wide) {
+                bar + maxOf(route.height, dp(48)) + dp(if (compact) 60 else 114) + w * header / auxiliary
+            } else 0
+            val limit = if (wide) w / 2 else w
+            val size = minOf(limit, (h - bar - reserve - 2) * columns / panels).coerceAtLeast(1)
+            val deckWidth = maxOf(size, minOf(limit, dp(240)))
+            if (root.orientation != direction || deck.layoutParams.width != deckWidth) {
                 root.orientation = direction
-                deck.layoutParams = LinearLayout.LayoutParams(size, -2)
+                deck.layoutParams = LinearLayout.LayoutParams(deckWidth, -2)
                 playlist.layoutParams = if (wide) LinearLayout.LayoutParams(0, -1, 1f)
-                    else LinearLayout.LayoutParams(size, 0, 1f)
+                    else LinearLayout.LayoutParams(-1, 0, 1f)
+            }
+            for (panel in listOf(main, eq)) {
+                if (panel.layoutParams.width != size) panel.layoutParams = panel.layoutParams.apply { width = size }
+            }
+            val listWidth = if (wide) w - deckWidth else w
+            tools.fitButtons(bar, deckWidth - dp(96), compact)
+            actions.fitButtons(bar, listWidth - dp(16), compact)
+            val labels = outputName.paint.measureText(outputName.text.toString()) +
+                outputState.paint.measureText(outputState.text.toString())
+            val stack = labels + dp(90) > listWidth
+            if (stack != (route.orientation == LinearLayout.VERTICAL)) {
+                route.orientation = if (stack) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                outputName.layoutParams = if (stack) LinearLayout.LayoutParams(-1, -2)
+                    else LinearLayout.LayoutParams(0, -2, 1f)
+                outputState.setPaddingRelative(if (stack) dp(30) else 0, 0, 0, 0)
             }
         }
     }
 
-    internal fun bindSkin(skin: Wal?) {
-        wal = skin
+    internal fun bindSkin(palette: Wal?) {
+        wal = palette
+        val skin = palette?.takeUnless { it.classic }
         val layout = skin?.modern
         val fixed = skin?.fixed
         val pro = skin?.classicPro
-        val surface = skin?.surface ?: 0xff1b203d.toInt()
+        val surface = palette?.surface ?: 0xff1b203d.toInt()
+        val background = palette?.background ?: 0xff080b1c.toInt()
+        val accent = palette?.ink ?: 0xff55fafa.toInt()
+        if (Build.VERSION.SDK_INT >= 35) {
+            val light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+            window.insetsController?.setSystemBarsAppearance(
+                if (android.graphics.Color.luminance(background) > .18f) light else 0, light)
+        }
         playlist.setBackgroundColor(surface)
-        outputName.setTextColor(skin?.ink ?: 0xff55fafa.toInt())
+        outputName.setTextColor(accent)
+        if (player.cover == null) art.setColorFilter(accent)
         outputName.compoundDrawableTintList = outputName.textColors
         outputState.tag = null
-        list.setBackgroundColor(skin?.background ?: 0xff080b1c.toInt())
+        findViewById<View>(R.id.audio_route).background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf((accent and 0xffffff) or 0x33000000),
+            GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(surface)
+                setStroke(dp(1), (accent and 0xffffff) or 0x38000000)
+            }, null)
+        list.setBackgroundColor(background)
         val tools = findViewById<LinearLayout>(R.id.tools)
         tools.setBackgroundColor(surface)
-        (tools.parent.parent as View).setBackgroundColor(skin?.background ?: 0xff080b1c.toInt())
-        for (id in listOf(R.id.open, R.id.library, R.id.lists, R.id.effects, R.id.radio, R.id.skins, R.id.settings)) {
+        (tools.parent.parent as View).setBackgroundColor(background)
+        for ((id, icon) in listOf(R.id.open to R.drawable.ic_files, R.id.library to R.drawable.ic_library,
+            R.id.lists to R.drawable.ic_lists, R.id.effects to R.drawable.ic_effects,
+            R.id.radio to R.drawable.ic_radio, R.id.skins to R.drawable.ic_skins, R.id.settings to R.drawable.ic_settings)) {
             val button = findViewById<Button>(id)
+            if (button.contentDescription == null) button.contentDescription = button.text
+            button.tooltipText = button.contentDescription
             val pink = id == R.id.lists || id == R.id.radio || id == R.id.settings
-            button.setTextColor(skin?.ink ?: if (pink) 0xffff84b8.toInt() else 0xff55fafa.toInt())
-            if (button.parent === tools) button.backgroundTintList =
-                android.content.res.ColorStateList.valueOf(skin?.surface ?: 0xff273253.toInt())
+            val color = palette?.ink ?: if (pink) 0xffff84b8.toInt() else accent
+            button.setTextColor(color)
+            button.setCompoundDrawablesWithIntrinsicBounds(null, getDrawable(icon)?.mutate()?.apply { setTint(color) }, null, null)
         }
         if (Build.VERSION.SDK_INT >= 29) {
             list.verticalScrollbarTrackDrawable = scrollTrack
             list.verticalScrollbarThumbDrawable = scrollThumb
         }
         if (pro != null) pro.stylePlaylist(playlist)
-        else for (id in listOf(R.id.open, R.id.library, R.id.lists)) {
-            findViewById<Button>(id).setCompoundDrawables(null, null, null, null)
-        }
         rows.notifyDataSetChanged()
         dragging = false
         adjusting = null
@@ -382,6 +423,12 @@ class MainActivity : Activity() {
                 player.repeatMode, player::selectRepeat)
         }
         pluginControls(controls)
+        option(lists, "queueCovers", "Album covers in playlist", prefs.getBoolean("queueCovers", true)) {
+            rows.notifyDataSetChanged()
+        }
+        option(controls, "compactPlayer", "Compact player controls", prefs.getBoolean("compactPlayer", false)) {
+            playlist.requestLayout()
+        }
         choice(lists, "rowFont", R.string.list_font, R.array.list_fonts, 0)
         choice(lists, "rowSize", R.string.list_text, R.array.list_sizes, 1)
         choice(lists, "libraryFont", R.string.library_font, R.array.list_fonts, 0)
@@ -557,9 +604,16 @@ class MainActivity : Activity() {
     private fun render(queueChanged: Boolean) {
         if (art.tag !== player.cover) {
             art.tag = player.cover
-            if (player.cover == null) art.setImageResource(R.drawable.record) else art.setImageBitmap(player.cover)
+            if (player.cover == null) {
+                art.setImageResource(R.drawable.ic_disc)
+                art.setColorFilter(outputName.currentTextColor)
+            } else {
+                art.clearColorFilter()
+                art.setImageBitmap(player.cover)
+            }
         }
-        if (outputName.text != player.outputLabel || outputState.tag != player.audioStatus) {
+        val statusChanged = outputState.tag != player.audioStatus
+        if (statusChanged || outputName.text != player.outputLabel) {
             outputName.text = player.outputLabel
             outputState.tag = player.audioStatus
             outputState.text = getString(R.string.output_status, player.audioStatus)
@@ -568,7 +622,8 @@ class MainActivity : Activity() {
         }
         updateAudioDialog?.invoke()
         libraryPlayer?.invoke()
-        nowPlaying?.render(queueChanged)
+        if (statusChanged && !queueChanged) rows.notifyDataSetChanged()
+        nowPlaying?.render(queueChanged || statusChanged)
         if (queueChanged) {
             dragging = false
             rows.notifyDataSetChanged()
@@ -741,7 +796,12 @@ class MainActivity : Activity() {
 
     private fun edit(index: Int) {
         val track = tracks.getOrNull(index) ?: return
-        val options = mutableListOf("Manage queue…", "Add to playlist…")
+        val transport = when {
+            index != current || player.radioTitle != null || !player.active -> "Play now"
+            player.paused -> "Resume"
+            else -> "Pause"
+        }
+        val options = mutableListOf(transport, "Manage queue…", "Add to playlist…")
         if (index != current) options.add("Play next")
         if (index > 0) options.add("Move up")
         if (index < tracks.lastIndex) options.add("Move down")
@@ -750,6 +810,9 @@ class MainActivity : Activity() {
             val at = tracks.indexOfFirst { it.id == track.id }
             if (at < 0) return@setItems
             when (options[i]) {
+                "Play now" -> player.play(at)
+                "Resume" -> if (at == current && player.radioTitle == null && player.paused) player.resume()
+                "Pause" -> if (at == current && player.radioTitle == null && player.active && !player.paused) player.togglePause()
                 "Manage queue…" -> openPlayer(true)
                 "Add to playlist…" -> addToPlaylist(listOf(track.song))
                 "Play next" -> player.moveNext(setOf(track.id))
@@ -905,6 +968,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        covers.close()
         scanning?.cancel()
         scanDialog?.dismiss()
         browser?.dismiss()

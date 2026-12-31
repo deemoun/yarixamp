@@ -127,7 +127,22 @@ internal fun Instrumentation.systemCheck(activity: MainActivity, await: (String,
                     bitmap != null && bitmap.width in 1..256 && bitmap.height in 1..256 &&
                         activity.findViewById<View>(R.id.art).isShown
                 }
-                runOnMainSync { player.play(0) }
+                val list = activity.findViewById<android.widget.ListView>(R.id.tracks)
+                lateinit var label: TrackLabel
+                runOnMainSync {
+                    list.setSelection(player.current)
+                }
+                await("playlist art") {
+                    label = list.getChildAt(player.current - list.firstVisiblePosition) as? TrackLabel ?: return@await false
+                    label.compoundDrawablesRelative[0] is android.graphics.drawable.BitmapDrawable
+                }
+                runOnMainSync {
+                    check(label.compoundDrawablesRelative[2] != null)
+                    val recycled = list.adapter.getView(0, label, list) as TrackLabel
+                    check(recycled === label && recycled.uri != uri &&
+                        recycled.compoundDrawablesRelative[0] !is android.graphics.drawable.BitmapDrawable)
+                    player.play(0)
+                }
                 await("stale cover removed") {
                     val button = activity.findViewById<android.widget.ImageButton>(R.id.art)
                     player.cover == null && button.isShown && button.tag == null && button.drawable != null

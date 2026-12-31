@@ -14,7 +14,7 @@ internal fun readable(background: Int, preferred: Int): Int {
 }
 
 // Use the archive's list colors for the Android-only controls as well.
-internal class Wal(atlas: HashMap<String, IntArray>) {
+internal class Wal(atlas: HashMap<String, IntArray>, val classic: Boolean = false) {
     private val colors = atlas.remove("@colors")!!
     val modern = if ("player.main.left" in atlas) Modern(atlas) else null
     val classicPro = if ("mainframe" in atlas) ClassicPro(atlas, colors[1]) else null

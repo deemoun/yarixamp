@@ -9,7 +9,7 @@ Keep the classic skinned player fast, usable offline and free of telemetry.
 
 **Plug-ins — [14.8 · Plug-in manager and isolation checks](#phase-148--plug-in-manager-and-isolation-checks).**
 
-**Android — [13.28 · Background Playback & Battery](#phase-1328--background-playback--battery).**
+**Android — [13.29 · Player UI 2.0](#phase-1329--player-ui-20).**
 
 **Desktop — 17.7 · Settings controls and static WAL artwork (1.0.6).**
 
@@ -884,6 +884,21 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       and eight each after Home. Maximum observed clock gaps were 133 and
       157 ms visible, 762 and 802 ms hidden. These are UI sampling gaps.
 - [ ] Measure battery use and long screen-off playback on physical devices.
+
+## Phase 13.29 — Player UI 2.0
+
+- [x] Apply WSZ and WAL playlist colors to the action bars and audio output
+      strip. Preserve original panel art and ClassicPro file controls.
+- [x] Add optional local artwork and playback state to playlist rows.
+      Keep the cover cache within 4 MiB and reject stale thumbnail results.
+      Add Play, Pause and Resume to the stable-ID long-press menu.
+- [x] Fit compact controls on small displays and place the playlist beside
+      the player on wide displays. Keep labels available to accessibility tools.
+- [x] Check phone and tablet emulators in both orientations with gesture
+      navigation on Android 15 and 16. Test 320 × 480 at 160% font scale,
+      412 × 860 and 800 × 1280. Check Afterglow and Winamp Classic WSZ,
+      Winamp Modern, WMP Aero, Sony Walkman (mapped controls), ClassicPro
+      Aperture and ClassicPro 2 Aluminum WAL. Stack output labels when tight.
 
 ## Phase 14.0 — YarixAmp packages
 

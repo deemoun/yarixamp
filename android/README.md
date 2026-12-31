@@ -104,6 +104,17 @@ gestures and panel visibility. **Text** groups font and scrolling choices.
 Settings and Effects stack their sections on narrow screens and place them
 side by side when space allows. Rotate with a page open to keep editing.
 
+**Compact player controls** in **Settings → Player** keeps both action bars
+at icon size. This also happens automatically on small screens. Long-press
+an icon to see its label. On wide screens, the playlist sits beside the
+player and equalizer. Tap the output strip to check the route or restart audio.
+
+**Settings → Text → Album covers in playlist** controls local thumbnails in
+the playlist and Now Playing queue. A note marks a song without a cover.
+The highlighted track shows a play, pause or level icon. Long-press a row
+to play, pause, resume, move, queue next or add it to a playlist. Removing
+a row leaves the file on disk.
+
 **Skip unreadable tracks on advance** is off by default. With System output,
 turn it on to continue past missing or undecodable files when advancing
 automatically. The player keeps those rows in the queue and stops if it runs

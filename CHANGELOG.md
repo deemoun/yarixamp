@@ -2,6 +2,8 @@
 
 ## 1.0.7 — Unreleased
 
+- Refresh the Android player with skin-aware controls, a compact layout,
+  optional playlist covers and playback actions on long-press.
 - Fix unexpected Android playback stops when a previous media notification
   disappears after a quick Stop and Play.
 - Reduce background playback updates on Android and release the audio

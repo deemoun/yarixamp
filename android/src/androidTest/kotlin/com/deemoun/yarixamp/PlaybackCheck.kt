@@ -16,6 +16,7 @@ import android.os.SystemClock
 import java.io.File
 import android.graphics.Bitmap
 import android.net.TrafficStats
+import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import java.io.ByteArrayOutputStream
 import java.net.ServerSocket
@@ -157,6 +158,8 @@ class PlaybackCheck : Instrumentation() {
             ZipOutputStream(this).use { out ->
                 out.putNextEntry(ZipEntry("main.png"))
                 out.write(png)
+                out.putNextEntry(ZipEntry("PLEDIT.TXT"))
+                out.write("[Text]\nNormalBG=#142638\nNormal=#FFFFFF\nCurrent=#FFFF00\nSelectedBG=#101010".toByteArray())
             }
         }.toByteArray()
         val wal = ByteArrayOutputStream().apply {
@@ -208,6 +211,11 @@ class PlaybackCheck : Instrumentation() {
         click("Text")
         val options = activity.player.preferences
         if (checkUi) {
+            val covers = options.getBoolean("queueCovers", true)
+            click("Album covers in playlist")
+            check(options.getBoolean("queueCovers", true) != covers)
+            click("Album covers in playlist")
+            check(options.getBoolean("queueCovers", true) == covers)
             val fonts = activity.resources.getStringArray(R.array.list_fonts)
             val before = options.getInt("rowFont", 0)
             val after = (before + 1) % fonts.size
@@ -298,6 +306,11 @@ class PlaybackCheck : Instrumentation() {
                         check(pixel(header, 75, 14, 29) == 0xff403050.toInt())
                         check(activity.findViewById<android.widget.Button>(R.id.open).compoundDrawables[1] != null)
                     }
+                    val tracks = activity.findViewById<android.widget.ListView>(R.id.tracks)
+                    check(tracks.height > 0 && tracks.bottom <= activity.findViewById<android.view.View>(R.id.audio_route).top)
+                    if (name == "Local.WSZ") {
+                        check((tracks.background as android.graphics.drawable.ColorDrawable).color == 0xff142638.toInt())
+                    }
                     if (name == "Fixed.wal") {
                         val play = (0 until panel.childCount).map { panel.getChildAt(it) }
                             .first { it.contentDescription == "Play or pause" }
@@ -324,7 +337,7 @@ class PlaybackCheck : Instrumentation() {
                 waitForSkin("")
                 downloads.submit {}.get()
                 runOnMainSync {
-                    check(activity.findViewById<android.widget.Button>(R.id.open).compoundDrawables[1] == null)
+                    check(activity.findViewById<android.widget.Button>(R.id.open).compoundDrawables[1] is android.graphics.drawable.VectorDrawable)
                     activity.museum()
                 }
                 click(name.substringBeforeLast('.'))
@@ -609,6 +622,40 @@ class PlaybackCheck : Instrumentation() {
         val controls = controller.transportControls
         check(player.tracks.take(2).map { it.song.source.substringAfterLast('/') } == listOf("Yarix.flac", "Yarix.mp3"))
         try {
+            val list = activity.findViewById<android.widget.ListView>(R.id.tracks)
+            runOnMainSync { list.setSelection(0) }
+            await("first playlist row") { list.firstVisiblePosition == 0 && list.childCount > 0 }
+            fun action(name: String) {
+                runOnMainSync {
+                    check(list.onItemLongClickListener!!.onItemLongClick(list, list.getChildAt(0), 0, list.getItemIdAtPosition(0)))
+                }
+                await("playlist menu") { !activity.hasWindowFocus() }
+                waitForIdleSync()
+                // AlertDialog list items can acknowledge ACTION_CLICK without selecting the row.
+                val bounds = android.graphics.Rect()
+                val until = SystemClock.elapsedRealtime() + 6000
+                while (bounds.isEmpty) {
+                    check(SystemClock.elapsedRealtime() < until) { "Missing menu action $name" }
+                    uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(name)
+                        ?.firstOrNull { it.text?.toString().equals(name, true) && it.isVisibleToUser }
+                        ?.getBoundsInScreen(bounds)
+                    if (bounds.isEmpty) SystemClock.sleep(50)
+                }
+                val down = SystemClock.uptimeMillis()
+                for (event in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                    val tap = MotionEvent.obtain(down, SystemClock.uptimeMillis(), event,
+                        bounds.exactCenterX(), bounds.exactCenterY(), 0)
+                    try { sendPointerSync(tap) } finally { tap.recycle() }
+                }
+                await("playlist menu closed") { activity.hasWindowFocus() }
+            }
+            action("Play now")
+            await("playlist play") { player.current == 0 && player.frame[0] > 0f }
+            action("Pause")
+            await("playlist pause") { player.paused }
+            action("Resume")
+            await("playlist resume") { player.active && !player.paused }
+            runOnMainSync { player.stop() }
             systemCheck(activity, ::await)
             routeCheck(activity, ::await)
             recoveryCheck(activity, ::await)

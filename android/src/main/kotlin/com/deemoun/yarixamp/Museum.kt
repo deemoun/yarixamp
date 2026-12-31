@@ -106,7 +106,7 @@ private fun MainActivity.applySkin(requested: String, bytes: ByteArray? = null, 
                 if (bytes != null) app.archive(key).delete()
                 error("Invalid skin")
             }
-            if (atlas.isNotEmpty()) layout = Wal(atlas)
+            if (atlas.isNotEmpty()) layout = Wal(atlas, key.endsWith(".wsz"))
             changed = true
             val prefs = app.skins.edit().putString("active", key)
             if (name != null) prefs.putString(key, name)

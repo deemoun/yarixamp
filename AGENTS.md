@@ -120,7 +120,7 @@ Preserve bundle IDs and API 1 behavior. Only send stationURL with an active
 network grant and radio.record. Keep credential-bearing URLs private.
 Test file writes on disposable copies and servers on loopback only.
 
-### Android core and Kotlin host · Phases 13.0–13.28
+### Android core and Kotlin host · Phases 13.0–13.29
 
 Android and desktop now share `main`. Keep the core
 an rlib. Keep JNI in `crates/android` and use only the application context
@@ -153,6 +153,9 @@ Validate ClassicPro 1.x and 2.x sheet sets in wal/layout.rs. Keep the 377-unit
 player, EQ and playlist artwork in ClassicPro.kt. Never load the external
 ClassicPro engine. Test the three panels and removal with generated artwork.
 Keep the panel IDs in player.xml aligned with MainActivity and Museum.
+Share TrackLabel with QueueEditor. Load covers off the main and playback
+threads in PlayerUi.kt. Keep compact buttons accessible and preserve
+ClassicPro file icons. Apply WSZ list colors without switching panel layouts.
 Share Settings and Effects sections in Options.kt. Reflow on width changes.
 Keep WSZ and WAL previews on the download worker with the same layout
 as playback. Never replace the active skin or sprite cache during

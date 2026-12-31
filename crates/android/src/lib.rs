@@ -729,7 +729,8 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_skin(
         let Some(skin) = decode_skin(&bytes, modern) else {
             return 0;
         };
-        if wal_atlas(&mut env, &skin, &atlas, modern != 0).is_err() {
+        let palette = modern != 0 || skin.colors.contains_key("NORMALBG");
+        if wal_atlas(&mut env, &skin, &atlas, palette).is_err() {
             return 0;
         }
         Some(skin)
