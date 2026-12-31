@@ -120,7 +120,7 @@ Preserve bundle IDs and API 1 behavior. Only send stationURL with an active
 network grant and radio.record. Keep credential-bearing URLs private.
 Test file writes on disposable copies and servers on loopback only.
 
-### Android core and Kotlin host · Phases 13.0–13.27
+### Android core and Kotlin host · Phases 13.0–13.28
 
 Android and desktop now share `main`. Keep the core
 an rlib. Keep JNI in `crates/android` and use only the application context
@@ -264,6 +264,9 @@ platform MediaBrowser and simulated headset checks.
 Keep android.yml (debug) and rust.yml (Main Release) manual-only.
 Share .github/actions/android-apk. Keep production signing on a separate
 read-only runner. Only the draft job has write access. See phase 16.2 below.
+Skip the spectrum on hidden playback ticks. Keep fast polling near handoffs.
+Release local output after five seconds on pause and reopen at the selected
+position. Run BackgroundCheck on a disposable queue and verify cold recovery.
 Keep long playback probes in androidTest. Use the [soak procedure](android/README.md#long-playback-check)
 on a disposable queue. Compare visible and screen-off samples separately.
 Verify the playback wake lock is released after Stop. Emulator CPU time,

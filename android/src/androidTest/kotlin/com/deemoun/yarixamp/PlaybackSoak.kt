@@ -39,6 +39,8 @@ internal fun Instrumentation.playbackSoak(seconds: Int): String {
     var source = 0f
     var report = 0L
     var signal = start
+    var samplePending = false
+    val bands = FloatArray(19)
     try {
         runOnMainSync {
             activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -51,10 +53,20 @@ internal fun Instrumentation.playbackSoak(seconds: Int): String {
             var row = 0
             var frame = FloatArray(0)
             var visible = false
+            var lastSignal = 0L
             runOnMainSync {
                 row = player.current
                 frame = player.frame
                 visible = player.changed != null
+                if (visible && frame.drop(2).any { it > .01f }) signal = SystemClock.elapsedRealtime()
+                if (!visible && !samplePending && SystemClock.elapsedRealtime() - signal >= 1000) {
+                    samplePending = true
+                    player.visualization(bands) { ok ->
+                        samplePending = false
+                        if (ok && bands.any { it > .01f }) signal = SystemClock.elapsedRealtime()
+                    }
+                }
+                lastSignal = signal
             }
             val now = SystemClock.elapsedRealtime()
             val elapsed = now - start
@@ -72,9 +84,8 @@ internal fun Instrumentation.playbackSoak(seconds: Int): String {
                 source += frame[0] - position
                 last = now
                 position = frame[0]
-                if (frame.drop(2).any { it > .01f }) signal = now
             }
-            check(now - signal < 4000) { "No PCM signal at ${elapsed}ms" }
+            check(now - lastSignal < 4000) { "No PCM signal at ${elapsed}ms" }
             if (elapsed >= report || elapsed >= seconds * 1000L) {
                 val used = Process.getElapsedCpuTime() - cpu
                 Log.i("YarixSoak", "ms=$elapsed cpuMs=$used pssKB=${Debug.getPss()} " +

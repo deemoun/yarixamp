@@ -375,6 +375,7 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_tick(
     mut env: JNIEnv,
     _: JObject,
     snapshot: JFloatArray,
+    spectrum: jboolean,
 ) -> jint {
     PLAYER.with_borrow_mut(|player| {
         let Some(p) = player else { return -2 };
@@ -426,7 +427,9 @@ pub extern "system" fn Java_com_deemoun_yarixamp_Native_tick(
         let mut data = [0.; 21];
         data[0] = session.position() as f32;
         data[1] = session.player().duration() as f32;
-        data[2..].copy_from_slice(&session.spectrum());
+        if spectrum != 0 {
+            data[2..].copy_from_slice(&session.spectrum());
+        }
         if env.set_float_array_region(&snapshot, 0, &data).is_ok() {
             row
         } else {

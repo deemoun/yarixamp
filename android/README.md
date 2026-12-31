@@ -131,10 +131,17 @@ ten seconds. These shortcuts work on local tracks. Turn off gestures in
 Settings to use just the transport controls.
 
 **Remember playback position** is on by default. Local playback saves the
-position about every ten seconds at normal speed, on pause, on seek and
+position about every five seconds at normal speed, on pause, on seek and
 when leaving the player. After restart, press **Play** to continue. Tapping
 a playlist row starts it from the beginning. **Stop** or disabling the option
 clears the saved position. Named playlists and live radio never resume.
+
+Leaving the player keeps the music running. The service skips spectrum
+calculations while hidden and polls more often near transitions. Pause
+releases the playback wake lock immediately. After five seconds on pause,
+local playback also releases the decoder and output. Play reopens the
+document at the paused or newly selected position. Radio keeps its live
+buffer until Stop or session expiry.
 
 ## Playlists and playback
 
@@ -588,6 +595,31 @@ For USB headsets, unplug during local playback and again while paused.
 Check that the speaker stays silent until Play. Reconnect the headset and
 check that playback advances from the paused position on the intended route.
 
+## Background playback and resource check
+
+On an unlocked disposable Android 10+ emulator, queue only two 60-second
+continuous tones, `Yarix.flac` then `Yarix.mp3`. Use default playback settings
+and system output. Enable position saving. Install both APKs as above.
+This test modifies the queue and local play history.
+
+```sh
+adb -s "$ANDROID_SERIAL" shell am instrument -w -e background 200 \
+  com.deemoun.yarixamp.test/com.deemoun.yarixamp.PlaybackCheck
+adb -s "$ANDROID_SERIAL" logcat -d -s YarixBackground:I
+```
+
+Check for PASS and result code -1. The test adds temporary APE and AAC
+fixtures, checks progress on each switch and samples file descriptors,
+threads, native allocations and PSS after Stop every 50 switches. Compare
+the visible and Home samples separately. The display stays on. The test
+checks wake lock ownership, native session release, paused seek and resume.
+CPU time and clock updates cannot establish battery life or audible continuity.
+
+For cold recovery, play the second track, press Home and wait at least
+12 seconds. Force-stop the app and reopen it. Check that the same queue
+and selection return silently. Press Play to verify the saved offset,
+then Stop and restart to check the offset was cleared.
+
 ## Long playback check
 
 Install both APKs as above on a disposable test device. Queue only
@@ -615,6 +647,7 @@ adb -s "$ANDROID_SERIAL" logcat -d -s YarixSoak:I
 Expect `playback=PASS`, result code `-1` and no held `YarixAmp:Playback`
 lock after Stop. Check the final result even if adb exits successfully.
 The probe samples the service every 250 ms and logs every 15 seconds.
+While hidden it requests a test-only spectrum sample about once per second.
 It rejects a three-second progress stall, four seconds without spectrum
 signal, unexpected queue order, less than 95% source progress or app UID
 transmission. The largest sample gap includes polling and track changes.

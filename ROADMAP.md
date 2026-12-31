@@ -9,7 +9,7 @@ Keep the classic skinned player fast, usable offline and free of telemetry.
 
 **Plug-ins — [14.8 · Plug-in manager and isolation checks](#phase-148--plug-in-manager-and-isolation-checks).**
 
-**Android — [13.27 · Music Library 2.0](#phase-1327--music-library-20).**
+**Android — [13.28 · Background Playback & Battery](#phase-1328--background-playback--battery).**
 
 **Desktop — 17.7 · Settings controls and static WAL artwork (1.0.6).**
 
@@ -866,6 +866,24 @@ the Vulkan Video path nor the Rust AVC decoder ships.
       appends all 10,002 without scrolling past the first page.
 - [ ] Check SD card ejection and reinsertion on physical devices and verify
       behavior with older vendor MediaStore providers.
+
+## Phase 13.28 — Background Playback & Battery
+
+- [x] Skip hidden spectrum work and slow steady playback polling to 750 ms.
+      Keep faster polling for preload, crossfade and USB handoff.
+- [x] Release the wake lock on pause and close local playback after five
+      seconds on pause. Support seeking before the output reopens.
+- [x] Coalesce notification and widget updates. Use a fresh notification ID
+      after removal so delayed System UI dismissal cannot stop a new track.
+- [x] Verify silent restoration and explicit Play after force-stop on Android
+      15 and 16. Save the working position every five seconds at normal speed.
+      Verify progress during a seven-second screen lock and reset on Stop.
+- [x] Check 200 FLAC, MP3, APE and AAC switches per emulator, wake locks,
+      paused seeks, output release and focus return after a noisy route.
+      In 6.5 seconds Android 15 and 16 reported 70 and 69 visible updates
+      and eight each after Home. Maximum observed clock gaps were 133 and
+      157 ms visible, 762 and 802 ms hidden. These are UI sampling gaps.
+- [ ] Measure battery use and long screen-off playback on physical devices.
 
 ## Phase 14.0 — YarixAmp packages
 

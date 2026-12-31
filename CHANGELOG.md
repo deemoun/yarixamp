@@ -2,6 +2,12 @@
 
 ## 1.0.7 — Unreleased
 
+- Fix unexpected Android playback stops when a previous media notification
+  disappears after a quick Stop and Play.
+- Reduce background playback updates on Android and release the audio
+  output after five seconds on pause for local tracks. Save the current
+  position about every five seconds so Play resumes closer to where
+  Android interrupted playback.
 - Browse Android albums in a grid or list, control playback from the library
   and open albums beside their tracks on wide screens. Add or play all
   matching tracks across pages. Cancel a scan without losing the last index.

@@ -25,6 +25,7 @@ import java.util.zip.ZipOutputStream
 
 /** Exercise the real Android sink, JNI descriptor handoff and Rust mixer on one thread. */
 class PlaybackCheck : Instrumentation() {
+    private var background: String? = null
     private var soak: String? = null
     private var checkWasm = false
     private var checkMedia = false
@@ -64,6 +65,7 @@ class PlaybackCheck : Instrumentation() {
     }
 
     override fun onCreate(arguments: Bundle?) {
+        background = arguments?.getString("background")
         soak = arguments?.getString("soak")
         checkWasm = arguments?.getString("wasm") == "true"
         checkAlbum = arguments?.getString("album") == "true"
@@ -545,6 +547,7 @@ class PlaybackCheck : Instrumentation() {
             }
         }
         await("service binding") { activity.mediaController != null && activity.player.ready }
+        background?.let { return backgroundCheck(activity, it.toInt(), ::await) }
         run {
             lateinit var dialog: android.app.Dialog
             lateinit var list: android.widget.ListView
@@ -749,7 +752,8 @@ class PlaybackCheck : Instrumentation() {
             if (checkLibrary) return@runCatching libraryCheck(targetContext.applicationContext)
             soak?.let { return@runCatching playbackSoak(it.toInt()) }
             if (checkWasm) return@runCatching checkPlugins()
-            if (checkMedia || checkUi) mediaCheck()
+            if (checkMedia || checkUi || background != null) mediaCheck()
+            if (background != null) return@runCatching "PASS background playback, pause, seek and $background switches"
             if (checkUi) return@runCatching "PASS Now Playing, Settings, effects Reset and WSZ/WAL gallery"
             val app = targetContext.applicationContext
             runOnMainSync {

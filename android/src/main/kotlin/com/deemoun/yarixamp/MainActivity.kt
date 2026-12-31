@@ -41,7 +41,7 @@ internal object Native {
     external fun preload(index: Int, fd: Int, extension: String, gain: Int, seconds: Int, start: Double = 0.0, end: Double = -1.0): Boolean
     // -2 ended, -1 unchanged, otherwise the new queue row on the existing output.
     external fun visualization(samples: FloatArray): Boolean
-    external fun tick(snapshot: FloatArray): Int
+    external fun tick(snapshot: FloatArray, spectrum: Boolean = true): Int
 }
 
 class MainActivity : Activity() {

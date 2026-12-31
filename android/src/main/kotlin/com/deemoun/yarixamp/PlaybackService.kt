@@ -104,7 +104,7 @@ internal class PlaybackService : Service() {
     val outputLabel get() = route?.label ?: "System default"
     val outputMode get() = if (session.isActive) trackOutputMode else preferences.getInt("outputMode", 0)
     val audioStatus get() = when {
-        paused && reopenOnResume -> "Press Play"
+        paused && reopenOnResume && audioIssue != null -> "Press Play"
         audioIssue != null -> "Needs attention"
         !session.isActive -> "Stopped"
         !active -> "Connecting"
@@ -309,8 +309,9 @@ internal class PlaybackService : Service() {
         trackOutputMode = outputMode
         val replayGain = gain
         if (!reopening) {
-            resumeMs = startMs
-            if (canSave) onStorage({ library.select(index, startMs) }) {}
+            val savedPosition = if (preferences.getBoolean("resume", true)) startMs else 0
+            resumeMs = savedPosition
+            if (canSave) onStorage({ library.select(index, savedPosition) }) {}
         }
         active = false
         paused = false
@@ -481,11 +482,13 @@ internal class PlaybackService : Service() {
         val live = radioTitle != null
         val ids = syncedIds
         val revision = queueRevision
+        val visible = changed != null
         val left = frame[1] - frame[0]
         val delay = when {
             !live && trackOutputMode == 2 && left in 0f..0.12f && frame[1] > 0f -> 10L
             !live && trackOutputMode == 0 && (fadingIn || (fade > 0 && preloaded && left <= fade + .5f)) -> 20L
-            changed == null && (live || left > 1f) -> 350L
+            !visible && (live || left > fade + 4f + mix[14]) -> 750L
+            !visible && left > mix[14] -> 350L
             else -> 80L
         }
         worker.postDelayed({
@@ -495,7 +498,7 @@ internal class PlaybackService : Service() {
                 ui.post { poll(id) }
                 return@postDelayed
             }
-            val row = Native.tick(data)
+            val row = Native.tick(data, visible)
             val bitrate = if (live) IntArray(1) else null
             val title = if (bitrate != null) Native.nowPlaying(bitrate)?.take(128)?.takeUnless { "://" in it || it.isBlank() } else null
             ui.post main@{
@@ -555,7 +558,7 @@ internal class PlaybackService : Service() {
                 if (title != null) radioTitle = title
                 frame = data
                 if (frame[0] >= fade) fadingIn = false
-                if (!live && kotlin.math.abs(positionMs() - resumeMs) >= 10_000) checkpoint()
+                if (!live && kotlin.math.abs(positionMs() - resumeMs) >= 5_000) checkpoint()
                 if (!live) prepareNext(id)
                 if (metadataChanged || row >= 0) publish()
                 changed?.invoke(row >= 0)
@@ -574,22 +577,28 @@ internal class PlaybackService : Service() {
         fadingIn = false
         queueRevision++
         preloaded = false
+        if (paused && reopenOnResume) {
+            showSeek(value)
+            return
+        }
         val id = generation
         worker.post {
             try {
                 Native.seek(value)
                 ui.post {
-                    if (id == generation) {
-                        frame[0] = value / 1000f
-                        checkpoint()
-                        updateState()
-                        changed?.invoke(false)
-                    }
+                    if (id == generation) showSeek(value)
                 }
             } catch (e: IOException) {
                 ui.post { if (id == generation) message("Seek unavailable") }
             }
         }
+    }
+
+    private fun showSeek(value: Int) {
+        frame[0] = value / 1000f
+        checkpoint()
+        updateState()
+        changed?.invoke(false)
     }
 
     lateinit var session: MediaSession
@@ -699,7 +708,7 @@ internal class PlaybackService : Service() {
         val previous = route
         if (previous == next) return
         route = next
-        if (active && previous != null && !reopenOnResume &&
+        if (active && previous != null &&
             (paused || previous.type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)) {
             routeLost(previous)
         }
@@ -746,7 +755,7 @@ internal class PlaybackService : Service() {
     }
 
     private fun routeLost(previous: AudioRoute? = route) {
-        if (!session.isActive || reopenOnResume) return
+        if (!session.isActive || (reopenOnResume && !resumeOnGain && trackOutputMode != 2)) return
         if (trackOutputMode == 2) {
             stop("USB audio disconnected. Reconnect the DAC or select System in Settings.")
             return
@@ -815,7 +824,10 @@ internal class PlaybackService : Service() {
         else registerReceiver(noisy, filter)
     }
 
+    private var notificationId = 1
     private val removeNotification = Runnable {
+        // System UI may still be dismissing the previous notification after playback restarts.
+        notificationId++
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -826,6 +838,7 @@ internal class PlaybackService : Service() {
         reopenOnResume = false
         cancelReconnect()
         ui.removeCallbacks(expire)
+        ui.removeCallbacks(releaseOutput)
         resumeOnGain = false
         try {
             if (!session.isActive) {
@@ -865,6 +878,8 @@ internal class PlaybackService : Service() {
     }
 
     private var publishedRow: Long? = null
+    private var nextNotification = 0L
+    private val notificationToken = Any()
 
     private fun publish() {
         val row = tracks.getOrNull(current)?.takeIf { radioTitle == null }
@@ -905,6 +920,23 @@ internal class PlaybackService : Service() {
             }
             .putLong(MediaMetadata.METADATA_KEY_DURATION, (frame[1] * 1000).toLong()).build())
         updateState()
+        // System UI can send Stop when Android drops a burst of notification updates.
+        ui.removeCallbacksAndMessages(notificationToken)
+        if (SystemClock.uptimeMillis() >= nextNotification) {
+            showNotification(title, subtitle)
+        } else {
+            ui.postAtTime({
+                try {
+                    showNotification(title, subtitle)
+                } catch (_: IllegalStateException) {
+                    stop("Open YarixAmp to start playback.")
+                }
+            }, notificationToken, nextNotification)
+        }
+    }
+
+    private fun showNotification(title: String, subtitle: String) {
+        nextNotification = SystemClock.uptimeMillis() + 400
         fun action(key: String, icon: Int): Notification.Action {
             val intent = Intent(this, PlaybackService::class.java).setAction(key)
             val button = PendingIntent.getService(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
@@ -923,7 +955,7 @@ internal class PlaybackService : Service() {
             .apply { if (radioTitle == null) addAction(action("Next", android.R.drawable.ic_media_next)) }
             .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken)
                 .setShowActionsInCompactView(*(if (radioTitle == null) intArrayOf(0, 1, 2) else intArrayOf(0)))).build()
-        startForeground(1, notification)
+        startForeground(notificationId, notification)
         PlayerWidget.update(this, title, cover, !paused, radioTitle != null, subtitle)
     }
 
@@ -931,12 +963,13 @@ internal class PlaybackService : Service() {
         if (intent?.action == "WidgetPlay" && !session.isActive) {
             ui.removeCallbacks(removeNotification)
             val id = generation
-            startForeground(1, Notification.Builder(this, "playback").setSmallIcon(R.drawable.ic_playback)
+            startForeground(notificationId, Notification.Builder(this, "playback").setSmallIcon(R.drawable.ic_playback)
                 .setContentTitle("YarixAmp").setContentIntent(reopen).build())
             onStorage({ Unit }) {
                 if (id != generation || session.isActive) return@onStorage
                 if (tracks.isEmpty()) {
                     message("Open YarixAmp and add music first.")
+                    notificationId++
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf(startId)
                 } else playSelection()
@@ -955,13 +988,17 @@ internal class PlaybackService : Service() {
         if (paused) resume() else pause()
     }
 
+    private val releaseOutput = Runnable {
+        if (paused && !reopenOnResume) {
+            reopenOnResume = true
+            worker.post { Native.stop(); albumCopy.close() }
+        }
+    }
+
     private fun pauseForRoute(reason: String) {
         pause()
         if (!paused) return
-        if (!reopenOnResume) {
-            reopenOnResume = true
-            worker.post { Native.stop() }
-        }
+        releaseOutput.run()
         audioIssue = reason
         changed?.invoke(false)
     }
@@ -995,6 +1032,8 @@ internal class PlaybackService : Service() {
         preloaded = false
         generation++
         worker.post { Native.pause(true) }
+        // Keep quick resumes cheap, but don't render silence throughout a local pause.
+        if (radioTitle == null) ui.postDelayed(releaseOutput, 5000)
         if (wake.isHeld) wake.release()
         scheduleExpiry()
         publish()
@@ -1029,8 +1068,11 @@ internal class PlaybackService : Service() {
         frame = FloatArray(21)
         worker.post { Native.stop(); albumCopy.close() }
         ui.removeCallbacks(expire)
+        ui.removeCallbacks(releaseOutput)
         if (wake.isHeld) wake.release()
         audio.abandonAudioFocusRequest(focus)
+        ui.removeCallbacksAndMessages(notificationToken)
+        nextNotification = 0
         session.isActive = false
         publishedRow = null
         session.setQueue(null)
